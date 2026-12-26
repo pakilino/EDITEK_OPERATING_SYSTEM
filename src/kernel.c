@@ -82,9 +82,63 @@ static void draw_text(struct limine_framebuffer *fb, int x, int y,
 static inline uint8_t inb(uint16_t port) {
     uint8_t value; __asm__ volatile ("inb %1, %0":"=a"(value):"Nd"(port)); return value;
 }
+static inline void outb(uint16_t port, uint8_t value) {
+    __asm__ volatile ("outb %0, %1"::"a"(value),"Nd"(port));
+}
+static int wait_input_clear(void) {
+    for (unsigned i=0;i<100000;i++) if (!(inb(0x64)&2)) return 1;
+    return 0;
+}
+static int wait_output_full(void) {
+    for (unsigned i=0;i<100000;i++) if (inb(0x64)&1) return 1;
+    return 0;
+}
+static int mouse_command(uint8_t command) {
+    if (!wait_input_clear()) return 0;
+    outb(0x64,0xD4);
+    if (!wait_input_clear()) return 0;
+    outb(0x60,command);
+    if (!wait_output_full()) return 0;
+    return inb(0x60)==0xFA;
+}
+static int mouse_init(void) {
+    if (!wait_input_clear()) return 0;
+    outb(0x64,0xA8);                 /* enable auxiliary device */
+    if (!wait_input_clear()) return 0;
+    outb(0x64,0x20);                 /* read controller command byte */
+    if (!wait_output_full()) return 0;
+    uint8_t command_byte=inb(0x60);
+    command_byte=(uint8_t)(command_byte & ~0x20u); /* enable mouse clock */
+    command_byte=(uint8_t)(command_byte & ~0x02u); /* polling, no IRQ needed */
+    if (!wait_input_clear()) return 0;
+    outb(0x64,0x60);
+    if (!wait_input_clear()) return 0;
+    outb(0x60,command_byte);
+    return mouse_command(0xF4);      /* enable mouse data reporting */
+}
+static int mouse_read(uint8_t *value) {
+    uint8_t status=inb(0x64);
+    if ((status&0x21u)!=0x21u) return 0; /* output full and auxiliary byte */
+    *value=inb(0x60);
+    return 1;
+}
 static int keyboard_read(void) {
-    if(inb(0x64)&1) return inb(0x60);
-    return -1;
+    uint8_t status=inb(0x64);
+    if (!(status&1) || (status&0x20u)) return -1;
+    return inb(0x60);
+}
+static void draw_cursor(struct limine_framebuffer *fb,int x,int y) {
+    volatile uint32_t *p=(volatile uint32_t *)fb->address;
+    uint64_t pitch=fb->pitch/4,w=fb->width,h=fb->height;
+    uint32_t white=rgb(fb,255,255,255), black=rgb(fb,8,12,20);
+    for(int row=0;row<14;row++) {
+        int width=(row<9)?(row/2+1):2;
+        for(int col=0;col<width;col++) {
+            rect(p,pitch,w,h,x+col,y+row,1,1,black);
+            if(col==0 || col==width-1 || row==0 || row==13)
+                rect(p,pitch,w,h,x+col,y+row,1,1,white);
+        }
+    }
 }
 static void draw_start_menu(struct limine_framebuffer *fb) {
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
@@ -179,11 +233,44 @@ void kmain(void) {
     if (!fb || !fb->address || fb->bpp != 32 ||
         fb->memory_model != LIMINE_FRAMEBUFFER_RGB ||
         fb->width < 64 || fb->height < 64) halt_forever();
+    int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
+    int menu_open=0, mouse_available=mouse_init(), packet_index=0;
+    uint8_t packet[3]={0,0,0};
     desktop(fb);
-    int menu_open=0;
+    draw_cursor(fb,mouse_x,mouse_y);
     for (;;) {
+        uint8_t byte;
+        if(mouse_available && mouse_read(&byte)) {
+            if(packet_index==0 && !(byte&0x08u)) continue;
+            packet[packet_index++]=byte;
+            if(packet_index==3) {
+                packet_index=0;
+                if(!(packet[0]&0xC0u)) {
+                    int dx=(int)(int8_t)packet[1];
+                    int dy=(int)(int8_t)packet[2];
+                    mouse_x+=dx;
+                    mouse_y-=dy;
+                    if(mouse_x<0) mouse_x=0;
+                    if(mouse_y<0) mouse_y=0;
+                    if(mouse_x>=(int)fb->width) mouse_x=(int)fb->width-1;
+                    if(mouse_y>=(int)fb->height) mouse_y=(int)fb->height-1;
+                    desktop(fb);
+                    if(menu_open) draw_start_menu(fb);
+                    draw_cursor(fb,mouse_x,mouse_y);
+                }
+            }
+        }
         int key=keyboard_read();
-        if (key==0x39) { menu_open=!menu_open; desktop(fb); if(menu_open) draw_start_menu(fb); }
-        if (key==0x01 && menu_open) { menu_open=0; desktop(fb); }
+        if (key==0x39) {
+            menu_open=!menu_open;
+            desktop(fb);
+            if(menu_open) draw_start_menu(fb);
+            draw_cursor(fb,mouse_x,mouse_y);
+        }
+        if (key==0x01 && menu_open) {
+            menu_open=0;
+            desktop(fb);
+            draw_cursor(fb,mouse_x,mouse_y);
+        }
     }
 }
