@@ -1,0 +1,40 @@
+name: EDITEK OS kernel build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-kernel:
+    name: Build freestanding x86-64 kernel
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install LLVM toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm make
+
+      - name: Build kernel
+        run: make
+
+      - name: Verify ELF output
+        run: |
+          file build/editek-kernel.elf
+          llvm-readelf -h build/editek-kernel.elf
+          llvm-readelf -l build/editek-kernel.elf
+
+      - name: Upload kernel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: editek-kernel-x86_64
+          path: build/editek-kernel.elf
+          if-no-files-found: error
