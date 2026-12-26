@@ -1,4 +1,4 @@
-name: EDITEK OS kernel build
+name: EDITEK OS build
 
 on:
   push:
@@ -11,30 +11,46 @@ permissions:
   contents: read
 
 jobs:
-  build-kernel:
-    name: Build freestanding x86-64 kernel
+  build-editek-os:
+    name: Build kernel and bootable ISO
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Install LLVM toolchain
+      - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld llvm make
+          sudo apt-get install -y clang lld llvm make gcc xorriso curl
 
-      - name: Build kernel
+      - name: Build freestanding kernel
         run: make
 
-      - name: Verify ELF output
+      - name: Verify kernel ELF
         run: |
           file build/editek-kernel.elf
           llvm-readelf -h build/editek-kernel.elf
           llvm-readelf -l build/editek-kernel.elf
 
-      - name: Upload kernel artifact
+      - name: Download and build Limine bootloader tools
+        run: |
+          curl -fL --retry 3 https://github.com/Limine-Bootloader/Limine/releases/latest/download/limine-binary.tar.gz -o limine-binary.tar.gz
+          tar -xzf limine-binary.tar.gz
+          make -C limine-binary
+          test -x limine-binary/limine
+          test -s limine-binary/limine-bios.sys
+          test -s limine-binary/limine-bios-cd.bin
+          test -s limine-binary/limine-uefi-cd.bin
+          test -s limine-binary/BOOTX64.EFI
+
+      - name: Create BIOS and UEFI bootable ISO
+        run: bash scripts/build-iso.sh
+
+      - name: Upload EDITEK OS build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: editek-kernel-x86_64
-          path: build/editek-kernel.elf
+          name: editek-os-x86_64-bootable-iso
+          path: |
+            build/editek-os-x86_64.iso
+            build/editek-kernel.elf
           if-no-files-found: error
