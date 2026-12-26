@@ -4,10 +4,10 @@ KERNEL_VMA = 0xffffffff80000000;
 
 PHDRS
 {
-    requests PT_LOAD FLAGS( RW );
-    text     PT_LOAD FLAGS( RX );
-    rodata   PT_LOAD FLAGS( R );
-    data     PT_LOAD FLAGS( RW );
+    requests PT_LOAD FLAGS(6); /* PF_R | PF_W */
+    text     PT_LOAD FLAGS(5); /* PF_R | PF_X */
+    rodata   PT_LOAD FLAGS(4); /* PF_R */
+    data     PT_LOAD FLAGS(6); /* PF_R | PF_W */
 }
 
 SECTIONS
