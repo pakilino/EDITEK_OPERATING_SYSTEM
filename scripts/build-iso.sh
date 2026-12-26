@@ -25,12 +25,14 @@ cp "$LIMINE_DIR/limine-bios-cd.bin" "$ISO_ROOT/boot/limine-bios-cd.bin"
 cp "$LIMINE_DIR/limine-uefi-cd.bin" "$ISO_ROOT/boot/limine-uefi-cd.bin"
 cp "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI"
 
+# Build a BIOS + UEFI El Torito ISO. Do not request an appended EFI
+# partition here: xorriso 1.5.x fails to resolve Limine's EFI CD image
+# as an appended partition on some runners. The UEFI El Torito entry
+# remains available for virtual and physical optical-media boot.
 xorriso -as mkisofs -R -r -J \
     -b boot/limine-bios-cd.bin \
     -no-emul-boot -boot-load-size 4 -boot-info-table \
-    -hfsplus -apm-block-size 2048 \
     --efi-boot boot/limine-uefi-cd.bin \
-    -efi-boot-part -efi-boot-image --protective-msdos-label \
     "$ISO_ROOT" -o "$ISO"
 
 "$LIMINE_DIR/limine" bios-install "$ISO"
