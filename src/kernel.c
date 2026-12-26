@@ -40,6 +40,69 @@ static void rect(volatile uint32_t *p, uint64_t pitch, uint64_t sw, uint64_t sh,
             p[((uint64_t)y + yy) * pitch + (uint64_t)x + xx] = c;
 }
 
+
+/* Small built-in 5x7 uppercase font for the first interactive shell. */
+static const uint8_t *glyph(char ch) {
+    static const uint8_t blank[7]={0,0,0,0,0,0,0};
+    static const uint8_t font[36][7]={
+      {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},
+      {30,17,17,17,17,17,30},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},
+      {14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},
+      {7,2,2,2,18,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},
+      {17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},
+      {30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},
+      {15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},
+      {17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},
+      {17,17,10,4,4,4,4},{31,1,2,4,8,16,31},
+      {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},
+      {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
+      {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},
+      {14,17,17,15,1,1,14}
+    };
+    if(ch>='a'&&ch<='z') ch=(char)(ch-'a'+'A');
+    if(ch>='A'&&ch<='Z') return font[ch-'A'];
+    if(ch>='0'&&ch<='9') return font[26+ch-'0'];
+    if(ch=='-') { static const uint8_t g[7]={0,0,0,31,0,0,0}; return g; }
+    if(ch==':') { static const uint8_t g[7]={0,4,4,0,4,4,0}; return g; }
+    if(ch=='.') { static const uint8_t g[7]={0,0,0,0,0,6,6}; return g; }
+    return blank;
+}
+static void draw_text(struct limine_framebuffer *fb, int x, int y,
+                      const char *s, uint32_t color, unsigned scale) {
+    volatile uint32_t *p=(volatile uint32_t *)fb->address;
+    uint64_t pitch=fb->pitch/4;
+    for(;*s;s++,x+=(int)(6*scale)) {
+        const uint8_t *g=glyph(*s);
+        for(unsigned row=0;row<7;row++) for(unsigned col=0;col<5;col++)
+            if(g[row] & (1u<<(4-col)))
+                rect(p,pitch,fb->width,fb->height,x+(int)(col*scale),
+                     y+(int)(row*scale),scale,scale,color);
+    }
+}
+static inline uint8_t inb(uint16_t port) {
+    uint8_t value; __asm__ volatile ("inb %1, %0":"=a"(value):"Nd"(port)); return value;
+}
+static int keyboard_read(void) {
+    if(inb(0x64)&1) return inb(0x60);
+    return -1;
+}
+static void draw_start_menu(struct limine_framebuffer *fb) {
+    volatile uint32_t *p=(volatile uint32_t *)fb->address;
+    uint64_t pitch=fb->pitch/4, w=fb->width, h=fb->height;
+    uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
+    uint32_t white=rgb(fb,245,248,252), muted=rgb(fb,155,177,204);
+    uint64_t mw=w<360?w-16:340, mh=h<300?h-70:250;
+    int x=8, y=(int)h-(int)mh-52;
+    rect(p,pitch,w,h,x,y,mw,mh,edge);
+    rect(p,pitch,w,h,x+2,y+2,mw-4,mh-4,panel);
+    draw_text(fb,x+18,y+18,"EDITEK OS",white,2);
+    draw_text(fb,x+18,y+55,"START MENU",muted,1);
+    draw_text(fb,x+18,y+92,"FILES",white,2);
+    draw_text(fb,x+18,y+130,"SETTINGS",white,2);
+    draw_text(fb,x+18,y+168,"ABOUT",white,2);
+    draw_text(fb,x+18,y+(int)mh-28,"SPACE CLOSES MENU",muted,1);
+}
+
 static void desktop(struct limine_framebuffer *fb) {
     volatile uint32_t *p = (volatile uint32_t *)fb->address;
     uint64_t pitch = fb->pitch / 4, w = fb->width, h = fb->height;
@@ -58,6 +121,7 @@ static void desktop(struct limine_framebuffer *fb) {
     rect(p,pitch,w,h,(int64_t)(w*3/4),(int64_t)(h/5),w/4,h/3,rgb(fb,17,51,88));
     rect(p,pitch,w,h,(int64_t)(w/2),(int64_t)(h/3),w/3,h/3,rgb(fb,12,31,57));
 
+    draw_text(fb, (int)(w/2)-105, 24, "EDITEK OS", white, 2);
     /* Main welcome window. */
     uint64_t ww = w < 640 ? w*4/5 : 600;
     uint64_t wh = h < 420 ? h*2/3 : 330;
@@ -81,6 +145,8 @@ static void desktop(struct limine_framebuffer *fb) {
     rect(p,pitch,w,h,wx+104,wy+91,ww>220?ww-190:45,5,muted);
     rect(p,pitch,w,h,wx+28,wy+145,ww>100?ww-56:30,1,panel2);
 
+    draw_text(fb, wx+104, wy+70, "WELCOME", white, 1);
+    draw_text(fb, wx+104, wy+91, "YOUR DESKTOP", muted, 1);
     /* Three starter tiles. */
     uint64_t gap=12, tile=(ww>400?(ww-80)/3: (ww>180?(ww-68)/2:40));
     if (tile>145) tile=145;
@@ -91,6 +157,7 @@ static void desktop(struct limine_framebuffer *fb) {
         rect(p,pitch,w,h,tx+14,wy+218,tile>50?tile-28:20,4,muted);
     }
 
+    draw_text(fb, 12, (int)h-30, "EDITEK", white, 1);
     /* Bottom taskbar and centered launcher. */
     uint64_t barh = h < 300 ? 28 : 44;
     rect(p,pitch,w,h,0,(int64_t)(h-barh),w,barh,rgb(fb,18,29,47));
@@ -113,5 +180,10 @@ void kmain(void) {
         fb->memory_model != LIMINE_FRAMEBUFFER_RGB ||
         fb->width < 64 || fb->height < 64) halt_forever();
     desktop(fb);
-    halt_forever();
+    int menu_open=0;
+    for (;;) {
+        int key=keyboard_read();
+        if (key==0x39) { menu_open=!menu_open; desktop(fb); if(menu_open) draw_start_menu(fb); }
+        if (key==0x01 && menu_open) { menu_open=0; desktop(fb); }
+    }
 }
