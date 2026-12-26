@@ -1,0 +1,7 @@
+/build/
+*.iso
+*.img
+*.elf
+*.map
+*.o
+.DS_Store
