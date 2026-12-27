@@ -14,6 +14,7 @@
 #include "process.h"
 #include "thread.h"
 #include "sync.h"
+#include "syscall.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -777,6 +778,27 @@ static int managed_preemptive_scheduler_selftest(void) {
 
 
 
+
+static void user_mode_test_entry(void *argument) {
+    (void)argument;
+    editek_enter_user_mode(0x400000ULL,0x402000ULL);
+}
+static int user_mode_syscall_selftest(void) {
+    if(!scheduler_init()) return 0;
+    editek_syscall_test_reset();
+    editek_process_t *process=editek_process_create(&kernel_process_manager,0,"user-syscall-test");
+    if(!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
+    if(!editek_syscall_prepare_test_image(process,0x400000ULL,0x402000ULL) ||
+       !scheduler_create_thread(process->pid,"user-mode-test",user_mode_test_entry,0))
+        return 0;
+    if(!scheduler_start_preemptive()) return 0;
+    int ok=editek_syscall_test_passed() &&
+           editek_thread_count(&kernel_thread_manager)==0;
+    if(process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
+    if(!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
+    return ok;
+}
+
 static volatile uint32_t scheduler_test_a;
 static volatile uint32_t scheduler_test_b;
 
@@ -1155,6 +1177,13 @@ void kmain(void) {
         halt_forever();
     }
     boot_diag("EDITEK MANAGED PREEMPTION TEST: PASS\r\n");
+    boot_diag("EDITEK USER MODE SYSCALL TEST: BEGIN\r\n");
+    if (!user_mode_syscall_selftest()) {
+        boot_diag("EDITEK USER MODE SYSCALL TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK USER MODE SYSCALL TEST: PASS\r\n");
+
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;

@@ -134,6 +134,18 @@ uint32_t scheduler_current_tid(void) {
     return managed_current ? managed_current->tid : 0;
 }
 
+editek_process_t *scheduler_current_process(void) {
+    return managed_current ? managed_current->owner : 0;
+}
+int scheduler_exit_current(int32_t code) {
+    if(!managed_current || !managed_threads) return 0;
+    editek_thread_t *exiting=managed_current;
+    if(!editek_thread_exit(exiting,code)) return 0;
+    managed_pending_reap=exiting;
+    scheduler_yield_managed();
+    for(;;) __asm__ volatile("cli; hlt");
+}
+
 
 static void managed_restore_after_switch_failure(editek_thread_t *previous,
                                                   editek_thread_t *next) {

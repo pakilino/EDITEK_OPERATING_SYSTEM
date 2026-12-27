@@ -23,6 +23,7 @@ static idt_entry_t idt[256] __attribute__((aligned(16)));
 extern void (*editek_isr_table[32])(void);
 extern void editek_load_idt(const idtr_t *idtr);
 extern void editek_irq0_stub(void);
+extern void editek_syscall_stub(void);
 extern uint64_t *scheduler_on_timer(uint64_t *frame);
 static volatile uint64_t timer_tick_count;
 
@@ -51,6 +52,8 @@ void editek_idt_init(void) {
     for (unsigned i = 0; i < 32; ++i)
         set_gate(i, editek_isr_table[i], selector);
     set_gate(32, editek_irq0_stub, selector);
+    set_gate(0x80, editek_syscall_stub, selector);
+    idt[0x80].attributes = 0xEE; /* Present, DPL 3, 64-bit interrupt gate. */
     boot_diag("EDITEK IDT: EXCEPTION GATES SET\r\n");
     idtr_t descriptor = { (uint16_t)(sizeof(idt) - 1), (uint64_t)(uintptr_t)idt };
     boot_diag("EDITEK IDT: LOADING IDTR\r\n");
