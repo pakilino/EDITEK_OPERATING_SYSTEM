@@ -83,6 +83,7 @@ int editekfs_format(block_device_t *device) {
 }
 
 int editekfs_mount(block_device_t *device) {
+    mounted_device = 0;
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
     if (!device || device->sector_count < FS_NODE_LBA + EDITEKFS_MAX_NODES ||
         !blockdev_read(device, FS_SUPER_LBA, 1, sector)) return 0;
@@ -105,7 +106,9 @@ int editekfs_read_node(unsigned node, editekfs_node_t *out) {
         return 1;
     }
     if (sector.magic != FS_NODE_MAGIC ||
-        sector.type > 2u ||
+        (sector.type != 1u && sector.type != 2u) ||
+        sector.parent < -1 || sector.parent >= (int16_t)EDITEKFS_MAX_NODES ||
+        sector.name[0] == 0 ||
         !valid_text(sector.name, sizeof(sector.name)) ||
         !valid_text(sector.content, sizeof(sector.content)) ||
         sector.checksum != checksum(&sector)) return 0;
@@ -119,7 +122,10 @@ int editekfs_read_node(unsigned node, editekfs_node_t *out) {
 int editekfs_write_node(unsigned node, const editekfs_node_t *value) {
     fs_node_sector_t sector __attribute__((aligned(2)));
     if (!mounted_device || !value || node >= EDITEKFS_MAX_NODES ||
-        value->type > 2u || !valid_text(value->name, sizeof(value->name)) ||
+        value->type > 2u ||
+        (value->type && (value->parent < -1 ||
+         value->parent >= (int16_t)EDITEKFS_MAX_NODES || value->name[0] == 0)) ||
+        !valid_text(value->name, sizeof(value->name)) ||
         !valid_text(value->content, sizeof(value->content))) return 0;
     bytes_zero(&sector, sizeof(sector));
     if (value->type) {
