@@ -12,6 +12,7 @@ static vfs_node_t nodes[VFS_MAX_NODES];
 static char name_storage[VFS_MAX_NODES][VFS_NAME_MAX + 1];
 static char content_storage[VFS_MAX_NODES][VFS_CONTENT_MAX];
 static size_t node_count;
+static void text_copy(char *dst, const char *src, size_t capacity);
 static int storage_active;
 static editekfs_node_t disk_nodes[VFS_MAX_NODES];
 
