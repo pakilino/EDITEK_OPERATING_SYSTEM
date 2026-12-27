@@ -754,21 +754,31 @@ static int kernel_activate_address_space(void *context, uint64_t root_physical) 
 }
 
 static volatile uint32_t managed_thread_test_a, managed_thread_test_b;
+static uint32_t managed_thread_test_a_tid;
+static volatile uint32_t managed_thread_test_order;
 static void managed_thread_worker_a(void *argument) {
     (void)argument;
-    for(unsigned i=0;i<5;i++) { ++managed_thread_test_a; scheduler_yield(); }
+    ++managed_thread_test_a;
+    managed_thread_test_order=1;
+    if(!scheduler_block_current()) managed_thread_test_order=99;
+    if(managed_thread_test_order==2) ++managed_thread_test_a;
 }
 static void managed_thread_worker_b(void *argument) {
     (void)argument;
-    for(unsigned i=0;i<5;i++) { ++managed_thread_test_b; scheduler_yield(); }
+    ++managed_thread_test_b;
+    if(managed_thread_test_order!=1 || !scheduler_wake_thread(managed_thread_test_a_tid))
+        managed_thread_test_order=99;
+    else managed_thread_test_order=2;
 }
 static int managed_thread_selftest(void) {
     if(!scheduler_init()) return 0;
-    managed_thread_test_a=0; managed_thread_test_b=0;
+    managed_thread_test_a=0; managed_thread_test_b=0;\n    managed_thread_test_order=0;
     editek_process_t *p=editek_process_create(&kernel_process_manager,0,"thread-test");
     if(!p || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
-    if(!scheduler_create_thread(p->pid,"managed-a",managed_thread_worker_a,0) ||
-       !scheduler_create_thread(p->pid,"managed-b",managed_thread_worker_b,0)) return 0;
+    editek_thread_t *a=scheduler_create_thread(p->pid,"managed-a",managed_thread_worker_a,0);
+    if(!a) return 0;
+    managed_thread_test_a_tid=a->tid;
+    if(!scheduler_create_thread(p->pid,"managed-b",managed_thread_worker_b,0)) return 0;
     unsigned guard=0;
     while(!scheduler_all_done() && guard++<1000) scheduler_yield();
     scheduler_yield(); /* reap the final thread after returning to the bootstrap stack */

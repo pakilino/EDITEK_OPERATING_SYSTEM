@@ -90,6 +90,21 @@ static int managed_has_running_thread(editek_process_t *process) {
     return 0;
 }
 
+int scheduler_block_current(void) {
+    if(!managed_threads || !managed_current ||
+       managed_current->state!=EDI_THREAD_RUNNING) return 0;
+    if(!editek_thread_set_blocked(managed_current)) return 0;
+    scheduler_yield_managed();
+    return managed_current && managed_current->state==EDI_THREAD_RUNNING;
+}
+
+int scheduler_wake_thread(uint32_t tid) {
+    if(!managed_threads || !tid) return 0;
+    editek_thread_t *thread=editek_thread_find(managed_threads,tid);
+    if(!thread || thread->state!=EDI_THREAD_BLOCKED) return 0;
+    return editek_thread_set_ready(thread);
+}
+
 static void scheduler_yield_managed(void) {
     managed_reap_pending();
     editek_thread_t *previous=managed_current;
