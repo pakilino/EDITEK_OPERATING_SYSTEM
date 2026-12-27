@@ -1112,9 +1112,10 @@ void kmain(void) {
     boot_diag("EDITEK VMM: EXISTING FOUR-LEVEL ADDRESS SPACE ATTACHED\r\n");
     if (rsdp_request.response && rsdp_request.response->address) {
         edi_acpi_info_t acpi;
-        const void *rsdp = acpi_phys_map((void *)(uintptr_t)hhdm->offset,
-                                               (uint64_t)(uintptr_t)rsdp_request.response->address,
-                                               4096);
+        /* Limine base revision 4 returns the RSDP as an HHDM virtual
+           address. Only addresses inside ACPI tables (XSDT/RSDT entries)
+           are physical and are translated by acpi_phys_map(). */
+        const void *rsdp = rsdp_request.response->address;
         if (rsdp && edi_acpi_discover(rsdp, acpi_phys_map,
                                       (void *)(uintptr_t)hhdm->offset, &acpi)) {
             boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\\r\\n" : "EDITEK ACPI: RSDT VALIDATED\\r\\n");
