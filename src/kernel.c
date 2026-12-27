@@ -390,53 +390,46 @@ static void desktop(struct limine_framebuffer *fb) {
     rect(p,pitch,w,h,(int64_t)(w/2),(int64_t)(h/3),w/3,h/3,rgb(fb,12,31,57));
 
     draw_text(fb, (int)(w/2)-105, 24, "EDITEK OS", white, 2);
-    /* Main welcome window. */
-    uint64_t ww = w < 640 ? w*4/5 : 600;
-    uint64_t wh = h < 420 ? h*2/3 : 330;
-    if (ww < 160) ww = w;
-    if (wh < 100) wh = h > 32 ? h-32 : h;
-    int64_t wx = (int64_t)((w-ww)/2), wy = (int64_t)((h-wh)/2);
-    rect(p,pitch,w,h,wx+5,wy+7,ww,wh,rgb(fb,5,12,25));
-    rect(p,pitch,w,h,wx,wy,ww,wh,panel);
-    rect(p,pitch,w,h,wx,wy,ww,34,blue);
-    /* Window controls. */
-    rect(p,pitch,w,h,wx+(int64_t)ww-62,wy+13,10,3,white);
-    rect(p,pitch,w,h,wx+(int64_t)ww-39,wy+10,9,9,white);
-    rect(p,pitch,w,h,wx+(int64_t)ww-17,wy+10,8,8,white);
-
-    /* EDITEK emblem and welcome content, rendered as clear graphic bars. */
-    rect(p,pitch,w,h,wx+28,wy+62,54,54,blue);
-    rect(p,pitch,w,h,wx+39,wy+73,32,8,white);
-    rect(p,pitch,w,h,wx+39,wy+89,8,16,white);
-    rect(p,pitch,w,h,wx+53,wy+89,18,8,white);
-    rect(p,pitch,w,h,wx+104,wy+70,ww>220?ww-150:70,9,white);
-    rect(p,pitch,w,h,wx+104,wy+91,ww>220?ww-190:45,5,muted);
-    rect(p,pitch,w,h,wx+28,wy+145,ww>100?ww-56:30,1,panel2);
-
-    draw_text(fb, wx+104, wy+70, "WELCOME", white, 1);
-    draw_text(fb, wx+104, wy+91, "YOUR DESKTOP", muted, 1);
-    /* Three starter tiles. */
-    uint64_t gap=12, tile=(ww>400?(ww-80)/3: (ww>180?(ww-68)/2:40));
-    if (tile>145) tile=145;
-    for (int i=0;i<3;i++) {
-        int64_t tx=wx+28+(int64_t)i*(tile+gap);
-        rect(p,pitch,w,h,tx,wy+169,tile,70,panel2);
-        rect(p,pitch,w,h,tx+14,wy+184,24,24,i==0?blue:(i==1?rgb(fb,24,166,126):rgb(fb,221,155,55)));
-        rect(p,pitch,w,h,tx+14,wy+218,tile>50?tile-28:20,4,muted);
-    }
+    /* Desktop shortcuts: clickable launch targets. */
+    draw_text(fb, 24, 22, "EDITEK OS", white, 2);
+    /* Files */
+    rect(p,pitch,w,h,24,58,42,42,blue);
+    rect(p,pitch,w,h,33,68,24,4,white);
+    rect(p,pitch,w,h,33,77,24,4,white);
+    rect(p,pitch,w,h,33,86,17,4,white);
+    draw_text(fb, 20, 108, "FILES", white, 1);
+    /* Settings */
+    rect(p,pitch,w,h,24,150,42,42,rgb(fb,24,166,126));
+    rect(p,pitch,w,h,33,160,24,5,white);
+    rect(p,pitch,w,h,33,170,24,5,white);
+    rect(p,pitch,w,h,33,180,24,5,white);
+    draw_text(fb, 20, 200, "SETTINGS", white, 1);
+    /* About */
+    rect(p,pitch,w,h,24,242,42,42,rgb(fb,221,155,55));
+    rect(p,pitch,w,h,43,251,5,22,white);
+    rect(p,pitch,w,h,43,277,5,5,white);
+    draw_text(fb, 20, 292, "ABOUT", white, 1);
 
     draw_text(fb, 12, (int)h-30, "EDITEK", white, 1);
-    /* Bottom taskbar and centered launcher. */
+    /* Bottom taskbar with Start, pinned apps, and system label. */
     uint64_t barh = h < 300 ? 28 : 44;
-    rect(p,pitch,w,h,0,(int64_t)(h-barh),w,barh,rgb(fb,18,29,47));
-    rect(p,pitch,w,h,(int64_t)(w/2)-14,(int64_t)(h-barh)+(int64_t)(barh/2)-10,20,20,blue);
-    rect(p,pitch,w,h,(int64_t)(w/2)-9,(int64_t)(h-barh)+(int64_t)(barh/2)-5,5,5,white);
-    rect(p,pitch,w,h,(int64_t)(w/2)-2,(int64_t)(h-barh)+(int64_t)(barh/2)-5,5,5,white);
-    rect(p,pitch,w,h,(int64_t)(w/2)-9,(int64_t)(h-barh)+(int64_t)(barh/2)+2,5,5,white);
-    rect(p,pitch,w,h,(int64_t)(w/2)-2,(int64_t)(h-barh)+(int64_t)(barh/2)+2,5,5,white);
-    rect(p,pitch,w,h,(int64_t)(w/2)+15,(int64_t)(h-barh)+(int64_t)(barh/2)-8,16,16,panel2);
-    rect(p,pitch,w,h,(int64_t)(w/2)+38,(int64_t)(h-barh)+(int64_t)(barh/2)-8,16,16,panel2);
-    rect(p,pitch,w,h,(int64_t)(w/2)+61,(int64_t)(h-barh)+(int64_t)(barh/2)-8,16,16,panel2);
+    int64_t by = (int64_t)(h-barh);
+    rect(p,pitch,w,h,0,by,w,barh,rgb(fb,18,29,47));
+    rect(p,pitch,w,h,0,by,w,1,rgb(fb,55,78,108));
+    rect(p,pitch,w,h,10,by+7,62,barh-14,blue);
+    draw_text(fb,19,(int)by+(int)(barh/2)-3,"START",white,1);
+    /* Pinned Files, Settings and About shortcuts. */
+    rect(p,pitch,w,h,88,by+10,22,22,panel2);
+    rect(p,pitch,w,h,93,by+15,12,3,white);
+    rect(p,pitch,w,h,93,by+21,12,3,white);
+    draw_text(fb,116,(int)by+(int)(barh/2)-3,"FILES",white,1);
+    rect(p,pitch,w,h,174,by+10,22,22,rgb(fb,24,166,126));
+    rect(p,pitch,w,h,179,by+15,12,3,white);
+    rect(p,pitch,w,h,179,by+21,12,3,white);
+    draw_text(fb,202,(int)by+(int)(barh/2)-3,"SETTINGS",white,1);
+    rect(p,pitch,w,h,278,by+10,22,22,rgb(fb,221,155,55));
+    draw_text(fb,306,(int)by+(int)(barh/2)-3,"ABOUT",white,1);
+    draw_text(fb,(int)w-78,(int)by+(int)(barh/2)-3,"EDITEK",muted,1);
 }
 
 void kmain(void) {
@@ -511,6 +504,18 @@ void kmain(void) {
                                 else if(mouse_y>=my0+120 && mouse_y<=my0+154) active_app=2;
                                 else if(mouse_y>=my0+158 && mouse_y<=my0+192) active_app=3;
                                 if(active_app) menu_open=0;
+                            }
+                        } else {
+                            uint64_t barh=fb->height<300?28:44;
+                            if(mouse_y >= (int)fb->height-(int)barh) {
+                                if(mouse_x>=8 && mouse_x<=76) menu_open=1;
+                                else if(mouse_x>=86 && mouse_x<=164) active_app=1;
+                                else if(mouse_x>=170 && mouse_x<=270) active_app=2;
+                                else if(mouse_x>=274 && mouse_x<=370) active_app=3;
+                            } else if(mouse_x>=12 && mouse_x<=112) {
+                                if(mouse_y>=48 && mouse_y<=126) active_app=1;
+                                else if(mouse_y>=140 && mouse_y<=218) active_app=2;
+                                else if(mouse_y>=232 && mouse_y<=310) active_app=3;
                             }
                         }
                     }
