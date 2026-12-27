@@ -680,6 +680,10 @@ void kmain(void) {
                                      entries[j].sector_count)) continue;
             if (vfs_attach_storage(&view->device)) {
                 disk_vfs_ready = 1;
+                if (entries[j].type == 0xEEu)
+                    boot_diag("EDITEK PARTITION: GPT FOUND\r\n");
+                else
+                    boot_diag("EDITEK PARTITION: MBR FOUND\r\n");
                 boot_diag("EDITEK VFS: DISK FILESYSTEM MOUNTED\r\n");
                 break;
             }
