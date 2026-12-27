@@ -119,7 +119,10 @@ static int allocate_node(int parent, const char *name, vfs_type_t type,
         nodes[parent].type != VFS_DIRECTORY || !valid_name(name) ||
         !name_available(parent, name, -1) || node_count >= VFS_MAX_NODES)
         return -1;
-    size_t id = node_count++;
+    size_t id = 0;
+    while (id < VFS_MAX_NODES && nodes[id].type != VFS_UNUSED) ++id;
+    if (id == VFS_MAX_NODES) return -1;
+    if (id >= node_count) node_count = id + 1;
     text_copy(name_storage[id], name, sizeof(name_storage[id]));
     text_copy(content_storage[id], content, sizeof(content_storage[id]));
     nodes[id].name = name_storage[id];
@@ -145,11 +148,20 @@ int vfs_rename(int node, const char *name) {
     return 1;
 }
 
+int vfs_write_file(int node, const char *content) {
+    if (node <= 0 || (size_t)node >= node_count ||
+        nodes[node].type != VFS_FILE || !content) return 0;
+    text_copy(content_storage[node], content, sizeof(content_storage[node]));
+    nodes[node].content = content_storage[node];
+    return 1;
+}
+
 int vfs_delete(int node) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type == VFS_UNUSED || vfs_child_count(node) != 0) return 0;
     nodes[node].type = VFS_UNUSED;
     nodes[node].content = 0;
+    nodes[node].parent = -1;
     name_storage[node][0] = 0;
     content_storage[node][0] = 0;
     return 1;
