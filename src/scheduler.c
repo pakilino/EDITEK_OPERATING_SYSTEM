@@ -83,12 +83,9 @@ int scheduler_create(editek_task_entry_t entry,void *argument) {
     coop[0]=0; coop[1]=0; coop[2]=0; coop[3]=0; coop[4]=0; coop[5]=0;
     coop[6]=(uint64_t)(uintptr_t)task_bootstrap;
 
-    /* IRQ restore frame: 15 GPRs followed by RIP, CS and RFLAGS. */
-    uint64_t *irq=(uint64_t *)(void *)(stack+TASK_STACK_SIZE-19u*sizeof(uint64_t));
-    for(unsigned i=0;i<15;++i) irq[i]=0;
-    irq[15]=(uint64_t)(uintptr_t)task_bootstrap;
-    irq[16]=kernel_cs();
-    irq[17]=0x202u;
+    /* Preemptive switching is disabled; do not construct an IRQ frame
+       in the same stack area used by the cooperative bootstrap frame. */
+    uint64_t *irq=0;
 
     tasks[slot].stack_pointer=coop;
     tasks[slot].interrupt_frame=irq;
