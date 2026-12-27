@@ -170,6 +170,7 @@ static char files_input[VFS_CONTENT_MAX];
 static size_t files_input_length = 0;
 static const char *files_status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT";
 
+static void files_clamp_selection(void);
 static void files_begin_input(int mode, const char *initial) {
     files_mode = mode;
     files_input_length = 0;
@@ -284,7 +285,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         if (files_preview >= 0) {
             const vfs_node_t *entry = vfs_get(files_preview);
             draw_text(fb,x+20,y+82,entry ? entry->name : "FILE",muted,1);
-            draw_text(fb,x+20,y+112,"BACKSPACE RETURNS TO FILES",muted,1);
+            draw_text(fb,x+20,y+112,"BACKSPACE RETURNS  E EDIT FILE",muted,1);
             if (entry && entry->content) {
                 draw_text(fb,x+20,y+148,entry->content,white,1);
             } else {
@@ -452,7 +453,7 @@ void kmain(void) {
                                 int row=(mouse_y-(wy+108))/30;
                                 size_t count=vfs_child_count(files_directory);
                                 if(row>=0 && (size_t)row<count && row<5) {
-                                    files_selected=row;
+                                    files_selected=files_scroll+row;
                                     files_open_selected();
                                 }
                             } else if(active_app==1 && files_preview>=0 &&
