@@ -76,8 +76,10 @@ int scheduler_create(editek_task_entry_t entry,void *argument) {
     if(!stack) { (void)pmm_free_page(physical); return 0; }
     memset(stack,0,TASK_STACK_SIZE);
 
-    uint64_t *coop_top=(uint64_t *)(void *)(stack+TASK_STACK_SIZE-sizeof(uint64_t));
-    uint64_t *coop=coop_top-7;
+    uint64_t *coop_top=(uint64_t *)(void *)(stack+TASK_STACK_SIZE);
+    /* Six callee-saved slots plus the bootstrap return address.  Starting
+       at top-64 leaves RSP 8-byte aligned after ret, as SysV requires. */
+    uint64_t *coop=coop_top-8;
     coop[0]=0; coop[1]=0; coop[2]=0; coop[3]=0; coop[4]=0; coop[5]=0;
     coop[6]=(uint64_t)(uintptr_t)task_bootstrap;
 
