@@ -19,4 +19,15 @@ editek_context_switch:
     ret
 .size editek_context_switch, .-editek_context_switch
 
+.extern task_bootstrap
+.global editek_preemptive_task_entry
+.type editek_preemptive_task_entry,@function
+editek_preemptive_task_entry:
+    call task_bootstrap
+1:
+    cli
+    hlt
+    jmp 1b
+.size editek_preemptive_task_entry, .-editek_preemptive_task_entry
+
 .section .note.GNU-stack,"",@progbits
