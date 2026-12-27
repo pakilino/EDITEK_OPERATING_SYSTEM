@@ -10,7 +10,7 @@ OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(C_SOURCES)) \
 
 CFLAGS := --target=x86_64-unknown-none-elf \
           -std=c11 -O2 -Wall -Wextra \
-          -ffreestanding -fno-stack-protector -fno-pic -fno-plt \
+          -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-plt \
           -mno-red-zone -mcmodel=kernel \
           -mno-sse -mno-sse2 -mno-mmx -mno-80387 \
           -fno-asynchronous-unwind-tables -fno-unwind-tables \
