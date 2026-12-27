@@ -1,6 +1,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
+extern void boot_diag(const char *s);
+
 typedef struct __attribute__((packed)) {
     uint16_t offset_low;
     uint16_t selector;
@@ -44,6 +46,7 @@ static void set_gate(unsigned vector, void (*handler)(void), uint16_t selector) 
 }
 
 void editek_idt_init(void) {
+    boot_diag("EDITEK IDT: INIT ENTERED\r\n");
     for (size_t i = 0; i < 256; ++i) {
         idt[i].offset_low = 0;
         idt[i].selector = 0;
@@ -53,11 +56,15 @@ void editek_idt_init(void) {
         idt[i].offset_high = 0;
         idt[i].reserved = 0;
     }
+    boot_diag("EDITEK IDT: TABLE CLEARED\r\n");
     uint16_t selector = current_cs();
     for (unsigned i = 0; i < 32; ++i)
         set_gate(i, editek_isr_table[i], selector);
+    boot_diag("EDITEK IDT: EXCEPTION GATES SET\r\n");
     idtr_t descriptor = { (uint16_t)(sizeof(idt) - 1), (uint64_t)(uintptr_t)idt };
+    boot_diag("EDITEK IDT: LOADING IDTR\r\n");
     editek_load_idt(&descriptor);
+    boot_diag("EDITEK IDT: IDTR LOADED\r\n");
 }
 
 static void serial_init(void) {
