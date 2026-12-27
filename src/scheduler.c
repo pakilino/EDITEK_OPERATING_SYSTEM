@@ -84,16 +84,10 @@ int scheduler_create(editek_task_entry_t entry,void *argument) {
     coop[0]=0; coop[1]=0; coop[2]=0; coop[3]=0; coop[4]=0; coop[5]=0;
     coop[6]=(uint64_t)(uintptr_t)task_bootstrap;
 
-    /* Independent IRQ frame: iretq consumes RIP/CS/RFLAGS and leaves RSP
-       at the aligned top of this task's stack. */
-    uint64_t *irq=coop_top-18;
-    for (unsigned i=0;i<15;++i) irq[i]=0;
-    irq[15]=(uint64_t)(uintptr_t)editek_preemptive_task_entry;
-    irq[16]=kernel_cs();
-    irq[17]=0x202u;
-
+    /* The cooperative frame is replaced with an IRQ frame only when
+       preemptive mode starts; the two frame formats must never overlap live. */
     tasks[slot].stack_pointer=coop;
-    tasks[slot].interrupt_frame=irq;
+    tasks[slot].interrupt_frame=0;
     tasks[slot].stack_physical=physical;
     tasks[slot].entry=entry;
     tasks[slot].argument=argument;
@@ -168,8 +162,19 @@ uint64_t *scheduler_on_timer(uint64_t *frame) {
 int scheduler_start_preemptive(void) {
     if (preemptive_active || current_task!=-1 || !created_tasks) return 0;
     int ready=0;
-    for (unsigned i=0;i<SCHEDULER_MAX_TASKS;++i)
-        if (tasks[i].state==TASK_READY && tasks[i].interrupt_frame) ++ready;
+    for (unsigned i=0;i<SCHEDULER_MAX_TASKS;++i) {
+        if (tasks[i].state!=TASK_READY) continue;
+        uint8_t *stack=(uint8_t *)pmm_phys_to_virt(tasks[i].stack_physical);
+        if (!stack) return 0;
+        uint64_t *top=(uint64_t *)(void *)(stack+TASK_STACK_SIZE);
+        uint64_t *irq=top-18;
+        for (unsigned j=0;j<15;++j) irq[j]=0;
+        irq[15]=(uint64_t)(uintptr_t)editek_preemptive_task_entry;
+        irq[16]=kernel_cs();
+        irq[17]=0x202u;
+        tasks[i].interrupt_frame=irq;
+        ++ready;
+    }
     if (!ready) return 0;
     bootstrap_interrupt_frame=0;
     preemptive_active=1;
