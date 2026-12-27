@@ -157,6 +157,8 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     draw_text(fb,x+18,y+(int)mh-28,"SPACE CLOSES MENU",muted,1);
 }
 
+static void desktop(struct limine_framebuffer *fb);
+
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
     uint64_t pitch=fb->pitch/4,w=fb->width,h=fb->height;
