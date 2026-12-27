@@ -44,6 +44,9 @@ jobs:
       - name: Run synchronization and IPC primitive tests
         run: make test-sync
 
+      - name: Run PCI enumeration tests
+        run: make test-pci
+
       - name: Run kernel heap allocator tests
         run: make test-heap
 
