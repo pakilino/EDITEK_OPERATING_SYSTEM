@@ -39,6 +39,11 @@ jobs:
           /tmp/editek-idt-test
           gcc -m64 -c src/interrupt_stubs.S -o /tmp/editek-interrupt-stubs.o
 
+      - name: Test platform service foundations
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/platform_test.c src/block.c src/net.c src/apps.c src/security.c -o /tmp/editek-platform-test
+          /tmp/editek-platform-test
+
       - name: Build freestanding kernel
         run: make
 
