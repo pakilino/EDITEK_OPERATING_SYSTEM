@@ -142,6 +142,7 @@ static void draw_cursor(struct limine_framebuffer *fb,int x,int y) {
         }
     }
 }
+static uint32_t ui_accent(struct limine_framebuffer *fb);
 static uint32_t ui_panel(struct limine_framebuffer *fb);
 static uint32_t ui_edge(struct limine_framebuffer *fb);
 static uint32_t ui_text(struct limine_framebuffer *fb);
