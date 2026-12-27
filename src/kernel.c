@@ -6,7 +6,8 @@
 #include "ata_pio.h"
 #include "editekfs.h"
 #include "partition.h"
-#include "scheduler.h"\n#include "cpu.h"
+#include "scheduler.h"
+#include "cpu.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -736,6 +737,12 @@ void kmain(void) {
     boot_diag("EDITEK BOOT: KMAIN ENTERED\r\n");
     editek_idt_init();
     boot_diag("EDITEK CPU: IDT EXCEPTION GATES READY\r\n");
+    editek_cpu_info_t cpu_info;
+    if (!editek_cpu_detect(&cpu_info)) {
+        boot_diag("EDITEK BOOT ERROR: REQUIRED X86_64 CPU FEATURES NOT PRESENT\\r\\n");
+        halt_forever();
+    }
+    editek_cpu_report(&cpu_info);
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
         boot_diag("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\r\n");
         halt_forever();
