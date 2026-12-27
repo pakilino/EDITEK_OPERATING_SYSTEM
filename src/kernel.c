@@ -5,6 +5,7 @@
 #include "memory.h"
 #include "ata_pio.h"
 #include "editekfs.h"
+#include "partition.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -523,10 +524,37 @@ static int qemu_text_equal(const char *a, const char *b) {
     return a[i] == b[i];
 }
 
-/* CI boots twice with the SAME disposable disk image. */
-static int qemu_editekfs_persistence_test(block_device_t *device) {
+static void qemu_put_le32(uint8_t *p, uint32_t value) {
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+    p[2] = (uint8_t)(value >> 16);
+    p[3] = (uint8_t)(value >> 24);
+}
+
+/* CI creates and uses a partition only on its disposable test disk. */
+static int qemu_editekfs_persistence_test(block_device_t *disk,
+                                           partition_blockdev_t *view) {
+    mbr_partition_t partitions[MBR_PRIMARY_PARTITIONS];
+    size_t count = partition_scan_mbr(disk, partitions, MBR_PRIMARY_PARTITIONS);
+    if (!count) {
+        uint8_t mbr[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2))) = {0};
+        mbr[446u + 4u] = 0x7Fu;
+        qemu_put_le32(&mbr[446u + 8u], 2048u);
+        qemu_put_le32(&mbr[446u + 12u], 4096u);
+        mbr[510] = 0x55u;
+        mbr[511] = 0xAAu;
+        if (!blockdev_write(disk, 0, 1, mbr) || !blockdev_flush(disk))
+            return 0;
+        count = partition_scan_mbr(disk, partitions, MBR_PRIMARY_PARTITIONS);
+    }
+    if (!count || !partition_view_init(view, disk, partitions[0].start_lba,
+                                        partitions[0].sector_count)) {
+        boot_diag("EDITEK PERSISTENCE TEST: PARTITION FAIL\r\n");
+        return 0;
+    }
+
     editekfs_node_t node = {0};
-    if (editekfs_mount(device)) {
+    if (editekfs_mount(&view->device)) {
         if (!editekfs_read_node(1, &node) || node.type != 2u ||
             node.parent != 0 || !qemu_text_equal(node.name, "PERSIST.TXT") ||
             !qemu_text_equal(node.content, "DATA SURVIVES REBOOT")) {
@@ -536,7 +564,7 @@ static int qemu_editekfs_persistence_test(block_device_t *device) {
         boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT PASS\r\n");
         return 1;
     }
-    if (!editekfs_format(device)) {
+    if (!editekfs_format(&view->device)) {
         boot_diag("EDITEK PERSISTENCE TEST: FORMAT FAIL\r\n");
         return 0;
     }
@@ -593,16 +621,29 @@ void kmain(void) {
     size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
+    static partition_blockdev_t storage_partitions[ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS];
     int disk_vfs_ready = 0;
+    size_t partition_view_count = 0;
     for (size_t i = 0; i < storage_count; ++i) {
-        if (vfs_attach_storage(&storage_devices[i])) {
-            disk_vfs_ready = 1;
-            boot_diag("EDITEK VFS: DISK FILESYSTEM MOUNTED\r\n");
-            break;
+        mbr_partition_t entries[MBR_PRIMARY_PARTITIONS];
+        size_t entry_count = partition_scan_mbr(&storage_devices[i], entries,
+                                                  MBR_PRIMARY_PARTITIONS);
+        for (size_t j = 0; j < entry_count; ++j) {
+            if (partition_view_count >= ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
+                break;
+            partition_blockdev_t *view = &storage_partitions[partition_view_count++];
+            if (!partition_view_init(view, &storage_devices[i], entries[j].start_lba,
+                                     entries[j].sector_count)) continue;
+            if (vfs_attach_storage(&view->device)) {
+                disk_vfs_ready = 1;
+                boot_diag("EDITEK VFS: DISK FILESYSTEM MOUNTED\r\n");
+                break;
+            }
         }
+        if (disk_vfs_ready) break;
     }
     if (!disk_vfs_ready)
-        boot_diag("EDITEK VFS: USING RAM FILESYSTEM - NO VALID EDITEKFS VOLUME\r\n");
+        boot_diag("EDITEK VFS: USING RAM FILESYSTEM - NO VALID EDITEKFS PARTITION\r\n");
 #ifdef EDITEK_QEMU_STORAGE_TEST
     if (storage_count && qemu_storage_selftest(&storage_devices[0])) {
         boot_diag("EDITEK STORAGE TEST: PASS\r\n");
@@ -610,7 +651,7 @@ void kmain(void) {
         boot_diag("EDITEK STORAGE TEST: FAIL\r\n");
         halt_forever();
     }
-    if (!storage_count || !qemu_editekfs_persistence_test(&storage_devices[0]))
+    if (!storage_count || !qemu_editekfs_persistence_test(&storage_devices[0], &storage_partitions[0]))
         halt_forever();
 #endif
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
