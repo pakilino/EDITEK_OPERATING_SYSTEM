@@ -33,10 +33,21 @@ static void bit_clear(uint8_t *map, uint64_t bit) {
 
 int pmm_init(const struct limine_memmap_response *memory_map, uint64_t hhdm_offset) {
     boot_diag("EDITEK PMM: INIT ENTERED\r\n");
-    if (!memory_map || !memory_map->entries || !memory_map->entry_count) {
-        boot_diag("EDITEK PMM ERROR: INVALID MEMORY MAP\r\n");
+    if (!memory_map) {
+        boot_diag("EDITEK PMM ERROR: NULL MEMORY MAP RESPONSE\r\n");
         return 0;
     }
+    boot_diag("EDITEK PMM: RESPONSE POINTER PRESENT\r\n");
+    if (!memory_map->entry_count) {
+        boot_diag("EDITEK PMM ERROR: EMPTY MEMORY MAP\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK PMM: ENTRY COUNT PRESENT\r\n");
+    if (!memory_map->entries) {
+        boot_diag("EDITEK PMM ERROR: NULL MEMORY MAP ENTRIES\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK PMM: ENTRY ARRAY PRESENT\r\n");
 
     for (uint64_t i = 0; i < PMM_BITMAP_BYTES; ++i) {
         used_bitmap[i] = 0xFF;
