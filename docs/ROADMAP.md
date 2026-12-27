@@ -12,7 +12,7 @@ This roadmap records implementation status, not aspirations. A feature is comple
 ## Phase 6 — File system and storage
 - [x] Fixed-capacity RAM VFS with create, rename, delete and text editing
 - [ ] VFS path resolution, robust error reporting and directory iteration tests
-- [ ] Block-device abstraction and disk partition discovery
+- [x] Bounds-checked generic block-device request interface (host-tested; no disk driver registered)\n- [ ] Disk partition discovery
 - [ ] Persistent filesystem and crash-safe writes
 - [ ] ATA/AHCI and NVMe storage drivers
 - [ ] USB mass-storage support
@@ -45,8 +45,8 @@ This roadmap records implementation status, not aspirations. A feature is comple
 - [ ] Audio, Wi-Fi and supported Ethernet drivers
 
 ## Phase 10 — Networking
-- [ ] Ethernet device framework and drivers
-- [ ] ARP, IPv4, ICMP, UDP and TCP
+- [x] IPv4 Ethernet-frame parser and Internet checksum validation (host-tested; no NIC driver or packet I/O)\n- [ ] Ethernet device framework and drivers
+- [ ] ARP, ICMP, UDP/TCP transport and complete socket stack (IPv4 parser only so far)
 - [ ] DHCP, DNS and socket API
 - [ ] TLS-capable network services and certificate validation
 
@@ -54,14 +54,14 @@ This roadmap records implementation status, not aspirations. A feature is comple
 - [ ] User-space executable format and loader
 - [ ] Stable application ABI and system-call library
 - [ ] Window manager/compositor and multi-window interaction
-- [ ] Text editor, terminal, settings, file manager and system monitor
+- [x] Static application registry for Files, Settings, About, Terminal, Text Editor and System Monitor (registry only; three new apps are not yet runnable)\n- [ ] Functional text editor, terminal, settings, file manager and system monitor
 - [ ] Application packaging and installation
 
 ## Phase 12 — Security, installation and release
 - [ ] User/kernel privilege isolation and memory protection
 - [ ] Secure boot strategy, update signing and rollback
 - [ ] Installer, disk partitioning and recovery environment
-- [ ] Automated kernel/VFS/device/network tests
+- [x] Hosted tests for block bounds, IPv4 parsing/checksum, app registry and defensive memory/string helpers\n- [ ] Automated kernel/VFS/device/network integration tests
 - [ ] QEMU and physical hardware test matrix
 - [ ] Security review, performance baseline and release criteria
 
