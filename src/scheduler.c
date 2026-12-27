@@ -36,6 +36,7 @@ static unsigned task_cursor;
 extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
 extern void editek_task_bootstrap_trampoline(void);
 extern void *memset(void *destination,int value,size_t count);
+extern void boot_diag(const char *s);
 static void scheduler_yield_managed(void);
 
 static uint16_t kernel_cs(void) {
@@ -328,6 +329,8 @@ uint64_t *scheduler_on_timer(uint64_t *frame) {
     if (!frame || !preemptive_active || managed_threads) return frame;
 
     int previous=current_task;
+    static unsigned irq_debug_count;
+    if (irq_debug_count<3) { boot_diag("EDITEK PREEMPT: IRQ ENTERED\\r\\n"); ++irq_debug_count; }
     if (previous>=0 && previous<SCHEDULER_MAX_TASKS) {
         tasks[previous].interrupt_frame=frame;
         if (tasks[previous].state==TASK_RUNNING)
@@ -346,6 +349,7 @@ uint64_t *scheduler_on_timer(uint64_t *frame) {
         }
     }
     if (next>=0) {
+        if (irq_debug_count<5) boot_diag("EDITEK PREEMPT: TASK SELECTED\\r\\n");
         tasks[next].state=TASK_RUNNING;
         current_task=next;
         task_cursor=(unsigned)next;
@@ -355,6 +359,7 @@ uint64_t *scheduler_on_timer(uint64_t *frame) {
     /* No runnable task remains. Re-enter the bootstrap interrupt frame;
        stack reclamation happens only after the bootstrap stack is active. */
     if (bootstrap_interrupt_frame) {
+        boot_diag("EDITEK PREEMPT: RETURN TO BOOTSTRAP\\r\\n");
         current_task=-1;
         preemptive_active=0;
         return bootstrap_interrupt_frame;
@@ -372,6 +377,7 @@ int scheduler_start_preemptive(void) {
     bootstrap_interrupt_frame=0;
     task_cursor=SCHEDULER_MAX_TASKS-1u;
     preemptive_active=1;
+    boot_diag("EDITEK PREEMPT: WAITING FOR PIT\\r\\n");
     /* The first PIT IRQ captures the bootstrap context. New tasks start
        from synthetic IRET frames and subsequent IRQs preempt them. */
     while (preemptive_active) __asm__ volatile("sti; hlt" ::: "memory");
