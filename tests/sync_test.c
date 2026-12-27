@@ -16,6 +16,9 @@ int main(void) {
     assert(editek_semaphore_try_wait(&sem));
     assert(editek_semaphore_try_wait(&sem));
     assert(!editek_semaphore_try_wait(&sem));
+    /* Blocking operations require a managed kernel thread; host tests have none. */
+    assert(!editek_semaphore_wait(&sem));
+    assert(sem.waiter_count == 0);
     assert(editek_semaphore_post(&sem));
     assert(editek_semaphore_post(&sem));
     assert(editek_semaphore_post(&sem));
@@ -27,10 +30,14 @@ int main(void) {
     const char payload[] = "kernel message";
     assert(editek_ipc_queue_init(&q));
     assert(!editek_ipc_receive(&q, &msg));
+    assert(!editek_ipc_receive_wait(&q, &msg));
+    assert(q.receive_waiter_count == 0);
     assert(!editek_ipc_send(&q, 7, payload, EDI_IPC_MESSAGE_BYTES + 1));
     for (unsigned i = 0; i < EDI_IPC_CAPACITY; ++i)
         assert(editek_ipc_send(&q, i + 1, payload, sizeof(payload)));
     assert(!editek_ipc_send(&q, 99, payload, sizeof(payload)));
+    assert(!editek_ipc_send_wait(&q, 99, payload, sizeof(payload)));
+    assert(q.send_waiter_count == 0);
     for (unsigned i = 0; i < EDI_IPC_CAPACITY; ++i) {
         assert(editek_ipc_receive(&q, &msg));
         assert(msg.sender == i + 1);
