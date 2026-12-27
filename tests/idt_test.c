@@ -42,6 +42,14 @@ int main(void) {
     for (unsigned i = EDITEK_EXCEPTION_VECTORS; i < EDITEK_IDT_ENTRIES; ++i)
         assert(table[i].attributes == 0);
 
+    assert(!editek_idt_set_ist(0, EDITEK_IDT_ENTRIES, 8, 1));
+    assert(!editek_idt_set_ist(table, EDITEK_IDT_ENTRIES, 32, 1));
+    assert(!editek_idt_set_ist(table, EDITEK_IDT_ENTRIES, 8, 8));
+    assert(editek_idt_set_ist(table, EDITEK_IDT_ENTRIES, 8, 1));
+    assert(editek_idt_set_ist(table, EDITEK_IDT_ENTRIES, 2, 2));
+    assert(editek_idt_set_ist(table, EDITEK_IDT_ENTRIES, 18, 3));
+    assert(table[8].ist == 1 && table[2].ist == 2 && table[18].ist == 3);
+
     assert(!editek_idtr_prepare(0, EDITEK_IDT_ENTRIES, &descriptor));
     assert(editek_idtr_prepare(table, EDITEK_IDT_ENTRIES, &descriptor));
     assert(descriptor.limit == sizeof(table) - 1u);
