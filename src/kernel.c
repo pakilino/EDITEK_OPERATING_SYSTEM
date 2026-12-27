@@ -1,9 +1,6 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "limine.h"
-#include "vfs.h"
-
-void editek_idt_init(void);
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -162,10 +159,6 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
 
 static void desktop(struct limine_framebuffer *fb);
 
-static int fs_current_dir = 0;
-static int fs_selected = 0;
-static int fs_open_file = -1;
-
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
     uint64_t pitch=fb->pitch/4,w=fb->width,h=fb->height;
@@ -183,38 +176,11 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
     rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
     if(app==1) {
-        draw_text(fb,x+20,y+52,"FILE MANAGER - RAM DRIVE",white,1);
-        if(fs_open_file >= 0) {
-            const vfs_node_t *node=vfs_get(fs_open_file);
-            draw_text(fb,x+20,y+82,"FILE PREVIEW",muted,1);
-            if(node) {
-                draw_text(fb,x+20,y+108,node->name,white,1);
-                if(node->content) {
-                    char line[61];
-                    size_t i=0;
-                    while(node->content[i] && i<60) { line[i]=node->content[i]; ++i; }
-                    line[i]=0;
-                    draw_text(fb,x+20,y+142,line,muted,1);
-                }
-            }
-            draw_text(fb,x+20,y+(int)wh-34,"BACKSPACE TO RETURN",muted,1);
-        } else {
-            draw_text(fb,x+20,y+76,"ROOT DIRECTORY",muted,1);
-            size_t count=vfs_child_count(fs_current_dir);
-            if(count==0) draw_text(fb,x+20,y+112,"THIS FOLDER IS EMPTY",muted,1);
-            for(size_t i=0;i<count && i<5;i++) {
-                int id=vfs_child_at(fs_current_dir,i);
-                const vfs_node_t *node=vfs_get(id);
-                int row_y=y+104+(int)i*30;
-                if((int)i==fs_selected)
-                    rect(p,pitch,w,h,x+14,row_y-5,ww-28,25,pale);
-                if(node) {
-                    draw_text(fb,x+24,row_y,node->type==VFS_DIRECTORY?"FOLDER":"FILE",muted,1);
-                    draw_text(fb,x+100,row_y,node->name,white,1);
-                }
-            }
-            draw_text(fb,x+20,y+(int)wh-34,"ARROWS SELECT  ENTER OPEN  BACKSPACE UP",muted,1);
-        }
+        draw_text(fb,x+20,y+58,"FILE MANAGER",white,2);
+        draw_text(fb,x+20,y+100,"STORAGE",muted,1);
+        rect(p,pitch,w,h,x+20,y+122,ww-40,34,pale);
+        draw_text(fb,x+32,y+136,"NO VOLUMES MOUNTED",muted,1);
+        draw_text(fb,x+20,y+180,"FILESYSTEM SUPPORT IS UNDER DEVELOPMENT",muted,1);
     } else if(app==2) {
         draw_text(fb,x+20,y+58,"SYSTEM SETTINGS",white,2);
         draw_text(fb,x+20,y+104,"DISPLAY",muted,1);
@@ -304,20 +270,6 @@ static void desktop(struct limine_framebuffer *fb) {
 }
 
 void kmain(void) {
-    /*
-     * This kernel currently polls the PS/2 keyboard and mouse; it does not
-     * install IRQ handlers yet. Keep hardware interrupts disabled and mask
-     * both legacy PICs so an IRQ cannot jump through an empty IDT entry.
-     * CPU exceptions remain handled by the IDT installed immediately after.
-     */
-    __asm__ volatile (
-        "cli\n"
-        "movb $0xFF, %%al\n"
-        "outb %%al, $0x21\n"
-        "outb %%al, $0xA1\n"
-        ::: "rax", "memory"
-    );
-    editek_idt_init();
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) halt_forever();
     struct limine_framebuffer_response *r = framebuffer_request.response;
     if (!r || !r->framebuffer_count) halt_forever();
@@ -325,8 +277,6 @@ void kmain(void) {
     if (!fb || !fb->address || fb->bpp != 32 ||
         fb->memory_model != LIMINE_FRAMEBUFFER_RGB ||
         fb->width < 64 || fb->height < 64) halt_forever();
-    vfs_init();
-    fs_current_dir=vfs_root(); fs_selected=0; fs_open_file=-1;
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
@@ -369,41 +319,12 @@ void kmain(void) {
                 }
             }
         }
-        static int key_extended=0;
         int key=keyboard_read();
-        if(key==0xE0) { key_extended=1; continue; }
-        if(key>=0) {
-            if(active_app==1 && !menu_open) {
-                size_t count=vfs_child_count(fs_current_dir);
-                if(key_extended && key==0x48 && count) {
-                    if(fs_selected>0) --fs_selected;
-                } else if(key_extended && key==0x50 && count) {
-                    if((size_t)(fs_selected+1)<count && fs_selected<4) ++fs_selected;
-                } else if(!key_extended && key==0x1C) {
-                    if(fs_open_file>=0) {
-                        fs_open_file=-1;
-                    } else {
-                        int id=vfs_child_at(fs_current_dir,(size_t)fs_selected);
-                        const vfs_node_t *node=vfs_get(id);
-                        if(node && node->type==VFS_DIRECTORY) {
-                            fs_current_dir=id; fs_selected=0;
-                        } else if(node && node->type==VFS_FILE) fs_open_file=id;
-                    }
-                } else if(!key_extended && key==0x0E) {
-                    if(fs_open_file>=0) fs_open_file=-1;
-                    else {
-                        int parent=vfs_parent(fs_current_dir);
-                        if(parent>=0) { fs_current_dir=parent; fs_selected=0; }
-                    }
-                }
-            }
-            if (key==0x39 && !active_app) menu_open=!menu_open;
-            if (key==0x01) { if(menu_open) menu_open=0; else if(active_app) active_app=0; }
-            if(key==0x3B) { active_app=1; menu_open=0; fs_open_file=-1; } /* F1 opens Files */
-            if(key==0x3C) { active_app=2; menu_open=0; } /* F2 opens Settings */
-            if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
-            key_extended=0;
-            redraw(fb,menu_open,active_app,mouse_x,mouse_y);
-        }
+        if (key==0x39 && !active_app) menu_open=!menu_open;
+        if (key==0x01) { if(menu_open) menu_open=0; else if(active_app) active_app=0; }
+        if(key==0x3B) { active_app=1; menu_open=0; } /* F1 opens Files */
+        if(key==0x3C) { active_app=2; menu_open=0; } /* F2 opens Settings */
+        if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
+        if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     }
 }
