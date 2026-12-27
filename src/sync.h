@@ -5,7 +5,9 @@
 #define EDI_IPC_CAPACITY 16u
 #define EDI_IPC_MESSAGE_BYTES 64u
 #define EDI_SYNC_MAX_WAITERS 128u
-typedef struct editek_spinlock { volatile uint32_t held; } editek_spinlock_t;
+/* UP kernel spinlocks also mask local interrupts to prevent timer-preemption
+ * deadlocks. SMP locking is not yet enabled. */
+typedef struct editek_spinlock { volatile uint32_t held; uint64_t irq_flags; } editek_spinlock_t;
 typedef struct { editek_spinlock_t lock; volatile uint32_t count; uint32_t maximum; uint32_t waiters[EDI_SYNC_MAX_WAITERS]; uint32_t waiter_count; } editek_semaphore_t;
 typedef struct { uint32_t sender; uint32_t length; uint8_t bytes[EDI_IPC_MESSAGE_BYTES]; } editek_ipc_message_t;
 typedef struct {

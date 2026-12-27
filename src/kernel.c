@@ -720,6 +720,32 @@ static int preemptive_scheduler_selftest(void) {
     return preempt_test_a>0 && preempt_test_b==1 && !preempt_test_failed &&
            scheduler_all_done();
 }
+static volatile uint32_t managed_preempt_test_a;
+static volatile uint32_t managed_preempt_test_b;
+static volatile uint32_t managed_preempt_test_failed;
+static void managed_preempt_worker_a(void *argument) {
+    (void)argument;
+    while(!managed_preempt_test_b) ++managed_preempt_test_a;
+}
+static void managed_preempt_worker_b(void *argument) {
+    (void)argument;
+    if(!managed_preempt_test_a) managed_preempt_test_failed=1;
+    managed_preempt_test_b=1;
+}
+static int managed_preemptive_scheduler_selftest(void) {
+    if(!scheduler_init()) return 0;
+    managed_preempt_test_a=managed_preempt_test_b=managed_preempt_test_failed=0;
+    editek_process_t *process=editek_process_create(&kernel_process_manager,0,"managed-preempt-test");
+    if(!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
+    if(!scheduler_create_thread(process->pid,"managed-preempt-a",managed_preempt_worker_a,0) ||
+       !scheduler_create_thread(process->pid,"managed-preempt-b",managed_preempt_worker_b,0)) return 0;
+    if(!scheduler_start_preemptive()) return 0;
+    int ok=managed_preempt_test_a>0 && managed_preempt_test_b==1 &&
+           !managed_preempt_test_failed && editek_thread_count(&kernel_thread_manager)==0;
+    if(process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
+    if(!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
+    return ok;
+}
 
 
 
@@ -1095,6 +1121,12 @@ void kmain(void) {
         halt_forever();
     }
     boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: PASS\r\n");
+    boot_diag("EDITEK MANAGED PREEMPTION TEST: BEGIN\r\n");
+    if (!managed_preemptive_scheduler_selftest()) {
+        boot_diag("EDITEK MANAGED PREEMPTION TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK MANAGED PREEMPTION TEST: PASS\r\n");
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;

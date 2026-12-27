@@ -4,11 +4,47 @@ extern uint32_t scheduler_current_tid(void) __attribute__((weak));
 extern int scheduler_block_current_unlock(editek_spinlock_t *) __attribute__((weak));
 extern int scheduler_wake_thread(uint32_t) __attribute__((weak));
 static void cpu_relax(void){__asm__ volatile("pause":::"memory");}
-static void lock_queue(editek_spinlock_t*l){while(__atomic_exchange_n(&l->held,1u,__ATOMIC_ACQUIRE)){while(__atomic_load_n(&l->held,__ATOMIC_RELAXED))cpu_relax();}}
-void editek_spinlock_init(editek_spinlock_t*l){if(l)__atomic_store_n(&l->held,0u,__ATOMIC_RELAXED);}
+static uint64_t irq_save_disable(void) {
+#ifdef EDI_KERNEL_BUILD
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) :: "memory");
+    return flags;
+#else
+    return 0;
+#endif
+}
+static void irq_restore(uint64_t flags) {
+#ifdef EDI_KERNEL_BUILD
+    if(flags & (1ull<<9)) __asm__ volatile("sti" ::: "memory");
+#else
+    (void)flags;
+#endif
+}
+static void lock_queue(editek_spinlock_t*l){
+    uint64_t flags=irq_save_disable();
+    while(__atomic_exchange_n(&l->held,1u,__ATOMIC_ACQUIRE)){
+        while(__atomic_load_n(&l->held,__ATOMIC_RELAXED))cpu_relax();
+    }
+    l->irq_flags=flags;
+}
+void editek_spinlock_init(editek_spinlock_t*l){
+    if(l){__atomic_store_n(&l->held,0u,__ATOMIC_RELAXED);l->irq_flags=0;}
+}
 void editek_spinlock_lock(editek_spinlock_t*l){if(l)lock_queue(l);}
-int editek_spinlock_try_lock(editek_spinlock_t*l){uint32_t e=0;return l&&__atomic_compare_exchange_n(&l->held,&e,1u,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED);}
-void editek_spinlock_unlock(editek_spinlock_t*l){if(l)__atomic_store_n(&l->held,0u,__ATOMIC_RELEASE);}
+int editek_spinlock_try_lock(editek_spinlock_t*l){
+    if(!l)return 0;
+    uint64_t flags=irq_save_disable();
+    uint32_t e=0;
+    if(__atomic_compare_exchange_n(&l->held,&e,1u,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED)){
+        l->irq_flags=flags;
+        return 1;
+    }
+    irq_restore(flags);
+    return 0;
+}
+void editek_spinlock_unlock(editek_spinlock_t*l){
+    if(l){uint64_t flags=l->irq_flags;__atomic_store_n(&l->held,0u,__ATOMIC_RELEASE);irq_restore(flags);}
+}
 static int add(uint32_t*a,uint32_t*n,uint32_t tid){if(!tid||*n>=EDI_SYNC_MAX_WAITERS)return 0;for(uint32_t i=0;i<*n;i++)if(a[i]==tid)return 1;a[(*n)++]=tid;return 1;}
 static void remove_tid(uint32_t*a,uint32_t*n,uint32_t tid){for(uint32_t i=0;i<*n;i++)if(a[i]==tid){for(uint32_t j=i+1;j<*n;j++)a[j-1]=a[j];--*n;return;}}
 static void wake_one(uint32_t*a,uint32_t*n){while(*n){uint32_t tid=a[0];remove_tid(a,n,tid);if(scheduler_wake_thread&&scheduler_wake_thread(tid))return;}}

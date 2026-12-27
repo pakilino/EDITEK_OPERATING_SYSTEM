@@ -36,6 +36,7 @@ static unsigned task_cursor;
 extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
 extern void *memset(void *destination,int value,size_t count);
 static void scheduler_yield_managed(void);
+static void scheduler_yield_managed_internal(int reap_dead);
 
 static uint16_t kernel_cs(void) {
     uint16_t value;
@@ -44,6 +45,7 @@ static uint16_t kernel_cs(void) {
 }
 
 static void managed_thread_bootstrap(void) {
+    if(preemptive_active) __asm__ volatile("sti" ::: "memory");
     editek_thread_t *thread=managed_current;
     if(!thread || !thread->entry) for(;;) __asm__ volatile("cli; hlt");
     thread->entry(thread->argument);
@@ -78,11 +80,19 @@ editek_thread_t *scheduler_create_thread(uint32_t pid,const char *name,
 }
 
 static void managed_reap_pending(void) {
-    if(managed_pending_reap && managed_pending_reap!=managed_current) {
-        uint32_t tid=managed_pending_reap->tid;
-        managed_pending_reap=0;
-        (void)editek_thread_reap(managed_threads,tid);
+    if(!managed_threads) return;
+    for(unsigned i=0;i<EDI_THREAD_MAX;i++) {
+        editek_thread_t *thread=&managed_threads->threads[i];
+        if(thread->state==EDI_THREAD_DEAD && thread!=managed_current)
+            (void)editek_thread_reap(managed_threads,thread->tid);
     }
+    managed_pending_reap=0;
+}
+static int managed_has_blocked_thread(void) {
+    if(!managed_threads) return 0;
+    for(unsigned i=0;i<EDI_THREAD_MAX;i++)
+        if(managed_threads->threads[i].state==EDI_THREAD_BLOCKED) return 1;
+    return 0;
 }
 
 static int managed_has_running_thread(editek_process_t *process) {
@@ -158,8 +168,8 @@ static void managed_restore_after_switch_failure(editek_thread_t *previous,
     managed_switch_failed = 1;
 }
 
-static void scheduler_yield_managed(void) {
-    managed_reap_pending();
+static void scheduler_yield_managed_internal(int reap_dead) {
+    if(reap_dead) managed_reap_pending();
     editek_thread_t *previous=managed_current;
     if(previous && previous->state==EDI_THREAD_RUNNING)
         previous->state=EDI_THREAD_READY;
@@ -173,7 +183,7 @@ static void scheduler_yield_managed(void) {
             next=candidate; managed_cursor=slot; break;
         }
     }
-    if(previous && previous->owner && previous->owner!= (next?next->owner:0) &&
+    if(previous && previous->owner && previous->owner!=(next?next->owner:0) &&
        previous->owner->state==EDI_PROCESS_RUNNING &&
        !managed_has_running_thread(previous->owner)) {
         (void)editek_process_set_blocked(previous->owner);
@@ -182,9 +192,11 @@ static void scheduler_yield_managed(void) {
     if(!next) {
         managed_current=0;
         (void)editek_as_activate_kernel(managed_threads->processes->address_spaces);
+        if(preemptive_active && !managed_has_blocked_thread())
+            preemptive_active=0;
         if(previous) {
             editek_context_switch((uint64_t **)&previous->saved_rsp,managed_bootstrap_rsp);
-            managed_reap_pending();
+            if(reap_dead) managed_reap_pending();
         }
         return;
     }
@@ -208,11 +220,15 @@ static void scheduler_yield_managed(void) {
         return;
     }
     managed_current=next;
+    if(next==previous) return;
     if(previous)
         editek_context_switch((uint64_t **)&previous->saved_rsp,(uint64_t *)(uintptr_t)next->saved_rsp);
     else
         editek_context_switch(&managed_bootstrap_rsp,(uint64_t *)(uintptr_t)next->saved_rsp);
-    managed_reap_pending();
+    if(reap_dead) managed_reap_pending();
+}
+static void scheduler_yield_managed(void) {
+    scheduler_yield_managed_internal(1);
 }
 
 static void task_bootstrap(void) {
@@ -320,7 +336,13 @@ void scheduler_yield(void) {
 }
 
 uint64_t *scheduler_on_timer(uint64_t *frame) {
-    if (!frame || !preemptive_active || managed_threads) return frame;
+    if (!frame || !preemptive_active) return frame;
+    if(managed_threads) {
+        if(managed_current)
+            managed_current->interrupt_frame=(uint64_t)(uintptr_t)frame;
+        scheduler_yield_managed_internal(0);
+        return frame;
+    }
 
     int previous=current_task;
     if (previous>=0 && previous<SCHEDULER_MAX_TASKS) {
@@ -369,7 +391,20 @@ uint64_t *scheduler_on_timer(uint64_t *frame) {
 }
 
 int scheduler_start_preemptive(void) {
-    if (managed_threads || preemptive_active || current_task!=-1) return 0;
+    if (preemptive_active || current_task!=-1) return 0;
+    if(managed_threads) {
+        int managed_found=0;
+        for(unsigned i=0;i<EDI_THREAD_MAX;i++)
+            if(managed_threads->threads[i].state==EDI_THREAD_READY &&
+               managed_threads->threads[i].saved_rsp) managed_found=1;
+        if(!managed_found) return 0;
+        managed_bootstrap_rsp=0;
+        managed_cursor=0;
+        preemptive_active=1;
+        while(preemptive_active) __asm__ volatile("sti; hlt" ::: "memory");
+        managed_reap_pending();
+        return 1;
+    }
     int found=0;
     for (unsigned i=0;i<SCHEDULER_MAX_TASKS;i++)
         if (tasks[i].state==TASK_READY && tasks[i].stack_pointer) found=1;

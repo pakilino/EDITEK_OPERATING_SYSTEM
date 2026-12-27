@@ -14,7 +14,7 @@ CFLAGS := --target=x86_64-unknown-none-elf \
           -mno-red-zone -mcmodel=kernel \
           -mno-sse -mno-sse2 -mno-mmx -mno-80387 \
           -fno-asynchronous-unwind-tables -fno-unwind-tables \
-          -Ivendor/limine
+          -DEDI_KERNEL_BUILD -Ivendor/limine
 
 ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zone
 
