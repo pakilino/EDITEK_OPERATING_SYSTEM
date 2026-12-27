@@ -96,16 +96,20 @@ int scheduler_block_current(void) {
     if(!managed_threads || !managed_current ||
        managed_current->state!=EDI_THREAD_RUNNING) return 0;
     if(!editek_thread_set_blocked(managed_current)) return 0;
+    managed_switch_failed = 0;
     scheduler_yield_managed();
-    return managed_current && managed_current->state==EDI_THREAD_RUNNING;
+    return !managed_switch_failed && managed_current &&
+           managed_current->state==EDI_THREAD_RUNNING;
 }
 
 int scheduler_block_current_unlock(editek_spinlock_t *lock) {
     if (!lock || !managed_threads || !managed_current || managed_current->state != EDI_THREAD_RUNNING) return 0;
     if (!editek_thread_set_blocked(managed_current)) return 0;
     editek_spinlock_unlock(lock);
+    managed_switch_failed = 0;
     scheduler_yield_managed();
-    return managed_current && managed_current->state == EDI_THREAD_RUNNING;
+    return !managed_switch_failed && managed_current &&
+           managed_current->state == EDI_THREAD_RUNNING;
 }
 
 int scheduler_wake_thread(uint32_t tid) {
@@ -117,6 +121,40 @@ int scheduler_wake_thread(uint32_t tid) {
 
 uint32_t scheduler_current_tid(void) {
     return managed_current ? managed_current->tid : 0;
+}
+
+static int managed_switch_failed;
+
+static void managed_restore_after_switch_failure(editek_thread_t *previous,
+                                                  editek_thread_t *next) {
+    if (next && next->state == EDI_THREAD_RUNNING)
+        next->state = EDI_THREAD_READY;
+    if (next && next->owner && (!previous || next->owner != previous->owner) &&
+        next->owner->state == EDI_PROCESS_RUNNING) {
+        (void)editek_process_set_blocked(next->owner);
+        (void)editek_process_set_ready(next->owner);
+    }
+    if (previous) {
+        if (previous->state == EDI_THREAD_BLOCKED ||
+            previous->state == EDI_THREAD_READY)
+            previous->state = EDI_THREAD_RUNNING;
+        if (previous->owner) {
+            if (previous->owner->state == EDI_PROCESS_BLOCKED ||
+                previous->owner->state == EDI_PROCESS_CREATED)
+                (void)editek_process_set_ready(previous->owner);
+            if (previous->owner->state == EDI_PROCESS_READY)
+                (void)editek_process_set_running(previous->owner);
+            (void)editek_as_activate(&previous->owner->address_space);
+        } else {
+            (void)editek_as_activate_kernel(managed_threads->processes->address_spaces);
+        }
+        (void)editek_tss_set_kernel_stack(previous->kernel_stack_top);
+        managed_current = previous;
+    } else {
+        managed_current = 0;
+        (void)editek_as_activate_kernel(managed_threads->processes->address_spaces);
+    }
+    managed_switch_failed = 1;
 }
 
 static void scheduler_yield_managed(void) {
@@ -152,20 +190,20 @@ static void scheduler_yield_managed(void) {
     if(next->owner->state==EDI_PROCESS_CREATED || next->owner->state==EDI_PROCESS_BLOCKED)
         (void)editek_process_set_ready(next->owner);
     if(next->owner->state==EDI_PROCESS_READY &&
-       !editek_process_set_running(next->owner)) return;
+       !editek_process_set_running(next->owner)) {
+        managed_restore_after_switch_failure(previous,next);
+        return;
+    }
     if(!editek_as_activate(&next->owner->address_space)) {
-        if(next->owner->state==EDI_PROCESS_RUNNING)
-            (void)editek_process_set_ready(next->owner);
+        managed_restore_after_switch_failure(previous,next);
         return;
     }
     if(!editek_tss_set_kernel_stack(next->kernel_stack_top)) {
-        (void)editek_as_activate_kernel(managed_threads->processes->address_spaces);
-        if(next->owner->state==EDI_PROCESS_RUNNING)
-            (void)editek_process_set_ready(next->owner);
+        managed_restore_after_switch_failure(previous,next);
         return;
     }
     if(next->state!=EDI_THREAD_READY || !editek_thread_set_running(next)) {
-        (void)editek_as_activate_kernel(managed_threads->processes->address_spaces);
+        managed_restore_after_switch_failure(previous,next);
         return;
     }
     managed_current=next;

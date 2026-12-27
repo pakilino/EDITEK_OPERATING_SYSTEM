@@ -20,6 +20,8 @@ int editek_spinlock_try_lock(editek_spinlock_t *);
 void editek_spinlock_unlock(editek_spinlock_t *);
 int editek_semaphore_init(editek_semaphore_t *,uint32_t,uint32_t);
 int editek_semaphore_try_wait(editek_semaphore_t *);
+/* Blocking calls are task-context only; do not call from interrupt handlers.
+ * They require a live scheduler-managed thread and have no timeout. */
 int editek_semaphore_wait(editek_semaphore_t *);
 int editek_semaphore_post(editek_semaphore_t *);
 int editek_ipc_queue_init(editek_ipc_queue_t *);
