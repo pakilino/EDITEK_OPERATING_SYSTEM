@@ -137,15 +137,6 @@ editek_irq0_stub:
     popq %rax
     iretq
 
-.global editek_task_bootstrap_trampoline
-.type editek_task_bootstrap_trampoline,@function
-editek_task_bootstrap_trampoline:
-    call editek_task_bootstrap_entry
-1:  cli
-    hlt
-    jmp 1b
-.size editek_task_bootstrap_trampoline, .-editek_task_bootstrap_trampoline
-
 .global editek_load_idt
 .type editek_load_idt,@function
 editek_load_idt:
