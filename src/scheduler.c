@@ -33,7 +33,7 @@ static uint16_t kernel_cs(void) {
     return value;
 }
 
-static void task_bootstrap(void) {
+void task_bootstrap(void) {
     if(current_task<0 || current_task>=SCHEDULER_MAX_TASKS)
         for(;;) __asm__ volatile("cli; hlt");
     task_t *task=&tasks[current_task];
