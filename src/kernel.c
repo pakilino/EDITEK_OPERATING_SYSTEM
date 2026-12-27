@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "limine.h"
+#include "vfs.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -159,6 +160,47 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
 
 static void desktop(struct limine_framebuffer *fb);
 
+/* File manager state: the VFS is volatile RAM storage for this milestone. */
+static int files_directory = 0;
+static int files_selected = 0;
+static int files_preview = -1;
+
+static void files_clamp_selection(void) {
+    size_t count = vfs_child_count(files_directory);
+    if (count == 0) files_selected = 0;
+    else if ((size_t)files_selected >= count) files_selected = (int)count - 1;
+}
+static void files_open_selected(void) {
+    if (files_preview >= 0) { files_preview = -1; return; }
+    int node = vfs_child_at(files_directory, (size_t)files_selected);
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry) return;
+    if (entry->type == VFS_DIRECTORY) {
+        files_directory = node;
+        files_selected = 0;
+    } else {
+        files_preview = node;
+    }
+}
+static void files_go_parent(void) {
+    if (files_preview >= 0) { files_preview = -1; return; }
+    int parent = vfs_parent(files_directory);
+    if (parent >= 0) {
+        files_directory = parent;
+        files_selected = 0;
+    }
+}
+static void files_move_selection(int direction) {
+    size_t count = vfs_child_count(files_directory);
+    if (count == 0) { files_selected = 0; return; }
+    if (direction < 0) {
+        if (files_selected > 0) --files_selected;
+        else files_selected = (int)count - 1;
+    } else {
+        files_selected = (files_selected + 1) % (int)count;
+    }
+}
+
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
     uint64_t pitch=fb->pitch/4,w=fb->width,h=fb->height;
@@ -176,11 +218,38 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
     rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
     if(app==1) {
-        draw_text(fb,x+20,y+58,"FILE MANAGER",white,2);
-        draw_text(fb,x+20,y+100,"STORAGE",muted,1);
-        rect(p,pitch,w,h,x+20,y+122,ww-40,34,pale);
-        draw_text(fb,x+32,y+136,"NO VOLUMES MOUNTED",muted,1);
-        draw_text(fb,x+20,y+180,"FILESYSTEM SUPPORT IS UNDER DEVELOPMENT",muted,1);
+        draw_text(fb,x+20,y+52,"FILE MANAGER",white,1);
+        if (files_preview >= 0) {
+            const vfs_node_t *entry = vfs_get(files_preview);
+            draw_text(fb,x+20,y+82,entry ? entry->name : "FILE",muted,1);
+            draw_text(fb,x+20,y+112,"BACKSPACE RETURNS TO FILES",muted,1);
+            if (entry && entry->content) {
+                draw_text(fb,x+20,y+148,entry->content,white,1);
+            } else {
+                draw_text(fb,x+20,y+148,"EMPTY FILE",muted,1);
+            }
+        } else {
+            const vfs_node_t *directory = vfs_get(files_directory);
+            draw_text(fb,x+20,y+82,directory ? directory->name : "EDITEK",muted,1);
+            size_t count = vfs_child_count(files_directory);
+            if (count == 0) {
+                draw_text(fb,x+28,y+126,"THIS FOLDER IS EMPTY",muted,1);
+            }
+            for (size_t i=0; i<count && i<5; ++i) {
+                int node = vfs_child_at(files_directory,i);
+                const vfs_node_t *entry = vfs_get(node);
+                int row_y = y+108+(int)i*30;
+                if ((int)i == files_selected)
+                    rect(p,pitch,w,h,x+18,row_y-3,ww-36,26,pale);
+                draw_text(fb,x+30,row_y,entry ? entry->name : "UNKNOWN",
+                          (int)i==files_selected ? white : muted,1);
+                if (entry && entry->type == VFS_DIRECTORY)
+                    draw_text(fb,x+(int)ww-92,row_y,"FOLDER",muted,1);
+                else
+                    draw_text(fb,x+(int)ww-92,row_y,"FILE",muted,1);
+            }
+            draw_text(fb,x+20,y+(int)wh-30,"UP DOWN ENTER BACKSPACE",muted,1);
+        }
     } else if(app==2) {
         draw_text(fb,x+20,y+58,"SYSTEM SETTINGS",white,2);
         draw_text(fb,x+20,y+104,"DISPLAY",muted,1);
@@ -303,6 +372,20 @@ void kmain(void) {
                             int wx=(int)((fb->width-ww)/2), wy=(int)((fb->height-wh)/2);
                             if(mouse_x>=wx+(int)ww-34 && mouse_x<=wx+(int)ww-10 &&
                                mouse_y>=wy+5 && mouse_y<=wy+30) active_app=0;
+                            else if(active_app==1 && files_preview<0 &&
+                                    mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
+                                    mouse_y>=wy+105 && mouse_y<wy+255) {
+                                int row=(mouse_y-(wy+108))/30;
+                                size_t count=vfs_child_count(files_directory);
+                                if(row>=0 && (size_t)row<count && row<5) {
+                                    files_selected=row;
+                                    files_open_selected();
+                                }
+                            } else if(active_app==1 && files_preview>=0 &&
+                                      mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
+                                      mouse_y>=wy+75 && mouse_y<wy+140) {
+                                files_preview=-1;
+                            }
                         } else if(menu_open) {
                             uint64_t mh=fb->height<300?fb->height-70:250;
                             int my0=(int)fb->height-(int)mh-52;
@@ -322,6 +405,12 @@ void kmain(void) {
         int key=keyboard_read();
         if (key==0x39 && !active_app) menu_open=!menu_open;
         if (key==0x01) { if(menu_open) menu_open=0; else if(active_app) active_app=0; }
+        if(active_app==1) {
+            if(key==0x48 && files_preview<0) files_move_selection(-1); /* Up */
+            if(key==0x50 && files_preview<0) files_move_selection(1);  /* Down */
+            if(key==0x1C) files_open_selected();                       /* Enter */
+            if(key==0x0E) files_go_parent();                           /* Backspace */
+        }
         if(key==0x3B) { active_app=1; menu_open=0; } /* F1 opens Files */
         if(key==0x3C) { active_app=2; menu_open=0; } /* F2 opens Settings */
         if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
