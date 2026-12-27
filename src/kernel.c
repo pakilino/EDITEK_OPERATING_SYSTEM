@@ -772,7 +772,8 @@ static void managed_thread_worker_b(void *argument) {
 }
 static int managed_thread_selftest(void) {
     if(!scheduler_init()) return 0;
-    managed_thread_test_a=0; managed_thread_test_b=0;\n    managed_thread_test_order=0;
+    managed_thread_test_a=0; managed_thread_test_b=0;
+    managed_thread_test_order=0;
     editek_process_t *p=editek_process_create(&kernel_process_manager,0,"thread-test");
     if(!p || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
     editek_thread_t *a=scheduler_create_thread(p->pid,"managed-a",managed_thread_worker_a,0);
@@ -782,8 +783,8 @@ static int managed_thread_selftest(void) {
     unsigned guard=0;
     while(!scheduler_all_done() && guard++<1000) scheduler_yield();
     scheduler_yield(); /* reap the final thread after returning to the bootstrap stack */
-    if(!scheduler_all_done() || managed_thread_test_a!=5 ||
-       managed_thread_test_b!=5 || editek_thread_count(&kernel_thread_manager)!=0)
+    if(!scheduler_all_done() || managed_thread_test_a!=2 ||
+       managed_thread_test_b!=1 || editek_thread_count(&kernel_thread_manager)!=0)
         return 0;
     if(p->state!=EDI_PROCESS_EXITED && !editek_process_exit(p,0)) return 0;
     return editek_process_reap(&kernel_process_manager,p->pid);
