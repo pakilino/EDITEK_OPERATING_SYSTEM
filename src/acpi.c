@@ -6,7 +6,7 @@ typedef struct __attribute__((packed)){char sig[4];uint32_t len;uint8_t rev,chec
 static uint32_t u32(const uint8_t*p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static uint64_t u64(const uint8_t*p){return (uint64_t)u32(p)|(uint64_t)u32(p+4)<<32;}
 static int sum(const uint8_t*p,size_t n){uint8_t s=0;for(size_t i=0;i<n;i++)s=(uint8_t)(s+p[i]);return s==0;}
-static const sdt_t*get(edi_acpi_map_fn m,void*x,uint64_t pa,const char*sig){const sdt_t*t=m(x,pa,sizeof(sdt_t));if(!t||t->len<sizeof(*t)||t->len>MAX_TABLE)return 0;t=m(x,pa,t->len);return t&&!bytes_equal(t->sig,sig,4)&&sum((const uint8_t*)t,t->len)?t:0;}
+static const sdt_t*get(edi_acpi_map_fn m,void*x,uint64_t pa,const char*sig){const sdt_t*t=m(x,pa,sizeof(sdt_t));if(!t||t->len<sizeof(*t)||t->len>MAX_TABLE)return 0;t=m(x,pa,t->len);return t&&bytes_equal(t->sig,sig,4)&&sum((const uint8_t*)t,t->len)?t:0;}
 int edi_acpi_discover(const void*vp,edi_acpi_map_fn map,void*ctx,edi_acpi_info_t*out){
  if(!vp||!map||!out)return 0;bytes_zero(out,sizeof(*out));const uint8_t*r=vp;
  if(!bytes_equal(r,"RSD PTR ",8)||!sum(r,20))return 0;uint64_t root=u32(r+16);int wide=0;
