@@ -76,6 +76,7 @@ jobs:
             exit 1
           fi
           cat build/qemu-second-boot.log
+          grep -F "EDITEK PARTITION: GPT FOUND" build/qemu-second-boot.log
           grep -F "EDITEK VFS: DISK FILESYSTEM MOUNTED" build/qemu-second-boot.log
           grep -F "EDITEK PERSISTENCE TEST: SECOND BOOT PASS" build/qemu-second-boot.log
           grep -F "EDITEK_KERNEL_READY" build/qemu-second-boot.log
