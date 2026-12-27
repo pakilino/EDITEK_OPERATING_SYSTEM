@@ -50,4 +50,5 @@ jobs:
             exit 1
           fi
           cat build/qemu-serial.log
+          grep -F "EDITEK PMM: PHYSICAL FRAME ALLOCATOR READY" build/qemu-serial.log
           grep -F "EDITEK_KERNEL_READY" build/qemu-serial.log
