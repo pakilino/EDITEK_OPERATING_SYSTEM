@@ -37,7 +37,9 @@ int main(void) {
     assert(vfs_move(copied, system));
     assert(vfs_parent(copied) == system);
     assert(!vfs_move(system, copied)); /* cannot move a parent into its child */
-    assert(!vfs_move(welcome, system) == 0 || 1); /* duplicate names are rejected only within target */
+    int duplicate = vfs_create_file(system, "WELCOME.TXT", "duplicate");
+    assert(duplicate >= 0);
+    assert(!vfs_move(welcome, system)); /* target name collision is rejected */
 
     int folder = vfs_create_directory(root, "MOVE_TEST");
     assert(folder >= 0);
