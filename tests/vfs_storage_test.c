@@ -1,0 +1,77 @@
+#include "vfs.h"
+#include "editekfs.h"
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+
+#define TEST_SECTORS 128u
+static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
+
+void boot_diag(const char *message) { (void)message; }
+
+static int read_sector(block_device_t *device, uint64_t lba, uint32_t count, void *out) {
+    (void)device;
+    if (!out || !count || lba >= TEST_SECTORS || count > TEST_SECTORS - lba) return 0;
+    memcpy(out, &disk[lba][0], (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int write_sector(block_device_t *device, uint64_t lba, uint32_t count, const void *in) {
+    (void)device;
+    if (!in || !count || lba >= TEST_SECTORS || count > TEST_SECTORS - lba) return 0;
+    memcpy(&disk[lba][0], in, (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int flush_disk(block_device_t *device) { (void)device; return 1; }
+
+static void seed(block_device_t *device) {
+    editekfs_node_t node = {0};
+    assert(editekfs_format(device));
+    node.type = VFS_DIRECTORY; node.parent = -1;
+    strcpy(node.name, "EDITEK");
+    assert(editekfs_write_node(0, &node));
+    memset(&node, 0, sizeof(node));
+    node.type = VFS_DIRECTORY; node.parent = 0;
+    strcpy(node.name, "DOCUMENTS");
+    assert(editekfs_write_node(1, &node));
+    memset(&node, 0, sizeof(node));
+    node.type = VFS_FILE; node.parent = 1;
+    strcpy(node.name, "START.TXT"); strcpy(node.content, "FROM DISK");
+    assert(editekfs_write_node(2, &node));
+}
+
+int main(void) {
+    block_device_t device = {"test", TEST_SECTORS, read_sector, write_sector, flush_disk, 0};
+    memset(disk, 0, sizeof(disk));
+    seed(&device);
+
+    vfs_init();
+    assert(vfs_attach_storage(&device));
+    assert(vfs_child_count(0) == 1);
+    int docs = vfs_child_at(0, 0);
+    assert(docs == 1);
+    int start = vfs_child_at(docs, 0);
+    assert(start == 2);
+    char text[VFS_CONTENT_MAX];
+    assert(vfs_read_file(start, text, sizeof(text)) == 9);
+    assert(strcmp(text, "FROM DISK") == 0);
+
+    int created = vfs_create_file(docs, "SAVED.TXT", "SURVIVES RESTART");
+    assert(created >= 0);
+    assert(vfs_rename(created, "RENAMED.TXT"));
+    assert(vfs_write_file(created, "UPDATED ON DISK"));
+    assert(vfs_delete(start));
+
+    /* Reinitialize the RAM VFS and reload the same disk image. */
+    vfs_init();
+    assert(vfs_attach_storage(&device));
+    docs = vfs_child_at(0, 0);
+    assert(docs == 1);
+    assert(vfs_child_count(docs) == 1);
+    created = vfs_child_at(docs, 0);
+    assert(created >= 0);
+    assert(strcmp(vfs_get(created)->name, "RENAMED.TXT") == 0);
+    assert(vfs_read_file(created, text, sizeof(text)) == 15);
+    assert(strcmp(text, "UPDATED ON DISK") == 0);
+    assert(vfs_get(2) == 0);
+    return 0;
+}
