@@ -26,6 +26,9 @@ jobs:
       - name: Run host-side VFS regression tests
         run: make test-vfs
 
+      - name: Run block-device boundary tests
+        run: make test-blockdev
+
       - name: Build freestanding kernel
         run: make
 
