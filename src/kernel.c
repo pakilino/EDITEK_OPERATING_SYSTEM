@@ -763,6 +763,7 @@ static void managed_thread_worker_b(void *argument) {
     for(unsigned i=0;i<5;i++) { ++managed_thread_test_b; scheduler_yield(); }
 }
 static int managed_thread_selftest(void) {
+    if(!scheduler_init()) return 0;
     managed_thread_test_a=0; managed_thread_test_b=0;
     editek_process_t *p=editek_process_create(&kernel_process_manager,0,"thread-test");
     if(!p || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
@@ -862,12 +863,6 @@ void kmain(void) {
         halt_forever();
     }
     boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\\r\\n");
-    boot_diag("EDITEK THREAD SCHEDULER TEST: BEGIN\\r\\n");
-    if (!managed_thread_selftest()) {
-        boot_diag("EDITEK THREAD SCHEDULER TEST: FAIL\\r\\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\\r\\n");
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
@@ -919,6 +914,12 @@ void kmain(void) {
         boot_diag("EDITEK SCHEDULER TEST: FAIL\r\n");
         halt_forever();
     }
+    boot_diag("EDITEK THREAD SCHEDULER TEST: BEGIN\\r\\n");
+    if (!managed_thread_selftest()) {
+        boot_diag("EDITEK THREAD SCHEDULER TEST: FAIL\\r\\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\\r\\n");
     editek_timer_init();
     boot_diag("EDITEK TIMER: PIT 100 HZ ENABLED\r\n");
     for (unsigned wait = 0; editek_timer_ticks() < 5 && wait < 50000000u; ++wait)
