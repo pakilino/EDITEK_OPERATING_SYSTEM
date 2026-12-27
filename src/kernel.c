@@ -95,7 +95,7 @@ static void serial_init(void) {
     outb(0x3FA, 0xC7);
     outb(0x3FC, 0x0B);
 }
-static void serial_write(const char *s) {
+void boot_diag(const char *s) {
     while (*s) {
         for (unsigned i = 0; i < 100000; ++i)
             if (inb(0x3FD) & 0x20) break;
