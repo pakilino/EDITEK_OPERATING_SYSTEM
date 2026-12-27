@@ -1,4 +1,5 @@
 #include "vfs.h"
+#include "editekfs.h"
 
 extern void boot_diag(const char *s);
 
@@ -11,6 +12,56 @@ static vfs_node_t nodes[VFS_MAX_NODES];
 static char name_storage[VFS_MAX_NODES][VFS_NAME_MAX + 1];
 static char content_storage[VFS_MAX_NODES][VFS_CONTENT_MAX];
 static size_t node_count;
+static int storage_active;
+static editekfs_node_t disk_nodes[VFS_MAX_NODES];
+
+static int persist_node(size_t id) {
+    if (!storage_active) return 1;
+    editekfs_node_t disk = {0};
+    if (nodes[id].type != VFS_UNUSED) {
+        disk.type = (uint8_t)nodes[id].type;
+        disk.parent = (int16_t)nodes[id].parent;
+        text_copy(disk.name, nodes[id].name, sizeof(disk.name));
+        text_copy(disk.content, nodes[id].content, sizeof(disk.content));
+    }
+    return editekfs_write_node((unsigned)id, &disk);
+}
+
+int vfs_attach_storage(block_device_t *device) {
+    storage_active = 0;
+    if (!editekfs_mount(device)) return 0;
+    for (size_t i = 0; i < VFS_MAX_NODES; ++i) {
+        if (!editekfs_read_node((unsigned)i, &disk_nodes[i])) return 0;
+    }
+    if (disk_nodes[0].type != VFS_DIRECTORY || disk_nodes[0].parent != -1 ||
+        disk_nodes[0].name[0] == 0) return 0;
+    for (size_t i = 0; i < VFS_MAX_NODES; ++i) {
+        editekfs_node_t *entry = &disk_nodes[i];
+        if (!entry->type) continue;
+        if (entry->type != VFS_DIRECTORY && entry->type != VFS_FILE) return 0;
+        if (i && (entry->parent < 0 || entry->parent >= (int)VFS_MAX_NODES ||
+                  disk_nodes[entry->parent].type != VFS_DIRECTORY)) return 0;
+        for (size_t j = 0; j < i; ++j) {
+            if (disk_nodes[j].type && disk_nodes[j].parent == entry->parent) {
+                size_t k = 0;
+                while (entry->name[k] && disk_nodes[j].name[k] &&
+                       entry->name[k] == disk_nodes[j].name[k]) ++k;
+                if (entry->name[k] == disk_nodes[j].name[k]) return 0;
+            }
+        }
+    }
+    for (size_t i = 0; i < VFS_MAX_NODES; ++i) {
+        text_copy(name_storage[i], disk_nodes[i].name, sizeof(name_storage[i]));
+        text_copy(content_storage[i], disk_nodes[i].content, sizeof(content_storage[i]));
+        nodes[i].name = name_storage[i];
+        nodes[i].content = disk_nodes[i].type == VFS_FILE ? content_storage[i] : 0;
+        nodes[i].parent = disk_nodes[i].type ? disk_nodes[i].parent : -1;
+        nodes[i].type = (vfs_type_t)disk_nodes[i].type;
+    }
+    node_count = VFS_MAX_NODES;
+    storage_active = 1;
+    return 1;
+}
 
 static size_t text_length(const char *s) {
     size_t n = 0;
@@ -53,6 +104,7 @@ static int name_available(int parent, const char *name, int except_node) {
 }
 
 void vfs_init(void) {
+    storage_active = 0;
     boot_diag("EDITEK VFS: INIT ENTERED\r\n");
     static const vfs_node_t initial[] = {
         {"EDITEK", 0, -1, VFS_DIRECTORY},
@@ -137,6 +189,15 @@ static int allocate_node(int parent, const char *name, vfs_type_t type,
     nodes[id].content = type == VFS_FILE ? content_storage[id] : 0;
     nodes[id].parent = parent;
     nodes[id].type = type;
+    if (!persist_node(id)) {
+        nodes[id].type = VFS_UNUSED;
+        nodes[id].content = 0;
+        nodes[id].parent = -1;
+        name_storage[id][0] = 0;
+        content_storage[id][0] = 0;
+        if (id + 1 == node_count && id >= 7) node_count = id;
+        return -1;
+    }
     return (int)id;
 }
 
@@ -152,15 +213,28 @@ int vfs_rename(int node, const char *name) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type == VFS_UNUSED || !valid_name(name) ||
         !name_available(nodes[node].parent, name, node)) return 0;
+    char old_name[VFS_NAME_MAX + 1];
+    text_copy(old_name, name_storage[node], sizeof(old_name));
     text_copy(name_storage[node], name, sizeof(name_storage[node]));
+    if (!persist_node((size_t)node)) {
+        text_copy(name_storage[node], old_name, sizeof(name_storage[node]));
+        return 0;
+    }
     return 1;
 }
 
 int vfs_write_file(int node, const char *content) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type != VFS_FILE || !content) return 0;
+    char old_content[VFS_CONTENT_MAX];
+    text_copy(old_content, content_storage[node], sizeof(old_content));
     text_copy(content_storage[node], content, sizeof(content_storage[node]));
     nodes[node].content = content_storage[node];
+    if (!persist_node((size_t)node)) {
+        text_copy(content_storage[node], old_content, sizeof(old_content));
+        nodes[node].content = content_storage[node];
+        return 0;
+    }
     return 1;
 }
 
@@ -193,7 +267,12 @@ int vfs_move(int node, int new_parent) {
         nodes[new_parent].type != VFS_DIRECTORY ||
         is_descendant(new_parent, node) ||
         !name_available(new_parent, nodes[node].name, node)) return 0;
+    int old_parent = nodes[node].parent;
     nodes[node].parent = new_parent;
+    if (!persist_node((size_t)node)) {
+        nodes[node].parent = old_parent;
+        return 0;
+    }
     return 1;
 }
 
@@ -208,10 +287,22 @@ int vfs_copy_file(int node, int new_parent, const char *new_name) {
 int vfs_delete(int node) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type == VFS_UNUSED || vfs_child_count(node) != 0) return 0;
+    vfs_node_t old_node = nodes[node];
+    char old_name[VFS_NAME_MAX + 1], old_content[VFS_CONTENT_MAX];
+    text_copy(old_name, name_storage[node], sizeof(old_name));
+    text_copy(old_content, content_storage[node], sizeof(old_content));
     nodes[node].type = VFS_UNUSED;
     nodes[node].content = 0;
     nodes[node].parent = -1;
     name_storage[node][0] = 0;
     content_storage[node][0] = 0;
+    if (!persist_node((size_t)node)) {
+        nodes[node] = old_node;
+        text_copy(name_storage[node], old_name, sizeof(old_name));
+        text_copy(content_storage[node], old_content, sizeof(old_content));
+        nodes[node].name = name_storage[node];
+        nodes[node].content = old_node.type == VFS_FILE ? content_storage[node] : 0;
+        return 0;
+    }
     return 1;
 }
