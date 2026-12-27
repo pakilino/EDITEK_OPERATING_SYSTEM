@@ -29,7 +29,9 @@ This roadmap records implementation status, not aspirations. A feature is comple
 - [x] Isolated bootstrap heap allocator (aligned allocations, splitting, freeing and coalescing); host-unit-tested, not initialized at boot
 - [x] Isolated GDT code/data and 64-bit TSS descriptor construction; hosted unit-tested, not loaded by the CPU
 - [x] IDT gate-table builder and 32 CPU-exception entry stubs; descriptor construction host-tested and assembly compiled, not loaded at boot
-- [ ] Activate GDTR/TR and IDTR, establish dedicated kernel/IST stacks, validate exception-frame/stack alignment, and exercise controlled exception reporting
+- [x] Prepare aligned kernel, double-fault, NMI and machine-check stacks; configure TSS RSP0/IST1-IST3 and IDT IST routing (host-tested helpers; tables not loaded)
+- [x] Compile-time validation of the assembly/C exception-frame offsets and size
+- [ ] Activate GDTR/TR and IDTR, validate exception-frame/stack alignment in the VM, and exercise controlled exception reporting
 - [ ] Virtual memory mapping and PMM-backed kernel heap
 - [ ] APIC timer and preemptive scheduler
 - [ ] Process/thread model, user mode and system-call ABI
@@ -65,4 +67,4 @@ This roadmap records implementation status, not aspirations. A feature is comple
 
 ## Current limitations
 
-EDITEK OS remains an experimental kernel and graphical-shell prototype. The current ISO is not a general-purpose or production-ready operating system. The RAM filesystem is volatile. The physical allocator and bootstrap heap are compiled but not initialized at boot; the heap currently uses a fixed static arena and is not backed by virtual memory or physical pages. Process isolation and a scheduler are not implemented. Disk, USB, networking, user mode, and application execution are not yet implemented.
+EDITEK OS remains an experimental kernel and graphical-shell prototype. The current ISO is not a general-purpose or production-ready operating system. The RAM filesystem is volatile. The physical allocator and bootstrap heap are compiled but not initialized at boot. GDT/TSS and IDT structures, dedicated exception stacks, and exception stubs are prepared but are not loaded or activated at boot; the heap currently uses a fixed static arena and is not backed by virtual memory or physical pages. Process isolation and a scheduler are not implemented. Disk, USB, networking, user mode, and application execution are not yet implemented.
