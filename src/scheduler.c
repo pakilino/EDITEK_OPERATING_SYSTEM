@@ -107,8 +107,10 @@ static void scheduler_yield_managed(void) {
     }
     if(previous && previous->owner && previous->owner!= (next?next->owner:0) &&
        previous->owner->state==EDI_PROCESS_RUNNING &&
-       !managed_has_running_thread(previous->owner))
+       !managed_has_running_thread(previous->owner)) {
+        (void)editek_process_set_blocked(previous->owner);
         (void)editek_process_set_ready(previous->owner);
+    }
     if(!next) {
         managed_current=0;
         (void)editek_as_activate_kernel(managed_threads->processes->address_spaces);

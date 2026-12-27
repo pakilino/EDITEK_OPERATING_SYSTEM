@@ -58,7 +58,7 @@ editek_process_t *editek_process_find(editek_process_manager_t *m,uint32_t pid) 
     return 0;
 }
 int editek_process_set_ready(editek_process_t *p) {
-    if(!valid(p)||(p->state!=EDI_PROCESS_CREATED&&p->state!=EDI_PROCESS_BLOCKED&&p->state!=EDI_PROCESS_RUNNING)) return 0;
+    if(!valid(p)||(p->state!=EDI_PROCESS_CREATED&&p->state!=EDI_PROCESS_BLOCKED)) return 0;
     p->state=EDI_PROCESS_READY; return 1;
 }
 int editek_process_set_running(editek_process_t *p) {
