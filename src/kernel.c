@@ -157,6 +157,48 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     draw_text(fb,x+18,y+(int)mh-28,"SPACE CLOSES MENU",muted,1);
 }
 
+static void draw_app_window(struct limine_framebuffer *fb,int app) {
+    volatile uint32_t *p=(volatile uint32_t *)fb->address;
+    uint64_t pitch=fb->pitch/4,w=fb->width,h=fb->height;
+    uint64_t ww=w<520?w-20:500, wh=h<360?h-20:300;
+    if(ww<100) ww=w; if(wh<80) wh=h;
+    int x=(int)((w-ww)/2), y=(int)((h-wh)/2);
+    uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
+    uint32_t blue=rgb(fb,35,126,235), white=rgb(fb,245,248,252);
+    uint32_t muted=rgb(fb,155,177,204), pale=rgb(fb,34,54,82);
+    rect(p,pitch,w,h,x+4,y+6,ww,wh,rgb(fb,5,12,25));
+    rect(p,pitch,w,h,x,y,ww,wh,edge);
+    rect(p,pitch,w,h,x+2,y+2,ww-4,wh-4,panel);
+    rect(p,pitch,w,h,x+2,y+2,ww-4,32,blue);
+    draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":"ABOUT"),white,1);
+    rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
+    rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
+    if(app==1) {
+        draw_text(fb,x+20,y+58,"FILE MANAGER",white,2);
+        draw_text(fb,x+20,y+100,"STORAGE",muted,1);
+        rect(p,pitch,w,h,x+20,y+122,ww-40,34,pale);
+        draw_text(fb,x+32,y+136,"NO VOLUMES MOUNTED",muted,1);
+        draw_text(fb,x+20,y+180,"FILESYSTEM SUPPORT IS UNDER DEVELOPMENT",muted,1);
+    } else if(app==2) {
+        draw_text(fb,x+20,y+58,"SYSTEM SETTINGS",white,2);
+        draw_text(fb,x+20,y+104,"DISPLAY",muted,1);
+        rect(p,pitch,w,h,x+20,y+120,ww-40,2,pale);
+        draw_text(fb,x+20,y+146,"INPUT",muted,1);
+        rect(p,pitch,w,h,x+20,y+162,ww-40,2,pale);
+        draw_text(fb,x+20,y+188,"MORE OPTIONS WILL BE ADDED",muted,1);
+    } else {
+        draw_text(fb,x+20,y+58,"EDITEK OPERATING SYSTEM",white,2);
+        draw_text(fb,x+20,y+104,"INDEPENDENT X86-64 OS PROJECT",muted,1);
+        draw_text(fb,x+20,y+140,"GRAPHICAL SHELL PROTOTYPE",muted,1);
+        draw_text(fb,x+20,y+176,"VERSION 0.1 DEVELOPMENT BUILD",muted,1);
+    }
+}
+static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
+    desktop(fb);
+    if(app) draw_app_window(fb,app);
+    if(menu_open) draw_start_menu(fb);
+    draw_cursor(fb,mx,my);
+}
 static void desktop(struct limine_framebuffer *fb) {
     volatile uint32_t *p = (volatile uint32_t *)fb->address;
     uint64_t pitch = fb->pitch / 4, w = fb->width, h = fb->height;
@@ -234,10 +276,9 @@ void kmain(void) {
         fb->memory_model != LIMINE_FRAMEBUFFER_RGB ||
         fb->width < 64 || fb->height < 64) halt_forever();
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
-    int menu_open=0, mouse_available=mouse_init(), packet_index=0;
-    uint8_t packet[3]={0,0,0};
-    desktop(fb);
-    draw_cursor(fb,mouse_x,mouse_y);
+    int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
+    uint8_t packet[3]={0,0,0}, previous_buttons=0;
+    redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     for (;;) {
         uint8_t byte;
         if(mouse_available && mouse_read(&byte)) {
@@ -246,31 +287,42 @@ void kmain(void) {
             if(packet_index==3) {
                 packet_index=0;
                 if(!(packet[0]&0xC0u)) {
-                    int dx=(int)(int8_t)packet[1];
-                    int dy=(int)(int8_t)packet[2];
-                    mouse_x+=dx;
-                    mouse_y-=dy;
+                    int dx=(int)(int8_t)packet[1], dy=(int)(int8_t)packet[2];
+                    mouse_x+=dx; mouse_y-=dy;
                     if(mouse_x<0) mouse_x=0;
                     if(mouse_y<0) mouse_y=0;
                     if(mouse_x>=(int)fb->width) mouse_x=(int)fb->width-1;
                     if(mouse_y>=(int)fb->height) mouse_y=(int)fb->height-1;
-                    desktop(fb);
-                    if(menu_open) draw_start_menu(fb);
-                    draw_cursor(fb,mouse_x,mouse_y);
+                    uint8_t buttons=packet[0]&7u;
+                    if((buttons&1u) && !(previous_buttons&1u)) {
+                        if(active_app) {
+                            uint64_t ww=fb->width<520?fb->width-20:500;
+                            uint64_t wh=fb->height<360?fb->height-20:300;
+                            int wx=(int)((fb->width-ww)/2), wy=(int)((fb->height-wh)/2);
+                            if(mouse_x>=wx+(int)ww-34 && mouse_x<=wx+(int)ww-10 &&
+                               mouse_y>=wy+5 && mouse_y<=wy+30) active_app=0;
+                        } else if(menu_open) {
+                            uint64_t mh=fb->height<300?fb->height-70:250;
+                            int my0=(int)fb->height-(int)mh-52;
+                            if(mouse_x>=8 && mouse_x<=348) {
+                                if(mouse_y>=my0+82 && mouse_y<=my0+116) active_app=1;
+                                else if(mouse_y>=my0+120 && mouse_y<=my0+154) active_app=2;
+                                else if(mouse_y>=my0+158 && mouse_y<=my0+192) active_app=3;
+                                if(active_app) menu_open=0;
+                            }
+                        }
+                    }
+                    previous_buttons=buttons;
+                    redraw(fb,menu_open,active_app,mouse_x,mouse_y);
                 }
             }
         }
         int key=keyboard_read();
-        if (key==0x39) {
-            menu_open=!menu_open;
-            desktop(fb);
-            if(menu_open) draw_start_menu(fb);
-            draw_cursor(fb,mouse_x,mouse_y);
-        }
-        if (key==0x01 && menu_open) {
-            menu_open=0;
-            desktop(fb);
-            draw_cursor(fb,mouse_x,mouse_y);
-        }
+        if (key==0x39 && !active_app) menu_open=!menu_open;
+        if (key==0x01) { if(menu_open) menu_open=0; else if(active_app) active_app=0; }
+        if(key==0x3B) { active_app=1; menu_open=0; } /* F1 opens Files */
+        if(key==0x3C) { active_app=2; menu_open=0; } /* F2 opens Settings */
+        if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
+        if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     }
 }
