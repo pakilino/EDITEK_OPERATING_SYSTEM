@@ -351,12 +351,23 @@ static void files_move_selection(int direction) {
     }
 }
 
+static int app_window_x = -1;
+static int app_window_y = -1;
+
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
     uint64_t pitch=fb->pitch/4,w=fb->width,h=fb->height;
     uint64_t ww=w<520?w-20:500, wh=h<360?h-20:300;
     if(ww<100) ww=w; if(wh<80) wh=h;
-    int x=(int)((w-ww)/2), y=(int)((h-wh)/2);
+    if (app_window_x < 0 || app_window_y < 0) {
+        app_window_x = (int)((w-ww)/2);
+        app_window_y = (int)((h-wh)/2);
+    }
+    int max_x = w > ww ? (int)(w-ww) : 0;
+    int max_y = h > wh ? (int)(h-wh) : 0;
+    if (app_window_x > max_x) app_window_x = max_x;
+    if (app_window_y > max_y) app_window_y = max_y;
+    int x=app_window_x, y=app_window_y;
     uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
     uint32_t blue=rgb(fb,35,126,235), white=rgb(fb,245,248,252);
     uint32_t muted=rgb(fb,155,177,204), pale=rgb(fb,34,54,82);
@@ -743,6 +754,7 @@ void kmain(void) {
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
+    int window_dragging=0, drag_offset_x=0, drag_offset_y=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
     redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     boot_diag("EDITEK_KERNEL_READY\r\n");
@@ -761,13 +773,32 @@ void kmain(void) {
                     if(mouse_x>=(int)fb->width) mouse_x=(int)fb->width-1;
                     if(mouse_y>=(int)fb->height) mouse_y=(int)fb->height-1;
                     uint8_t buttons=packet[0]&7u;
+                    if (window_dragging && (buttons&1u) && active_app) {
+                        uint64_t drag_ww=fb->width<520?fb->width-20:500;
+                        uint64_t drag_wh=fb->height<360?fb->height-20:300;
+                        int max_x=fb->width>drag_ww?(int)(fb->width-drag_ww):0;
+                        int max_y=fb->height>drag_wh?(int)(fb->height-drag_wh):0;
+                        app_window_x=mouse_x-drag_offset_x;
+                        app_window_y=mouse_y-drag_offset_y;
+                        if(app_window_x<0) app_window_x=0;
+                        if(app_window_y<0) app_window_y=0;
+                        if(app_window_x>max_x) app_window_x=max_x;
+                        if(app_window_y>max_y) app_window_y=max_y;
+                    }
+                    if (!(buttons&1u)) window_dragging=0;
                     if((buttons&1u) && !(previous_buttons&1u)) {
                         if(active_app) {
                             uint64_t ww=fb->width<520?fb->width-20:500;
                             uint64_t wh=fb->height<360?fb->height-20:300;
-                            int wx=(int)((fb->width-ww)/2), wy=(int)((fb->height-wh)/2);
+                            int wx=app_window_x, wy=app_window_y;
                             if(mouse_x>=wx+(int)ww-34 && mouse_x<=wx+(int)ww-10 &&
-                               mouse_y>=wy+5 && mouse_y<=wy+30) active_app=0;
+                               mouse_y>=wy+5 && mouse_y<=wy+30) { active_app=0; window_dragging=0; }
+                            else if(mouse_x>=wx+4 && mouse_x<wx+(int)ww-34 &&
+                                    mouse_y>=wy+2 && mouse_y<=wy+34) {
+                                window_dragging=1;
+                                drag_offset_x=mouse_x-wx;
+                                drag_offset_y=mouse_y-wy;
+                            }
                             else if(active_app==1 && files_preview<0 &&
                                     mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
                                     mouse_y>=wy+105 && mouse_y<wy+255) {
