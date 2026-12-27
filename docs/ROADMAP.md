@@ -27,7 +27,7 @@ This roadmap records implementation status, not aspirations. A feature is comple
 - [x] Physical-page allocator implementation (4 KiB pages, first 4 GiB, usable-memory filtering, allocation/free counters); compiled but not initialized at boot
 - [ ] Runtime validation of physical allocator against Limine memory map
 - [x] Isolated bootstrap heap allocator (aligned allocations, splitting, freeing and coalescing); host-unit-tested, not initialized at boot
-- [ ] GDT/TSS and complete exception/interrupt handling
+- [x] Isolated GDT code/data and 64-bit TSS descriptor construction; hosted unit-tested, not loaded by the CPU\n- [ ] Activate GDTR/TR, establish dedicated kernel/IST stacks, and complete exception/interrupt entry/return handling
 - [ ] Virtual memory mapping and PMM-backed kernel heap
 - [ ] APIC timer and preemptive scheduler
 - [ ] Process/thread model, user mode and system-call ABI
