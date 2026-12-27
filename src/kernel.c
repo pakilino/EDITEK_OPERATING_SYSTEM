@@ -25,7 +25,7 @@
 __attribute__((used, section(".limine_requests_start")))
 static volatile uint64_t requests_start[] = LIMINE_REQUESTS_START_MARKER;
 __attribute__((used, section(".limine_requests")))
-static volatile uint64_t base_revision[3] = LIMINE_BASE_REVISION(3);
+static volatile uint64_t base_revision[3] = LIMINE_BASE_REVISION(4);
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_rsdp_request rsdp_request = {
     .id = LIMINE_RSDP_REQUEST_ID, .revision = 0, .response = NULL
@@ -1107,8 +1107,11 @@ void kmain(void) {
     boot_diag("EDITEK VMM: EXISTING FOUR-LEVEL ADDRESS SPACE ATTACHED\r\n");
     if (rsdp_request.response && rsdp_request.response->address) {
         edi_acpi_info_t acpi;
-        if (edi_acpi_discover(rsdp_request.response->address, acpi_phys_map,
-                              (void *)(uintptr_t)hhdm->offset, &acpi)) {
+        const void *rsdp = acpi_phys_map((void *)(uintptr_t)hhdm->offset,
+                                               (uint64_t)(uintptr_t)rsdp_request.response->address,
+                                               4096);
+        if (rsdp && edi_acpi_discover(rsdp, acpi_phys_map,
+                                      (void *)(uintptr_t)hhdm->offset, &acpi)) {
             boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\\r\\n" : "EDITEK ACPI: RSDT VALIDATED\\r\\n");
             boot_diag("EDITEK ACPI: MADT DISCOVERED\\r\\n");
             boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\\r\\n" : "EDITEK ACPI: FADT NOT PRESENT\\r\\n");
