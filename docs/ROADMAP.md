@@ -21,12 +21,11 @@ This roadmap records implementation status, not aspirations. A feature is comple
 - [ ] Persistent settings store
 - [x] Session-only desktop theme, accent colour, mouse sensitivity and cursor visibility controls
 - [x] Settings UI keyboard controls with immediate feedback
-- [ ] Persistent settings store
 - [ ] Date/time, accessibility settings, configuration import/export and reset/recovery defaults
-- [ ] Configuration import/export and reset/recovery defaults
 
 ## Phase 8 — Memory, interrupts and multitasking
-- [ ] Bootstrap physical page allocator (implementation isolated; not enabled in the boot path pending runtime validation)
+- [x] Physical-page allocator implementation (4 KiB pages, first 4 GiB, usable-memory filtering, allocation/free counters); compiled but not initialized at boot
+- [ ] Runtime validation of physical allocator against Limine memory map
 - [ ] GDT/TSS and complete exception/interrupt handling
 - [ ] Virtual memory mapping and kernel heap
 - [ ] APIC timer and preemptive scheduler
@@ -63,4 +62,4 @@ This roadmap records implementation status, not aspirations. A feature is comple
 
 ## Current limitations
 
-EDITEK OS remains an experimental kernel and graphical-shell prototype. The current ISO is not a general-purpose or production-ready operating system. The RAM filesystem is volatile. The experimental physical allocator is not enabled in the boot path; virtual memory, a heap, process isolation, and a scheduler are not implemented. Disk, USB, networking, user mode, and application execution are not yet implemented.
+EDITEK OS remains an experimental kernel and graphical-shell prototype. The current ISO is not a general-purpose or production-ready operating system. The RAM filesystem is volatile. The physical allocator is compiled but not initialized at boot; virtual memory, a heap, process isolation, and a scheduler are not implemented. Disk, USB, networking, user mode, and application execution are not yet implemented.
