@@ -212,7 +212,7 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     uint64_t pitch=fb->pitch/4, w=fb->width, h=fb->height;
     uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
     uint32_t white=rgb(fb,245,248,252), muted=rgb(fb,155,177,204);
-    uint64_t mw=w<360?w-16:340, mh=h<300?h-70:250;
+    uint64_t mw=w<360?w-16:340, mh=h<330?h-70:280;
     int x=8, y=(int)h-(int)mh-52;
     rect(p,pitch,w,h,x,y,mw,mh,edge);
     rect(p,pitch,w,h,x+2,y+2,mw-4,mh-4,panel);
@@ -221,8 +221,9 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     draw_text(fb,x+18,y+92,"FILES",white,2);
     draw_text(fb,x+18,y+130,"SETTINGS",white,2);
     draw_text(fb,x+18,y+168,"ABOUT",white,2);
-    draw_text(fb,x+18,y+202,"DIAGNOSTICS",white,1);
-    draw_text(fb,x+18,y+(int)mh-28,"SPACE CLOSES MENU",muted,1);
+    draw_text(fb,x+18,y+202,"INSTALL",white,2);
+    draw_text(fb,x+18,y+236,"DIAGNOSTICS",white,1);
+    draw_text(fb,x+18,y+(int)mh-18,"SPACE CLOSES MENU",muted,1);
 }
 
 static void desktop(struct limine_framebuffer *fb);
@@ -236,6 +237,15 @@ static int files_mode = 0; /* 1 folder, 2 file, 3 rename, 4 edit file */
 static char files_input[VFS_CONTENT_MAX];
 static size_t files_input_length = 0;
 static const char *files_status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT";
+
+#define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
+static partition_blockdev_t storage_partitions[EDITEK_MAX_PARTITIONS];
+static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
+static size_t storage_partition_count;
+static int disk_vfs_ready;
+static int installer_selected;
+static int installer_confirm;
+static const char *installer_status = "SELECT A TARGET PARTITION";
 
 static void files_clamp_selection(void);
 static void files_begin_input(int mode, const char *initial) {
@@ -354,7 +364,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     rect(p,pitch,w,h,x,y,ww,wh,edge);
     rect(p,pitch,w,h,x+2,y+2,ww-4,wh-4,panel);
     rect(p,pitch,w,h,x+2,y+2,ww-4,32,blue);
-    draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":(app==3?"ABOUT":"DIAGNOSTICS")),white,1);
+    draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":(app==3?"ABOUT":(app==4?"DIAGNOSTICS":"INSTALLER"))),white,1);
     rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
     rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
     if(app==1) {
@@ -414,6 +424,37 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+20,y+104,"INDEPENDENT X86-64 OS PROJECT",muted,1);
         draw_text(fb,x+20,y+140,"GRAPHICAL SHELL PROTOTYPE",muted,1);
         draw_text(fb,x+20,y+176,"VERSION 0.1 DEVELOPMENT BUILD",muted,1);
+    } else if(app==5) {
+        draw_text(fb,x+20,y+52,"EDITEK OS INSTALLER",white,1);
+        if (disk_vfs_ready) {
+            draw_text(fb,x+20,y+92,"EDITEK VOLUME ALREADY MOUNTED",muted,1);
+            draw_text(fb,x+20,y+126,"FILES ARE USING DISK STORAGE",muted,1);
+        } else if (!storage_partition_count) {
+            draw_text(fb,x+20,y+92,"NO SUPPORTED PARTITIONS FOUND",muted,1);
+            draw_text(fb,x+20,y+126,"CHECK DISK CONNECTION AND DRIVER",muted,1);
+        } else if (installer_confirm) {
+            draw_text(fb,x+20,y+82,"WARNING: PARTITION WILL BE ERASED",white,1);
+            draw_text(fb,x+20,y+112,"TARGET PARTITION",muted,1);
+            draw_text(fb,x+20,y+136,"PARTITION",white,2);
+            draw_text(fb,x+20,y+172,"ENTER CONFIRM  ESC CANCEL",muted,1);
+        } else {
+            draw_text(fb,x+20,y+82,"SELECT TARGET PARTITION",muted,1);
+            size_t visible = storage_partition_count < 5 ? storage_partition_count : 5;
+            for (size_t i=0; i<visible; ++i) {
+                int row_y=y+112+(int)i*28;
+                if ((int)i==installer_selected)
+                    rect(p,pitch,w,h,x+16,row_y-3,ww-32,24,pale);
+                draw_text(fb,x+28,row_y,"PARTITION",i==installer_selected?white:muted,1);
+                char number[3] = {(char)('0'+(i+1)/10),(char)('0'+(i+1)%10),0};
+                draw_text(fb,x+104,row_y,number,i==installer_selected?white:muted,1);
+                if (storage_partition_types[i]==0xEEu)
+                    draw_text(fb,x+(int)ww-110,row_y,"GPT",muted,1);
+                else
+                    draw_text(fb,x+(int)ww-110,row_y,"MBR",muted,1);
+            }
+            draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER SELECT",muted,1);
+        }
+        draw_text(fb,x+20,y+(int)wh-28,installer_status,muted,1);
     } else {
         draw_text(fb,x+20,y+52,"RECENT BOOT EVENTS",white,1);
         draw_text(fb,x+20,y+70,"VOLATILE LOG - CLEARED ON REBOOT",muted,1);
@@ -661,17 +702,18 @@ void kmain(void) {
     size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
-    static partition_blockdev_t storage_partitions[ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS];
-    int disk_vfs_ready = 0;
-    size_t partition_view_count = 0;
+    disk_vfs_ready = 0;
+    storage_partition_count = 0;
     for (size_t i = 0; i < storage_count; ++i) {
         mbr_partition_t entries[MBR_PRIMARY_PARTITIONS];
         size_t entry_count = partition_scan(&storage_devices[i], entries,
                                                   MBR_PRIMARY_PARTITIONS);
         for (size_t j = 0; j < entry_count; ++j) {
-            if (partition_view_count >= ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
+            if (storage_partition_count >= EDITEK_MAX_PARTITIONS)
                 break;
-            partition_blockdev_t *view = &storage_partitions[partition_view_count++];
+            partition_blockdev_t *view = &storage_partitions[storage_partition_count];
+            storage_partition_types[storage_partition_count] = entries[j].type;
+            ++storage_partition_count;
             if (!partition_view_init(view, &storage_devices[i], entries[j].start_lba,
                                      entries[j].sector_count)) continue;
             if (vfs_attach_storage(&view->device)) {
@@ -741,13 +783,14 @@ void kmain(void) {
                                 files_preview=-1;
                             }
                         } else if(menu_open) {
-                            uint64_t mh=fb->height<300?fb->height-70:250;
+                            uint64_t mh=fb->height<330?fb->height-70:280;
                             int my0=(int)fb->height-(int)mh-52;
                             if(mouse_x>=8 && mouse_x<=348) {
                                 if(mouse_y>=my0+82 && mouse_y<=my0+116) active_app=1;
                                 else if(mouse_y>=my0+120 && mouse_y<=my0+154) active_app=2;
                                 else if(mouse_y>=my0+158 && mouse_y<=my0+192) active_app=3;
-                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) active_app=4;
+                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) active_app=5;
+                                else if(mouse_y>=my0+228 && mouse_y<=my0+258) active_app=4;
                                 if(active_app) menu_open=0;
                             }
                         } else {
@@ -773,8 +816,48 @@ void kmain(void) {
         if (key==0x39 && !active_app) menu_open=!menu_open;
         if (key==0x01) {
             if (active_app==1 && files_mode) files_finish_input(0);
-            else if(menu_open) menu_open=0;
+            else if (active_app==5 && installer_confirm) {
+                installer_confirm=0;
+                installer_status="INSTALLATION CANCELLED";
+            } else if(menu_open) menu_open=0;
             else if(active_app) active_app=0;
+        }
+        if (active_app==5 && !disk_vfs_ready && storage_partition_count) {
+            if (key==0x48 && !installer_confirm) {
+                if (installer_selected > 0) --installer_selected;
+                installer_status="PARTITION SELECTED";
+            }
+            if (key==0x50 && !installer_confirm) {
+                if ((size_t)(installer_selected+1) < storage_partition_count) ++installer_selected;
+                installer_status="PARTITION SELECTED";
+            }
+            if (key==0x1C) {
+                if (!installer_confirm) {
+                    installer_confirm=1;
+                    installer_status="CONFIRM TO FORMAT SELECTED PARTITION";
+                } else if ((size_t)installer_selected < storage_partition_count) {
+                    installer_status="INSTALLING EDITEK OS";
+                    if (editekfs_install(&storage_partitions[installer_selected].device)) {
+                        vfs_init();
+                        if (vfs_attach_storage(&storage_partitions[installer_selected].device)) {
+                            disk_vfs_ready=1;
+                            files_directory=0;
+                            files_selected=0;
+                            files_preview=-1;
+                            files_status="INSTALLATION COMPLETE - DISK STORAGE READY";
+                            installer_status="INSTALLATION COMPLETE";
+                            installer_confirm=0;
+                            active_app=1;
+                        } else {
+                            installer_status="INSTALL FAILED - FILESYSTEM VERIFY ERROR";
+                            installer_confirm=0;
+                        }
+                    } else {
+                        installer_status="INSTALL FAILED - DISK WRITE ERROR";
+                        installer_confirm=0;
+                    }
+                }
+            }
         }
         if(active_app==1) {
             if (files_mode) {
@@ -809,6 +892,7 @@ void kmain(void) {
         if(key==0x3C) { active_app=2; menu_open=0; } /* F2 opens Settings */
         if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
         if(key==0x3E) { active_app=4; menu_open=0; } /* F4 opens Diagnostics */
+        if(key==0x3F) { active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     }
 }
