@@ -62,7 +62,7 @@ test-heap:
 	rm -f /tmp/editek-heap-test
 
 test-cpu:
-	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/cpu.c tests/cpu_test.c -o /tmp/editek-cpu-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/paging.c src/cpu.c tests/cpu_test.c -o /tmp/editek-cpu-test
 	/tmp/editek-cpu-test
 	rm -f /tmp/editek-cpu-test
 
