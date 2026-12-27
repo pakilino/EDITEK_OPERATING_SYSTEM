@@ -342,6 +342,7 @@ uint64_t *scheduler_on_timer(uint64_t *frame) {
         tasks[next].state=TASK_RUNNING;
         current_task=next;
         task_cursor=(unsigned)next;
+        if (next==previous) return frame;
         if (previous>=0)
             editek_context_switch(&tasks[previous].stack_pointer,
                                   tasks[next].stack_pointer);
