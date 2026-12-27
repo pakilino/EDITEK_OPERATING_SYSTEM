@@ -33,6 +33,11 @@ jobs:
           gcc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/gdt_test.c src/gdt.c -o /tmp/editek-gdt-test
           /tmp/editek-gdt-test
           gcc -m64 -c src/gdt_load.S -o /tmp/editek-gdt-load.o
+      - name: Test IDT descriptors
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/idt_test.c src/idt.c -o /tmp/editek-idt-test
+          /tmp/editek-idt-test
+          gcc -m64 -c src/interrupt_stubs.S -o /tmp/editek-interrupt-stubs.o
 
       - name: Build freestanding kernel
         run: make
