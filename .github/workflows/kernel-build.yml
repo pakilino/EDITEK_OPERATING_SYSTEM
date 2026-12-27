@@ -29,6 +29,9 @@ jobs:
       - name: Run virtual memory mapping tests
         run: make test-paging
 
+      - name: Run process address-space isolation tests
+        run: make test-address-space
+
       - name: Run kernel heap allocator tests
         run: make test-heap
 
