@@ -6,9 +6,9 @@ EDITEK OS is being developed as a new operating system with its own kernel, syst
 
 ## Current status
 
-The repository contains a freestanding x86-64 kernel, Limine boot protocol integration, a framebuffer desktop shell, polling-based PS/2 input, and a small RAM-backed file manager.
+The repository contains a freestanding x86-64 kernel, Limine boot protocol integration, a framebuffer desktop shell, polling-based PS/2 input, a RAM-backed file manager, isolated memory/interrupt foundations, a bounds-checked block-device API, an IPv4 frame parser, defensive utility functions, and a built-in application registry.
 
-**This remains an experimental prototype, not a complete or production-ready operating system.** The current RAM filesystem is volatile. Persistent disk storage, USB, networking, a complete interrupt architecture, physical/virtual memory management, kernel heap, scheduler, user-mode isolation, and executable application support are still under development.
+**This remains an experimental prototype, not a complete or production-ready operating system.** The filesystem is volatile; no persistent disk, USB, live network interface, TCP/UDP socket stack, activated interrupt architecture, virtual memory, scheduler, user-mode isolation, executable loader, or fully interactive application suite is available yet. The newly added platform modules are tested foundations, not completed hardware-backed features.
 
 ## Design goals
 
