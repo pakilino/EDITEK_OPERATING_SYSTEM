@@ -131,6 +131,6 @@ test-thread:
 	rm -f /tmp/editek-thread-test
 
 test-elf-loader:
-	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/elf_loader.c tests/elf_loader_test.c -o /tmp/editek-elf-loader-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/paging.c src/address_space.c src/elf_loader.c tests/elf_loader_test.c -o /tmp/editek-elf-loader-test
 	/tmp/editek-elf-loader-test
 	rm -f /tmp/editek-elf-loader-test
