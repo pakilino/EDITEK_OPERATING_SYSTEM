@@ -1,0 +1,189 @@
+#include "ata_pio.h"
+#include <stdint.h>
+
+#define ATA_PRIMARY_IO 0x1F0
+#define ATA_PRIMARY_CTRL 0x3F6
+#define ATA_SECONDARY_IO 0x170
+#define ATA_SECONDARY_CTRL 0x376
+
+#define ATA_REG_DATA       0
+#define ATA_REG_ERROR      1
+#define ATA_REG_SECCOUNT0  2
+#define ATA_REG_LBA0       3
+#define ATA_REG_LBA1       4
+#define ATA_REG_LBA2       5
+#define ATA_REG_HDDEVSEL   6
+#define ATA_REG_COMMAND    7
+#define ATA_REG_STATUS     7
+
+#define ATA_CMD_IDENTIFY   0xEC
+#define ATA_CMD_READ_PIO   0x20
+#define ATA_CMD_WRITE_PIO  0x30
+#define ATA_CMD_CACHE_FLUSH 0xE7
+
+#define ATA_SR_ERR  0x01
+#define ATA_SR_DRQ  0x08
+#define ATA_SR_DF   0x20
+#define ATA_SR_BSY  0x80
+
+typedef struct {
+    uint16_t io;
+    uint16_t control;
+    uint8_t drive;
+    uint8_t present;
+    uint32_t sectors;
+} ata_device_t;
+
+static ata_device_t detected[ATA_PIO_MAX_DEVICES];
+
+static inline void outb(uint16_t port, uint8_t value) {
+    __asm__ volatile ("outb %0, %1" :: "a"(value), "Nd"(port));
+}
+static inline uint8_t inb(uint16_t port) {
+    uint8_t value;
+    __asm__ volatile ("inb %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+static inline uint16_t inw(uint16_t port) {
+    uint16_t value;
+    __asm__ volatile ("inw %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+static inline void outw(uint16_t port, uint16_t value) {
+    __asm__ volatile ("outw %0, %1" :: "a"(value), "Nd"(port));
+}
+static void io_delay(uint16_t control) {
+    (void)inb(control);
+    (void)inb(control);
+    (void)inb(control);
+    (void)inb(control);
+}
+static int wait_not_busy(uint16_t io) {
+    for (uint32_t i = 0; i < 1000000; ++i) {
+        uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
+        if (status == 0xFF) return 0;
+        if (!(status & ATA_SR_BSY)) return !(status & (ATA_SR_ERR | ATA_SR_DF));
+    }
+    return 0;
+}
+static int wait_data(uint16_t io) {
+    for (uint32_t i = 0; i < 1000000; ++i) {
+        uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
+        if (status == 0xFF || (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
+        if (!(status & ATA_SR_BSY) && (status & ATA_SR_DRQ)) return 1;
+    }
+    return 0;
+}
+static void select_device(const ata_device_t *d) {
+    outb((uint16_t)(d->io + ATA_REG_HDDEVSEL), (uint8_t)(0xE0 | (d->drive << 4)));
+    io_delay(d->control);
+}
+static int identify(ata_device_t *d) {
+    select_device(d);
+    outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), 0);
+    outb((uint16_t)(d->io + ATA_REG_LBA0), 0);
+    outb((uint16_t)(d->io + ATA_REG_LBA1), 0);
+    outb((uint16_t)(d->io + ATA_REG_LBA2), 0);
+    outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_IDENTIFY);
+    uint8_t status = inb((uint16_t)(d->io + ATA_REG_STATUS));
+    if (status == 0 || status == 0xFF) return 0;
+    if (!wait_not_busy(d->io)) return 0;
+    if (inb((uint16_t)(d->io + ATA_REG_LBA1)) != 0 ||
+        inb((uint16_t)(d->io + ATA_REG_LBA2)) != 0) return 0;
+    if (!wait_data(d->io)) return 0;
+    uint16_t identify_data[256];
+    for (unsigned i = 0; i < 256; ++i)
+        identify_data[i] = inw((uint16_t)(d->io + ATA_REG_DATA));
+    /* LBA28 capacity is words 60-61. Reject unsupported/empty devices. */
+    uint32_t sectors = (uint32_t)identify_data[60] |
+                       ((uint32_t)identify_data[61] << 16);
+    if (!sectors || !(identify_data[49] & (1u << 9))) return 0;
+    d->sectors = sectors;
+    d->present = 1;
+    return 1;
+}
+static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count, void *buffer) {
+    ata_device_t *d = (ata_device_t *)bd->context;
+    uint16_t *out = (uint16_t *)buffer;
+    if (!d || !d->present || !buffer || !count || lba + count > d->sectors ||
+        lba + count > 0x10000000ULL) return 0;
+    while (count) {
+        uint32_t batch = count > 255 ? 255 : count;
+        if (!wait_not_busy(d->io)) return 0;
+        select_device(d);
+        outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)batch);
+        outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)lba);
+        outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 8));
+        outb((uint16_t)(d->io + ATA_REG_LBA2), (uint8_t)(lba >> 16));
+        outb((uint16_t)(d->io + ATA_REG_HDDEVSEL),
+             (uint8_t)(0xE0 | (d->drive << 4) | ((lba >> 24) & 0x0F)));
+        outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_READ_PIO);
+        for (uint32_t sector = 0; sector < batch; ++sector) {
+            if (!wait_data(d->io)) return 0;
+            for (unsigned word = 0; word < 256; ++word) *out++ = inw(d->io);
+        }
+        lba += batch;
+        count -= batch;
+    }
+    return 1;
+}
+static int ata_write(block_device_t *bd, uint64_t lba, uint32_t count, const void *buffer) {
+    ata_device_t *d = (ata_device_t *)bd->context;
+    const uint16_t *in = (const uint16_t *)buffer;
+    if (!d || !d->present || !buffer || !count || lba + count > d->sectors ||
+        lba + count > 0x10000000ULL) return 0;
+    while (count) {
+        uint32_t batch = count > 255 ? 255 : count;
+        if (!wait_not_busy(d->io)) return 0;
+        select_device(d);
+        outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)batch);
+        outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)lba);
+        outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 8));
+        outb((uint16_t)(d->io + ATA_REG_LBA2), (uint8_t)(lba >> 16));
+        outb((uint16_t)(d->io + ATA_REG_HDDEVSEL),
+             (uint8_t)(0xE0 | (d->drive << 4) | ((lba >> 24) & 0x0F)));
+        outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_WRITE_PIO);
+        for (uint32_t sector = 0; sector < batch; ++sector) {
+            if (!wait_data(d->io)) return 0;
+            for (unsigned word = 0; word < 256; ++word) outw(d->io, *in++);
+        }
+        if (!wait_not_busy(d->io)) return 0;
+        lba += batch;
+        count -= batch;
+    }
+    return 1;
+}
+static int ata_flush(block_device_t *bd) {
+    ata_device_t *d = (ata_device_t *)bd->context;
+    if (!d || !d->present || !wait_not_busy(d->io)) return 0;
+    select_device(d);
+    outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_CACHE_FLUSH);
+    return wait_not_busy(d->io);
+}
+size_t ata_pio_init(block_device_t *devices, size_t capacity) {
+    static const uint16_t io_ports[2] = { ATA_PRIMARY_IO, ATA_SECONDARY_IO };
+    static const uint16_t ctrl_ports[2] = { ATA_PRIMARY_CTRL, ATA_SECONDARY_CTRL };
+    size_t found = 0;
+    if (!devices) return 0;
+    for (unsigned channel = 0; channel < 2 && found < capacity &&
+         found < ATA_PIO_MAX_DEVICES; ++channel) {
+        for (unsigned drive = 0; drive < 2 && found < capacity &&
+             found < ATA_PIO_MAX_DEVICES; ++drive) {
+            ata_device_t *d = &detected[channel * 2 + drive];
+            d->io = io_ports[channel];
+            d->control = ctrl_ports[channel];
+            d->drive = (uint8_t)drive;
+            d->present = 0;
+            if (!identify(d)) continue;
+            devices[found].name = channel == 0 ? (drive ? "ATA1" : "ATA0") :
+                                                   (drive ? "ATA3" : "ATA2");
+            devices[found].sector_count = d->sectors;
+            devices[found].read = ata_read;
+            devices[found].write = ata_write;
+            devices[found].flush = ata_flush;
+            devices[found].context = d;
+            ++found;
+        }
+    }
+    return found;
+}
