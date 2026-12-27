@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include "limine.h"
 #include "vfs.h"
+#include "pmm.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -11,6 +12,10 @@ __attribute__((used, section(".limine_requests_start")))
 static volatile uint64_t requests_start[] = LIMINE_REQUESTS_START_MARKER;
 __attribute__((used, section(".limine_requests")))
 static volatile uint64_t base_revision[3] = LIMINE_BASE_REVISION(3);
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_memmap_request memory_map_request = {
+    .id = LIMINE_MEMMAP_REQUEST_ID, .revision = 0, .response = NULL
+};
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_framebuffer_request framebuffer_request = {
     .id = LIMINE_FRAMEBUFFER_REQUEST_ID, .revision = 0, .response = NULL
@@ -191,7 +196,7 @@ static char files_key_char(int key) {
         {0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0A,0x0B},
         {0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x18,0x19},
         {0x1E,0x1F,0x20,0x21,0x22,0x23,0x24,0x25,0x26,0},
-        {0x2C,0x2D,0x2E,0x2F,0x30,0x31,0}
+        {0x2C,0x2D,0x2E,0x2F,0x30,0x31,0x32}
     };
     for (size_t r=0; r<4; ++r) {
         size_t n = r==0 ? 10 : (r==1 ? 10 : (r==2 ? 9 : 7));
@@ -425,6 +430,10 @@ static void desktop(struct limine_framebuffer *fb) {
 
 void kmain(void) {
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) halt_forever();
+    /* Initialize physical-page accounting from firmware's usable-memory map. */
+    if (!memory_map_request.response ||
+        !pmm_init(memory_map_request.response)) halt_forever();
+    vfs_init();
     struct limine_framebuffer_response *r = framebuffer_request.response;
     if (!r || !r->framebuffer_count) halt_forever();
     struct limine_framebuffer *fb = r->framebuffers[0];
