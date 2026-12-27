@@ -9,7 +9,7 @@ static int sum(const uint8_t*p,size_t n){uint8_t s=0;for(size_t i=0;i<n;i++)s=(u
 static const sdt_t*get(edi_acpi_map_fn m,void*x,uint64_t pa,const char*sig){const sdt_t*t=m(x,pa,sizeof(sdt_t));if(!t||t->len<sizeof(*t)||t->len>MAX_TABLE)return 0;t=m(x,pa,t->len);return t&&!bytes_equal(t->sig,sig,4)&&sum((const uint8_t*)t,t->len)?t:0;}
 int edi_acpi_discover(const void*vp,edi_acpi_map_fn map,void*ctx,edi_acpi_info_t*out){
  if(!vp||!map||!out)return 0;bytes_zero(out,sizeof(*out));const uint8_t*r=vp;
- if(memcmp(r,"RSD PTR ",8)||!sum(r,20))return 0;uint64_t root=u32(r+16);int wide=0;
+ if(!bytes_equal(r,"RSD PTR ",8)||!sum(r,20))return 0;uint64_t root=u32(r+16);int wide=0;
  if(r[15]>=2){uint32_t n=u32(r+20);if(n<36||n>4096||!sum(r,n))return 0;if(u64(r+24)){root=u64(r+24);wide=1;}}
  const sdt_t*rt=get(map,ctx,root,wide?"XSDT":"RSDT");if(!rt)return 0;out->used_xsdt=wide;
  size_t w=wide?8:4,bytes=rt->len-sizeof(*rt);if(bytes%w)return 0;const uint8_t*e=(const uint8_t*)rt+sizeof(*rt);
