@@ -29,6 +29,7 @@ static editek_thread_manager_t *managed_threads;
 static editek_thread_t *managed_current;
 static editek_thread_t *managed_pending_reap;
 static uint64_t *managed_bootstrap_rsp;
+static int managed_switch_failed;
 static unsigned managed_cursor;
 
 extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
@@ -123,7 +124,6 @@ uint32_t scheduler_current_tid(void) {
     return managed_current ? managed_current->tid : 0;
 }
 
-static int managed_switch_failed;
 
 static void managed_restore_after_switch_failure(editek_thread_t *previous,
                                                   editek_thread_t *next) {
