@@ -696,12 +696,6 @@ void kmain(void) {
     serial_init();
     boot_diag("EDITEK BOOT: KMAIN ENTERED\r\n");
     editek_idt_init();
-    editek_timer_init();
-    boot_diag("EDITEK TIMER: PIT 100 HZ ENABLED\\r\\n");
-    for (unsigned wait = 0; editek_timer_ticks() < 5 && wait < 50000000u; ++wait)
-        __asm__ volatile ("pause");
-    if (editek_timer_ticks() >= 5) boot_diag("EDITEK TIMER TEST: PASS\\r\\n");
-    else { boot_diag("EDITEK TIMER TEST: FAIL\\r\\n"); halt_forever(); }
     boot_diag("EDITEK CPU: IDT EXCEPTION GATES READY\r\n");
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
         boot_diag("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\r\n");
@@ -771,6 +765,12 @@ void kmain(void) {
     if (!storage_count || !qemu_editekfs_persistence_test(&storage_devices[0], &storage_partitions[0]))
         halt_forever();
 #endif
+    editek_timer_init();
+    boot_diag("EDITEK TIMER: PIT 100 HZ ENABLED\\r\\n");
+    for (unsigned wait = 0; editek_timer_ticks() < 5 && wait < 50000000u; ++wait)
+        __asm__ volatile ("pause");
+    if (editek_timer_ticks() >= 5) boot_diag("EDITEK TIMER TEST: PASS\\r\\n");
+    else { boot_diag("EDITEK TIMER TEST: FAIL\\r\\n"); halt_forever(); }
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
