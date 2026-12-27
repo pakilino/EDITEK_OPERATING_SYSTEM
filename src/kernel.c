@@ -141,6 +141,11 @@ static void draw_cursor(struct limine_framebuffer *fb,int x,int y) {
         }
     }
 }
+static uint32_t ui_panel(struct limine_framebuffer *fb);
+static uint32_t ui_edge(struct limine_framebuffer *fb);
+static uint32_t ui_text(struct limine_framebuffer *fb);
+static uint32_t ui_muted(struct limine_framebuffer *fb);
+
 static void draw_start_menu(struct limine_framebuffer *fb) {
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
     uint64_t pitch=fb->pitch/4, w=fb->width, h=fb->height;
