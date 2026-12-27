@@ -28,6 +28,11 @@ jobs:
           gcc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/kheap_test.c src/kheap.c -o /tmp/editek-kheap-test
           /tmp/editek-kheap-test
 
+      - name: Test GDT and TSS descriptors
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/gdt_test.c src/gdt.c -o /tmp/editek-gdt-test
+          /tmp/editek-gdt-test
+
       - name: Build freestanding kernel
         run: make
 
