@@ -31,8 +31,10 @@ static editek_thread_t *managed_pending_reap;
 static uint64_t *managed_bootstrap_rsp;
 static int managed_switch_failed;
 static unsigned managed_cursor;
+static unsigned task_cursor;
 
 extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
+extern void editek_task_bootstrap_trampoline(void);
 extern void *memset(void *destination,int value,size_t count);
 static void scheduler_yield_managed(void);
 
@@ -227,6 +229,8 @@ static void task_bootstrap(void) {
     for(;;) __asm__ volatile("cli; hlt");
 }
 
+void editek_task_bootstrap_entry(void) { task_bootstrap(); }
+
 int scheduler_init(void) {
     __asm__ volatile("cli");
     for(unsigned i=0;i<SCHEDULER_MAX_TASKS;++i) {
@@ -244,7 +248,7 @@ int scheduler_init(void) {
     created_tasks=0;
     preemptive_active=0;
     managed_threads=0; managed_current=0; managed_pending_reap=0;
-    managed_bootstrap_rsp=0; managed_cursor=0;
+    managed_bootstrap_rsp=0; managed_cursor=0; task_cursor=0;
     return 1;
 }
 
@@ -267,9 +271,13 @@ int scheduler_create(editek_task_entry_t entry,void *argument) {
     coop[0]=0; coop[1]=0; coop[2]=0; coop[3]=0; coop[4]=0; coop[5]=0;
     coop[6]=(uint64_t)(uintptr_t)task_bootstrap;
 
-    /* Preemptive switching is disabled; do not construct an IRQ frame
-       in the same stack area used by the cooperative bootstrap frame. */
-    uint64_t *irq=0;
+    /* Keep the IRET frame separate from the cooperative call frame.
+       The same-CPL IRET consumes 18 qwords and leaves RSP aligned. */
+    uint64_t *irq=coop_top-32;
+    for (unsigned i=0;i<18;i++) irq[i]=0;
+    irq[15]=(uint64_t)(uintptr_t)editek_task_bootstrap_trampoline;
+    irq[16]=kernel_cs();
+    irq[17]=0x202u;
 
     tasks[slot].stack_pointer=coop;
     tasks[slot].interrupt_frame=irq;
@@ -317,14 +325,58 @@ void scheduler_yield(void) {
 }
 
 uint64_t *scheduler_on_timer(uint64_t *frame) {
-    (void)frame;
-    return 0;
+    if (!frame || !preemptive_active || managed_threads) return frame;
+
+    int previous=current_task;
+    if (previous>=0 && previous<SCHEDULER_MAX_TASKS) {
+        tasks[previous].interrupt_frame=frame;
+        if (tasks[previous].state==TASK_RUNNING)
+            tasks[previous].state=TASK_READY;
+    } else {
+        bootstrap_interrupt_frame=frame;
+    }
+
+    int next=-1;
+    unsigned start=previous>=0 ? (unsigned)previous : task_cursor;
+    for (unsigned step=1;step<=SCHEDULER_MAX_TASKS;step++) {
+        unsigned slot=(start+step)%SCHEDULER_MAX_TASKS;
+        if (tasks[slot].state==TASK_READY && tasks[slot].interrupt_frame) {
+            next=(int)slot;
+            break;
+        }
+    }
+    if (next>=0) {
+        tasks[next].state=TASK_RUNNING;
+        current_task=next;
+        task_cursor=(unsigned)next;
+        return tasks[next].interrupt_frame;
+    }
+
+    /* No runnable task remains. Re-enter the bootstrap interrupt frame;
+       stack reclamation happens only after the bootstrap stack is active. */
+    if (bootstrap_interrupt_frame) {
+        current_task=-1;
+        preemptive_active=0;
+        return bootstrap_interrupt_frame;
+    }
+    return frame;
 }
 
 int scheduler_start_preemptive(void) {
-    /* Timer-driven context switching remains disabled until its IRQ frame
-       contract is validated independently. Cooperative tasks remain usable. */
-    return 0;
+    if (managed_threads || preemptive_active || current_task!=-1) return 0;
+    int found=0;
+    for (unsigned i=0;i<SCHEDULER_MAX_TASKS;i++)
+        if (tasks[i].state==TASK_READY && tasks[i].interrupt_frame) found=1;
+    if (!found) return 0;
+
+    bootstrap_interrupt_frame=0;
+    task_cursor=SCHEDULER_MAX_TASKS-1u;
+    preemptive_active=1;
+    /* The first PIT IRQ captures the bootstrap context. New tasks start
+       from synthetic IRET frames and subsequent IRQs preempt them. */
+    while (preemptive_active) __asm__ volatile("sti; hlt" ::: "memory");
+    scheduler_reap_dead();
+    return 1;
 }
 
 int scheduler_all_done(void) {

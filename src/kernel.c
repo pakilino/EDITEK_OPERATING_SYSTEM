@@ -699,6 +699,27 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
 extern void editek_idt_init(void);
 extern void editek_timer_init(void);
 extern uint64_t editek_timer_ticks(void);
+static volatile uint32_t preempt_test_a;
+static volatile uint32_t preempt_test_b;
+static volatile uint32_t preempt_test_failed;
+static void preempt_test_worker_a(void *argument) {
+    (void)argument;
+    while (!preempt_test_b) ++preempt_test_a;
+}
+static void preempt_test_worker_b(void *argument) {
+    (void)argument;
+    if (!preempt_test_a) preempt_test_failed=1;
+    preempt_test_b=1;
+}
+static int preemptive_scheduler_selftest(void) {
+    if (!scheduler_init()) return 0;
+    preempt_test_a=preempt_test_b=preempt_test_failed=0;
+    if (!scheduler_create(preempt_test_worker_a,0) ||
+        !scheduler_create(preempt_test_worker_b,0)) return 0;
+    if (!scheduler_start_preemptive()) return 0;
+    return preempt_test_a>0 && preempt_test_b==1 && !preempt_test_failed &&
+           scheduler_all_done();
+}
 
 
 
@@ -1068,6 +1089,12 @@ void kmain(void) {
         __asm__ volatile ("pause");
     if (editek_timer_ticks() >= 5) boot_diag("EDITEK TIMER TEST: PASS\r\n");
     else { boot_diag("EDITEK TIMER TEST: FAIL\r\n"); halt_forever(); }
+    boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: BEGIN\r\n");
+    if (!preemptive_scheduler_selftest()) {
+        boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: PASS\r\n");
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;

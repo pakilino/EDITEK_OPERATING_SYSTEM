@@ -23,6 +23,7 @@ static idt_entry_t idt[256] __attribute__((aligned(16)));
 extern void (*editek_isr_table[32])(void);
 extern void editek_load_idt(const idtr_t *idtr);
 extern void editek_irq0_stub(void);
+extern uint64_t *scheduler_on_timer(uint64_t *frame);
 static volatile uint64_t timer_tick_count;
 
 static uint16_t current_cs(void) {
@@ -112,10 +113,11 @@ void editek_exception_handler(const editek_exception_frame_t *frame) {
 static void port_out8(uint16_t port, uint8_t value) {
     __asm__ volatile ("outb %0, %1" :: "a"(value), "Nd"(port));
 }
-void editek_timer_interrupt(const editek_irq_frame_t *frame) {
-    (void)frame; /* The frame is retained for the scheduler's future IRQ switch path. */
+uint64_t *editek_timer_interrupt(const editek_irq_frame_t *frame) {
     ++timer_tick_count;
+    /* Acknowledge the PIC before scheduling so the next timer IRQ can fire. */
     port_out8(0x20, 0x20);
+    return scheduler_on_timer((uint64_t *)(uintptr_t)frame);
 }
 uint64_t editek_timer_ticks(void) { return timer_tick_count; }
 void editek_timer_init(void) {

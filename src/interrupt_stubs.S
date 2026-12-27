@@ -113,7 +113,13 @@ editek_irq0_stub:
     movq %rsp, %r12
     andq $-16, %rsp
     call editek_timer_interrupt
+    testq %rax, %rax
+    jz 1f
+    movq %rax, %rsp
+    jmp 2f
+1:
     movq %r12, %rsp
+2:
     popq %r15
     popq %r14
     popq %r13
@@ -130,6 +136,15 @@ editek_irq0_stub:
     popq %rbx
     popq %rax
     iretq
+
+.global editek_task_bootstrap_trampoline
+.type editek_task_bootstrap_trampoline,@function
+editek_task_bootstrap_trampoline:
+    call editek_task_bootstrap_entry
+1:  cli
+    hlt
+    jmp 1b
+.size editek_task_bootstrap_trampoline, .-editek_task_bootstrap_trampoline
 
 .global editek_load_idt
 .type editek_load_idt,@function
