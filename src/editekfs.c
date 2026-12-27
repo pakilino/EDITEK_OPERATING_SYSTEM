@@ -64,6 +64,7 @@ static int valid_text(const char *s, size_t cap) {
 }
 
 int editekfs_format(block_device_t *device) {
+    mounted_device = 0;
     if (!device || device->sector_count < FS_NODE_LBA + EDITEKFS_MAX_NODES ||
         !device->write || !device->flush) return 0;
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
