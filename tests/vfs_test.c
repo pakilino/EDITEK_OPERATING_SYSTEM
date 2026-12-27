@@ -50,6 +50,21 @@ int main(void) {
     assert(vfs_delete(copied));
     assert(vfs_get(copied) == NULL);
     assert(vfs_delete(folder));
+
+    /* Deleted slots remain reusable even after the node table reached capacity. */
+    int allocated[VFS_MAX_NODES];
+    size_t allocated_count = 0;
+    while (allocated_count < VFS_MAX_NODES) {
+        char name[ VFS_NAME_MAX + 1 ];
+        snprintf(name, sizeof(name), "N%zu", allocated_count);
+        int id = vfs_create_file(root, name, "x");
+        if (id < 0) break;
+        allocated[allocated_count++] = id;
+    }
+    assert(allocated_count > 0);
+    for (size_t i = 0; i < allocated_count; ++i) assert(vfs_delete(allocated[i]));
+    assert(vfs_create_file(root, "REUSED", "slot") >= 0);
+
     puts("EDITEK VFS tests: PASS");
     return 0;
 }
