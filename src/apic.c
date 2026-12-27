@@ -43,7 +43,7 @@ static volatile uint32_t *map_mmio_page(vmm_space_t *space,
     uint64_t virtual_address = APIC_MMIO_VIRTUAL_BASE +
                                (uint64_t)slot * VMM_PAGE_SIZE;
     if (virtual_address < APIC_MMIO_VIRTUAL_BASE) return 0;
-    uint64_t flags = VMM_PAGE_PRESENT | VMM_PAGE_WRITABLE |
+    uint64_t flags = VMM_PAGE_WRITABLE |
                      VMM_PAGE_WRITE_THROUGH | VMM_PAGE_CACHE_DISABLE;
     if (!vmm_map_page(space, virtual_address, physical, flags)) return 0;
     return (volatile uint32_t *)(uintptr_t)virtual_address;
