@@ -1,7 +1,7 @@
 #include "acpi.h"
 #include <string.h>
 #define MAX_TABLE (1024u*1024u)
-typedef struct __attribute__((packed)){char sig[4];uint32_t len;uint8_t rev,check;uint8_t rest[20];}sdt_t;
+typedef struct __attribute__((packed)){char sig[4];uint32_t len;uint8_t rev,check;uint8_t rest[26];}sdt_t;
 static uint32_t u32(const uint8_t*p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static uint64_t u64(const uint8_t*p){return (uint64_t)u32(p)|(uint64_t)u32(p+4)<<32;}
 static int sum(const uint8_t*p,size_t n){uint8_t s=0;for(size_t i=0;i<n;i++)s=(uint8_t)(s+p[i]);return s==0;}
