@@ -3,8 +3,8 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-C_SOURCES := src/kernel.c src/vfs.c src/memory.c src/interrupts.c src/blockdev.c src/ata_pio.c src/editekfs.c src/partition.c
-ASM_SOURCES := src/interrupt_stubs.S
+C_SOURCES := src/kernel.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/editekfs.c src/partition.c
+ASM_SOURCES := src/interrupt_stubs.S src/context_switch.S
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(C_SOURCES)) \
            $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
 
