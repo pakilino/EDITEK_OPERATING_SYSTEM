@@ -45,7 +45,7 @@ void *kheap_alloc(size_t size) {
 
     uint8_t *cursor = arena;
     uint8_t *limit = arena + KHEAP_ARENA_SIZE;
-    while (cursor + sizeof(heap_block_t) <= limit) {
+    while ((size_t)(limit - cursor) >= sizeof(heap_block_t)) {
         heap_block_t *block = (heap_block_t *)(void *)cursor;
         if (block->magic != KHEAP_MAGIC ||
             block->size > (size_t)(limit - cursor - sizeof(*block)))
