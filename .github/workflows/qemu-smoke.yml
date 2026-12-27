@@ -23,6 +23,11 @@ jobs:
       - name: Build kernel with disposable-disk I/O self-test
         run: make qemu-storage-test
 
+      - name: Disassemble fault location for storage diagnostics
+        run: |
+          llvm-objdump -d --start-address=0xffffffff80001280 --stop-address=0xffffffff80001310 build/editek-kernel.elf
+          llvm-nm -n build/editek-kernel.elf | tail -n 40
+
       - name: Download Limine bootloader tools
         run: |
           curl -fL --retry 3 https://github.com/Limine-Bootloader/Limine/releases/latest/download/limine-binary.tar.gz -o limine-binary.tar.gz
