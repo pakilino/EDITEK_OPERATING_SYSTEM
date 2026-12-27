@@ -27,6 +27,8 @@ typedef struct {
 static idt_entry_t idt[256] __attribute__((aligned(16)));
 extern void (*editek_isr_table[32])(void);
 extern void editek_load_idt(const idtr_t *idtr);
+extern void editek_irq0_stub(void);
+static volatile uint64_t timer_tick_count;
 
 static uint16_t current_cs(void) {
     uint16_t value;
@@ -52,6 +54,7 @@ void editek_idt_init(void) {
     boot_diag("EDITEK IDT: CODE SELECTOR READ\r\n");
     for (unsigned i = 0; i < 32; ++i)
         set_gate(i, editek_isr_table[i], selector);
+    set_gate(32, editek_irq0_stub, selector);
     boot_diag("EDITEK IDT: EXCEPTION GATES SET\r\n");
     idtr_t descriptor = { (uint16_t)(sizeof(idt) - 1), (uint64_t)(uintptr_t)idt };
     boot_diag("EDITEK IDT: LOADING IDTR\r\n");
@@ -109,4 +112,25 @@ void editek_exception_handler(const exception_frame_t *frame) {
     serial_text("\r\nRFLAGS: "); serial_hex(frame->rflags);
     serial_text("\r\nSystem halted.\r\n");
     for (;;) __asm__ volatile ("cli; hlt");
+}
+
+static void port_out8(uint16_t port, uint8_t value) {
+    __asm__ volatile ("outb %0, %1" :: "a"(value), "Nd"(port));
+}
+void editek_timer_interrupt(void) {
+    ++timer_tick_count;
+    port_out8(0x20, 0x20);
+}
+uint64_t editek_timer_ticks(void) { return timer_tick_count; }
+void editek_timer_init(void) {
+    port_out8(0x20, 0x11); port_out8(0xA0, 0x11);
+    port_out8(0x21, 0x20); port_out8(0xA1, 0x28);
+    port_out8(0x21, 0x04); port_out8(0xA1, 0x02);
+    port_out8(0x21, 0x01); port_out8(0xA1, 0x01);
+    port_out8(0x21, 0xFE); port_out8(0xA1, 0xFF);
+    uint16_t divisor = 11931;
+    port_out8(0x43, 0x36);
+    port_out8(0x40, (uint8_t)divisor);
+    port_out8(0x40, (uint8_t)(divisor >> 8));
+    __asm__ volatile ("sti");
 }
