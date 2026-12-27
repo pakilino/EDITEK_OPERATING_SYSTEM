@@ -3,8 +3,10 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-SOURCES := src/kernel.c src/vfs.c src/memory.c
-OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES))
+C_SOURCES := src/kernel.c src/vfs.c src/memory.c src/interrupts.c
+ASM_SOURCES := src/interrupt_stubs.S
+OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(C_SOURCES)) \
+           $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
 
 CFLAGS := --target=x86_64-unknown-none-elf \
           -std=c11 -O2 -Wall -Wextra \
@@ -12,6 +14,8 @@ CFLAGS := --target=x86_64-unknown-none-elf \
           -mno-red-zone -mcmodel=kernel \
           -fno-asynchronous-unwind-tables -fno-unwind-tables \
           -Ivendor/limine
+
+ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zone
 
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
@@ -29,6 +33,9 @@ $(BUILD):
 
 $(BUILD)/%.o: src/%.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/%.o: src/%.S | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
 
 $(KERNEL): $(OBJECTS) linker.ld
 	$(LD) $(LDFLAGS) $(OBJECTS) -o $@
