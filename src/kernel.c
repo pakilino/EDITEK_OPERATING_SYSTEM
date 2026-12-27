@@ -491,9 +491,9 @@ extern void editek_idt_init(void);
 
 void kmain(void) {
     serial_init();
-    boot_diag("EDITEK BOOT: KMAIN ENTERED\\r\\n");
+    boot_diag("EDITEK BOOT: KMAIN ENTERED\r\n");
     editek_idt_init();
-    boot_diag("EDITEK CPU: IDT EXCEPTION GATES READY\\r\\n");
+    boot_diag("EDITEK CPU: IDT EXCEPTION GATES READY\r\n");
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
         boot_diag("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\r\n");
         halt_forever();
