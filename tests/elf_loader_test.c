@@ -1,0 +1,6 @@
+#include "elf_loader.h"
+#include <assert.h>
+#include <stdint.h>
+typedef struct __attribute__((packed)){uint8_t ident[16];uint16_t type,machine;uint32_t version;uint64_t entry,phoff,shoff;uint32_t flags;uint16_t ehsize,phentsize,phnum,shentsize,shnum,shstrndx;} eh_t;
+typedef struct __attribute__((packed)){uint32_t type,flags;uint64_t offset,vaddr,paddr,filesz,memsz,align;} ph_t;
+int main(void){uint8_t b[8192]={0};eh_t*e=(eh_t*)b;e->ident[0]=127;e->ident[1]='E';e->ident[2]='L';e->ident[3]='F';e->ident[4]=2;e->ident[5]=1;e->ident[6]=1;e->type=2;e->machine=62;e->version=1;e->entry=0x400000;e->phoff=sizeof(*e);e->ehsize=sizeof(*e);e->phentsize=sizeof(ph_t);e->phnum=1;ph_t*p=(ph_t*)(b+e->phoff);p->type=1;p->flags=5;p->offset=4096;p->vaddr=0x400000;p->filesz=16;p->memsz=4096;p->align=4096;editek_elf_image_info_t info;assert(editek_elf_validate(b,sizeof(b),&info));assert(info.entry==0x400000&&info.segment_count==1);e->machine=3;assert(!editek_elf_validate(b,sizeof(b),&info));e->machine=62;p->flags=7;assert(!editek_elf_validate(b,sizeof(b),&info));p->flags=5;p->filesz=5000;assert(!editek_elf_validate(b,sizeof(b),&info));p->filesz=16;p->vaddr=0x800000000000ULL;assert(!editek_elf_validate(b,sizeof(b),&info));return 0;}

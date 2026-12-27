@@ -14,7 +14,7 @@
 #include "process.h"
 #include "thread.h"
 #include "sync.h"
-#include "syscall.h"
+#include "syscall.h"\n#include "elf_loader.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
