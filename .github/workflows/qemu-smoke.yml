@@ -74,7 +74,7 @@ jobs:
               time.sleep(0.05)
           else:
               sys.exit("Kernel did not configure the keyboard I/O APIC route")
-          client.sendall(b"sendkey a\\n")
+          client.sendall(b"sendkey a\n")
           while time.time() < deadline:
               try:
                   data = open(log, encoding="utf-8", errors="ignore").read()
