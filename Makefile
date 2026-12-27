@@ -3,7 +3,7 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-SOURCES := src/kernel.c
+SOURCES := src/kernel.c src/vfs.c
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES))
 
 CFLAGS := --target=x86_64-unknown-none-elf \
