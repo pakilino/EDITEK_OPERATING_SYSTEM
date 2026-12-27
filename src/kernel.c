@@ -17,6 +17,7 @@
 #include "syscall.h"
 #include "elf_loader.h"
 #include "acpi.h"
+#include "apic.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -1119,6 +1120,12 @@ void kmain(void) {
             boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\\r\\n" : "EDITEK ACPI: RSDT VALIDATED\\r\\n");
             boot_diag("EDITEK ACPI: MADT DISCOVERED\\r\\n");
             boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\\r\\n" : "EDITEK ACPI: FADT NOT PRESENT\\r\\n");
+            if (cpu_info.has_apic && edi_apic_init(&acpi, hhdm->offset)) {
+                boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\\r\\n");
+                boot_diag("EDITEK APIC: PIC/PIT TIMER RETAINED AS SAFE FALLBACK\\r\\n");
+            } else {
+                boot_diag("EDITEK APIC: INITIALIZATION UNAVAILABLE - PIC/PIT FALLBACK\\r\\n");
+            }
         } else boot_diag("EDITEK ACPI: INVALID OR UNSUPPORTED TABLES - PIC FALLBACK\\r\\n");
     } else boot_diag("EDITEK ACPI: RSDP NOT PROVIDED - PIC FALLBACK\\r\\n");
     if (!kernel_heap_init(&kernel_address_space)) {
