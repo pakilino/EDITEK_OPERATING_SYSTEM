@@ -17,7 +17,7 @@ int edi_acpi_discover(const void*vp,edi_acpi_map_fn map,void*ctx,edi_acpi_info_t
  while(o<t->len){if(t->len-o<2)return 0;const uint8_t*q=(const uint8_t*)t+o;uint8_t n=q[1];if(n<2||n>t->len-o)return 0;
  if(q[0]==0&&n>=8&&(u32(q+4)&1)&&out->cpu_count<EDI_ACPI_MAX_CPUS)out->cpu_apic_ids[out->cpu_count++]=q[3];
  else if(q[0]==1&&n>=12&&out->ioapic_count<EDI_ACPI_MAX_IOAPICS){size_t z=out->ioapic_count++;out->ioapics[z].id=q[2];out->ioapics[z].address=u32(q+4);out->ioapics[z].gsi_base=u32(q+8);}
- else if(q[0]==2&&n>=10&&out->override_count<EDI_ACPI_MAX_OVERRIDES){size_t z=out->override_count++;out->overrides[z].source=q[3];out->overrides[z].gsi=u32(q+4);out->overrides[z].flags=(uint16_t)q[8]|(uint16_t)q[9]<<8;}
+ else if(q[0]==2&&n>=10&&out->override_count<EDI_ACPI_MAX_OVERRIDES){size_t z=out->override_count++;out->overrides[z].bus=q[2];out->overrides[z].source=q[3];out->overrides[z].gsi=u32(q+4);out->overrides[z].flags=(uint16_t)q[8]|(uint16_t)q[9]<<8;}
  else if(q[0]==5&&n>=12)out->local_apic_address=u64(q+4);o+=n;}out->has_madt=1;}
  return out->has_madt;
 }

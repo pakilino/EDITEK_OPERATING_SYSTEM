@@ -156,13 +156,13 @@ int edi_apic_route_isa_irq(uint8_t irq, uint8_t vector) {
     uint16_t flags = 0;
     unsigned matches = 0;
     for (size_t i = 0; i < route_override_count; ++i) {
-        if (route_overrides[i].source == irq) {
+        if (route_overrides[i].bus == 0u && route_overrides[i].source == irq) {
             gsi = route_overrides[i].gsi;
             flags = route_overrides[i].flags;
             ++matches;
         }
     }
-    if (matches > 1u) return 0;
+    if (matches > 1u || (flags & 0xFFF0u)) return 0;
     uint16_t polarity = flags & 3u, trigger = (flags >> 2) & 3u;
     if (polarity == 2u || trigger == 2u) return 0;
     if (!polarity) polarity = 1u; /* ISA conforming default: active high. */

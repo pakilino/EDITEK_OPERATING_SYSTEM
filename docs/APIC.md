@@ -37,3 +37,10 @@ Its IDT gate and assembly entry are installed before the route is unmasked.
 The handler drains the controller data port, queues scan codes in a bounded
 ring, and sends Local APIC EOI. The desktop consumes queued scan codes and
 retains polling as a fallback. The PS/2 mouse remains polled, not routed.
+
+
+MADT interrupt-source overrides retain their bus identifier; only ISA-bus
+(ACPI bus 0) overrides are applied to legacy IRQ routing. Reserved override
+flag bits are rejected. The QEMU smoke workflow injects a keyboard key through
+the emulator monitor and requires the kernel to confirm actual IRQ delivery,
+not merely successful redirection-table programming.
