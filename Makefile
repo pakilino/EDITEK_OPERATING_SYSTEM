@@ -43,9 +43,11 @@ $(KERNEL): $(OBJECTS) linker.ld
 	@echo "Built $(KERNEL)"
 
 test-vfs:
-	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/vfs.c tests/vfs_test.c -o /tmp/editek-vfs-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/vfs.c tests/vfs_test.c -o /tmp/editek-vfs-test
 	/tmp/editek-vfs-test
-	rm -f /tmp/editek-vfs-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/vfs.c tests/vfs_storage_test.c -o /tmp/editek-vfs-storage-test
+	/tmp/editek-vfs-storage-test
+	rm -f /tmp/editek-vfs-test /tmp/editek-vfs-storage-test
 
 clean:
 	rm -rf $(BUILD)
