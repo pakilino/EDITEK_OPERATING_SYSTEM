@@ -769,6 +769,16 @@ void kmain(void) {
         halt_forever();
     }
     editek_cpu_report(&cpu_info);
+    if (cpu_info.has_nx) {
+        if (!editek_cpu_enable_nx(&cpu_info)) {
+            boot_diag("EDITEK BOOT ERROR: FAILED TO ENABLE CPU NX PROTECTION\\r\\n");
+            halt_forever();
+        }
+        boot_diag("EDITEK MEMORY: NX PAGE PROTECTION ENABLED\\r\\n");
+    } else {
+        vmm_set_nx_enabled(0);
+        boot_diag("EDITEK MEMORY WARNING: CPU DOES NOT SUPPORT NX\\r\\n");
+    }
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
         boot_diag("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\r\n");
         halt_forever();
