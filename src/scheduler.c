@@ -140,7 +140,22 @@ editek_process_t *scheduler_current_process(void) {
 int scheduler_exit_current(int32_t code) {
     if(!managed_current || !managed_threads) return 0;
     editek_thread_t *exiting=managed_current;
+    editek_process_t *owner=exiting->owner;
+    int another_live_thread=0;
+    if(owner) {
+        for(unsigned i=0;i<EDI_THREAD_MAX;i++) {
+            editek_thread_t *candidate=&managed_threads->threads[i];
+            if(candidate!=exiting && candidate->owner==owner &&
+               candidate->state!=EDI_THREAD_UNUSED &&
+               candidate->state!=EDI_THREAD_DEAD) {
+                another_live_thread=1;
+                break;
+            }
+        }
+    }
     if(!editek_thread_exit(exiting,code)) return 0;
+    if(owner && !another_live_thread)
+        (void)editek_process_exit(owner,code);
     managed_pending_reap=exiting;
     scheduler_yield_managed();
     for(;;) __asm__ volatile("cli; hlt");

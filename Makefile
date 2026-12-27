@@ -110,6 +110,10 @@ test-interrupt-frame:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/interrupt_frame_test.c -o /tmp/editek-interrupt-frame-test
 	/tmp/editek-interrupt-frame-test
 	rm -f /tmp/editek-interrupt-frame-test
+test-syscall-frame:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/syscall_frame_test.c -o /tmp/editek-syscall-frame-test
+	/tmp/editek-syscall-frame-test
+	rm -f /tmp/editek-syscall-frame-test
 
 test-sync:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/sync.c tests/sync_test.c -o /tmp/editek-sync-test

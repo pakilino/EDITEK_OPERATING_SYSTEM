@@ -49,30 +49,34 @@ static int copy_user_bytes(editek_process_t *process,uint8_t *destination,
     return 1;
 }
 
+static int valid_user_context(editek_process_t *process,
+                               const editek_syscall_frame_t *frame) {
+    uint64_t physical=0,flags=0;
+    if(!process || !frame || frame->rip>=EDITEK_USER_TOP ||
+       frame->rsp==0 || frame->rsp>=EDITEK_USER_TOP) return 0;
+    if(!editek_as_translate(&process->address_space,frame->rip,&physical,&flags) ||
+       !(flags&VMM_PAGE_USER) || (flags&VMM_PAGE_NO_EXEC)) return 0;
+    if(!editek_as_translate(&process->address_space,frame->rsp-1u,&physical,&flags) ||
+       !(flags&VMM_PAGE_USER) || !(flags&VMM_PAGE_WRITABLE)) return 0;
+    return 1;
+}
+
 void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
     if(!frame) return;
+    extern editek_process_t *scheduler_current_process(void);
+    editek_process_t *process=scheduler_current_process();
     if((frame->cs&3u)!=3u || (frame->ss&3u)!=3u ||
-       frame->rip>=EDITEK_USER_TOP || frame->rsp>=EDITEK_USER_TOP) {
+       !valid_user_context(process,frame)) {
         frame->rax=(uint64_t)(int64_t)-1;
         return;
     }
     uint64_t number=frame->rax;
-    /* The scheduler owns the active thread identity; GETPID and WRITE are
-       deliberately unavailable outside a live user process. */
-    extern uint32_t scheduler_current_tid(void);
-    (void)scheduler_current_tid();
     if(number==EDITEK_SYS_GETPID) {
-        /* Resolve the owner through the active managed thread. */
-        extern editek_process_t *scheduler_current_process(void);
-        editek_process_t *process=scheduler_current_process();
-        if(!process) { frame->rax=(uint64_t)(int64_t)-1; return; }
         test_pid_seen=1;
         frame->rax=process->pid;
         return;
     }
     if(number==EDITEK_SYS_WRITE) {
-        extern editek_process_t *scheduler_current_process(void);
-        editek_process_t *process=scheduler_current_process();
         uint64_t address=frame->rdi,length=frame->rsi;
         uint8_t buffer[EDITEK_USER_WRITE_MAX+1u];
         if(!process || !length || length>EDITEK_USER_WRITE_MAX ||
@@ -87,8 +91,6 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         return;
     }
     if(number==EDITEK_SYS_EXIT) {
-        extern editek_process_t *scheduler_current_process(void);
-        editek_process_t *process=scheduler_current_process();
         if(process && frame->rdi==0 && test_pid_seen && test_write_seen)
             test_exit_seen=1;
         (void)scheduler_exit_current((int32_t)frame->rdi);

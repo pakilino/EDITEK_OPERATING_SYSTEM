@@ -8,6 +8,13 @@ editek_user_test_start:
     testq %rax,%rax
     jz .Luser_fail
 
+    movq $0x500000,%rdi
+    movq $4,%rsi
+    movq $1,%rax
+    int $0x80
+    cmpq $-1,%rax
+    jne .Luser_fail
+
     leaq .Luser_message(%rip),%rdi
     movq $(.Luser_message_end-.Luser_message),%rsi
     movq $1,%rax
