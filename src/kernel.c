@@ -787,10 +787,10 @@ void kmain(void) {
         halt_forever();
     }
     if (!kernel_vmm_init()) {
-        boot_diag("EDITEK BOOT ERROR: VIRTUAL MEMORY MANAGER FAILED\\r\\n");
+        boot_diag("EDITEK BOOT ERROR: VIRTUAL MEMORY MANAGER FAILED\r\n");
         halt_forever();
     }
-    boot_diag("EDITEK VMM: EXISTING FOUR-LEVEL ADDRESS SPACE ATTACHED\\r\\n");
+    boot_diag("EDITEK VMM: EXISTING FOUR-LEVEL ADDRESS SPACE ATTACHED\r\n");
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
@@ -835,20 +835,20 @@ void kmain(void) {
     if (!storage_count || !qemu_editekfs_persistence_test(&storage_devices[0], &storage_partitions[0]))
         halt_forever();
 #endif
-    boot_diag("EDITEK SCHEDULER TEST: BEGIN (TIMER DISABLED)\\r\\n");
+    boot_diag("EDITEK SCHEDULER TEST: BEGIN (TIMER DISABLED)\r\n");
     if (scheduler_selftest())
-        boot_diag("EDITEK SCHEDULER TEST: PASS\\r\\n");
+        boot_diag("EDITEK SCHEDULER TEST: PASS\r\n");
     else {
-        boot_diag("EDITEK SCHEDULER TEST: FAIL\\r\\n");
+        boot_diag("EDITEK SCHEDULER TEST: FAIL\r\n");
         halt_forever();
     }
     editek_timer_init();
-    boot_diag("EDITEK TIMER: PIT 100 HZ ENABLED\\r\\n");
+    boot_diag("EDITEK TIMER: PIT 100 HZ ENABLED\r\n");
     for (unsigned wait = 0; editek_timer_ticks() < 5 && wait < 50000000u; ++wait)
         __asm__ volatile ("pause");
-    if (editek_timer_ticks() >= 5) boot_diag("EDITEK TIMER TEST: PASS\\r\\n");
-    else { boot_diag("EDITEK TIMER TEST: FAIL\\r\\n"); halt_forever(); }
-    boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\\r\\n");
+    if (editek_timer_ticks() >= 5) boot_diag("EDITEK TIMER TEST: PASS\r\n");
+    else { boot_diag("EDITEK TIMER TEST: FAIL\r\n"); halt_forever(); }
+    boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
     int window_dragging=0, drag_offset_x=0, drag_offset_y=0;
