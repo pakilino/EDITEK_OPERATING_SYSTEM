@@ -9,6 +9,7 @@
 #include "scheduler.h"
 #include "cpu.h"
 #include "paging.h"
+#include "heap.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -791,6 +792,11 @@ void kmain(void) {
         halt_forever();
     }
     boot_diag("EDITEK VMM: EXISTING FOUR-LEVEL ADDRESS SPACE ATTACHED\r\n");
+    if (!kernel_heap_init(&kernel_address_space)) {
+        boot_diag("EDITEK BOOT ERROR: KERNEL HEAP INITIALIZATION FAILED\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK HEAP: PAGE-BACKED KERNEL ALLOCATOR READY\r\n");
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];

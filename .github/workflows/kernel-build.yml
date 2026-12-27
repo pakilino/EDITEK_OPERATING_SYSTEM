@@ -29,6 +29,9 @@ jobs:
       - name: Run virtual memory mapping tests
         run: make test-paging
 
+      - name: Run kernel heap allocator tests
+        run: make test-heap
+
       - name: Run CPU feature discovery tests
         run: make test-cpu
 
