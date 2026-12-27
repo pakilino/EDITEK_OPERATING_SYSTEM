@@ -792,7 +792,7 @@ static int build_user_test_elf(editek_process_t *process){
  eh_t*e=(eh_t*)user_test_elf_image;e->ident[0]=127;e->ident[1]='E';e->ident[2]='L';e->ident[3]='F';e->ident[4]=2;e->ident[5]=1;e->ident[6]=1;e->type=2;e->machine=62;e->version=1;e->entry=0x400000;e->phoff=sizeof(*e);e->ehsize=sizeof(*e);e->phentsize=sizeof(ph_t);e->phnum=1;
  ph_t*p=(ph_t*)(user_test_elf_image+e->phoff);p->type=1;p->flags=5;p->offset=4096;p->vaddr=0x400000;p->filesz=n;p->memsz=4096;p->align=4096;
  for(size_t i=0;i<n;i++)user_test_elf_image[4096+i]=editek_user_test_start[i];
- editek_elf_loaded_image_t loaded;if(!editek_elf_load(process,user_test_elf_image,4096+n,0x402000,&loaded))return 0;
+ editek_elf_loaded_image_t loaded;if(!editek_elf_load(process,user_test_elf_image,4096+n,0x410000,&loaded))return 0;
  user_test_elf_entry=loaded.entry;user_test_elf_stack=loaded.stack_top;return 1;
 }
 static int user_mode_syscall_selftest(void) {
