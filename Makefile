@@ -3,7 +3,7 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-C_SOURCES := src/kernel.c src/vfs.c src/memory.c src/interrupts.c src/blockdev.c src/ata_pio.c
+C_SOURCES := src/kernel.c src/vfs.c src/memory.c src/interrupts.c src/blockdev.c src/ata_pio.c src/editekfs.c
 ASM_SOURCES := src/interrupt_stubs.S
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(C_SOURCES)) \
            $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
@@ -21,7 +21,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean check-tools test-vfs test-blockdev qemu-storage-test
+.PHONY: all clean check-tools test-vfs test-blockdev test-editekfs qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -59,3 +59,8 @@ test-blockdev:
 qemu-storage-test:
 	$(MAKE) clean
 	$(MAKE) CFLAGS="$(CFLAGS) -DEDITEK_QEMU_STORAGE_TEST" all
+
+test-editekfs:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c tests/editekfs_test.c -o /tmp/editek-editekfs-test
+	/tmp/editek-editekfs-test
+	rm -f /tmp/editek-editekfs-test
