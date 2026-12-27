@@ -109,6 +109,7 @@ editek_irq0_stub:
     pushq %r13
     pushq %r14
     pushq %r15
+    movq %rsp, %rdi
     movq %rsp, %r12
     andq $-16, %rsp
     call editek_timer_interrupt
