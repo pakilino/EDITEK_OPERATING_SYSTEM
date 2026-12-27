@@ -4,9 +4,11 @@
 #include <stddef.h>
 
 #define VFS_NAME_MAX 24
+#define VFS_CONTENT_MAX 160
 #define VFS_MAX_NODES 16
 
 typedef enum {
+    VFS_UNUSED = 0,
     VFS_DIRECTORY = 1,
     VFS_FILE = 2
 } vfs_type_t;
@@ -24,5 +26,9 @@ int vfs_parent(int node);
 size_t vfs_child_count(int directory);
 int vfs_child_at(int directory, size_t index);
 const vfs_node_t *vfs_get(int node);
+int vfs_create_directory(int parent, const char *name);
+int vfs_create_file(int parent, const char *name, const char *content);
+int vfs_rename(int node, const char *name);
+int vfs_delete(int node);
 
 #endif
