@@ -554,6 +554,16 @@ void kmain(void) {
     size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
+    int disk_vfs_ready = 0;
+    for (size_t i = 0; i < storage_count; ++i) {
+        if (vfs_attach_storage(&storage_devices[i])) {
+            disk_vfs_ready = 1;
+            boot_diag("EDITEK VFS: DISK FILESYSTEM MOUNTED\r\n");
+            break;
+        }
+    }
+    if (!disk_vfs_ready)
+        boot_diag("EDITEK VFS: USING RAM FILESYSTEM - NO VALID EDITEKFS VOLUME\r\n");
 #ifdef EDITEK_QEMU_STORAGE_TEST
     if (storage_count && qemu_storage_selftest(&storage_devices[0])) {
         boot_diag("EDITEK STORAGE TEST: PASS\r\n");
