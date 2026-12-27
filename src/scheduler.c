@@ -42,10 +42,9 @@ static void task_bootstrap(void) {
 
 int scheduler_init(void) {
     for (unsigned i = 0; i < SCHEDULER_MAX_TASKS; ++i) {
-        if (tasks[i].stack_physical) {
-            void *stack = pmm_phys_to_virt(tasks[i].stack_physical);
-            (void)stack;
-        }
+        /* Reinitialization must release any stack pages from an earlier run. */
+        if (tasks[i].stack_physical)
+            (void)pmm_free_page(tasks[i].stack_physical);
         tasks[i].stack_pointer = 0;
         tasks[i].stack_physical = 0;
         tasks[i].entry = 0;
