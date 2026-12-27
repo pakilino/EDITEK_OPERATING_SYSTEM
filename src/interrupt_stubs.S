@@ -109,17 +109,10 @@ editek_irq0_stub:
     pushq %r13
     pushq %r14
     pushq %r15
-    movq %rsp, %rdi
     movq %rsp, %r12
     andq $-16, %rsp
     call editek_timer_interrupt
-    testq %rax, %rax
-    jnz 1f
     movq %r12, %rsp
-    jmp 2f
-1:
-    movq %rax, %rsp
-2:
     popq %r15
     popq %r14
     popq %r13
@@ -136,7 +129,6 @@ editek_irq0_stub:
     popq %rbx
     popq %rax
     iretq
-
 
 .global editek_load_idt
 .type editek_load_idt,@function
