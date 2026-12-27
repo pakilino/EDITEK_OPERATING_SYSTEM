@@ -304,6 +304,19 @@ static void desktop(struct limine_framebuffer *fb) {
 }
 
 void kmain(void) {
+    /*
+     * This kernel currently polls the PS/2 keyboard and mouse; it does not
+     * install IRQ handlers yet. Keep hardware interrupts disabled and mask
+     * both legacy PICs so an IRQ cannot jump through an empty IDT entry.
+     * CPU exceptions remain handled by the IDT installed immediately after.
+     */
+    __asm__ volatile (
+        "cli\n"
+        "movb $0xFF, %%al\n"
+        "outb %%al, $0x21\n"
+        "outb %%al, $0xA1\n"
+        ::: "rax", "memory"
+    );
     editek_idt_init();
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) halt_forever();
     struct limine_framebuffer_response *r = framebuffer_request.response;
