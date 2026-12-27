@@ -17,7 +17,7 @@
 #define LAPIC_LVT_ERROR 0x370
 #define APIC_LVT_MASKED (1u << 16)
 #define APIC_SPURIOUS_VECTOR 0xFFu
-#define APIC_MMIO_VIRTUAL_BASE 0xffffc00000000000ULL
+#define APIC_MMIO_VIRTUAL_BASE 0xffffd00000000000ULL
 
 static volatile uint32_t *lapic;
 static volatile uint32_t *ioapic_bases[EDI_ACPI_MAX_IOAPICS];
