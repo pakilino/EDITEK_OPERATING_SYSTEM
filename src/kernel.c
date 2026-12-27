@@ -521,6 +521,11 @@ void kmain(void) {
     }
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
+    static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
+    size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
+    if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
+    else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
+    boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
