@@ -4,9 +4,9 @@
 #include <stdint.h>
 #include "limine.h"
 
-/* 4 KiB physical-page allocator, limited to the first 64 GiB. */
+/* 4 KiB pages; this bootstrap allocator tracks the first 4 GiB only. */
 #define PMM_PAGE_SIZE 4096ULL
-#define PMM_MAX_PHYSICAL_BYTES (64ULL * 1024ULL * 1024ULL * 1024ULL)
+#define PMM_MAX_PHYSICAL_BYTES (4ULL * 1024ULL * 1024ULL * 1024ULL)
 
 int pmm_init(const struct limine_memmap_response *memory_map);
 uint64_t pmm_alloc_page(void);
