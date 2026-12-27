@@ -57,7 +57,6 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         return;
     }
     uint64_t number=frame->rax;
-    editek_thread_t *thread=0;
     /* The scheduler owns the active thread identity; GETPID and WRITE are
        deliberately unavailable outside a live user process. */
     extern uint32_t scheduler_current_tid(void);
@@ -90,7 +89,6 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
     if(number==EDITEK_SYS_EXIT) {
         extern editek_process_t *scheduler_current_process(void);
         editek_process_t *process=scheduler_current_process();
-        (void)thread;
         if(process && frame->rdi==0 && test_pid_seen && test_write_seen)
             test_exit_seen=1;
         (void)scheduler_exit_current((int32_t)frame->rdi);
