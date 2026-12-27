@@ -53,7 +53,7 @@ static int name_available(int parent, const char *name, int except_node) {
 }
 
 void vfs_init(void) {
-    boot_diag("EDITEK VFS: INIT ENTERED\\r\\n");
+    boot_diag("EDITEK VFS: INIT ENTERED\r\n");
     static const vfs_node_t initial[] = {
         {"EDITEK", 0, -1, VFS_DIRECTORY},
         {"DOCUMENTS", 0, 0, VFS_DIRECTORY},
@@ -64,16 +64,16 @@ void vfs_init(void) {
         {"SAMPLE.TXT", "THE FILE MANAGER CAN BROWSE RAM FILESYSTEM CONTENTS.", 5, VFS_FILE}
     };
     node_count = sizeof(initial) / sizeof(initial[0]);
-    boot_diag("EDITEK VFS: NODE COUNT SET\\r\\n");
+    boot_diag("EDITEK VFS: NODE COUNT SET\r\n");
     for (size_t i = 0; i < node_count; ++i) {
-        boot_diag("EDITEK VFS: COPYING DEFAULT NODE\\r\\n");
+        boot_diag("EDITEK VFS: COPYING DEFAULT NODE\r\n");
         text_copy(name_storage[i], initial[i].name, sizeof(name_storage[i]));
         text_copy(content_storage[i], initial[i].content, sizeof(content_storage[i]));
         nodes[i] = initial[i];
         nodes[i].name = name_storage[i];
         nodes[i].content = initial[i].content ? content_storage[i] : 0;
     }
-    boot_diag("EDITEK VFS: DEFAULT NODES COPIED\\r\\n");
+    boot_diag("EDITEK VFS: DEFAULT NODES COPIED\r\n");
     for (size_t i = node_count; i < VFS_MAX_NODES; ++i) {
         nodes[i].type = VFS_UNUSED;
         nodes[i].name = name_storage[i];
@@ -82,7 +82,7 @@ void vfs_init(void) {
         name_storage[i][0] = 0;
         content_storage[i][0] = 0;
     }
-    boot_diag("EDITEK VFS: INIT COMPLETE\\r\\n");
+    boot_diag("EDITEK VFS: INIT COMPLETE\r\n");
 }
 
 int vfs_root(void) { return 0; }
