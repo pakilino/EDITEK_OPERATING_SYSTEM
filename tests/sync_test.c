@@ -18,6 +18,7 @@ int main(void) {
     assert(!editek_semaphore_try_wait(&sem));
     assert(editek_semaphore_post(&sem));
     assert(editek_semaphore_post(&sem));
+    assert(editek_semaphore_post(&sem));
     assert(!editek_semaphore_post(&sem));
     assert(!editek_semaphore_init(&sem, 4, 3));
 
