@@ -62,16 +62,6 @@ static void set_gate(unsigned vector, void (*handler)(void), uint16_t selector) 
     idt[vector].reserved = 0;
 }
 
-void editek_idt_init(void) {
-    struct editek_idtr descriptor;
-    uint16_t selector = current_cs();
-    if (!editek_idt_build(idt, EDITEK_IDT_ENTRIES, editek_isr_table, selector) ||
-        !editek_idtr_prepare(idt, EDITEK_IDT_ENTRIES, &descriptor)) {
-        for (;;) __asm__ volatile ("cli; hlt");
-    }
-    editek_load_idt(&descriptor);
-}
-
 static void serial_init(void) {
     const uint16_t ports[] = {0x3F9,0x3FB,0x3F8,0x3FB,0x3FA,0x3FC};
     const uint8_t values[] = {0x00,0x80,0x01,0x03,0xC7,0x0B};
