@@ -12,6 +12,7 @@
 #include "heap.h"
 #include "gdt.h"
 #include "process.h"
+#include "thread.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -740,6 +741,7 @@ static int scheduler_selftest(void) {
 static vmm_space_t kernel_address_space;
 static editek_as_manager_t kernel_address_spaces;
 static editek_process_manager_t kernel_process_manager;
+static editek_thread_manager_t kernel_thread_manager;
 
 /* The address-space manager uses this only when a process address space is
    explicitly activated. The kernel root remains active during boot. */
@@ -829,7 +831,8 @@ void kmain(void) {
     boot_diag("EDITEK HEAP: PAGE-BACKED KERNEL ALLOCATOR READY\r\n");
     if (!editek_as_manager_init(&kernel_address_spaces, &kernel_address_space,
                                 kernel_activate_address_space, 0) ||
-        !editek_process_manager_init(&kernel_process_manager, &kernel_address_spaces)) {
+        !editek_process_manager_init(&kernel_process_manager, &kernel_address_spaces) ||
+        !editek_thread_manager_init(&kernel_thread_manager, &kernel_process_manager)) {
         boot_diag("EDITEK BOOT ERROR: PROCESS/ADDRESS-SPACE MANAGER INITIALIZATION FAILED\\r\\n");
         halt_forever();
     }
