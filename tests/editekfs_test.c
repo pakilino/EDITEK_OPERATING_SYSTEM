@@ -40,5 +40,20 @@ int main(void) {
     /* Corrupt a record and require the filesystem to reject it. */
     disk[2u + 3u][10] ^= 0x01u;
     assert(!editekfs_read_node(3, &out));
+
+    /* Explicit install seeds a usable root tree; mount alone never formats. */
+    memset(disk, 0, sizeof(disk));
+    assert(!editekfs_mount(&dev));
+    assert(editekfs_install(&dev));
+    assert(editekfs_read_node(0, &out));
+    assert(out.type == 1 && out.parent == -1);
+    assert(strcmp(out.name, "EDITEK") == 0);
+    assert(editekfs_read_node(2, &out));
+    assert(out.type == 2 && out.parent == 1);
+    assert(strcmp(out.name, "WELCOME.TXT") == 0);
+    assert(strcmp(out.content, "WELCOME TO EDITEK OS.") == 0);
+    assert(editekfs_mount(&dev));
+    assert(editekfs_read_node(6, &out));
+    assert(strcmp(out.name, "SAMPLE.TXT") == 0);
     return 0;
 }
