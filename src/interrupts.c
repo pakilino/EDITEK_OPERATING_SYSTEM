@@ -24,6 +24,7 @@ static idt_entry_t idt[256] __attribute__((aligned(16)));
 extern void (*editek_isr_table[32])(void);
 extern void editek_load_idt(const idtr_t *idtr);
 extern void editek_irq0_stub(void);
+extern void editek_apic_timer_stub(void);
 extern void editek_syscall_stub(void);
 extern uint64_t *scheduler_on_timer(uint64_t *frame);
 static volatile uint64_t timer_tick_count;
@@ -53,6 +54,7 @@ void editek_idt_init(void) {
     for (unsigned i = 0; i < 32; ++i)
         set_gate(i, editek_isr_table[i], selector);
     set_gate(32, editek_irq0_stub, selector);
+    set_gate(0x40, editek_apic_timer_stub, selector);
     set_gate(0x80, editek_syscall_stub, selector);
     idt[0x80].attributes = 0xEE; /* Present, DPL 3, 64-bit interrupt gate. */
     boot_diag("EDITEK IDT: EXCEPTION GATES SET\r\n");
@@ -126,8 +128,21 @@ uint64_t *editek_timer_interrupt(const editek_irq_frame_t *frame) {
     edi_apic_eoi();
     return scheduler_on_timer((uint64_t *)(uintptr_t)frame);
 }
+uint64_t *editek_apic_timer_interrupt(const editek_irq_frame_t *frame) {
+    ++timer_tick_count;
+    edi_apic_eoi();
+    return scheduler_on_timer((uint64_t *)(uintptr_t)frame);
+}
 uint64_t editek_timer_ticks(void) { return timer_tick_count; }
 void editek_timer_init(void) {
+    if (edi_apic_timer_start()) {
+        port_out8(0x21, 0xFF);
+        port_out8(0xA1, 0xFF);
+        boot_diag("EDITEK APIC TIMER: 100 HZ ENABLED\\r\\n");
+        __asm__ volatile ("sti");
+        return;
+    }
+    boot_diag("EDITEK APIC TIMER: UNAVAILABLE - USING PIT FALLBACK\\r\\n");
     port_out8(0x20, 0x11); port_out8(0xA0, 0x11);
     port_out8(0x21, 0x20); port_out8(0xA1, 0x28);
     port_out8(0x21, 0x04); port_out8(0xA1, 0x02);

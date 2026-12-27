@@ -43,6 +43,10 @@ __attribute__((used, section(".limine_requests")))
 static volatile struct limine_hhdm_request hhdm_request = {
     .id = LIMINE_HHDM_REQUEST_ID, .revision = 0, .response = NULL
 };
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_tsc_frequency_request tsc_frequency_request = {
+    .id = LIMINE_TSC_FREQUENCY_REQUEST_ID, .revision = 0, .response = NULL
+};
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
@@ -1121,9 +1125,11 @@ void kmain(void) {
             boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\\r\\n" : "EDITEK ACPI: RSDT VALIDATED\\r\\n");
             boot_diag("EDITEK ACPI: MADT DISCOVERED\\r\\n");
             boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\\r\\n" : "EDITEK ACPI: FADT NOT PRESENT\\r\\n");
-            if (cpu_info.has_apic && edi_apic_init(&acpi, &kernel_address_space)) {
+            uint64_t tsc_hz = tsc_frequency_request.response
+                ? tsc_frequency_request.response->frequency : 0;
+            if (cpu_info.has_apic && edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
                 boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\\r\\n");
-                boot_diag("EDITEK APIC: PIC/PIT TIMER RETAINED AS SAFE FALLBACK\\r\\n");
+                boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\\r\\n");
             } else {
                 boot_diag("EDITEK APIC: INITIALIZATION UNAVAILABLE - PIC/PIT FALLBACK\\r\\n");
             }

@@ -15,6 +15,10 @@
 #define LAPIC_LVT_LINT0 0x350
 #define LAPIC_LVT_LINT1 0x360
 #define LAPIC_LVT_ERROR 0x370
+#define LAPIC_TIMER_DIVIDE 0x3E0
+#define LAPIC_TIMER_INITIAL 0x380
+#define LAPIC_TIMER_CURRENT 0x390
+#define APIC_TIMER_VECTOR 0x40u
 #define APIC_LVT_MASKED (1u << 16)
 #define APIC_SPURIOUS_VECTOR 0xFFu
 #define APIC_MMIO_VIRTUAL_BASE 0xffffd00000000000ULL
@@ -22,6 +26,7 @@
 static volatile uint32_t *lapic;
 static volatile uint32_t *ioapic_bases[EDI_ACPI_MAX_IOAPICS];
 static uint32_t lapic_id_value;
+static uint64_t tsc_frequency_hz;
 
 static uint64_t rdmsr(uint32_t msr) {
     uint32_t lo, hi;
@@ -81,7 +86,7 @@ static int mask_ioapic(volatile uint32_t *io) {
     return 1;
 }
 
-int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space) {
+int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space, uint64_t tsc_hz) {
     if (!info || !kernel_space || !info->has_madt ||
         !info->local_apic_address || !info->ioapic_count ||
         info->ioapic_count > EDI_ACPI_MAX_IOAPICS ||
@@ -102,6 +107,7 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space) {
         if (!ioapic_bases[i]) return 0;
     }
 
+    tsc_frequency_hz = tsc_hz;
     uint64_t physical = info->local_apic_address;
     base_msr &= ~APIC_BASE_ADDR_MASK;
     base_msr |= physical & APIC_BASE_ADDR_MASK;
@@ -132,3 +138,32 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space) {
 }
 uint32_t edi_apic_id(void) { return lapic ? lapic_id_value : 0; }
 void edi_apic_eoi(void) { if (lapic) lapic_write(LAPIC_EOI, 0); }
+
+static uint64_t read_tsc(void) {
+    uint32_t lo, hi;
+    __asm__ volatile ("rdtsc" : "=a"(lo), "=d"(hi));
+    return ((uint64_t)hi << 32) | lo;
+}
+int edi_apic_timer_start(void) {
+    if (!lapic || tsc_frequency_hz < 1000u) return 0;
+    lapic_write(LAPIC_LVT_TIMER, APIC_LVT_MASKED | APIC_TIMER_VECTOR);
+    lapic_write(LAPIC_TIMER_DIVIDE, 0x3u); /* divide by 16 */
+    lapic_write(LAPIC_TIMER_INITIAL, 0xFFFFFFFFu);
+    uint64_t start = read_tsc();
+    uint64_t sample = tsc_frequency_hz / 50u; /* 20 ms reference interval */
+    if (!sample) return 0;
+    while ((uint64_t)(read_tsc() - start) < sample)
+        __asm__ volatile ("pause");
+    uint32_t current = lapic_read(LAPIC_TIMER_CURRENT);
+    uint32_t elapsed = 0xFFFFFFFFu - current;
+    if (elapsed < 100u) return 0;
+    uint64_t timer_hz = (uint64_t)elapsed * 50u;
+    uint64_t periodic_count = timer_hz / 100u;
+    if (!periodic_count || periodic_count > 0xFFFFFFFFu) return 0;
+
+    /* LINT0 no longer needs to relay PIC interrupts once PIC lines are masked. */
+    lapic_write(LAPIC_LVT_LINT0, APIC_LVT_MASKED);
+    lapic_write(LAPIC_LVT_TIMER, APIC_TIMER_VECTOR | (1u << 17));
+    lapic_write(LAPIC_TIMER_INITIAL, (uint32_t)periodic_count);
+    return 1;
+}

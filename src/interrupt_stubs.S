@@ -1,6 +1,7 @@
 .text
 .extern editek_exception_handler
 .extern editek_timer_interrupt
+.extern editek_apic_timer_interrupt
 
 .macro ISR_NOERR n
 .global isr\n
@@ -120,6 +121,53 @@ editek_irq0_stub:
 1:
     movq %r12, %rsp
 2:
+    popq %r15
+    popq %r14
+    popq %r13
+    popq %r12
+    popq %r11
+    popq %r10
+    popq %r9
+    popq %r8
+    popq %rsi
+    popq %rdi
+    popq %rbp
+    popq %rdx
+    popq %rcx
+    popq %rbx
+    popq %rax
+    iretq
+
+
+.global editek_apic_timer_stub
+editek_apic_timer_stub:
+    cld
+    pushq %rax
+    pushq %rbx
+    pushq %rcx
+    pushq %rdx
+    pushq %rbp
+    pushq %rdi
+    pushq %rsi
+    pushq %r8
+    pushq %r9
+    pushq %r10
+    pushq %r11
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    movq %rsp, %rdi
+    movq %rsp, %r12
+    andq $-16, %rsp
+    call editek_apic_timer_interrupt
+    testq %rax, %rax
+    jz 3f
+    movq %rax, %rsp
+    jmp 4f
+3:
+    movq %r12, %rsp
+4:
     popq %r15
     popq %r14
     popq %r13
