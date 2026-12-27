@@ -42,7 +42,7 @@ int editek_semaphore_post(editek_semaphore_t *sem) {
     for (;;) {
         if (current >= sem->maximum) return 0;
         if (__atomic_compare_exchange_n(&sem->count, &current, current + 1u, 1,
-                                        __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) return 1;
+                                        __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 1;
     }
 }
 int editek_ipc_queue_init(editek_ipc_queue_t *queue) {
