@@ -32,6 +32,7 @@ static void bit_clear(uint8_t *map, uint64_t bit) {
 }
 
 int pmm_init(const struct limine_memmap_response *memory_map, uint64_t hhdm_offset) {
+    boot_diag("EDITEK PMM: INIT ENTERED\\r\\n");
     if (!memory_map || !memory_map->entries || !memory_map->entry_count) {
         boot_diag("EDITEK PMM ERROR: INVALID MEMORY MAP\r\n");
         return 0;
@@ -42,10 +43,12 @@ int pmm_init(const struct limine_memmap_response *memory_map, uint64_t hhdm_offs
         allocated_bitmap[i] = 0;
     }
 
+    boot_diag("EDITEK PMM: BITMAPS INITIALIZED\\r\\n");
     free_frames = 0;
     allocation_hint = PMM_FIRST_FRAME;
     direct_map_offset = hhdm_offset;
 
+    boot_diag("EDITEK PMM: SCANNING MEMORY MAP\\r\\n");
     for (uint64_t i = 0; i < memory_map->entry_count; ++i) {
         const struct limine_memmap_entry *entry = memory_map->entries[i];
         if (!entry || entry->type != LIMINE_MEMMAP_USABLE || !entry->length)
@@ -69,6 +72,7 @@ int pmm_init(const struct limine_memmap_response *memory_map, uint64_t hhdm_offs
         }
     }
 
+    boot_diag("EDITEK PMM: MEMORY MAP SCAN COMPLETE\\r\\n");
     if (!free_frames) {
         boot_diag("EDITEK PMM ERROR: NO USABLE FRAMES\r\n");
         return 0;
