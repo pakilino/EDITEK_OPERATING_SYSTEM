@@ -113,8 +113,8 @@ static unsigned diag_log_next;
 static unsigned diag_log_count;
 
 static void diag_capture_char(char ch) {
-    if (ch == '\\r') return;
-    if (ch == '\\n' || diag_pending_length + 1 >= DIAG_LOG_LENGTH) {
+    if (ch == '\r') return;
+    if (ch == '\n' || diag_pending_length + 1 >= DIAG_LOG_LENGTH) {
         if (diag_pending_length) {
             diag_pending[diag_pending_length] = 0;
             size_t i = 0;
