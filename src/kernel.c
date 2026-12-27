@@ -593,7 +593,7 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
     }
     if (!count || !partition_view_init(view, disk, partitions[0].start_lba,
                                         partitions[0].sector_count)) {
-        boot_diag("EDITEK PERSISTENCE TEST: GPT PARTITION FAIL\\r\\n");
+        boot_diag("EDITEK PERSISTENCE TEST: GPT PARTITION FAIL\r\n");
         return 0;
     }
 
@@ -602,14 +602,14 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
         if (!editekfs_read_node(1, &node) || node.type != 2u ||
             node.parent != 0 || !qemu_text_equal(node.name, "PERSIST.TXT") ||
             !qemu_text_equal(node.content, "DATA SURVIVES REBOOT")) {
-            boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT FAIL\\r\\n");
+            boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT FAIL\r\n");
             return 0;
         }
-        boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT PASS\\r\\n");
+        boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT PASS\r\n");
         return 1;
     }
     if (!editekfs_format(&view->device)) {
-        boot_diag("EDITEK PERSISTENCE TEST: FORMAT FAIL\\r\\n");
+        boot_diag("EDITEK PERSISTENCE TEST: FORMAT FAIL\r\n");
         return 0;
     }
     node.type = 1u;
@@ -623,7 +623,7 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
     for (size_t i = 0; i < sizeof("DATA SURVIVES REBOOT"); ++i)
         node.content[i] = "DATA SURVIVES REBOOT"[i];
     if (!editekfs_write_node(1, &node)) return 0;
-    boot_diag("EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN\\r\\n");
+    boot_diag("EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN\r\n");
     return 1;
 }
 #endif
