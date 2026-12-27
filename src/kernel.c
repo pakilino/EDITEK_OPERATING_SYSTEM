@@ -208,9 +208,33 @@ static int mouse_init(void) {
     outb(0x60,command_byte);
     return mouse_command(0xF4);      /* enable mouse data reporting */
 }
+extern int editek_mouse_read_byte(uint8_t *value);
+extern uint64_t editek_mouse_irq_count_read(void);
+static int mouse_irq_active;
+static int mouse_irq_enable(void) {
+    while (inb(0x64) & 1u) (void)inb(0x60);
+    if (!wait_input_clear()) return 0;
+    outb(0x64, 0x20);
+    if (!wait_output_full()) return 0;
+    uint8_t command = inb(0x60);
+    command = (uint8_t)((command | 0x02u) & ~0x20u);
+    if (!wait_input_clear()) return 0;
+    outb(0x64, 0x60);
+    if (!wait_input_clear()) return 0;
+    outb(0x60, command);
+    if (!edi_apic_route_isa_irq(12, 0x4C)) {
+        if (wait_input_clear()) {
+            outb(0x64, 0x60);
+            if (wait_input_clear()) outb(0x60, (uint8_t)(command & ~0x02u));
+        }
+        return 0;
+    }
+    return 1;
+}
 static int mouse_read(uint8_t *value) {
+    if (mouse_irq_active) return editek_mouse_read_byte(value);
     uint8_t status=inb(0x64);
-    if ((status&0x21u)!=0x21u) return 0; /* output full and auxiliary byte */
+    if ((status&0x21u)!=0x21u) return 0;
     *value=inb(0x60);
     return 1;
 }
@@ -1267,7 +1291,11 @@ void kmain(void) {
     boot_diag(keyboard_irq_active
         ? "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41\r\n"
         : "EDITEK IOAPIC: KEYBOARD IRQ ROUTING UNAVAILABLE - POLLING FALLBACK\r\n");
-    uint64_t keyboard_irq_reported = 0;
+    mouse_irq_active = mouse_available && mouse_irq_enable();
+    boot_diag(mouse_irq_active
+        ? "EDITEK IOAPIC: ISA IRQ12 MOUSE ROUTED TO VECTOR 0x4C\r\n"
+        : "EDITEK IOAPIC: MOUSE IRQ ROUTING UNAVAILABLE - POLLING FALLBACK\r\n");
+    uint64_t keyboard_irq_reported = 0, mouse_irq_reported = 0;
     int window_dragging=0, drag_offset_x=0, drag_offset_y=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
     redraw(fb,menu_open,active_app,mouse_x,mouse_y);
@@ -1277,6 +1305,11 @@ void kmain(void) {
             editek_keyboard_irq_count_read()) {
             keyboard_irq_reported = 1;
             boot_diag("EDITEK IOAPIC: KEYBOARD INTERRUPT DELIVERED\r\n");
+        }
+        if (mouse_irq_active && !mouse_irq_reported &&
+            editek_mouse_irq_count_read()) {
+            mouse_irq_reported = 1;
+            boot_diag("EDITEK IOAPIC: MOUSE INTERRUPT DELIVERED\r\n");
         }
         uint8_t byte;
         if(mouse_available && mouse_read(&byte)) {

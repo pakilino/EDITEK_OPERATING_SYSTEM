@@ -26,12 +26,16 @@ extern void editek_load_idt(const idtr_t *idtr);
 extern void editek_irq0_stub(void);
 extern void editek_apic_timer_stub(void);
 extern void editek_keyboard_irq1_stub(void);
+extern void editek_mouse_irq12_stub(void);
 extern void editek_syscall_stub(void);
 extern uint64_t *scheduler_on_timer(uint64_t *frame);
 static volatile uint64_t timer_tick_count;
 static volatile uint8_t keyboard_queue[64];
 static volatile uint32_t keyboard_queue_head, keyboard_queue_tail;
 static volatile uint64_t keyboard_irq_count;
+static volatile uint8_t mouse_queue[64];
+static volatile uint32_t mouse_queue_head, mouse_queue_tail;
+static volatile uint64_t mouse_irq_count;
 
 static uint16_t current_cs(void) {
     uint16_t value;
@@ -60,6 +64,7 @@ void editek_idt_init(void) {
     set_gate(32, editek_irq0_stub, selector);
     set_gate(0x40, editek_apic_timer_stub, selector);
     set_gate(0x41, editek_keyboard_irq1_stub, selector);
+    set_gate(0x4C, editek_mouse_irq12_stub, selector);
     set_gate(0x80, editek_syscall_stub, selector);
     idt[0x80].attributes = 0xEE; /* Present, DPL 3, 64-bit interrupt gate. */
     boot_diag("EDITEK IDT: EXCEPTION GATES SET\r\n");
@@ -167,6 +172,30 @@ int editek_keyboard_read_scancode(void) {
     return value;
 }
 uint64_t editek_keyboard_irq_count_read(void) { return keyboard_irq_count; }
+
+void editek_mouse_irq12_interrupt(void) {
+    uint8_t status = keyboard_in8(0x64);
+    if ((status & 0x21u) == 0x21u) {
+        uint8_t data = keyboard_in8(0x60);
+        uint32_t head = mouse_queue_head;
+        if (head - mouse_queue_tail < 64u) {
+            mouse_queue[head & 63u] = data;
+            mouse_queue_head = head + 1u;
+        }
+    }
+    ++mouse_irq_count;
+    edi_apic_eoi();
+}
+int editek_mouse_read_byte(uint8_t *value) {
+    if (!value) return 0;
+    uint32_t tail = mouse_queue_tail;
+    if (tail == mouse_queue_head) return 0;
+    *value = mouse_queue[tail & 63u];
+    mouse_queue_tail = tail + 1u;
+    return 1;
+}
+uint64_t editek_mouse_irq_count_read(void) { return mouse_irq_count; }
+
 
 uint64_t editek_timer_ticks(void) { return timer_tick_count; }
 void editek_timer_init(void) {
