@@ -164,8 +164,69 @@ static void desktop(struct limine_framebuffer *fb);
 static int files_directory = 0;
 static int files_selected = 0;
 static int files_preview = -1;
-static const char *files_status = "C CREATE  N NEW FILE  M RENAME  D DELETE";
+static int files_scroll = 0;
+static int files_mode = 0; /* 1 folder, 2 file, 3 rename, 4 edit file */
+static char files_input[VFS_CONTENT_MAX];
+static size_t files_input_length = 0;
+static const char *files_status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT";
 
+static void files_begin_input(int mode, const char *initial) {
+    files_mode = mode;
+    files_input_length = 0;
+    files_input[0] = 0;
+    if (initial) {
+        while (initial[files_input_length] && files_input_length < sizeof(files_input)-1) {
+            files_input[files_input_length] = initial[files_input_length];
+            ++files_input_length;
+        }
+        files_input[files_input_length] = 0;
+    }
+}
+static char files_key_char(int key) {
+    static const char *const rows[] = {
+        "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"
+    };
+    static const uint8_t codes[][10] = {
+        {0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0A,0x0B},
+        {0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x18,0x19},
+        {0x1E,0x1F,0x20,0x21,0x22,0x23,0x24,0x25,0x26,0},
+        {0x2C,0x2D,0x2E,0x2F,0x30,0x31,0}
+    };
+    for (size_t r=0; r<4; ++r) {
+        size_t n = r==0 ? 10 : (r==1 ? 10 : (r==2 ? 9 : 6));
+        for (size_t i=0; i<n; ++i) if (codes[r][i] == key) return rows[r][i];
+    }
+    if (key == 0x34) return '.';
+    if (key == 0x39) return ' ';
+    if (key == 0x0C) return '-';
+    return 0;
+}
+static void files_finish_input(int save) {
+    int selected = vfs_child_at(files_directory, (size_t)files_selected);
+    int result = 0;
+    if (save && files_mode == 1)
+        result = vfs_create_directory(files_directory, files_input) >= 0;
+    else if (save && files_mode == 2)
+        result = vfs_create_file(files_directory, files_input, "NEW EDITEK TEXT FILE.") >= 0;
+    else if (save && files_mode == 3)
+        result = vfs_rename(selected, files_input);
+    else if (save && files_mode == 4)
+        result = vfs_write_file(files_preview, files_input);
+    files_status = !save ? "INPUT CANCELLED" :
+                   result ? "CHANGES SAVED" : "OPERATION FAILED - CHECK NAME OR CAPACITY";
+    files_mode = 0;
+    files_input_length = 0;
+    files_input[0] = 0;
+    if (save && result && (files_preview < 0))
+        files_selected = (int)vfs_child_count(files_directory)-1;
+    files_clamp_selection();
+}
+static void files_append_key(int key) {
+    char ch = files_key_char(key);
+    if (!ch || files_input_length + 1 >= sizeof(files_input)) return;
+    files_input[files_input_length++] = ch;
+    files_input[files_input_length] = 0;
+}
 static void files_clamp_selection(void) {
     size_t count = vfs_child_count(files_directory);
     if (count == 0) files_selected = 0;
@@ -236,10 +297,13 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             if (count == 0) {
                 draw_text(fb,x+28,y+126,"THIS FOLDER IS EMPTY",muted,1);
             }
-            for (size_t i=0; i<count && i<5; ++i) {
+            if ((size_t)files_selected < (size_t)files_scroll) files_scroll = files_selected;
+            if (files_selected >= files_scroll + 5) files_scroll = files_selected - 4;
+            for (size_t row=0; row<5 && (size_t)files_scroll+row<count; ++row) {
+                size_t i=(size_t)files_scroll+row;
                 int node = vfs_child_at(files_directory,i);
                 const vfs_node_t *entry = vfs_get(node);
-                int row_y = y+108+(int)i*30;
+                int row_y = y+108+(int)row*30;
                 if ((int)i == files_selected)
                     rect(p,pitch,w,h,x+18,row_y-3,ww-36,26,pale);
                 draw_text(fb,x+30,row_y,entry ? entry->name : "UNKNOWN",
@@ -249,8 +313,16 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 else
                     draw_text(fb,x+(int)ww-92,row_y,"FILE",muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,"UP DOWN ENTER BACKSPACE",muted,1);
-            draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
+            if (files_mode) {
+                draw_text(fb,x+20,y+(int)wh-78,
+                    files_mode==1?"NEW FOLDER NAME":files_mode==2?"NEW FILE NAME":
+                    files_mode==3?"RENAME TO": "EDIT FILE TEXT",white,1);
+                draw_text(fb,x+20,y+(int)wh-60,files_input,muted,1);
+                draw_text(fb,x+20,y+(int)wh-42,"ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
+            } else {
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN ENTER BACKSPACE  E EDIT",muted,1);
+                draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
+            }
         }
     } else if(app==2) {
         draw_text(fb,x+20,y+58,"SYSTEM SETTINGS",white,2);
@@ -406,30 +478,38 @@ void kmain(void) {
         }
         int key=keyboard_read();
         if (key==0x39 && !active_app) menu_open=!menu_open;
-        if (key==0x01) { if(menu_open) menu_open=0; else if(active_app) active_app=0; }
+        if (key==0x01) {
+            if (active_app==1 && files_mode) files_finish_input(0);
+            else if(menu_open) menu_open=0;
+            else if(active_app) active_app=0;
+        }
         if(active_app==1) {
-            if(key==0x48 && files_preview<0) files_move_selection(-1); /* Up */
-            if(key==0x50 && files_preview<0) files_move_selection(1);  /* Down */
-            if(key==0x1C) files_open_selected();                       /* Enter */
-            if(key==0x0E) files_go_parent();                           /* Backspace */
-            if(files_preview<0 && key==0x2E) {                          /* C: create folder */
-                int id=vfs_create_directory(files_directory,"NEW_FOLDER");
-                files_status=id>=0 ? "FOLDER CREATED" : "CANNOT CREATE FOLDER";
-                if(id>=0) files_selected=(int)vfs_child_count(files_directory)-1;
-            }
-            if(files_preview<0 && key==0x31) {                          /* N: new text file */
-                int id=vfs_create_file(files_directory,"NEW_FILE.TXT","NEW EDITEK TEXT FILE.");
-                files_status=id>=0 ? "FILE CREATED" : "CANNOT CREATE FILE";
-                if(id>=0) files_selected=(int)vfs_child_count(files_directory)-1;
-            }
-            if(files_preview<0 && key==0x32) {                          /* M: rename selected */
-                int id=vfs_child_at(files_directory,(size_t)files_selected);
-                files_status=vfs_rename(id,"RENAMED_ITEM") ? "ITEM RENAMED" : "RENAME NOT POSSIBLE";
-            }
-            if(files_preview<0 && key==0x20) {                          /* D: delete selected */
-                int id=vfs_child_at(files_directory,(size_t)files_selected);
-                files_status=vfs_delete(id) ? "ITEM DELETED" : "CANNOT DELETE ITEM";
-                files_clamp_selection();
+            if (files_mode) {
+                if (key==0x1C) files_finish_input(1);
+                else if (key==0x0E) {
+                    if (files_input_length) files_input[--files_input_length]=0;
+                } else files_append_key(key);
+            } else {
+                if(key==0x48 && files_preview<0) files_move_selection(-1);
+                if(key==0x50 && files_preview<0) files_move_selection(1);
+                if(key==0x1C) files_open_selected();
+                if(key==0x0E) files_go_parent();
+                if(files_preview<0 && key==0x2E) files_begin_input(1,0); /* C */
+                if(files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
+                if(files_preview<0 && key==0x32) {
+                    int id=vfs_child_at(files_directory,(size_t)files_selected);
+                    const vfs_node_t *entry=vfs_get(id);
+                    if(entry) files_begin_input(3,entry->name);
+                }
+                if(files_preview<0 && key==0x20) {
+                    int id=vfs_child_at(files_directory,(size_t)files_selected);
+                    files_status=vfs_delete(id) ? "ITEM DELETED" : "CANNOT DELETE - FOLDER MUST BE EMPTY";
+                    files_clamp_selection();
+                }
+                if(files_preview>=0 && key==0x12) {
+                    const vfs_node_t *entry=vfs_get(files_preview);
+                    if(entry && entry->type==VFS_FILE) files_begin_input(4,entry->content);
+                }
             }
         }
         if(key==0x3B) { active_app=1; menu_open=0; } /* F1 opens Files */
