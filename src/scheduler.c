@@ -95,7 +95,8 @@ static void scheduler_yield_managed(void) {
     editek_thread_t *previous=managed_current;
     if(previous && previous->state==EDI_THREAD_RUNNING)
         previous->state=EDI_THREAD_READY;
-    unsigned start=previous ? (unsigned)(previous-managed_threads->threads) : managed_cursor;
+    unsigned start=previous ? (unsigned)(previous-managed_threads->threads) :
+                    (managed_cursor+EDI_THREAD_MAX-1u)%EDI_THREAD_MAX;
     editek_thread_t *next=0;
     for(unsigned step=1;step<=EDI_THREAD_MAX;step++) {
         unsigned slot=(start+step)%EDI_THREAD_MAX;
@@ -173,6 +174,8 @@ int scheduler_init(void) {
     bootstrap_interrupt_frame=0;
     created_tasks=0;
     preemptive_active=0;
+    managed_threads=0; managed_current=0; managed_pending_reap=0;
+    managed_bootstrap_rsp=0; managed_cursor=0;
     return 1;
 }
 
@@ -223,6 +226,7 @@ static void scheduler_reap_dead(void) {
 }
 
 void scheduler_yield(void) {
+    if(managed_threads) { scheduler_yield_managed(); return; }
     scheduler_reap_dead();
     int previous=current_task;
     if(previous>=0 && tasks[previous].state==TASK_RUNNING)
@@ -255,6 +259,12 @@ int scheduler_start_preemptive(void) {
 }
 
 int scheduler_all_done(void) {
+    if(managed_threads) {
+        for(unsigned i=0;i<EDI_THREAD_MAX;i++)
+            if(managed_threads->threads[i].state==EDI_THREAD_READY ||
+               managed_threads->threads[i].state==EDI_THREAD_RUNNING) return 0;
+        return 1;
+    }
     for(unsigned i=0;i<SCHEDULER_MAX_TASKS;++i)
         if(tasks[i].state==TASK_READY || tasks[i].state==TASK_RUNNING) return 0;
     return 1;
