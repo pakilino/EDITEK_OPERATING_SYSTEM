@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+void boot_diag(const char *message) { (void)message; }
+
 int main(void) {
     editek_cpu_info_t info;
     assert(editek_cpu_detect(&info));

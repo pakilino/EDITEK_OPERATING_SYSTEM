@@ -31,9 +31,11 @@ int editek_cpu_detect(editek_cpu_info_t *info) {
     uint32_t a, b, c, d;
     cpuid(0, 0, &a, &b, &c, &d);
     info->max_basic_leaf = a;
-    ((uint32_t *)(void *)info->vendor)[0] = b;
-    ((uint32_t *)(void *)info->vendor)[1] = d;
-    ((uint32_t *)(void *)info->vendor)[2] = c;
+    const uint32_t vendor_words[3] = { b, d, c };
+    for (unsigned word = 0; word < 3; ++word)
+        for (unsigned byte = 0; byte < 4; ++byte)
+            info->vendor[word * 4 + byte] =
+                (char)(vendor_words[word] >> (byte * 8));
     info->vendor[12] = '\0';
     if (a < 1) return 0;
 
