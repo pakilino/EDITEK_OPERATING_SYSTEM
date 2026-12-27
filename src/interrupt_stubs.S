@@ -1,5 +1,6 @@
 .text
 .extern editek_exception_handler
+.extern editek_timer_interrupt
 
 .macro ISR_NOERR n
 .global isr\n
@@ -108,10 +109,11 @@ editek_irq0_stub:
     pushq %r13
     pushq %r14
     pushq %r15
+    movq %rsp, %rdi
     movq %rsp, %r12
     andq $-16, %rsp
     call editek_timer_interrupt
-    movq %r12, %rsp
+    movq %rax, %rsp
     popq %r15
     popq %r14
     popq %r13
@@ -129,18 +131,3 @@ editek_irq0_stub:
     popq %rax
     iretq
 
-.global editek_load_idt
-editek_load_idt:
-    lidt (%rdi)
-    ret
-
-.section .rodata
-.align 8
-.global editek_isr_table
-editek_isr_table:
-    .quad isr0, isr1, isr2, isr3, isr4, isr5, isr6, isr7
-    .quad isr8, isr9, isr10, isr11, isr12, isr13, isr14, isr15
-    .quad isr16, isr17, isr18, isr19, isr20, isr21, isr22, isr23
-    .quad isr24, isr25, isr26, isr27, isr28, isr29, isr30, isr31
-
-.section .note.GNU-stack,"",@progbits
