@@ -23,6 +23,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang lld llvm make gcc xorriso curl
 
+      - name: Run CPU feature discovery tests
+        run: make test-cpu
+
       - name: Run host-side VFS regression tests
         run: make test-vfs
 

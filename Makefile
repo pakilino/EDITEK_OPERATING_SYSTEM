@@ -42,6 +42,11 @@ $(KERNEL): $(OBJECTS) linker.ld
 	$(LD) $(LDFLAGS) $(OBJECTS) -o $@
 	@echo "Built $(KERNEL)"
 
+test-cpu:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/cpu.c tests/cpu_test.c -o /tmp/editek-cpu-test
+	/tmp/editek-cpu-test
+	rm -f /tmp/editek-cpu-test
+
 test-vfs:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/vfs.c tests/vfs_test.c -o /tmp/editek-vfs-test
 	/tmp/editek-vfs-test
