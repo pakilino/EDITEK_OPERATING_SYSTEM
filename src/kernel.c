@@ -799,7 +799,7 @@ static int user_mode_syscall_selftest(void) {
     editek_syscall_test_reset();
     editek_process_t *process=editek_process_create(&kernel_process_manager,0,"user-syscall-test");
     if(!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
-    if(!editek_syscall_prepare_test_image(process,0x400000ULL,0x402000ULL) ||
+    if(!build_user_test_elf(process) ||
        !scheduler_create_thread(process->pid,"user-mode-test",user_mode_test_entry,0))
         return 0;
     if(!scheduler_start_preemptive()) return 0;
