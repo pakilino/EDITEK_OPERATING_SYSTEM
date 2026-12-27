@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include "idt.h"
 #include "gdt.h"
+#include "interrupts.h"
 
 /* Must match the register push order in interrupt_stubs.S. */
 typedef struct {
