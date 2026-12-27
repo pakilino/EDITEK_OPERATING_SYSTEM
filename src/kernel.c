@@ -1212,7 +1212,7 @@ void kmain(void) {
     }
     boot_diag("EDITEK BLOCKING SYNC TEST: PASS\r\n");
     editek_timer_init();
-    boot_diag("EDITEK TIMER: PIT 100 HZ ENABLED\r\n");
+    boot_diag("EDITEK TIMER: CLOCK SOURCE INITIALIZED\r\n");
     for (unsigned wait = 0; editek_timer_ticks() < 5 && wait < 50000000u; ++wait)
         __asm__ volatile ("pause");
     if (editek_timer_ticks() >= 5) boot_diag("EDITEK TIMER TEST: PASS\r\n");
