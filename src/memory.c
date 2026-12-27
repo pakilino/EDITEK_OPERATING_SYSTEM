@@ -58,6 +58,8 @@ int pmm_init(const struct limine_memmap_response *memory_map, uint64_t hhdm_offs
     for (uint64_t i = 1; i < PMM_BITMAP_BYTES; ++i) {
         used_bitmap[i] = 0xFF;
         allocated_bitmap[i] = 0;
+        if ((i & 0x3FFFu) == 0)
+            boot_diag("EDITEK PMM: BITMAP PROGRESS\r\n");
     }
 
     boot_diag("EDITEK PMM: BITMAPS INITIALIZED\r\n");
