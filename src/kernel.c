@@ -739,7 +739,7 @@ void kmain(void) {
     boot_diag("EDITEK CPU: IDT EXCEPTION GATES READY\r\n");
     editek_cpu_info_t cpu_info;
     if (!editek_cpu_detect(&cpu_info)) {
-        boot_diag("EDITEK BOOT ERROR: REQUIRED X86_64 CPU FEATURES NOT PRESENT\\r\\n");
+        boot_diag("EDITEK BOOT ERROR: REQUIRED X86_64 CPU FEATURES NOT PRESENT\r\n");
         halt_forever();
     }
     editek_cpu_report(&cpu_info);
