@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include "limine.h"
 #include "vfs.h"
+#include "memory.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -14,6 +15,14 @@ static volatile uint64_t base_revision[3] = LIMINE_BASE_REVISION(3);
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_framebuffer_request framebuffer_request = {
     .id = LIMINE_FRAMEBUFFER_REQUEST_ID, .revision = 0, .response = NULL
+};
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_memmap_request memmap_request = {
+    .id = LIMINE_MEMMAP_REQUEST_ID, .revision = 0, .response = NULL
+};
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_hhdm_request hhdm_request = {
+    .id = LIMINE_HHDM_REQUEST_ID, .revision = 0, .response = NULL
 };
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
@@ -453,6 +462,12 @@ void kmain(void) {
         halt_forever();
     }
     boot_diag("EDITEK BOOT: FRAMEBUFFER OK\r\n");
+    struct limine_memmap_response *memory_map = memmap_request.response;
+    struct limine_hhdm_response *hhdm = hhdm_request.response;
+    if (!pmm_init(memory_map, hhdm ? hhdm->offset : 0)) {
+        boot_diag("EDITEK BOOT ERROR: PHYSICAL MEMORY MANAGER FAILED\r\n");
+        halt_forever();
+    }
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
