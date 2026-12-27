@@ -5,12 +5,15 @@
 #define VMM_PAGE_PRESENT 1ULL
 #define VMM_PAGE_WRITABLE 2ULL
 #define VMM_PAGE_USER 4ULL
-#define VMM_PAGE_NO_EXEC (1ULL<<63) /* Reserved until EFER.NXE is enabled. */
+#define VMM_PAGE_NO_EXEC (1ULL<<63)
 typedef uint64_t(*vmm_alloc_page_fn)(void*);
 typedef void(*vmm_free_page_fn)(void*,uint64_t);
 typedef void*(*vmm_phys_to_virt_fn)(void*,uint64_t);
 typedef void(*vmm_invalidate_fn)(void*,uint64_t);
 typedef struct{uint64_t root_physical;void*context;vmm_alloc_page_fn alloc_page;vmm_free_page_fn free_page;vmm_phys_to_virt_fn phys_to_virt;vmm_invalidate_fn invalidate;}vmm_space_t;
+/* NX mappings are rejected until the kernel has enabled EFER.NXE. */
+void vmm_set_nx_enabled(int enabled);
+int vmm_nx_enabled(void);
 int vmm_space_init(vmm_space_t*,uint64_t,void*,vmm_alloc_page_fn,vmm_free_page_fn,vmm_phys_to_virt_fn,vmm_invalidate_fn);
 int vmm_map_page(vmm_space_t*,uint64_t,uint64_t,uint64_t);
 int vmm_unmap_page(vmm_space_t*,uint64_t);
