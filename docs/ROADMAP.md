@@ -26,8 +26,9 @@ This roadmap records implementation status, not aspirations. A feature is comple
 ## Phase 8 — Memory, interrupts and multitasking
 - [x] Physical-page allocator implementation (4 KiB pages, first 4 GiB, usable-memory filtering, allocation/free counters); compiled but not initialized at boot
 - [ ] Runtime validation of physical allocator against Limine memory map
+- [x] Isolated bootstrap heap allocator (aligned allocations, splitting, freeing and coalescing); host-unit-tested, not initialized at boot
 - [ ] GDT/TSS and complete exception/interrupt handling
-- [ ] Virtual memory mapping and kernel heap
+- [ ] Virtual memory mapping and PMM-backed kernel heap
 - [ ] APIC timer and preemptive scheduler
 - [ ] Process/thread model, user mode and system-call ABI
 - [ ] IPC, synchronization primitives and SMP safety
@@ -62,4 +63,4 @@ This roadmap records implementation status, not aspirations. A feature is comple
 
 ## Current limitations
 
-EDITEK OS remains an experimental kernel and graphical-shell prototype. The current ISO is not a general-purpose or production-ready operating system. The RAM filesystem is volatile. The physical allocator is compiled but not initialized at boot; virtual memory, a heap, process isolation, and a scheduler are not implemented. Disk, USB, networking, user mode, and application execution are not yet implemented.
+EDITEK OS remains an experimental kernel and graphical-shell prototype. The current ISO is not a general-purpose or production-ready operating system. The RAM filesystem is volatile. The physical allocator and bootstrap heap are compiled but not initialized at boot; the heap currently uses a fixed static arena and is not backed by virtual memory or physical pages. Process isolation and a scheduler are not implemented. Disk, USB, networking, user mode, and application execution are not yet implemented.
