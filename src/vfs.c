@@ -66,12 +66,16 @@ void vfs_init(void) {
     node_count = sizeof(initial) / sizeof(initial[0]);
     boot_diag("EDITEK VFS: NODE COUNT SET\r\n");
     for (size_t i = 0; i < node_count; ++i) {
-        boot_diag("EDITEK VFS: COPYING DEFAULT NODE\r\n");
+        boot_diag("EDITEK VFS: NODE COPY ENTER\r\n");
         text_copy(name_storage[i], initial[i].name, sizeof(name_storage[i]));
+        boot_diag("EDITEK VFS: NAME COPY OK\r\n");
         text_copy(content_storage[i], initial[i].content, sizeof(content_storage[i]));
+        boot_diag("EDITEK VFS: CONTENT COPY OK\r\n");
         nodes[i] = initial[i];
+        boot_diag("EDITEK VFS: NODE STRUCT COPY OK\r\n");
         nodes[i].name = name_storage[i];
         nodes[i].content = initial[i].content ? content_storage[i] : 0;
+        boot_diag("EDITEK VFS: NODE COPY COMPLETE\r\n");
     }
     boot_diag("EDITEK VFS: DEFAULT NODES COPIED\r\n");
     for (size_t i = node_count; i < VFS_MAX_NODES; ++i) {
