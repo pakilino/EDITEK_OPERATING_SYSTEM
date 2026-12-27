@@ -3,7 +3,8 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-SOURCES := src/kernel.c src/vfs.c
+# pmm.c is linked for compile/link validation only; startup does not call it.
+SOURCES := src/kernel.c src/vfs.c src/pmm.c
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES))
 
 CFLAGS := --target=x86_64-unknown-none-elf \
