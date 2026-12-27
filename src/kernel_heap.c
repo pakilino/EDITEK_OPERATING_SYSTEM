@@ -3,6 +3,12 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#define HEAP_ARENA_BASE 0xffffc00000000000ULL
+#define HEAP_ARENA_SIZE (256ULL * 1024ULL * 1024ULL)
+
+static editek_heap_t kernel_heap;
+static int kernel_heap_ready;
+
 static void bytes_zero(void *pointer, size_t count) {
     unsigned char *p = (unsigned char *)pointer;
     for (size_t i = 0; i < count; ++i) p[i] = 0;

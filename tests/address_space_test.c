@@ -13,10 +13,10 @@ static void *map(void*c,uint64_t p){(void)c;if(p%4096||p/4096>=NP||!used[p/4096]
 static void inv(void*c,uint64_t a){(void)c;(void)a;}
 static int activate(void*c,uint64_t root){(void)c;active_root=root;return 1;}
 int main(void){
- vmm_space_t kernel; uint64_t kr=alloc(); assert(kr);
+ vmm_space_t kernel; uint64_t kr=alloc(0); assert(kr);
  assert(vmm_space_init(&kernel,kr,0,alloc,release,map,inv));
  /* A kernel mapping in the upper half must be inherited, supervisor-only. */
- uint64_t kp=alloc(); assert(kp);
+ uint64_t kp=alloc(0); assert(kp);
  assert(vmm_map_page(&kernel,0xffffffff80000000ULL,kp,VMM_PAGE_WRITABLE));
  editek_as_manager_t manager; editek_address_space_t a,b;
  assert(editek_as_manager_init(&manager,&kernel,activate,0));

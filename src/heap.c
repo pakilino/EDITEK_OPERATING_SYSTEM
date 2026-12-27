@@ -1,10 +1,7 @@
 #include "heap.h"
-#include "paging.h"
 #include <stdint.h>
 
 #define HEAP_BLOCK_MAGIC 0x45444850u
-#define HEAP_ARENA_BASE 0xffffc00000000000ULL
-#define HEAP_ARENA_SIZE (256ULL * 1024ULL * 1024ULL)
 
 typedef struct heap_block {
     size_t size;
@@ -17,8 +14,6 @@ typedef struct heap_block {
 
 #define HEADER_SIZE ((sizeof(heap_block_t) + (EDITEK_HEAP_ALIGNMENT - 1u)) & ~(size_t)(EDITEK_HEAP_ALIGNMENT - 1u))
 
-static editek_heap_t kernel_heap;
-static int kernel_heap_ready;
 
 static int add_overflow_size(size_t a, size_t b, size_t *result) {
     if (a > SIZE_MAX - b) return 1;
