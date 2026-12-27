@@ -230,7 +230,10 @@ static void task_bootstrap(void) {
     for(;;) __asm__ volatile("cli; hlt");
 }
 
-void editek_task_bootstrap_entry(void) { task_bootstrap(); }
+void editek_task_bootstrap_entry(void) {
+    boot_diag("EDITEK PREEMPT: TASK BOOTSTRAP ENTERED\\r\\n");
+    task_bootstrap();
+}
 
 int scheduler_init(void) {
     __asm__ volatile("cli");
