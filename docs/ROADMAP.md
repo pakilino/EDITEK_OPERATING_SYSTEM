@@ -118,7 +118,7 @@ EDITEK OS is being developed as an independent x86-64 operating system. The work
 
 ---
 
-## Development and testing rules
+## Stage 3 dependency and implementation order\n\nStage 3 work may proceed on non-destructive maintenance and compatibility features, but a disk installer must remain disabled until EDITEK has a tested block-device layer, partition parser, persistent filesystem, and recovery strategy. The installer must never format or overwrite a disk without an explicit confirmation screen and a tested rollback/failure path.\n\nPlanned order: validate diagnostics and logging; add safe shutdown/reboot and recovery boot paths when platform support exists; define supported hardware and repeatable compatibility tests; then implement a guided installer only after persistent storage is ready. Updates and backup/restore likewise depend on persistent storage and a verified package/update format.\n\n## Development and testing rules
 
 1. Implement one focused build at a time; do not combine unrelated kernel changes without a reason.
 2. Run the compiler/build workflow and QEMU boot test for every meaningful change.
