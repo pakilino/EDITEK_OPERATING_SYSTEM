@@ -425,7 +425,6 @@ static void desktop(struct limine_framebuffer *fb) {
 
 void kmain(void) {
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) halt_forever();
-    vfs_init();
     struct limine_framebuffer_response *r = framebuffer_request.response;
     if (!r || !r->framebuffer_count) halt_forever();
     struct limine_framebuffer *fb = r->framebuffers[0];
