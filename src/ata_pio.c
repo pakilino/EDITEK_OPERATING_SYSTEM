@@ -74,6 +74,16 @@ static int wait_data(uint16_t io) {
     }
     return 0;
 }
+/* A command is not complete merely because BSY cleared: DRQ must also
+   clear before another command (especially CACHE FLUSH) is issued. */
+static int wait_idle(uint16_t io) {
+    for (uint32_t i = 0; i < 1000000; ++i) {
+        uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
+        if (status == 0xFF || (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
+        if (!(status & (ATA_SR_BSY | ATA_SR_DRQ))) return 1;
+    }
+    return 0;
+}
 static void select_device(const ata_device_t *d) {
     outb((uint16_t)(d->io + ATA_REG_HDDEVSEL), (uint8_t)(0xE0 | (d->drive << 4)));
     io_delay(d->control);
@@ -122,6 +132,7 @@ static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count, void *buff
             if (!wait_data(d->io)) return 0;
             for (unsigned word = 0; word < 256; ++word) *out++ = inw(d->io);
         }
+        if (!wait_idle(d->io)) return 0;
         lba += batch;
         count -= batch;
     }
@@ -147,7 +158,7 @@ static int ata_write(block_device_t *bd, uint64_t lba, uint32_t count, const voi
             if (!wait_data(d->io)) return 0;
             for (unsigned word = 0; word < 256; ++word) outw(d->io, *in++);
         }
-        if (!wait_not_busy(d->io)) return 0;
+        if (!wait_idle(d->io)) return 0;
         lba += batch;
         count -= batch;
     }
@@ -175,7 +186,7 @@ static void ata_flush_diag(const char *prefix, uint8_t status) {
 static int ata_flush(block_device_t *bd) {
     ata_device_t *d = (ata_device_t *)bd->context;
     if (!d || !d->present) return 0;
-    if (!wait_not_busy(d->io)) {
+    if (!wait_idle(d->io)) {
 #ifdef EDITEK_QEMU_STORAGE_TEST
         ata_flush_diag("EDITEK ATA FLUSH PRE-STATUS", inb((uint16_t)(d->io + ATA_REG_STATUS)));
 #endif
@@ -183,7 +194,7 @@ static int ata_flush(block_device_t *bd) {
     }
     select_device(d);
     outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_CACHE_FLUSH);
-    if (!wait_not_busy(d->io)) {
+    if (!wait_idle(d->io)) {
 #ifdef EDITEK_QEMU_STORAGE_TEST
         ata_flush_diag("EDITEK ATA FLUSH POST-STATUS", inb((uint16_t)(d->io + ATA_REG_STATUS)));
 #endif
