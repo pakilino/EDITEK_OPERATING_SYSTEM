@@ -3,9 +3,9 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-# GDT/TSS code is linked for validation only; startup does not load it.
-SOURCES := src/kernel.c src/vfs.c src/pmm.c src/kheap.c src/gdt.c
-ASM_SOURCES := src/gdt_load.S
+# GDT/TSS and exception code are linked for validation only; startup does not load them.
+SOURCES := src/kernel.c src/vfs.c src/pmm.c src/kheap.c src/gdt.c src/idt.c src/interrupts.c
+ASM_SOURCES := src/gdt_load.S src/interrupt_stubs.S
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES)) \
            $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
 
