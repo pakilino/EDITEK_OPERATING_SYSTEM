@@ -1,9 +1,12 @@
 #ifndef EDITEK_SCHEDULER_H
 #define EDITEK_SCHEDULER_H
 #include <stdint.h>
+#include "thread.h"
 typedef void (*editek_task_entry_t)(void *argument);
 int scheduler_init(void);
 int scheduler_create(editek_task_entry_t entry,void *argument);
+int scheduler_bind_thread_manager(editek_thread_manager_t *manager);
+editek_thread_t *scheduler_create_thread(uint32_t pid,const char *name,editek_task_entry_t entry,void *argument);
 void scheduler_yield(void);
 uint64_t *scheduler_on_timer(uint64_t *interrupt_frame);
 int scheduler_start_preemptive(void);

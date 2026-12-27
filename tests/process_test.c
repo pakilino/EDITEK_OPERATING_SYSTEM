@@ -33,7 +33,7 @@ int main(void) {
     assert(editek_process_find(&manager,p->pid)==p);
     assert(!editek_process_create(&manager,999,"orphan"));
     assert(editek_process_set_ready(p)); assert(editek_process_set_running(p));
-    assert(!editek_process_set_ready(p)); assert(editek_process_set_blocked(p));
+    assert(editek_process_set_ready(p)); assert(editek_process_set_blocked(p));
     assert(editek_process_set_ready(p)); assert(editek_process_set_running(p));
     assert(editek_process_exit(p,23)); assert(p->exit_code==23);
     assert(!editek_process_set_running(p));

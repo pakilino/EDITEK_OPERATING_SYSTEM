@@ -1,5 +1,7 @@
 #include "scheduler.h"
 #include "memory.h"
+#include "thread.h"
+#include "gdt.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -22,6 +24,11 @@ static uint64_t *bootstrap_stack_pointer;
 static uint64_t *bootstrap_interrupt_frame;
 static uint32_t created_tasks;
 static volatile int preemptive_active;
+static editek_thread_manager_t *managed_threads;
+static editek_thread_t *managed_current;
+static editek_thread_t *managed_pending_reap;
+static uint64_t *managed_bootstrap_rsp;
+static unsigned managed_cursor;
 
 extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
 extern void *memset(void *destination,int value,size_t count);
@@ -30,6 +37,111 @@ static uint16_t kernel_cs(void) {
     uint16_t value;
     __asm__ volatile("mov %%cs,%0":"=r"(value));
     return value;
+}
+
+static void managed_thread_bootstrap(void) {
+    editek_thread_t *thread=managed_current;
+    if(!thread || !thread->entry) for(;;) __asm__ volatile("cli; hlt");
+    thread->entry(thread->argument);
+    (void)editek_thread_exit(thread,0);
+    managed_pending_reap=thread;
+    scheduler_yield();
+    for(;;) __asm__ volatile("cli; hlt");
+}
+
+int scheduler_bind_thread_manager(editek_thread_manager_t *manager) {
+    if(!manager || !manager->initialized || current_task!=-1 ||
+       managed_current || managed_threads) return 0;
+    managed_threads=manager;
+    managed_cursor=0;
+    return 1;
+}
+
+editek_thread_t *scheduler_create_thread(uint32_t pid,const char *name,
+                                         editek_task_entry_t entry,void *argument) {
+    if(!managed_threads || !entry) return 0;
+    editek_thread_t *thread=editek_thread_create(managed_threads,pid,name,entry,argument);
+    if(!thread) return 0;
+    if(!editek_thread_prepare_context(thread,(uintptr_t)managed_thread_bootstrap)) {
+        (void)editek_thread_exit(thread,-1);
+        (void)editek_thread_reap(managed_threads,thread->tid);
+        return 0;
+    }
+    editek_process_t *owner=thread->owner;
+    if(owner && owner->state==EDI_PROCESS_CREATED)
+        (void)editek_process_set_ready(owner);
+    return thread;
+}
+
+static void managed_reap_pending(void) {
+    if(managed_pending_reap && managed_pending_reap!=managed_current) {
+        uint32_t tid=managed_pending_reap->tid;
+        managed_pending_reap=0;
+        (void)editek_thread_reap(managed_threads,tid);
+    }
+}
+
+static int managed_has_running_thread(editek_process_t *process) {
+    if(!managed_threads || !process) return 0;
+    for(unsigned i=0;i<EDI_THREAD_MAX;i++) {
+        editek_thread_t *t=&managed_threads->threads[i];
+        if(t->owner==process && t->state==EDI_THREAD_RUNNING) return 1;
+    }
+    return 0;
+}
+
+static void scheduler_yield_managed(void) {
+    managed_reap_pending();
+    editek_thread_t *previous=managed_current;
+    if(previous && previous->state==EDI_THREAD_RUNNING)
+        previous->state=EDI_THREAD_READY;
+    unsigned start=previous ? (unsigned)(previous-managed_threads->threads) : managed_cursor;
+    editek_thread_t *next=0;
+    for(unsigned step=1;step<=EDI_THREAD_MAX;step++) {
+        unsigned slot=(start+step)%EDI_THREAD_MAX;
+        editek_thread_t *candidate=&managed_threads->threads[slot];
+        if(candidate->state==EDI_THREAD_READY && candidate->saved_rsp) {
+            next=candidate; managed_cursor=slot; break;
+        }
+    }
+    if(previous && previous->owner && previous->owner!= (next?next->owner:0) &&
+       previous->owner->state==EDI_PROCESS_RUNNING &&
+       !managed_has_running_thread(previous->owner))
+        (void)editek_process_set_ready(previous->owner);
+    if(!next) {
+        managed_current=0;
+        (void)editek_as_activate_kernel(managed_threads->processes->address_spaces);
+        if(previous) {
+            editek_context_switch((uint64_t **)&previous->saved_rsp,managed_bootstrap_rsp);
+            managed_reap_pending();
+        }
+        return;
+    }
+    if(next->owner->state==EDI_PROCESS_CREATED || next->owner->state==EDI_PROCESS_BLOCKED)
+        (void)editek_process_set_ready(next->owner);
+    if(next->owner->state==EDI_PROCESS_READY &&
+       !editek_process_set_running(next->owner)) return;
+    if(!editek_as_activate(&next->owner->address_space)) {
+        if(next->owner->state==EDI_PROCESS_RUNNING)
+            (void)editek_process_set_ready(next->owner);
+        return;
+    }
+    if(!editek_tss_set_kernel_stack(next->kernel_stack_top)) {
+        (void)editek_as_activate_kernel(managed_threads->processes->address_spaces);
+        if(next->owner->state==EDI_PROCESS_RUNNING)
+            (void)editek_process_set_ready(next->owner);
+        return;
+    }
+    if(next->state!=EDI_THREAD_READY || !editek_thread_set_running(next)) {
+        (void)editek_as_activate_kernel(managed_threads->processes->address_spaces);
+        return;
+    }
+    managed_current=next;
+    if(previous)
+        editek_context_switch((uint64_t **)&previous->saved_rsp,(uint64_t *)(uintptr_t)next->saved_rsp);
+    else
+        editek_context_switch(&managed_bootstrap_rsp,(uint64_t *)(uintptr_t)next->saved_rsp);
+    managed_reap_pending();
 }
 
 static void task_bootstrap(void) {
@@ -147,4 +259,4 @@ int scheduler_all_done(void) {
         if(tasks[i].state==TASK_READY || tasks[i].state==TASK_RUNNING) return 0;
     return 1;
 }
-uint32_t scheduler_task_count(void) { return created_tasks; }
+uint32_t scheduler_task_count(void) { return managed_threads ? editek_thread_count(managed_threads) : created_tasks; }
