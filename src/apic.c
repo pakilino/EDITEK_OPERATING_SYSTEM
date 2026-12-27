@@ -114,7 +114,8 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space) {
     lapic_write(LAPIC_LVT_TIMER, APIC_LVT_MASKED);
     lapic_write(LAPIC_LVT_THERMAL, APIC_LVT_MASKED);
     lapic_write(LAPIC_LVT_PERF, APIC_LVT_MASKED);
-    lapic_write(LAPIC_LVT_LINT0, APIC_LVT_MASKED);
+    /* Keep legacy PIC delivery operational through LINT0 ExtINT. */
+    lapic_write(LAPIC_LVT_LINT0, (7u << 8));
     lapic_write(LAPIC_LVT_LINT1, APIC_LVT_MASKED);
     lapic_write(LAPIC_LVT_ERROR, APIC_LVT_MASKED);
     lapic_write(LAPIC_SVR, (1u << 8) | APIC_SPURIOUS_VECTOR);

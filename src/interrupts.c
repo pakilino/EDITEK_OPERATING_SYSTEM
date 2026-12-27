@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "interrupt_frame.h"
+#include "apic.h"
 
 extern void boot_diag(const char *s);
 
@@ -120,6 +121,9 @@ uint64_t *editek_timer_interrupt(const editek_irq_frame_t *frame) {
     ++timer_tick_count;
     /* Acknowledge the PIC before scheduling so the next timer IRQ can fire. */
     port_out8(0x20, 0x20);
+    /* With xAPIC enabled, IRQ0 arrives through LINT0 ExtINT and needs a
+       Local APIC EOI as well as the legacy PIC acknowledgement. */
+    edi_apic_eoi();
     return scheduler_on_timer((uint64_t *)(uintptr_t)frame);
 }
 uint64_t editek_timer_ticks(void) { return timer_tick_count; }
