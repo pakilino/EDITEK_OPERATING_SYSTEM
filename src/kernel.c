@@ -797,9 +797,13 @@ void kmain(void) {
                             if(app_window_y>max_y) app_window_y=max_y;
                         } else {
                             int nw=mouse_x-app_window_x, nh=mouse_y-app_window_y;
+                            int min_ww=fb->width<280?(int)fb->width:260;
+                            int min_wh=fb->height<200?(int)fb->height:180;
                             int max_w=(int)fb->width-app_window_x, max_h=(int)fb->height-app_window_y;
-                            if(nw<min_ww) nw=min_ww; if(nh<min_wh) nh=min_wh;
-                            if(nw>max_w) nw=max_w; if(nh>max_h) nh=max_h;
+                            if(nw<min_ww) nw=min_ww;
+                            if(nh<min_wh) nh=min_wh;
+                            if(nw>max_w) nw=max_w;
+                            if(nh>max_h) nh=max_h;
                             app_window_width=nw; app_window_height=nh;
                         }
                     }
