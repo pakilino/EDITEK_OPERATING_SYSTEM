@@ -29,6 +29,9 @@ jobs:
       - name: Run block-device boundary tests
         run: make test-blockdev
 
+      - name: Run EDITEKFS on-disk filesystem tests
+        run: make test-editekfs
+
       - name: Build freestanding kernel
         run: make
 
