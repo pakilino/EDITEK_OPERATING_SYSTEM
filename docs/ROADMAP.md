@@ -8,7 +8,7 @@ This is one integrated product target, not a sequence of user-facing stages. Wor
 
 Build #104 is the current bootable development baseline. It has a Limine boot path, a framebuffer desktop prototype, basic polled keyboard/mouse input, prototype desktop windows, a small volatile RAM-only VFS, a physical page-frame allocator, early exception/IDT groundwork, and serial boot diagnostics.
 
-The baseline is **not a fully operational operating system**. The current VFS is not persistent disk storage; the desktop is not a complete windowing system; there is no general process model, user-mode execution, scheduler, system-call ABI, full hardware driver stack, network stack, package manager, user/account security model, or safe end-user installer. A successful compile or boot smoke test proves neither those features nor their usability.
+The current development branch has advanced beyond that baseline: it now includes an ATA PIO block-device path, GPT/MBR partition discovery, an EDITEKFS on-disk filesystem, a VFS storage attachment, and a QEMU two-boot persistence test. The automated test verifies that data written to a disposable QEMU IDE disk survives a restart and that the filesystem can be mounted on the second boot. This is a meaningful storage milestone, but it does not make the OS fully operational. The desktop remains a prototype with limited window management and applications; there is no general process model, user-mode execution, scheduler, system-call ABI, full hardware driver stack, network stack, package manager, user/account security model, or safe end-user installer. A successful compile or boot smoke test proves neither those features nor their usability.
 
 Keep #104 unchanged as the known bootable baseline while completing the product.
 
