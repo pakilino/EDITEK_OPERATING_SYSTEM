@@ -104,8 +104,46 @@ static void serial_init(void) {
     outb(0x3FA, 0xC7);
     outb(0x3FC, 0x0B);
 }
+#define DIAG_LOG_LINES 12
+#define DIAG_LOG_LENGTH 80
+static char diag_log[DIAG_LOG_LINES][DIAG_LOG_LENGTH];
+static char diag_pending[DIAG_LOG_LENGTH];
+static size_t diag_pending_length;
+static unsigned diag_log_next;
+static unsigned diag_log_count;
+
+static void diag_capture_char(char ch) {
+    if (ch == '\\r') return;
+    if (ch == '\\n' || diag_pending_length + 1 >= DIAG_LOG_LENGTH) {
+        if (diag_pending_length) {
+            diag_pending[diag_pending_length] = 0;
+            size_t i = 0;
+            while (i < DIAG_LOG_LENGTH) {
+                diag_log[diag_log_next][i] = diag_pending[i];
+                if (!diag_pending[i]) break;
+                ++i;
+            }
+            if (i == DIAG_LOG_LENGTH) diag_log[diag_log_next][DIAG_LOG_LENGTH-1] = 0;
+            diag_log_next = (diag_log_next + 1) % DIAG_LOG_LINES;
+            if (diag_log_count < DIAG_LOG_LINES) ++diag_log_count;
+            diag_pending_length = 0;
+            diag_pending[0] = 0;
+        }
+        return;
+    }
+    diag_pending[diag_pending_length++] = ch;
+    diag_pending[diag_pending_length] = 0;
+}
+
+static const char *diag_line_at(unsigned index) {
+    if (index >= diag_log_count) return "";
+    unsigned first = (diag_log_next + DIAG_LOG_LINES - diag_log_count) % DIAG_LOG_LINES;
+    return diag_log[(first + index) % DIAG_LOG_LINES];
+}
+
 void boot_diag(const char *s) {
     while (*s) {
+        diag_capture_char(*s);
         for (unsigned i = 0; i < 100000; ++i)
             if (inb(0x3FD) & 0x20) break;
         outb(0x3F8, (uint8_t)*s++);
@@ -180,6 +218,7 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     draw_text(fb,x+18,y+92,"FILES",white,2);
     draw_text(fb,x+18,y+130,"SETTINGS",white,2);
     draw_text(fb,x+18,y+168,"ABOUT",white,2);
+    draw_text(fb,x+18,y+202,"DIAGNOSTICS",white,1);
     draw_text(fb,x+18,y+(int)mh-28,"SPACE CLOSES MENU",muted,1);
 }
 
@@ -312,7 +351,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     rect(p,pitch,w,h,x,y,ww,wh,edge);
     rect(p,pitch,w,h,x+2,y+2,ww-4,wh-4,panel);
     rect(p,pitch,w,h,x+2,y+2,ww-4,32,blue);
-    draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":"ABOUT"),white,1);
+    draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":(app==3?"ABOUT":"DIAGNOSTICS")),white,1);
     rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
     rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
     if(app==1) {
@@ -367,11 +406,18 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+20,y+146,"INPUT",muted,1);
         rect(p,pitch,w,h,x+20,y+162,ww-40,2,pale);
         draw_text(fb,x+20,y+188,"MORE OPTIONS WILL BE ADDED",muted,1);
-    } else {
+    } else if(app==3) {
         draw_text(fb,x+20,y+58,"EDITEK OPERATING SYSTEM",white,2);
         draw_text(fb,x+20,y+104,"INDEPENDENT X86-64 OS PROJECT",muted,1);
         draw_text(fb,x+20,y+140,"GRAPHICAL SHELL PROTOTYPE",muted,1);
         draw_text(fb,x+20,y+176,"VERSION 0.1 DEVELOPMENT BUILD",muted,1);
+    } else {
+        draw_text(fb,x+20,y+52,"RECENT BOOT EVENTS",white,1);
+        draw_text(fb,x+20,y+70,"VOLATILE LOG - CLEARED ON REBOOT",muted,1);
+        unsigned first = diag_log_count > 8 ? diag_log_count - 8 : 0;
+        for (unsigned i=first; i<diag_log_count; ++i)
+            draw_text(fb,x+20,y+94+(int)(i-first)*22,diag_line_at(i),muted,1);
+        draw_text(fb,x+20,y+(int)wh-28,"F4 OPENS THIS VIEW  ESC CLOSES",white,1);
     }
 }
 static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
@@ -518,6 +564,7 @@ void kmain(void) {
                                 if(mouse_y>=my0+82 && mouse_y<=my0+116) active_app=1;
                                 else if(mouse_y>=my0+120 && mouse_y<=my0+154) active_app=2;
                                 else if(mouse_y>=my0+158 && mouse_y<=my0+192) active_app=3;
+                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) active_app=4;
                                 if(active_app) menu_open=0;
                             }
                         } else {
@@ -578,6 +625,7 @@ void kmain(void) {
         if(key==0x3B) { active_app=1; menu_open=0; } /* F1 opens Files */
         if(key==0x3C) { active_app=2; menu_open=0; } /* F2 opens Settings */
         if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
+        if(key==0x3E) { active_app=4; menu_open=0; } /* F4 opens Diagnostics */
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     }
 }
