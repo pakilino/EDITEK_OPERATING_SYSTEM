@@ -30,6 +30,15 @@ int editek_idt_build(struct editek_idt_entry *table, size_t count,
     return 1;
 }
 
+int editek_idt_set_ist(struct editek_idt_entry *table, size_t count,
+                       unsigned vector, unsigned ist_index) {
+    if (!table || count != EDITEK_IDT_ENTRIES ||
+        vector >= EDITEK_EXCEPTION_VECTORS || ist_index > 7u ||
+        table[vector].attributes != EDITEK_IDT_KERNEL_INTERRUPT_GATE) return 0;
+    table[vector].ist = (uint8_t)ist_index;
+    return 1;
+}
+
 int editek_idtr_prepare(const struct editek_idt_entry *table, size_t count,
                         struct editek_idtr *descriptor) {
     if (!table || !descriptor || count != EDITEK_IDT_ENTRIES) return 0;
