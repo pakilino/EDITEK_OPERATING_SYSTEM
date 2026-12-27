@@ -25,7 +25,6 @@ static struct editek_gdt_state gdt_state;
 static struct editek_gdt_pointer gdtr;
 static struct editek_idt_entry idt[EDITEK_IDT_ENTRIES] __attribute__((aligned(16)));
 extern void (*editek_isr_table[EDITEK_EXCEPTION_VECTORS])(void);
-extern void editek_load_idt(const struct editek_idtr *idtr);
 
 /* Prepare GDT/TSS/IDT data and dedicated stacks without loading CPU tables. */
 int editek_interrupt_tables_prepare(void) {
@@ -45,23 +44,6 @@ int editek_interrupt_tables_prepare(void) {
         !editek_idt_set_ist(idt, EDITEK_IDT_ENTRIES, 18u, 3u)) return 0;
     return 1;
 }
-static uint16_t current_cs(void) {
-    uint16_t value;
-    __asm__ volatile ("mov %%cs, %0" : "=r"(value));
-    return value;
-}
-
-static void set_gate(unsigned vector, void (*handler)(void), uint16_t selector) {
-    uint64_t address = (uint64_t)(uintptr_t)handler;
-    idt[vector].offset_low = (uint16_t)address;
-    idt[vector].selector = selector;
-    idt[vector].ist = 0;
-    idt[vector].attributes = 0x8E;
-    idt[vector].offset_mid = (uint16_t)(address >> 16);
-    idt[vector].offset_high = (uint32_t)(address >> 32);
-    idt[vector].reserved = 0;
-}
-
 static void serial_init(void) {
     const uint16_t ports[] = {0x3F9,0x3FB,0x3F8,0x3FB,0x3FA,0x3FC};
     const uint8_t values[] = {0x00,0x80,0x01,0x03,0xC7,0x0B};
