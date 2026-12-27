@@ -25,7 +25,6 @@ static volatile int preemptive_active;
 
 extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
 extern void *memset(void *destination,int value,size_t count);
-extern void boot_diag(const char *message);
 
 static uint16_t kernel_cs(void) {
     uint16_t value;
@@ -33,8 +32,7 @@ static uint16_t kernel_cs(void) {
     return value;
 }
 
-void task_bootstrap(void) {
-    boot_diag("EDITEK PREEMPT: TASK ENTRY\r\n");
+static void task_bootstrap(void) {
     if(current_task<0 || current_task>=SCHEDULER_MAX_TASKS)
         for(;;) __asm__ volatile("cli; hlt");
     task_t *task=&tasks[current_task];
@@ -85,10 +83,12 @@ int scheduler_create(editek_task_entry_t entry,void *argument) {
     coop[0]=0; coop[1]=0; coop[2]=0; coop[3]=0; coop[4]=0; coop[5]=0;
     coop[6]=(uint64_t)(uintptr_t)task_bootstrap;
 
-    /* The cooperative frame is replaced with an IRQ frame only when
-       preemptive mode starts; the two frame formats must never overlap live. */
+    /* Preemptive switching is disabled; do not construct an IRQ frame
+       in the same stack area used by the cooperative bootstrap frame. */
+    uint64_t *irq=0;
+
     tasks[slot].stack_pointer=coop;
-    tasks[slot].interrupt_frame=0;
+    tasks[slot].interrupt_frame=irq;
     tasks[slot].stack_physical=physical;
     tasks[slot].entry=entry;
     tasks[slot].argument=argument;
@@ -132,62 +132,14 @@ void scheduler_yield(void) {
 }
 
 uint64_t *scheduler_on_timer(uint64_t *frame) {
-    if (!preemptive_active || !frame) return frame;
-    if (current_task < 0) {
-        if (!bootstrap_interrupt_frame) {
-            bootstrap_interrupt_frame=frame;
-            boot_diag("EDITEK PREEMPT: BOOTSTRAP FRAME CAPTURED\r\n");
-        }
-    } else {
-        tasks[current_task].interrupt_frame=frame;
-        if (tasks[current_task].state==TASK_RUNNING)
-            tasks[current_task].state=TASK_READY;
-    }
-    scheduler_reap_dead();
-    int next=-1;
-    for (unsigned step=1;step<=SCHEDULER_MAX_TASKS;++step) {
-        unsigned candidate=current_task<0 ? step-1 :
-            ((unsigned)current_task+step)%SCHEDULER_MAX_TASKS;
-        if (tasks[candidate].state==TASK_READY && tasks[candidate].interrupt_frame) {
-            next=(int)candidate;
-            break;
-        }
-    }
-    if (next<0) {
-        preemptive_active=0;
-        current_task=-1;
-        return bootstrap_interrupt_frame ? bootstrap_interrupt_frame : frame;
-    }
-    current_task=next;
-    tasks[next].state=TASK_RUNNING;
-    boot_diag("EDITEK PREEMPT: SWITCHING TASK\r\n");
-    return tasks[next].interrupt_frame;
+    (void)frame;
+    return 0;
 }
 
 int scheduler_start_preemptive(void) {
-    if (preemptive_active || current_task!=-1 || !created_tasks) return 0;
-    int ready=0;
-    for (unsigned i=0;i<SCHEDULER_MAX_TASKS;++i) {
-        if (tasks[i].state!=TASK_READY) continue;
-        uint8_t *stack=(uint8_t *)pmm_phys_to_virt(tasks[i].stack_physical);
-        if (!stack) return 0;
-        uint64_t *top=(uint64_t *)(void *)(stack+TASK_STACK_SIZE);
-        uint64_t *irq=top-19;
-        for (unsigned j=0;j<15;++j) irq[j]=0;
-        irq[15]=(uint64_t)(uintptr_t)task_bootstrap;
-        irq[16]=kernel_cs();
-        irq[17]=0x202u;
-        tasks[i].interrupt_frame=irq;
-        ++ready;
-    }
-    if (!ready) return 0;
-    bootstrap_interrupt_frame=0;
-    boot_diag("EDITEK PREEMPT: STARTING IRQ SCHEDULER\r\n");
-    preemptive_active=1;
-    while (preemptive_active)
-        __asm__ volatile("sti; hlt" ::: "memory");
-    scheduler_reap_dead();
-    return scheduler_all_done();
+    /* Timer-driven context switching remains disabled until its IRQ frame
+       contract is validated independently. Cooperative tasks remain usable. */
+    return 0;
 }
 
 int scheduler_all_done(void) {
