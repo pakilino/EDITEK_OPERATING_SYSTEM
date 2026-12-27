@@ -47,17 +47,9 @@ static void set_gate(unsigned vector, void (*handler)(void), uint16_t selector) 
 
 void editek_idt_init(void) {
     boot_diag("EDITEK IDT: INIT ENTERED\r\n");
-    for (size_t i = 0; i < 256; ++i) {
-        idt[i].offset_low = 0;
-        idt[i].selector = 0;
-        idt[i].ist = 0;
-        idt[i].attributes = 0;
-        idt[i].offset_mid = 0;
-        idt[i].offset_high = 0;
-        idt[i].reserved = 0;
-    }
-    boot_diag("EDITEK IDT: TABLE CLEARED\r\n");
+    /* The IDT is zero-initialized in .bss; only install the gates we use. */
     uint16_t selector = current_cs();
+    boot_diag("EDITEK IDT: CODE SELECTOR READ\r\n");
     for (unsigned i = 0; i < 32; ++i)
         set_gate(i, editek_isr_table[i], selector);
     boot_diag("EDITEK IDT: EXCEPTION GATES SET\r\n");
