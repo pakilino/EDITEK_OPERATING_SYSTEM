@@ -14,6 +14,8 @@ int scheduler_block_current_unlock(struct editek_spinlock *lock);
 int scheduler_wake_thread(uint32_t tid);
 uint32_t scheduler_current_tid(void);
 uint64_t *scheduler_on_timer(uint64_t *interrupt_frame);
+/* Requires the PIT/IRQ0 timer to be initialized. Enables UP preemption for
+ * either kernel tasks or scheduler-managed process threads. */
 int scheduler_start_preemptive(void);
 int scheduler_all_done(void);
 uint32_t scheduler_task_count(void);

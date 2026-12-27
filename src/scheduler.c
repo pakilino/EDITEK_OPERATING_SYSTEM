@@ -22,7 +22,6 @@ typedef struct {
 static task_t tasks[SCHEDULER_MAX_TASKS];
 static int current_task=-1;
 static uint64_t *bootstrap_stack_pointer;
-static uint64_t *bootstrap_interrupt_frame;
 static uint32_t created_tasks;
 static volatile int preemptive_active;
 static editek_thread_manager_t *managed_threads;
@@ -258,7 +257,6 @@ int scheduler_init(void) {
     }
     current_task=-1;
     bootstrap_stack_pointer=0;
-    bootstrap_interrupt_frame=0;
     created_tasks=0;
     preemptive_active=0;
     managed_threads=0; managed_current=0; managed_pending_reap=0;
@@ -288,10 +286,8 @@ int scheduler_create(editek_task_entry_t entry,void *argument) {
     /* A task begins with a normal cooperative context. Timer IRQs save
        the handler continuation through editek_context_switch, so a task
        can be resumed whether it has started yet or has been preempted. */
-    uint64_t *irq=0;
-
     tasks[slot].stack_pointer=coop;
-    tasks[slot].interrupt_frame=irq;
+    tasks[slot].interrupt_frame=0;
     tasks[slot].stack_physical=physical;
     tasks[slot].entry=entry;
     tasks[slot].argument=argument;
@@ -410,12 +406,11 @@ int scheduler_start_preemptive(void) {
         if (tasks[i].state==TASK_READY && tasks[i].stack_pointer) found=1;
     if (!found) return 0;
 
-    bootstrap_interrupt_frame=0;
     bootstrap_stack_pointer=0;
     task_cursor=SCHEDULER_MAX_TASKS-1u;
     preemptive_active=1;
-    /* The first PIT IRQ captures the bootstrap context. New tasks start
-       from synthetic IRET frames and subsequent IRQs preempt them. */
+    /* The first PIT IRQ captures the bootstrap continuation. New tasks
+       start from cooperative contexts; later IRQs preempt those contexts. */
     while (preemptive_active) __asm__ volatile("sti; hlt" ::: "memory");
     scheduler_reap_dead();
     return 1;
