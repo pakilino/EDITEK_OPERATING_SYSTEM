@@ -32,6 +32,9 @@ jobs:
       - name: Run EDITEKFS on-disk filesystem tests
         run: make test-editekfs
 
+      - name: Run partition table and bounds tests
+        run: make test-partition
+
       - name: Build freestanding kernel
         run: make
 
