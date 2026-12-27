@@ -39,13 +39,60 @@ jobs:
       - name: First boot formats disposable disk and writes persistence marker
         shell: bash
         run: |
+          # Inject a real PS/2 key event through QEMU's monitor after the
+          # kernel reports that IRQ1 has been routed through the I/O APIC.
+          python3 - <<'PY' &
+          import os, socket, sys, time
+          monitor = "build/qemu-monitor.sock"
+          log = "build/qemu-first-boot.log"
+          deadline = time.time() + 10
+          while not os.path.exists(monitor) and time.time() < deadline:
+              time.sleep(0.05)
+          if not os.path.exists(monitor):
+              sys.exit("QEMU monitor socket was not created")
+          client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+          client.settimeout(1)
+          while time.time() < deadline:
+              try:
+                  client.connect(monitor)
+                  break
+              except OSError:
+                  time.sleep(0.05)
+          else:
+              sys.exit("Could not connect to QEMU monitor")
+          try:
+              client.recv(4096)
+          except OSError:
+              pass
+          while time.time() < deadline:
+              try:
+                  data = open(log, encoding="utf-8", errors="ignore").read()
+              except OSError:
+                  data = ""
+              if "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41" in data:
+                  break
+              time.sleep(0.05)
+          else:
+              sys.exit("Kernel did not configure the keyboard I/O APIC route")
+          client.sendall(b"sendkey a\\n")
+          while time.time() < deadline:
+              try:
+                  data = open(log, encoding="utf-8", errors="ignore").read()
+              except OSError:
+                  data = ""
+              if "EDITEK IOAPIC: KEYBOARD INTERRUPT DELIVERED" in data:
+                  sys.exit(0)
+              time.sleep(0.05)
+          sys.exit("QEMU keyboard event did not reach the APIC interrupt handler")
+          PY
+          sender=$!
           set +e
           timeout 12s qemu-system-x86_64 \
             -machine pc -m 512M -cpu max -vga std \
             -drive file=build/storage-test.img,format=raw,if=ide,index=0 \
             -cdrom build/editek-os-x86_64.iso -boot d \
             -display none -serial file:build/qemu-first-boot.log \
-            -monitor none -no-reboot -no-shutdown
+            -monitor unix:build/qemu-monitor.sock,server,nowait -no-reboot -no-shutdown
           status=$?
           set -e
           if [ "$status" -ne 124 ]; then
@@ -59,6 +106,7 @@ jobs:
           grep -F "EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN" build/qemu-first-boot.log
           grep -F "EDITEK APIC TIMER: 100 HZ ENABLED" build/qemu-first-boot.log
           grep -F "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41" build/qemu-first-boot.log
+          grep -F "EDITEK IOAPIC: KEYBOARD INTERRUPT DELIVERED" build/qemu-first-boot.log
 
       - name: Second boot verifies data survived restart
         shell: bash
