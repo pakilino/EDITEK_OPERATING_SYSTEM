@@ -38,6 +38,7 @@ int main(void) {
     assert(strcmp(out.content, "EDITEK DISK DATA") == 0);
 
     /* Corrupt a record and require the filesystem to reject it. */
-    disk[FS_NODE_LBA][0] = 0;
+    disk[2u + 3u][10] ^= 0x01u;
+    assert(!editekfs_read_node(3, &out));
     return 0;
 }
