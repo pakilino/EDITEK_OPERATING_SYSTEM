@@ -20,8 +20,10 @@ int editek_spinlock_try_lock(editek_spinlock_t *);
 void editek_spinlock_unlock(editek_spinlock_t *);
 int editek_semaphore_init(editek_semaphore_t *,uint32_t,uint32_t);
 int editek_semaphore_try_wait(editek_semaphore_t *);
-/* Blocking calls are task-context only; do not call from interrupt handlers.
- * They require a live scheduler-managed thread and have no timeout. */
+/* Blocking calls are task-context only; never call them from an IRQ handler.
+ * They require a live scheduler-managed thread, have no timeout, and each
+ * wait queue is bounded by EDI_SYNC_MAX_WAITERS (128). Signal/post/close may
+ * be called from task context; these primitives are not IRQ-safe. */
 int editek_semaphore_wait(editek_semaphore_t *);
 int editek_semaphore_post(editek_semaphore_t *);
 int editek_ipc_queue_init(editek_ipc_queue_t *);
