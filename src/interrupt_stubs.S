@@ -113,7 +113,13 @@ editek_irq0_stub:
     movq %rsp, %r12
     andq $-16, %rsp
     call editek_timer_interrupt
+    testq %rax, %rax
+    jnz 1f
+    movq %r12, %rsp
+    jmp 2f
+1:
     movq %rax, %rsp
+2:
     popq %r15
     popq %r14
     popq %r13
