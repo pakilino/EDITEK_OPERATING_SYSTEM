@@ -21,7 +21,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean check-tools test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean check-tools test-process test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -95,3 +95,8 @@ test-partition:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/partition.c tests/partition_test.c -o /tmp/editek-partition-test
 	/tmp/editek-partition-test
 	rm -f /tmp/editek-partition-test
+
+test-process:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/paging.c src/address_space.c src/process.c tests/process_test.c -o /tmp/editek-process-test
+	/tmp/editek-process-test
+	rm -f /tmp/editek-process-test
