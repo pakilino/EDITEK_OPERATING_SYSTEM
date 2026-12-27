@@ -1,50 +1,64 @@
-# EDITEK OS roadmap
+# EDITEK OS engineering roadmap
 
-## Milestone 0 — Kernel bring-up
-- [x] Establish independent x86-64 kernel source tree
-- [x] Add Limine protocol request definitions
-- [x] Add freestanding Clang/LLD build
-- [x] Add framebuffer initialization smoke test
-- [ ] Validate CI build and ELF layout
-- [ ] Boot under QEMU/UEFI
+This roadmap records implementation status, not aspirations. A feature is complete only after code, automated checks, and boot/runtime tests exist.
 
-## Milestone 1 — CPU and memory foundations
-- [ ] GDT and IDT setup
-- [ ] Exception and interrupt handlers
-- [ ] Physical memory manager from firmware memory map
-- [ ] Virtual memory manager and page allocator
-- [ ] Kernel heap allocator
-- [ ] Timer and basic scheduler
+## Verified shell baseline
+- [x] Independent freestanding x86-64 kernel build
+- [x] Limine boot protocol and bootable BIOS/UEFI ISO generation
+- [x] Framebuffer desktop, keyboard polling, PS/2 mouse cursor
+- [x] Start menu and basic Files / Settings / About windows
+- [x] RAM-backed file and folder operations (volatile; reboot clears data)
 
-## Milestone 2 — Core operating-system services
-- [ ] Kernel/user privilege separation
-- [ ] System-call interface
-- [ ] Process and thread model
-- [ ] Inter-process communication
-- [ ] VFS interface and initial RAM filesystem
-- [ ] Block-device interface
+## Phase 6 — File system and storage
+- [x] Fixed-capacity RAM VFS with create, rename, delete and text editing
+- [ ] VFS path resolution, robust error reporting and directory iteration tests
+- [ ] Block-device abstraction and disk partition discovery
+- [ ] Persistent filesystem and crash-safe writes
+- [ ] ATA/AHCI and NVMe storage drivers
+- [ ] USB mass-storage support
 
-## Milestone 3 — PC hardware
+## Phase 7 — Settings and system services
+- [ ] Persistent settings store
+- [ ] Functional display, input, date/time and accessibility settings
+- [ ] Settings UI controls and validation
+- [ ] Configuration import/export and reset/recovery defaults
+
+## Phase 8 — Memory, interrupts and multitasking
+- [x] Bootstrap physical page allocator from Limine usable-memory map (64 GiB address cap; single-core)
+- [ ] GDT/TSS and complete exception/interrupt handling
+- [ ] Virtual memory mapping and kernel heap
+- [ ] APIC timer and preemptive scheduler
+- [ ] Process/thread model, user mode and system-call ABI
+- [ ] IPC, synchronization primitives and SMP safety
+
+## Phase 9 — Hardware
 - [ ] PCI/PCIe enumeration
-- [ ] NVMe and AHCI storage drivers
-- [ ] USB host controller and HID input
-- [ ] ACPI power and device discovery
-- [ ] Ethernet driver framework
-- [ ] Audio and Wi-Fi driver strategy
+- [ ] ACPI discovery and power management
+- [ ] USB xHCI/EHCI host controllers and USB HID
+- [ ] Graphics acceleration and broader display drivers
+- [ ] Audio, Wi-Fi and supported Ethernet drivers
 
-## Milestone 4 — User experience
-- [ ] Graphics abstraction and compositor
-- [ ] Window manager
-- [ ] EDITEK desktop, taskbar, and Start menu
-- [ ] File manager and settings
-- [ ] Application/runtime model
+## Phase 10 — Networking
+- [ ] Ethernet device framework and drivers
+- [ ] ARP, IPv4, ICMP, UDP and TCP
+- [ ] DHCP, DNS and socket API
+- [ ] TLS-capable network services and certificate validation
 
-## Milestone 5 — Install and release
-- [ ] UEFI bootable installer
-- [ ] Disk partitioning and installation
-- [ ] Recovery environment
-- [ ] Update and package mechanisms
-- [ ] Security review and hardware test matrix
-- [ ] Alpha and stable release criteria
+## Phase 11 — Applications
+- [ ] User-space executable format and loader
+- [ ] Stable application ABI and system-call library
+- [ ] Window manager/compositor and multi-window interaction
+- [ ] Text editor, terminal, settings, file manager and system monitor
+- [ ] Application packaging and installation
 
-A roadmap checkbox is only marked complete when implementation and tests exist. The current repository is an early kernel prototype, not yet a functional general-purpose operating system.
+## Phase 12 — Security, installation and release
+- [ ] User/kernel privilege isolation and memory protection
+- [ ] Secure boot strategy, update signing and rollback
+- [ ] Installer, disk partitioning and recovery environment
+- [ ] Automated kernel/VFS/device/network tests
+- [ ] QEMU and physical hardware test matrix
+- [ ] Security review, performance baseline and release criteria
+
+## Current limitations
+
+EDITEK OS remains an experimental kernel and graphical-shell prototype. The current ISO is not a general-purpose or production-ready operating system. The RAM filesystem is volatile. The bootstrap physical allocator is not a substitute for virtual memory, a heap, process isolation, or a scheduler. Disk, USB, networking, user mode, and application execution are not yet implemented.
