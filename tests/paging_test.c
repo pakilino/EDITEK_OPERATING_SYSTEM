@@ -31,6 +31,6 @@ int main(void){
  assert((fl&VMM_PAGE_WRITE_THROUGH)&&(fl&VMM_PAGE_CACHE_DISABLE));
  assert(vmm_unmap_page(&s,va));
  assert(!vmm_unmap_page(&s,va));
- assert(m.inv==4);
+ assert(m.inv==6);
  puts("EDITEK VMM TEST: PASS");return 0;
 }
