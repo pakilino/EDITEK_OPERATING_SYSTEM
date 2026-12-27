@@ -353,12 +353,23 @@ static void files_move_selection(int direction) {
 
 static int app_window_x = -1;
 static int app_window_y = -1;
+static int app_window_width = -1;
+static int app_window_height = -1;
 
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
     uint64_t pitch=fb->pitch/4,w=fb->width,h=fb->height;
-    uint64_t ww=w<520?w-20:500, wh=h<360?h-20:300;
-    if(ww<100) ww=w; if(wh<80) wh=h;
+    uint64_t default_ww=w<520?w-20:500, default_wh=h<360?h-20:300;
+    if(default_ww<100) default_ww=w; if(default_wh<80) default_wh=h;
+    if(app_window_width<0) app_window_width=(int)default_ww;
+    if(app_window_height<0) app_window_height=(int)default_wh;
+    int min_ww=w<280?(int)w:260, min_wh=h<200?(int)h:180;
+    int max_ww=(int)w, max_wh=(int)h;
+    if(app_window_width<min_ww) app_window_width=min_ww;
+    if(app_window_height<min_wh) app_window_height=min_wh;
+    if(app_window_width>max_ww) app_window_width=max_ww;
+    if(app_window_height>max_wh) app_window_height=max_wh;
+    uint64_t ww=(uint64_t)app_window_width, wh=(uint64_t)app_window_height;
     if (app_window_x < 0 || app_window_y < 0) {
         app_window_x = (int)((w-ww)/2);
         app_window_y = (int)((h-wh)/2);
@@ -378,6 +389,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":(app==3?"ABOUT":(app==4?"DIAGNOSTICS":"INSTALLER"))),white,1);
     rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
     rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
+    rect(p,pitch,w,h,x+(int)ww-12,y+(int)wh-12,8,8,muted);
     if(app==1) {
         draw_text(fb,x+20,y+52,"FILE MANAGER",white,1);
         if (files_preview >= 0) {
@@ -774,26 +786,35 @@ void kmain(void) {
                     if(mouse_y>=(int)fb->height) mouse_y=(int)fb->height-1;
                     uint8_t buttons=packet[0]&7u;
                     if (window_dragging && (buttons&1u) && active_app) {
-                        uint64_t drag_ww=fb->width<520?fb->width-20:500;
-                        uint64_t drag_wh=fb->height<360?fb->height-20:300;
-                        int max_x=fb->width>drag_ww?(int)(fb->width-drag_ww):0;
-                        int max_y=fb->height>drag_wh?(int)(fb->height-drag_wh):0;
-                        app_window_x=mouse_x-drag_offset_x;
-                        app_window_y=mouse_y-drag_offset_y;
-                        if(app_window_x<0) app_window_x=0;
-                        if(app_window_y<0) app_window_y=0;
-                        if(app_window_x>max_x) app_window_x=max_x;
-                        if(app_window_y>max_y) app_window_y=max_y;
+                        if(window_dragging==1) {
+                            int max_x=fb->width>(uint64_t)app_window_width?(int)(fb->width-(uint64_t)app_window_width):0;
+                            int max_y=fb->height>(uint64_t)app_window_height?(int)(fb->height-(uint64_t)app_window_height):0;
+                            app_window_x=mouse_x-drag_offset_x;
+                            app_window_y=mouse_y-drag_offset_y;
+                            if(app_window_x<0) app_window_x=0;
+                            if(app_window_y<0) app_window_y=0;
+                            if(app_window_x>max_x) app_window_x=max_x;
+                            if(app_window_y>max_y) app_window_y=max_y;
+                        } else {
+                            int nw=mouse_x-app_window_x, nh=mouse_y-app_window_y;
+                            int max_w=(int)fb->width-app_window_x, max_h=(int)fb->height-app_window_y;
+                            if(nw<min_ww) nw=min_ww; if(nh<min_wh) nh=min_wh;
+                            if(nw>max_w) nw=max_w; if(nh>max_h) nh=max_h;
+                            app_window_width=nw; app_window_height=nh;
+                        }
                     }
                     if (!(buttons&1u)) window_dragging=0;
                     if((buttons&1u) && !(previous_buttons&1u)) {
                         if(active_app) {
-                            uint64_t ww=fb->width<520?fb->width-20:500;
-                            uint64_t wh=fb->height<360?fb->height-20:300;
+                            int ww=app_window_width, wh=app_window_height;
                             int wx=app_window_x, wy=app_window_y;
-                            if(mouse_x>=wx+(int)ww-34 && mouse_x<=wx+(int)ww-10 &&
+                            if(mouse_x>=wx+ww-34 && mouse_x<=wx+ww-10 &&
                                mouse_y>=wy+5 && mouse_y<=wy+30) { active_app=0; window_dragging=0; }
-                            else if(mouse_x>=wx+4 && mouse_x<wx+(int)ww-34 &&
+                            else if(mouse_x>=wx+ww-18 && mouse_x<=wx+ww-2 &&
+                                    mouse_y>=wy+wh-18 && mouse_y<=wy+wh-2) {
+                                window_dragging=2;
+                            }
+                            else if(mouse_x>=wx+4 && mouse_x<wx+ww-34 &&
                                     mouse_y>=wy+2 && mouse_y<=wy+34) {
                                 window_dragging=1;
                                 drag_offset_x=mouse_x-wx;
