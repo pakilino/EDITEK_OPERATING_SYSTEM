@@ -6,7 +6,7 @@
 #include "ata_pio.h"
 #include "editekfs.h"
 #include "partition.h"
-#include "scheduler.h"
+#include "scheduler.h"\n#include "cpu.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
