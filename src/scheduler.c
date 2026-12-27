@@ -133,35 +133,14 @@ void scheduler_yield(void) {
 }
 
 uint64_t *scheduler_on_timer(uint64_t *frame) {
-    if(!preemptive_active) return 0;
-    if(current_task<0) {
-        if(!bootstrap_interrupt_frame) bootstrap_interrupt_frame=frame;
-    } else {
-        tasks[current_task].interrupt_frame=frame;
-        if(tasks[current_task].state==TASK_RUNNING) tasks[current_task].state=TASK_READY;
-    }
-    int next=-1;
-    for(unsigned step=1;step<=SCHEDULER_MAX_TASKS;++step) {
-        unsigned candidate=current_task<0 ? step-1 : ((unsigned)current_task+step)%SCHEDULER_MAX_TASKS;
-        if(tasks[candidate].state==TASK_READY) { next=(int)candidate; break; }
-    }
-    if(next<0) {
-        current_task=-1;
-        preemptive_active=0;
-        return bootstrap_interrupt_frame ? bootstrap_interrupt_frame : frame;
-    }
-    tasks[next].state=TASK_RUNNING;
-    current_task=next;
-    return tasks[next].interrupt_frame;
+    (void)frame;
+    return 0;
 }
 
 int scheduler_start_preemptive(void) {
-    if(preemptive_active || current_task!=-1 || !created_tasks) return 0;
-    bootstrap_interrupt_frame=0;
-    preemptive_active=1;
-    while(preemptive_active) __asm__ volatile("sti; hlt");
-    scheduler_reap_dead();
-    return scheduler_all_done();
+    /* Timer-driven context switching remains disabled until its IRQ frame
+       contract is validated independently. Cooperative tasks remain usable. */
+    return 0;
 }
 
 int scheduler_all_done(void) {
