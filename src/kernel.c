@@ -827,6 +827,13 @@ void kmain(void) {
         halt_forever();
     }
     boot_diag("EDITEK HEAP: PAGE-BACKED KERNEL ALLOCATOR READY\r\n");
+    if (!editek_as_manager_init(&kernel_address_spaces, &kernel_address_space,
+                                kernel_activate_address_space, 0) ||
+        !editek_process_manager_init(&kernel_process_manager, &kernel_address_spaces)) {
+        boot_diag("EDITEK BOOT ERROR: PROCESS/ADDRESS-SPACE MANAGER INITIALIZATION FAILED\\r\\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\\r\\n");
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
