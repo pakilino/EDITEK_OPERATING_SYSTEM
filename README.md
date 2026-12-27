@@ -2,22 +2,22 @@
 
 **An independent, lightweight 64-bit operating-system project.**
 
-EDITEK OS is being developed as a new operating system with its own kernel, system services, drivers, and desktop environment. It is not a Linux distribution, a Windows derivative, or a repackaged BSD system.
+EDITEK OS is being developed as a new operating system with its own kernel, system services, drivers, and desktop environment. It is not a Linux distribution, Windows derivative, or repackaged BSD system.
 
-## Current milestone: Kernel bring-up
+## Current status
 
-The initial source tree contains a freestanding x86-64 kernel entry point, Limine boot-protocol requests, a framebuffer initialization test, a linker script, and a reproducible Clang/LLVM build.
+The repository contains a freestanding x86-64 kernel, Limine boot protocol integration, a framebuffer desktop shell, polling-based PS/2 input, a small RAM-backed file manager, and a bootstrap physical-page allocator initialized from the firmware memory map.
 
-At this stage this is **an early kernel prototype, not a usable desktop operating system**. Storage, multitasking, drivers, networking, security boundaries, and the graphical desktop are future milestones.
+**This remains an experimental prototype, not a complete or production-ready operating system.** The current RAM filesystem is volatile. Persistent disk storage, USB, networking, a complete interrupt architecture, virtual memory, kernel heap, scheduler, user-mode isolation, and executable application support are still under development.
 
 ## Design goals
 
 - Independent x86-64 kernel written in C and assembly where needed.
-- UEFI-first boot on compatible PCs.
-- Minimal base system; no bundled promotional software or unnecessary services.
+- UEFI-first boot on compatible PCs, with BIOS boot support in development images.
+- Minimal base system without promotional software or unnecessary services.
 - Modular hardware drivers and system services.
-- Windows 11-inspired original desktop design, without copying Microsoft's code or assets.
-- Reproducible builds and automated checks.
+- Original Windows 11-inspired desktop design.
+- Reproducible builds, automated checks, and documented hardware support.
 
 ## Build prerequisites
 
@@ -25,33 +25,28 @@ At this stage this is **an early kernel prototype, not a usable desktop operatin
 - GNU Make
 - Git
 
-On Debian/Ubuntu, install the tools with:
+On Debian/Ubuntu:
 
 ```sh
 sudo apt update
 sudo apt install clang lld llvm make git
-```
-
-Build the freestanding kernel ELF:
-
-```sh
 make
 ```
 
-The output is `build/editek-kernel.elf`.
+The kernel ELF is written to `build/editek-kernel.elf`. The GitHub Actions workflow builds the bootable ISO and publishes it as an artifact.
 
 ## Boot testing
 
 The kernel uses the Limine boot protocol. Limine is a bootloader/protocol implementation, not an operating-system kernel. Its protocol header is vendored under `vendor/limine/` and retains its upstream 0BSD notice.
 
-A bootable ISO and QEMU smoke-test workflow will be added after the initial kernel build is validated.
+Use a disposable virtual machine for development builds. Do not install this prototype on a computer containing important data.
 
 ## Target hardware
 
-Initial target: x86-64 PCs with UEFI firmware. Hardware compatibility will be added and tested incrementally; a Windows 10/11 machine is not automatically guaranteed to have every device supported.
+Initial target: x86-64 PCs. Hardware compatibility is not guaranteed merely because a computer runs Windows 10/11; each storage controller, GPU, USB controller, network adapter, and firmware configuration requires driver support and testing.
 
 ## Security and licensing
 
-Third-party components must be reviewed for license compatibility before inclusion. EDITEK-specific code will use a clearly documented project license. Do not use this prototype on production machines or important data.
+Third-party components must be reviewed for license compatibility before inclusion. EDITEK-specific code will use a clearly documented project license. Do not use this prototype for production workloads or important data.
 
-See [ROADMAP.md](docs/ROADMAP.md).
+See [ROADMAP.md](docs/ROADMAP.md) for implementation status.
