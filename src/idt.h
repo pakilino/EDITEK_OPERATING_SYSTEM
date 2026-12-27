@@ -26,6 +26,7 @@ struct __attribute__((packed)) editek_idtr {
 int editek_idt_build(struct editek_idt_entry *table, size_t count,
                      void (*const handlers[EDITEK_EXCEPTION_VECTORS])(void),
                      uint16_t code_selector);
+int editek_idt_set_ist(struct editek_idt_entry *table, size_t count, unsigned vector, unsigned ist_index);
 int editek_idtr_prepare(const struct editek_idt_entry *table, size_t count,
                         struct editek_idtr *descriptor);
 
