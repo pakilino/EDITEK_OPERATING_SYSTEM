@@ -20,7 +20,11 @@ typedef struct {
     uint64_t sector_count;
 } partition_blockdev_t;
 
-/* Reads and validates the four primary MBR entries. GPT is handled separately. */
+/* Detects GPT first, then falls back to validated primary MBR entries. */
+size_t partition_scan(block_device_t *disk,
+                      mbr_partition_t *partitions, size_t capacity);
+
+/* Reads and validates the four primary MBR entries. */
 size_t partition_scan_mbr(block_device_t *disk,
                           mbr_partition_t *partitions, size_t capacity);
 
