@@ -194,7 +194,7 @@ static char files_key_char(int key) {
         {0x2C,0x2D,0x2E,0x2F,0x30,0x31,0}
     };
     for (size_t r=0; r<4; ++r) {
-        size_t n = r==0 ? 10 : (r==1 ? 10 : (r==2 ? 9 : 6));
+        size_t n = r==0 ? 10 : (r==1 ? 10 : (r==2 ? 9 : 7));
         for (size_t i=0; i<n; ++i) if (codes[r][i] == key) return rows[r][i];
     }
     if (key == 0x34) return '.';
@@ -205,21 +205,31 @@ static char files_key_char(int key) {
 static void files_finish_input(int save) {
     int selected = vfs_child_at(files_directory, (size_t)files_selected);
     int result = 0;
-    if (save && files_mode == 1)
-        result = vfs_create_directory(files_directory, files_input) >= 0;
-    else if (save && files_mode == 2)
-        result = vfs_create_file(files_directory, files_input, "NEW EDITEK TEXT FILE.") >= 0;
-    else if (save && files_mode == 3)
+    int created_node = -1;
+    if (save && files_mode == 1) {
+        created_node = vfs_create_directory(files_directory, files_input);
+        result = created_node >= 0;
+    } else if (save && files_mode == 2) {
+        created_node = vfs_create_file(files_directory, files_input, "NEW EDITEK TEXT FILE.");
+        result = created_node >= 0;
+    } else if (save && files_mode == 3) {
         result = vfs_rename(selected, files_input);
-    else if (save && files_mode == 4)
+    } else if (save && files_mode == 4) {
         result = vfs_write_file(files_preview, files_input);
+    }
     files_status = !save ? "INPUT CANCELLED" :
                    result ? "CHANGES SAVED" : "OPERATION FAILED - CHECK NAME OR CAPACITY";
     files_mode = 0;
     files_input_length = 0;
     files_input[0] = 0;
-    if (save && result && (files_preview < 0))
-        files_selected = (int)vfs_child_count(files_directory)-1;
+    if (created_node >= 0) {
+        size_t count = vfs_child_count(files_directory);
+        for (size_t i=0; i<count; ++i)
+            if (vfs_child_at(files_directory, i) == created_node) {
+                files_selected = (int)i;
+                break;
+            }
+    }
     files_clamp_selection();
 }
 static void files_append_key(int key) {
