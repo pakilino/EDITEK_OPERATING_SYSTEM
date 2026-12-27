@@ -535,7 +535,7 @@ static void qemu_put_le32(uint8_t *p, uint32_t value) {
 static int qemu_editekfs_persistence_test(block_device_t *disk,
                                            partition_blockdev_t *view) {
     mbr_partition_t partitions[MBR_PRIMARY_PARTITIONS];
-    size_t count = partition_scan_mbr(disk, partitions, MBR_PRIMARY_PARTITIONS);
+    size_t count = partition_scan(disk, partitions, MBR_PRIMARY_PARTITIONS);
     if (!count) {
         uint8_t mbr[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2))) = {0};
         mbr[446u + 4u] = 0x7Fu;
@@ -545,7 +545,7 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
         mbr[511] = 0xAAu;
         if (!blockdev_write(disk, 0, 1, mbr) || !blockdev_flush(disk))
             return 0;
-        count = partition_scan_mbr(disk, partitions, MBR_PRIMARY_PARTITIONS);
+        count = partition_scan(disk, partitions, MBR_PRIMARY_PARTITIONS);
     }
     if (!count || !partition_view_init(view, disk, partitions[0].start_lba,
                                         partitions[0].sector_count)) {
@@ -626,7 +626,7 @@ void kmain(void) {
     size_t partition_view_count = 0;
     for (size_t i = 0; i < storage_count; ++i) {
         mbr_partition_t entries[MBR_PRIMARY_PARTITIONS];
-        size_t entry_count = partition_scan_mbr(&storage_devices[i], entries,
+        size_t entry_count = partition_scan(&storage_devices[i], entries,
                                                   MBR_PRIMARY_PARTITIONS);
         for (size_t j = 0; j < entry_count; ++j) {
             if (partition_view_count >= ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
