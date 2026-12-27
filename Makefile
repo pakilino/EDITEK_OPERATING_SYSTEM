@@ -3,8 +3,8 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-C_SOURCES := src/kernel.c src/address_space.c src/process.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/editekfs.c src/partition.c
-ASM_SOURCES := src/interrupt_stubs.S src/context_switch.S
+C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/editekfs.c src/partition.c
+ASM_SOURCES := src/interrupt_stubs.S src/context_switch.S src/gdt_load.S
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(C_SOURCES)) \
            $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
 
@@ -21,7 +21,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean check-tools test-process test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean check-tools test-process test-gdt test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -100,3 +100,8 @@ test-process:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/paging.c src/address_space.c src/process.c tests/process_test.c -o /tmp/editek-process-test
 	/tmp/editek-process-test
 	rm -f /tmp/editek-process-test
+
+test-gdt:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/gdt.c tests/gdt_test.c -o /tmp/editek-gdt-test
+	/tmp/editek-gdt-test
+	rm -f /tmp/editek-gdt-test
