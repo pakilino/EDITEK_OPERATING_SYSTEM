@@ -55,8 +55,9 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
     uint64_t bytes = (uint64_t)entry_count * entry_size;
     uint32_t sectors = (uint32_t)((bytes + BLOCKDEV_SECTOR_SIZE - 1u) /
                                   BLOCKDEV_SECTOR_SIZE);
-    if (!sectors || entries_lba >= disk->sector_count ||
-        sectors > disk->sector_count - entries_lba) return 0;
+    if (!sectors || entries_lba <= 1u || entries_lba >= disk->sector_count ||
+        sectors > disk->sector_count - entries_lba ||
+        entries_lba + sectors > read_le64(header_sector + 40)) return 0;
     if (!blockdev_read(disk, entries_lba, sectors, gpt_entries)) return 0;
     if (crc32_bytes(gpt_entries, (size_t)bytes) != entries_crc) return 0;
 
@@ -98,6 +99,9 @@ size_t partition_scan(block_device_t *disk,
         if (disk->sector_count > 1 && blockdev_read(disk, 1, 1, header) &&
             gpt_signature(header))
             return scan_gpt(disk, header, partitions, capacity);
+        /* A protective MBR is not a usable partition table by itself. */
+        for (size_t i = 0; i < MBR_PRIMARY_PARTITIONS; ++i)
+            if (sector[446u + i * 16u + 4u] == 0xEEu) return 0;
     }
     return partition_scan_mbr(disk, partitions, capacity);
 }
