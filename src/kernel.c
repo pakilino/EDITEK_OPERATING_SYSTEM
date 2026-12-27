@@ -4,6 +4,7 @@
 #include "vfs.h"
 #include "memory.h"
 #include "ata_pio.h"
+#include "editekfs.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -489,14 +490,14 @@ static void desktop(struct limine_framebuffer *fb) {
 }
 
 #ifdef EDITEK_QEMU_STORAGE_TEST
-/* Writes only to LBA 8 of the disposable disk attached by the QEMU CI job. */
+/* Writes only to LBA 100 of the disposable disk attached by the QEMU CI job. */
 static int qemu_storage_selftest(block_device_t *device) {
     static uint8_t expected[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
     static uint8_t actual[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
     for (unsigned i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
         expected[i] = (uint8_t)(i * 37u + 11u);
     boot_diag("EDITEK STORAGE TEST: WRITE BEGIN\r\n");
-    if (!blockdev_write(device, 8, 1, expected)) {
+    if (!blockdev_write(device, 100, 1, expected)) {
         boot_diag("EDITEK STORAGE TEST: WRITE FAILED\r\n");
         return 0;
     }
@@ -506,13 +507,51 @@ static int qemu_storage_selftest(block_device_t *device) {
         return 0;
     }
     boot_diag("EDITEK STORAGE TEST: FLUSH COMPLETE\r\n");
-    if (!blockdev_read(device, 8, 1, actual)) {
+    if (!blockdev_read(device, 100, 1, actual)) {
         boot_diag("EDITEK STORAGE TEST: READ FAILED\r\n");
         return 0;
     }
     boot_diag("EDITEK STORAGE TEST: READ COMPLETE\r\n");
     for (unsigned i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
         if (actual[i] != expected[i]) return 0;
+    return 1;
+}
+
+static int qemu_text_equal(const char *a, const char *b) {
+    size_t i = 0;
+    while (a[i] && b[i] && a[i] == b[i]) ++i;
+    return a[i] == b[i];
+}
+
+/* CI boots twice with the SAME disposable disk image. */
+static int qemu_editekfs_persistence_test(block_device_t *device) {
+    editekfs_node_t node = {0};
+    if (editekfs_mount(device)) {
+        if (!editekfs_read_node(1, &node) || node.type != 2u ||
+            node.parent != 0 || !qemu_text_equal(node.name, "PERSIST.TXT") ||
+            !qemu_text_equal(node.content, "DATA SURVIVES REBOOT")) {
+            boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT FAIL\r\n");
+            return 0;
+        }
+        boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT PASS\r\n");
+        return 1;
+    }
+    if (!editekfs_format(device)) {
+        boot_diag("EDITEK PERSISTENCE TEST: FORMAT FAIL\r\n");
+        return 0;
+    }
+    node.type = 1u;
+    node.parent = -1;
+    for (size_t i = 0; i < sizeof("EDITEK"); ++i) node.name[i] = "EDITEK"[i];
+    if (!editekfs_write_node(0, &node)) return 0;
+    node = (editekfs_node_t){0};
+    node.type = 2u;
+    node.parent = 0;
+    for (size_t i = 0; i < sizeof("PERSIST.TXT"); ++i) node.name[i] = "PERSIST.TXT"[i];
+    for (size_t i = 0; i < sizeof("DATA SURVIVES REBOOT"); ++i)
+        node.content[i] = "DATA SURVIVES REBOOT"[i];
+    if (!editekfs_write_node(1, &node)) return 0;
+    boot_diag("EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN\r\n");
     return 1;
 }
 #endif
@@ -571,6 +610,8 @@ void kmain(void) {
         boot_diag("EDITEK STORAGE TEST: FAIL\r\n");
         halt_forever();
     }
+    if (!storage_count || !qemu_editekfs_persistence_test(&storage_devices[0]))
+        halt_forever();
 #endif
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
