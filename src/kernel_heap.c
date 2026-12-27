@@ -3,6 +3,11 @@
 #include <stdint.h>
 #include <stddef.h>
 
+static void bytes_zero(void *pointer, size_t count) {
+    unsigned char *p = (unsigned char *)pointer;
+    for (size_t i = 0; i < count; ++i) p[i] = 0;
+}
+
 extern uint64_t pmm_alloc_page(void);
 extern int pmm_free_page(uint64_t physical_address);
 extern void *pmm_phys_to_virt(uint64_t physical_address);
