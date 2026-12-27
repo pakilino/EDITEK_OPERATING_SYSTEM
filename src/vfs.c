@@ -164,6 +164,47 @@ int vfs_write_file(int node, const char *content) {
     return 1;
 }
 
+size_t vfs_read_file(int node, char *buffer, size_t capacity) {
+    if (!buffer || !capacity || node < 0 || (size_t)node >= node_count ||
+        nodes[node].type != VFS_FILE) return 0;
+    size_t length = text_length(nodes[node].content);
+    size_t copied = length < capacity - 1 ? length : capacity - 1;
+    for (size_t i = 0; i < copied; ++i) buffer[i] = nodes[node].content[i];
+    buffer[copied] = 0;
+    return copied;
+}
+
+/* Return true if candidate is directory itself or one of its descendants. */
+static int is_descendant(int candidate, int directory) {
+    int current = candidate;
+    for (size_t depth = 0; depth < VFS_MAX_NODES && current >= 0; ++depth) {
+        if (current == directory) return 1;
+        if ((size_t)current >= node_count || nodes[current].type == VFS_UNUSED)
+            return 0;
+        current = nodes[current].parent;
+    }
+    return 0;
+}
+
+int vfs_move(int node, int new_parent) {
+    if (node <= 0 || (size_t)node >= node_count ||
+        nodes[node].type == VFS_UNUSED || new_parent < 0 ||
+        (size_t)new_parent >= node_count ||
+        nodes[new_parent].type != VFS_DIRECTORY ||
+        is_descendant(new_parent, node) ||
+        !name_available(new_parent, nodes[node].name, node)) return 0;
+    nodes[node].parent = new_parent;
+    return 1;
+}
+
+int vfs_copy_file(int node, int new_parent, const char *new_name) {
+    if (node <= 0 || (size_t)node >= node_count ||
+        nodes[node].type != VFS_FILE || new_parent < 0 ||
+        (size_t)new_parent >= node_count ||
+        nodes[new_parent].type != VFS_DIRECTORY) return -1;
+    return vfs_create_file(new_parent, new_name, nodes[node].content);
+}
+
 int vfs_delete(int node) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type == VFS_UNUSED || vfs_child_count(node) != 0) return 0;
