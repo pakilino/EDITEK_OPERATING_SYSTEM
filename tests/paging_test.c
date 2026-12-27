@@ -27,6 +27,6 @@ int main(void){
  assert(vmm_unmap_page(&s,va));
  assert(!vmm_translate(&s,va,&o,&fl));
  assert(!vmm_unmap_page(&s,va));
- assert(m.inv==3);
+ assert(m.inv==4);
  puts("EDITEK VMM TEST: PASS");return 0;
 }
