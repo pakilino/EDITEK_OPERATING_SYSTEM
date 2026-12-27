@@ -35,6 +35,9 @@ jobs:
       - name: Run process lifecycle tests
         run: make test-process
 
+      - name: Run thread lifecycle and stack ownership tests
+        run: make test-thread
+
       - name: Run GDT and TSS validation tests
         run: make test-gdt
 
