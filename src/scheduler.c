@@ -32,6 +32,7 @@ static unsigned managed_cursor;
 
 extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
 extern void *memset(void *destination,int value,size_t count);
+static void scheduler_yield_managed(void);
 
 static uint16_t kernel_cs(void) {
     uint16_t value;
