@@ -530,26 +530,70 @@ static void qemu_put_le32(uint8_t *p, uint32_t value) {
     p[2] = (uint8_t)(value >> 16);
     p[3] = (uint8_t)(value >> 24);
 }
+static void qemu_put_le64(uint8_t *p, uint64_t value) {
+    qemu_put_le32(p, (uint32_t)value);
+    qemu_put_le32(p + 4, (uint32_t)(value >> 32));
+}
+static uint32_t qemu_crc32(const uint8_t *data, size_t length) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < length; ++i) {
+        crc ^= data[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)-(int32_t)(crc & 1u));
+    }
+    return ~crc;
+}
 
-/* CI creates and uses a partition only on its disposable test disk. */
+/* CI creates and uses a GPT partition only on its disposable test disk. */
+static int qemu_create_gpt_partition(block_device_t *disk) {
+    uint8_t entries[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2))) = {0};
+    uint8_t header[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2))) = {0};
+    uint8_t mbr[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2))) = {0};
+
+    entries[0] = 0x7Fu;       /* non-empty partition type GUID */
+    entries[16] = 0x31u;      /* unique partition GUID */
+    qemu_put_le64(&entries[32], 2048u);
+    qemu_put_le64(&entries[40], 6143u);
+
+    for (size_t i = 0; i < 8; ++i) header[i] = "EFI PART"[i];
+    qemu_put_le32(&header[8], 0x00010000u);
+    qemu_put_le32(&header[12], 92u);
+    qemu_put_le64(&header[24], 1u);
+    qemu_put_le64(&header[32], disk->sector_count - 1u);
+    qemu_put_le64(&header[40], 34u);
+    qemu_put_le64(&header[48], disk->sector_count - 34u);
+    header[56] = 0x42u;
+    qemu_put_le64(&header[72], 2u);
+    qemu_put_le32(&header[80], 4u);
+    qemu_put_le32(&header[84], 128u);
+    qemu_put_le32(&header[88], qemu_crc32(entries, sizeof(entries)));
+    qemu_put_le32(&header[16], qemu_crc32(header, 92u));
+
+    mbr[446u + 4u] = 0xEEu;
+    qemu_put_le32(&mbr[446u + 8u], 1u);
+    qemu_put_le32(&mbr[446u + 12u],
+                  disk->sector_count > 1u ? (uint32_t)(disk->sector_count - 1u) : 0u);
+    mbr[510] = 0x55u;
+    mbr[511] = 0xAAu;
+
+    if (!blockdev_write(disk, 2u, 1u, entries) ||
+        !blockdev_write(disk, 1u, 1u, header) ||
+        !blockdev_write(disk, 0u, 1u, mbr) ||
+        !blockdev_flush(disk)) return 0;
+    return 1;
+}
+
 static int qemu_editekfs_persistence_test(block_device_t *disk,
                                            partition_blockdev_t *view) {
     mbr_partition_t partitions[MBR_PRIMARY_PARTITIONS];
     size_t count = partition_scan(disk, partitions, MBR_PRIMARY_PARTITIONS);
     if (!count) {
-        uint8_t mbr[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2))) = {0};
-        mbr[446u + 4u] = 0x7Fu;
-        qemu_put_le32(&mbr[446u + 8u], 2048u);
-        qemu_put_le32(&mbr[446u + 12u], 4096u);
-        mbr[510] = 0x55u;
-        mbr[511] = 0xAAu;
-        if (!blockdev_write(disk, 0, 1, mbr) || !blockdev_flush(disk))
-            return 0;
+        if (!qemu_create_gpt_partition(disk)) return 0;
         count = partition_scan(disk, partitions, MBR_PRIMARY_PARTITIONS);
     }
     if (!count || !partition_view_init(view, disk, partitions[0].start_lba,
                                         partitions[0].sector_count)) {
-        boot_diag("EDITEK PERSISTENCE TEST: PARTITION FAIL\r\n");
+        boot_diag("EDITEK PERSISTENCE TEST: GPT PARTITION FAIL\\r\\n");
         return 0;
     }
 
@@ -558,14 +602,14 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
         if (!editekfs_read_node(1, &node) || node.type != 2u ||
             node.parent != 0 || !qemu_text_equal(node.name, "PERSIST.TXT") ||
             !qemu_text_equal(node.content, "DATA SURVIVES REBOOT")) {
-            boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT FAIL\r\n");
+            boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT FAIL\\r\\n");
             return 0;
         }
-        boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT PASS\r\n");
+        boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT PASS\\r\\n");
         return 1;
     }
     if (!editekfs_format(&view->device)) {
-        boot_diag("EDITEK PERSISTENCE TEST: FORMAT FAIL\r\n");
+        boot_diag("EDITEK PERSISTENCE TEST: FORMAT FAIL\\r\\n");
         return 0;
     }
     node.type = 1u;
@@ -579,7 +623,7 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
     for (size_t i = 0; i < sizeof("DATA SURVIVES REBOOT"); ++i)
         node.content[i] = "DATA SURVIVES REBOOT"[i];
     if (!editekfs_write_node(1, &node)) return 0;
-    boot_diag("EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN\r\n");
+    boot_diag("EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN\\r\\n");
     return 1;
 }
 #endif
