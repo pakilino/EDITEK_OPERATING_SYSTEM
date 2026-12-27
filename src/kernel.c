@@ -6,6 +6,7 @@
 #include "ata_pio.h"
 #include "editekfs.h"
 #include "partition.h"
+#include "scheduler.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -692,6 +693,42 @@ extern void editek_idt_init(void);
 extern void editek_timer_init(void);
 extern uint64_t editek_timer_ticks(void);
 
+static volatile uint32_t scheduler_test_a;
+static volatile uint32_t scheduler_test_b;
+
+static void scheduler_test_worker_a(void *argument) {
+    (void)argument;
+    for (unsigned i = 0; i < 5; ++i) {
+        ++scheduler_test_a;
+        scheduler_yield();
+    }
+}
+
+static void scheduler_test_worker_b(void *argument) {
+    (void)argument;
+    for (unsigned i = 0; i < 5; ++i) {
+        ++scheduler_test_b;
+        scheduler_yield();
+    }
+}
+
+static int scheduler_selftest(void) {
+    scheduler_test_a = 0;
+    scheduler_test_b = 0;
+    if (!scheduler_init() ||
+        !scheduler_create(scheduler_test_worker_a, 0) ||
+        !scheduler_create(scheduler_test_worker_b, 0))
+        return 0;
+    unsigned guard = 0;
+    while (!scheduler_all_done() && guard++ < 1000)
+        scheduler_yield();
+    scheduler_yield();
+    return scheduler_all_done() &&
+           scheduler_test_a == 5 && scheduler_test_b == 5 &&
+           scheduler_task_count() == 2;
+}
+
+
 void kmain(void) {
     serial_init();
     boot_diag("EDITEK BOOT: KMAIN ENTERED\r\n");
@@ -772,6 +809,12 @@ void kmain(void) {
     if (editek_timer_ticks() >= 5) boot_diag("EDITEK TIMER TEST: PASS\\r\\n");
     else { boot_diag("EDITEK TIMER TEST: FAIL\\r\\n"); halt_forever(); }
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
+    if (scheduler_selftest())
+        boot_diag("EDITEK SCHEDULER TEST: PASS\\r\\n");
+    else {
+        boot_diag("EDITEK SCHEDULER TEST: FAIL\\r\\n");
+        halt_forever();
+    }
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
     int window_dragging=0, drag_offset_x=0, drag_offset_y=0;
