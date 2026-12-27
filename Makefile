@@ -1,0 +1,122 @@
+CC := clang
+LD := ld.lld
+
+BUILD := build
+KERNEL := $(BUILD)/editek-kernel.elf
+C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/editekfs.c src/partition.c src/sync.c src/pci.c
+ASM_SOURCES := src/interrupt_stubs.S src/context_switch.S src/gdt_load.S
+OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(C_SOURCES)) \
+           $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
+
+CFLAGS := --target=x86_64-unknown-none-elf \
+          -std=c11 -O2 -Wall -Wextra \
+          -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-plt \
+          -mno-red-zone -mcmodel=kernel \
+          -mno-sse -mno-sse2 -mno-mmx -mno-80387 \
+          -fno-asynchronous-unwind-tables -fno-unwind-tables \
+          -Ivendor/limine
+
+ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zone
+
+LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
+           -T linker.ld
+
+.PHONY: all clean check-tools test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+
+all: check-tools $(KERNEL)
+
+check-tools:
+	@command -v $(CC) >/dev/null || (echo "clang is required"; exit 1)
+	@command -v $(LD) >/dev/null || (echo "ld.lld is required"; exit 1)
+
+$(BUILD):
+	mkdir -p $(BUILD)
+
+$(BUILD)/%.o: src/%.c | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/%.o: src/%.S | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
+
+$(KERNEL): $(OBJECTS) linker.ld
+	$(LD) $(LDFLAGS) $(OBJECTS) -o $@
+	@echo "Built $(KERNEL)"
+
+test-memory:
+	$(CC) -std=c11 -Wall -Wextra -Werror -fno-builtin -I src -I vendor/limine src/memory.c tests/memory_test.c -o /tmp/editek-memory-test
+	/tmp/editek-memory-test
+	rm -f /tmp/editek-memory-test
+test-paging:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/paging.c tests/paging_test.c -o /tmp/editek-paging-test
+	/tmp/editek-paging-test
+	rm -f /tmp/editek-paging-test
+
+test-address-space:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/paging.c src/address_space.c tests/address_space_test.c -o /tmp/editek-address-space-test
+	/tmp/editek-address-space-test
+	rm -f /tmp/editek-address-space-test
+
+test-heap:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/heap.c tests/heap_test.c -o /tmp/editek-heap-test
+	/tmp/editek-heap-test
+	rm -f /tmp/editek-heap-test
+
+test-cpu:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/paging.c src/cpu.c tests/cpu_test.c -o /tmp/editek-cpu-test
+	/tmp/editek-cpu-test
+	rm -f /tmp/editek-cpu-test
+
+test-vfs:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/vfs.c tests/vfs_test.c -o /tmp/editek-vfs-test
+	/tmp/editek-vfs-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/vfs.c tests/vfs_storage_test.c -o /tmp/editek-vfs-storage-test
+	/tmp/editek-vfs-storage-test
+	rm -f /tmp/editek-vfs-test /tmp/editek-vfs-storage-test
+
+clean:
+	rm -rf $(BUILD)
+
+test-blockdev:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c tests/blockdev_test.c -o /tmp/editek-blockdev-test
+	/tmp/editek-blockdev-test
+	rm -f /tmp/editek-blockdev-test
+
+# Disposable QEMU image only: build a kernel that exercises real ATA sector I/O.
+qemu-storage-test:
+	$(MAKE) clean
+	$(MAKE) CFLAGS="$(CFLAGS) -DEDITEK_QEMU_STORAGE_TEST" all
+
+test-editekfs:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c tests/editekfs_test.c -o /tmp/editek-editekfs-test
+	/tmp/editek-editekfs-test
+	rm -f /tmp/editek-editekfs-test
+
+test-partition:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/partition.c tests/partition_test.c -o /tmp/editek-partition-test
+	/tmp/editek-partition-test
+	rm -f /tmp/editek-partition-test
+
+test-process:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/paging.c src/address_space.c src/process.c tests/process_test.c -o /tmp/editek-process-test
+	/tmp/editek-process-test
+	rm -f /tmp/editek-process-test
+
+test-gdt:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/gdt.c tests/gdt_test.c -o /tmp/editek-gdt-test
+	/tmp/editek-gdt-test
+	rm -f /tmp/editek-gdt-test
+
+test-interrupt-frame:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/interrupt_frame_test.c -o /tmp/editek-interrupt-frame-test
+	/tmp/editek-interrupt-frame-test
+	rm -f /tmp/editek-interrupt-frame-test
+
+test-sync:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/sync.c tests/sync_test.c -o /tmp/editek-sync-test
+	/tmp/editek-sync-test
+	rm -f /tmp/editek-sync-test
+
+test-pci:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/pci.c tests/pci_test.c -o /tmp/editek-pci-test
+	/tmp/editek-pci-test
+	rm -f /tmp/editek-pci-test
