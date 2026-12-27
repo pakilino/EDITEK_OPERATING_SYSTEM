@@ -1,5 +1,4 @@
 #include "heap.h"
-#include "memory.h"
 #include "paging.h"
 #include <stdint.h>
 
@@ -245,6 +244,10 @@ void *editek_heap_realloc(editek_heap_t *heap, void *pointer, size_t size) {
     (void)editek_heap_free(heap, pointer);
     return replacement;
 }
+
+extern uint64_t pmm_alloc_page(void);
+extern int pmm_free_page(uint64_t physical_address);
+extern void *pmm_phys_to_virt(uint64_t physical_address);
 
 /* The heap's growth callback maps zeroed physical pages into a dedicated VA arena. */
 static int kernel_heap_grow(void *context, uintptr_t virtual_base,
