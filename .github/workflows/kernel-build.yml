@@ -35,6 +35,9 @@ jobs:
       - name: Run process lifecycle tests
         run: make test-process
 
+      - name: Run GDT and TSS validation tests
+        run: make test-gdt
+
       - name: Run kernel heap allocator tests
         run: make test-heap
 
