@@ -17,8 +17,10 @@
 #define LAPIC_LVT_ERROR 0x370
 #define APIC_LVT_MASKED (1u << 16)
 #define APIC_SPURIOUS_VECTOR 0xFFu
+#define APIC_MMIO_VIRTUAL_BASE 0xffffc00000000000ULL
 
 static volatile uint32_t *lapic;
+static volatile uint32_t *ioapic_bases[EDI_ACPI_MAX_IOAPICS];
 static uint32_t lapic_id_value;
 
 static uint64_t rdmsr(uint32_t msr) {
@@ -30,17 +32,20 @@ static void wrmsr(uint32_t msr, uint64_t value) {
     __asm__ volatile ("wrmsr" :: "c"(msr), "a"((uint32_t)value),
                       "d"((uint32_t)(value >> 32)) : "memory");
 }
-static int add_ok(uint64_t a, uint64_t b, uint64_t *out) {
-    if (a > UINT64_MAX - b) return 0;
-    *out = a + b;
-    return 1;
+static int valid_mmio_physical(uint64_t physical) {
+    return physical && !(physical & 0xFFFu) &&
+           !(physical & ~APIC_BASE_ADDR_MASK);
 }
-static volatile uint32_t *mmio32(uint64_t hhdm, uint64_t physical) {
-    uint64_t virtual_address;
-    if (!physical || (physical & 0xFFFu) ||
-        !add_ok(hhdm, physical, &virtual_address) ||
-        ((virtual_address >> 48) != 0 && (virtual_address >> 48) != 0xFFFFu))
-        return 0;
+static volatile uint32_t *map_mmio_page(vmm_space_t *space,
+                                        uint64_t physical, size_t slot) {
+    if (!space || !valid_mmio_physical(physical) ||
+        slot > EDI_ACPI_MAX_IOAPICS) return 0;
+    uint64_t virtual_address = APIC_MMIO_VIRTUAL_BASE +
+                               (uint64_t)slot * VMM_PAGE_SIZE;
+    if (virtual_address < APIC_MMIO_VIRTUAL_BASE) return 0;
+    uint64_t flags = VMM_PAGE_PRESENT | VMM_PAGE_WRITABLE |
+                     VMM_PAGE_WRITE_THROUGH | VMM_PAGE_CACHE_DISABLE;
+    if (!vmm_map_page(space, virtual_address, physical, flags)) return 0;
     return (volatile uint32_t *)(uintptr_t)virtual_address;
 }
 static uint32_t lapic_read(uint32_t reg) {
@@ -76,23 +81,35 @@ static int mask_ioapic(volatile uint32_t *io) {
     return 1;
 }
 
-int edi_apic_init(const edi_acpi_info_t *info, uint64_t hhdm_offset) {
-    if (!info || !info->has_madt || !info->local_apic_address ||
-        !info->ioapic_count || info->ioapic_count > EDI_ACPI_MAX_IOAPICS)
-        return 0;
+int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space) {
+    if (!info || !kernel_space || !info->has_madt ||
+        !info->local_apic_address || !info->ioapic_count ||
+        info->ioapic_count > EDI_ACPI_MAX_IOAPICS ||
+        !valid_mmio_physical(info->local_apic_address)) return 0;
+
     uint64_t base_msr = rdmsr(IA32_APIC_BASE);
     /* x2APIC uses MSR-based register access; never treat it as MMIO. */
     if (base_msr & APIC_BASE_X2) return 0;
 
+    /* Limine base revision 4 does not promise HHDM mappings for arbitrary
+       device MMIO. Install explicit uncached mappings in a reserved VA slot. */
+    volatile uint32_t *new_lapic =
+        map_mmio_page(kernel_space, info->local_apic_address, 0);
+    if (!new_lapic) return 0;
+    for (size_t i = 0; i < info->ioapic_count; ++i) {
+        ioapic_bases[i] = map_mmio_page(kernel_space,
+                                         info->ioapics[i].address, i + 1);
+        if (!ioapic_bases[i]) return 0;
+    }
+
     uint64_t physical = info->local_apic_address;
-    if ((physical & 0xFFFu) || (physical & ~APIC_BASE_ADDR_MASK)) return 0;
     base_msr &= ~APIC_BASE_ADDR_MASK;
     base_msr |= physical & APIC_BASE_ADDR_MASK;
     base_msr |= APIC_BASE_ENABLE;
     wrmsr(IA32_APIC_BASE, base_msr);
+    lapic = new_lapic;
 
-    lapic = mmio32(hhdm_offset, physical);
-    if (!lapic) return 0;
+    /* Keep local sources masked until their IDT handlers are installed. */
     lapic_write(LAPIC_TPR, 0);
     lapic_write(LAPIC_LVT_TIMER, APIC_LVT_MASKED);
     lapic_write(LAPIC_LVT_THERMAL, APIC_LVT_MASKED);
@@ -103,10 +120,8 @@ int edi_apic_init(const edi_acpi_info_t *info, uint64_t hhdm_offset) {
     lapic_write(LAPIC_SVR, (1u << 8) | APIC_SPURIOUS_VECTOR);
     lapic_id_value = lapic_read(LAPIC_ID) >> 24;
 
-    /* Mask all external interrupt inputs before any redirection is enabled. */
     for (size_t i = 0; i < info->ioapic_count; ++i) {
-        volatile uint32_t *io = mmio32(hhdm_offset, info->ioapics[i].address);
-        if (!io || !mask_ioapic(io)) {
+        if (!mask_ioapic(ioapic_bases[i])) {
             lapic_write(LAPIC_SVR, APIC_SPURIOUS_VECTOR);
             lapic = 0;
             return 0;

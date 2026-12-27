@@ -5,6 +5,8 @@
 #define VMM_PAGE_PRESENT 1ULL
 #define VMM_PAGE_WRITABLE 2ULL
 #define VMM_PAGE_USER 4ULL
+#define VMM_PAGE_WRITE_THROUGH (1ULL<<3)
+#define VMM_PAGE_CACHE_DISABLE (1ULL<<4)
 #define VMM_PAGE_NO_EXEC (1ULL<<63)
 typedef uint64_t(*vmm_alloc_page_fn)(void*);
 typedef void(*vmm_free_page_fn)(void*,uint64_t);

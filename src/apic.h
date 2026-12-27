@@ -2,12 +2,13 @@
 #define EDITEK_APIC_H
 #include <stdint.h>
 #include "acpi.h"
+#include "paging.h"
 
-/* Enables xAPIC mode and safely masks every discovered I/O APIC input.
- * The legacy PIC/PIT timer remains active until APIC timer calibration and
- * interrupt routing have been validated by a later boot milestone.
+/* Maps APIC MMIO as uncached pages, enables xAPIC, and masks all I/O APIC
+ * inputs. PIC/PIT remains the scheduler clock until routing and calibration
+ * have dedicated interrupt handlers and QEMU coverage.
  */
-int edi_apic_init(const edi_acpi_info_t *info, uint64_t hhdm_offset);
+int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space);
 uint32_t edi_apic_id(void);
 void edi_apic_eoi(void);
 #endif
