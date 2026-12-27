@@ -23,6 +23,27 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang lld llvm make gcc xorriso curl
 
+      - name: Test bootstrap kernel heap
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/kheap_test.c src/kheap.c -o /tmp/editek-kheap-test
+          /tmp/editek-kheap-test
+
+      - name: Test GDT and TSS descriptors
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/gdt_test.c src/gdt.c -o /tmp/editek-gdt-test
+          /tmp/editek-gdt-test
+          gcc -m64 -c src/gdt_load.S -o /tmp/editek-gdt-load.o
+      - name: Test IDT descriptors
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/idt_test.c src/idt.c -o /tmp/editek-idt-test
+          /tmp/editek-idt-test
+          gcc -m64 -c src/interrupt_stubs.S -o /tmp/editek-interrupt-stubs.o
+
+      - name: Test platform service foundations
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -Isrc tests/platform_test.c src/block.c src/net.c src/apps.c src/security.c -o /tmp/editek-platform-test
+          /tmp/editek-platform-test
+
       - name: Build freestanding kernel
         run: make
 

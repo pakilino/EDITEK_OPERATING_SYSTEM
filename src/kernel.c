@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include "limine.h"
 #include "vfs.h"
+#include "apps.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -141,24 +142,55 @@ static void draw_cursor(struct limine_framebuffer *fb,int x,int y) {
         }
     }
 }
+static uint32_t ui_accent(struct limine_framebuffer *fb);
+static uint32_t ui_panel(struct limine_framebuffer *fb);
+static uint32_t ui_edge(struct limine_framebuffer *fb);
+static uint32_t ui_text(struct limine_framebuffer *fb);
+static uint32_t ui_muted(struct limine_framebuffer *fb);
+
 static void draw_start_menu(struct limine_framebuffer *fb) {
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
     uint64_t pitch=fb->pitch/4, w=fb->width, h=fb->height;
-    uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
-    uint32_t white=rgb(fb,245,248,252), muted=rgb(fb,155,177,204);
+    uint32_t panel=ui_panel(fb), edge=ui_edge(fb);
+    uint32_t white=ui_text(fb), muted=ui_muted(fb), blue=ui_accent(fb);
     uint64_t mw=w<360?w-16:340, mh=h<300?h-70:250;
     int x=8, y=(int)h-(int)mh-52;
     rect(p,pitch,w,h,x,y,mw,mh,edge);
     rect(p,pitch,w,h,x+2,y+2,mw-4,mh-4,panel);
-    draw_text(fb,x+18,y+18,"EDITEK OS",white,2);
-    draw_text(fb,x+18,y+55,"START MENU",muted,1);
-    draw_text(fb,x+18,y+92,"FILES",white,2);
-    draw_text(fb,x+18,y+130,"SETTINGS",white,2);
-    draw_text(fb,x+18,y+168,"ABOUT",white,2);
-    draw_text(fb,x+18,y+(int)mh-28,"SPACE CLOSES MENU",muted,1);
+    rect(p,pitch,w,h,x+2,y+2,mw-4,38,blue);
+    draw_text(fb,x+18,y+15,"EDITEK START",white,1);
+    draw_text(fb,x+18,y+56,"PINNED APPLICATIONS",muted,1);
+    draw_text(fb,x+24,y+88,"FILES",white,2);
+    draw_text(fb,x+24,y+126,"SETTINGS",white,2);
+    draw_text(fb,x+24,y+164,"ABOUT",white,2);
+    draw_text(fb,x+18,y+(int)mh-26,"SPACE OR CLICK START TO CLOSE",muted,1);
 }
 
 static void desktop(struct limine_framebuffer *fb);
+
+/* Runtime desktop settings; session-only until persistent storage exists. */
+static int settings_theme=0, settings_accent=0, settings_mouse_speed=1, settings_cursor_visible=1;
+static uint32_t ui_accent(struct limine_framebuffer *fb) {
+    if(settings_accent==1) return rgb(fb,20,166,126);
+    if(settings_accent==2) return rgb(fb,139,92,246);
+    return rgb(fb,35,126,235);
+}
+static uint32_t ui_background(struct limine_framebuffer *fb) {
+    return settings_theme ? rgb(fb,235,240,247) : rgb(fb,10,22,43);
+}
+static uint32_t ui_panel(struct limine_framebuffer *fb) {
+    return settings_theme ? rgb(fb,250,252,255) : rgb(fb,24,39,62);
+}
+static uint32_t ui_edge(struct limine_framebuffer *fb) {
+    return settings_theme ? rgb(fb,170,185,204) : rgb(fb,55,78,108);
+}
+static uint32_t ui_text(struct limine_framebuffer *fb) {
+    return settings_theme ? rgb(fb,25,39,58) : rgb(fb,245,248,252);
+}
+static uint32_t ui_muted(struct limine_framebuffer *fb) {
+    return settings_theme ? rgb(fb,85,101,122) : rgb(fb,155,177,204);
+}
+
 
 /* File manager state: the VFS is volatile RAM storage for this milestone. */
 static int files_directory = 0;
@@ -191,7 +223,7 @@ static char files_key_char(int key) {
         {0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0A,0x0B},
         {0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x18,0x19},
         {0x1E,0x1F,0x20,0x21,0x22,0x23,0x24,0x25,0x26,0},
-        {0x2C,0x2D,0x2E,0x2F,0x30,0x31,0}
+        {0x2C,0x2D,0x2E,0x2F,0x30,0x31,0x32}
     };
     for (size_t r=0; r<4; ++r) {
         size_t n = r==0 ? 10 : (r==1 ? 10 : (r==2 ? 9 : 7));
@@ -280,14 +312,15 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     uint64_t ww=w<520?w-20:500, wh=h<360?h-20:300;
     if(ww<100) ww=w; if(wh<80) wh=h;
     int x=(int)((w-ww)/2), y=(int)((h-wh)/2);
-    uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
-    uint32_t blue=rgb(fb,35,126,235), white=rgb(fb,245,248,252);
-    uint32_t muted=rgb(fb,155,177,204), pale=rgb(fb,34,54,82);
+    uint32_t panel=ui_panel(fb), edge=ui_edge(fb);
+    uint32_t blue=ui_accent(fb), white=ui_text(fb);
+    uint32_t muted=ui_muted(fb), pale=settings_theme?rgb(fb,220,230,242):rgb(fb,34,54,82);
     rect(p,pitch,w,h,x+4,y+6,ww,wh,rgb(fb,5,12,25));
     rect(p,pitch,w,h,x,y,ww,wh,edge);
     rect(p,pitch,w,h,x+2,y+2,ww-4,wh-4,panel);
     rect(p,pitch,w,h,x+2,y+2,ww-4,32,blue);
-    draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":"ABOUT"),white,1);
+    const editek_app_info_t *info=editek_app_find((editek_app_id_t)app);
+    draw_text(fb,x+14,y+13,info?info->name:"APPLICATION",white,1);
     rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
     rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
     if(app==1) {
@@ -336,12 +369,14 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             }
         }
     } else if(app==2) {
-        draw_text(fb,x+20,y+58,"SYSTEM SETTINGS",white,2);
-        draw_text(fb,x+20,y+104,"DISPLAY",muted,1);
-        rect(p,pitch,w,h,x+20,y+120,ww-40,2,pale);
-        draw_text(fb,x+20,y+146,"INPUT",muted,1);
-        rect(p,pitch,w,h,x+20,y+162,ww-40,2,pale);
-        draw_text(fb,x+20,y+188,"MORE OPTIONS WILL BE ADDED",muted,1);
+        draw_text(fb,x+20,y+52,"SYSTEM SETTINGS",white,2);
+        draw_text(fb,x+20,y+91,settings_theme?"THEME: LIGHT  [T]":"THEME: DARK  [T]",muted,1);
+        draw_text(fb,x+20,y+119,settings_accent==0?"ACCENT: BLUE  [A]":settings_accent==1?"ACCENT: TEAL  [A]":"ACCENT: PURPLE  [A]",muted,1);
+        draw_text(fb,x+20,y+147,settings_mouse_speed==1?"MOUSE SPEED: 1X  [M]":settings_mouse_speed==2?"MOUSE SPEED: 2X  [M]":"MOUSE SPEED: 3X  [M]",muted,1);
+        draw_text(fb,x+20,y+175,settings_cursor_visible?"CURSOR: VISIBLE  [C]":"CURSOR: HIDDEN  [C]",muted,1);
+        rect(p,pitch,w,h,x+20,y+198,ww-40,2,pale);
+        draw_text(fb,x+20,y+216,"CHANGES APPLY IMMEDIATELY",muted,1);
+        draw_text(fb,x+20,y+244,"SESSION ONLY - NOT YET SAVED",muted,1);
     } else {
         draw_text(fb,x+20,y+58,"EDITEK OPERATING SYSTEM",white,2);
         draw_text(fb,x+20,y+104,"INDEPENDENT X86-64 OS PROJECT",muted,1);
@@ -353,74 +388,49 @@ static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,in
     desktop(fb);
     if(app) draw_app_window(fb,app);
     if(menu_open) draw_start_menu(fb);
-    draw_cursor(fb,mx,my);
+    if(settings_cursor_visible) draw_cursor(fb,mx,my);
 }
 static void desktop(struct limine_framebuffer *fb) {
-    volatile uint32_t *p = (volatile uint32_t *)fb->address;
-    uint64_t pitch = fb->pitch / 4, w = fb->width, h = fb->height;
-    uint32_t navy = rgb(fb, 10, 22, 43);
-    uint32_t blue = rgb(fb, 35, 126, 235);
-    uint32_t light = rgb(fb, 225, 235, 248);
-    uint32_t panel = rgb(fb, 24, 39, 62);
-    uint32_t panel2 = rgb(fb, 34, 54, 82);
-    uint32_t white = rgb(fb, 245, 248, 252);
-    uint32_t muted = rgb(fb, 130, 157, 190);
-
-    rect(p,pitch,w,h,0,0,w,h,navy);
-
-    /* Soft geometric wallpaper motif. */
-    rect(p,pitch,w,h,(int64_t)(w*2/3),(int64_t)(h/8),w/3,h/2,rgb(fb,13,39,70));
+    volatile uint32_t *p=(volatile uint32_t *)fb->address;
+    uint64_t pitch=fb->pitch/4, w=fb->width, h=fb->height;
+    uint64_t barh=h<300?28:44;
+    uint32_t bg=ui_background(fb), accent=ui_accent(fb);
+    uint32_t panel=ui_panel(fb), edge=ui_edge(fb);
+    uint32_t white=ui_text(fb), muted=ui_muted(fb);
+    uint32_t tile=settings_theme?rgb(fb,226,234,244):rgb(fb,29,48,74);
+    rect(p,pitch,w,h,0,0,w,h,bg);
+    /* Restrained abstract wallpaper, leaving clear space for desktop shortcuts. */
+    rect(p,pitch,w,h,(int64_t)(w*2/3),0,w/3,h/2,rgb(fb,13,39,70));
     rect(p,pitch,w,h,(int64_t)(w*3/4),(int64_t)(h/5),w/4,h/3,rgb(fb,17,51,88));
     rect(p,pitch,w,h,(int64_t)(w/2),(int64_t)(h/3),w/3,h/3,rgb(fb,12,31,57));
-
-    draw_text(fb, (int)(w/2)-105, 24, "EDITEK OS", white, 2);
-    /* Main welcome window. */
-    uint64_t ww = w < 640 ? w*4/5 : 600;
-    uint64_t wh = h < 420 ? h*2/3 : 330;
-    if (ww < 160) ww = w;
-    if (wh < 100) wh = h > 32 ? h-32 : h;
-    int64_t wx = (int64_t)((w-ww)/2), wy = (int64_t)((h-wh)/2);
-    rect(p,pitch,w,h,wx+5,wy+7,ww,wh,rgb(fb,5,12,25));
-    rect(p,pitch,w,h,wx,wy,ww,wh,panel);
-    rect(p,pitch,w,h,wx,wy,ww,34,blue);
-    /* Window controls. */
-    rect(p,pitch,w,h,wx+(int64_t)ww-62,wy+13,10,3,white);
-    rect(p,pitch,w,h,wx+(int64_t)ww-39,wy+10,9,9,white);
-    rect(p,pitch,w,h,wx+(int64_t)ww-17,wy+10,8,8,white);
-
-    /* EDITEK emblem and welcome content, rendered as clear graphic bars. */
-    rect(p,pitch,w,h,wx+28,wy+62,54,54,blue);
-    rect(p,pitch,w,h,wx+39,wy+73,32,8,white);
-    rect(p,pitch,w,h,wx+39,wy+89,8,16,white);
-    rect(p,pitch,w,h,wx+53,wy+89,18,8,white);
-    rect(p,pitch,w,h,wx+104,wy+70,ww>220?ww-150:70,9,white);
-    rect(p,pitch,w,h,wx+104,wy+91,ww>220?ww-190:45,5,muted);
-    rect(p,pitch,w,h,wx+28,wy+145,ww>100?ww-56:30,1,panel2);
-
-    draw_text(fb, wx+104, wy+70, "WELCOME", white, 1);
-    draw_text(fb, wx+104, wy+91, "YOUR DESKTOP", muted, 1);
-    /* Three starter tiles. */
-    uint64_t gap=12, tile=(ww>400?(ww-80)/3: (ww>180?(ww-68)/2:40));
-    if (tile>145) tile=145;
-    for (int i=0;i<3;i++) {
-        int64_t tx=wx+28+(int64_t)i*(tile+gap);
-        rect(p,pitch,w,h,tx,wy+169,tile,70,panel2);
-        rect(p,pitch,w,h,tx+14,wy+184,24,24,i==0?blue:(i==1?rgb(fb,24,166,126):rgb(fb,221,155,55)));
-        rect(p,pitch,w,h,tx+14,wy+218,tile>50?tile-28:20,4,muted);
+    /* Desktop shortcuts. */
+    rect(p,pitch,w,h,28,38,48,48,accent);
+    rect(p,pitch,w,h,38,48,28,22,white);
+    rect(p,pitch,w,h,41,53,22,2,accent);
+    rect(p,pitch,w,h,41,59,16,2,accent);
+    draw_text(fb,22,94,"FILES",white,1);
+    rect(p,pitch,w,h,28,138,48,48,tile);
+    rect(p,pitch,w,h,38,148,28,28,accent);
+    rect(p,pitch,w,h,48,151,8,22,panel);
+    draw_text(fb,16,194,"SETTINGS",white,1);
+    rect(p,pitch,w,h,28,238,48,48,tile);
+    rect(p,pitch,w,h,38,248,28,28,accent);
+    draw_text(fb,22,294,"ABOUT",white,1);
+    /* Bottom taskbar with a real clickable Start target and app indicator. */
+    rect(p,pitch,w,h,0,(int64_t)(h-barh),w,barh,settings_theme?rgb(fb,218,226,237):rgb(fb,18,29,47));
+    rect(p,pitch,w,h,10,(int64_t)(h-barh)+7,30,30,accent);
+    rect(p,pitch,w,h,17,(int64_t)(h-barh)+14,6,6,white);
+    rect(p,pitch,w,h,26,(int64_t)(h-barh)+14,6,6,white);
+    rect(p,pitch,w,h,17,(int64_t)(h-barh)+23,6,6,white);
+    rect(p,pitch,w,h,26,(int64_t)(h-barh)+23,6,6,white);
+    draw_text(fb,48,(int)h-(int)barh+17,"START",white,1);
+    if(w>300) {
+        rect(p,pitch,w,h,120,(int64_t)(h-barh)+10,2,barh-20,edge);
+        draw_text(fb,136,(int)h-(int)barh+17,"EDITEK OS",muted,1);
     }
-
-    draw_text(fb, 12, (int)h-30, "EDITEK", white, 1);
-    /* Bottom taskbar and centered launcher. */
-    uint64_t barh = h < 300 ? 28 : 44;
-    rect(p,pitch,w,h,0,(int64_t)(h-barh),w,barh,rgb(fb,18,29,47));
-    rect(p,pitch,w,h,(int64_t)(w/2)-14,(int64_t)(h-barh)+(int64_t)(barh/2)-10,20,20,blue);
-    rect(p,pitch,w,h,(int64_t)(w/2)-9,(int64_t)(h-barh)+(int64_t)(barh/2)-5,5,5,white);
-    rect(p,pitch,w,h,(int64_t)(w/2)-2,(int64_t)(h-barh)+(int64_t)(barh/2)-5,5,5,white);
-    rect(p,pitch,w,h,(int64_t)(w/2)-9,(int64_t)(h-barh)+(int64_t)(barh/2)+2,5,5,white);
-    rect(p,pitch,w,h,(int64_t)(w/2)-2,(int64_t)(h-barh)+(int64_t)(barh/2)+2,5,5,white);
-    rect(p,pitch,w,h,(int64_t)(w/2)+15,(int64_t)(h-barh)+(int64_t)(barh/2)-8,16,16,panel2);
-    rect(p,pitch,w,h,(int64_t)(w/2)+38,(int64_t)(h-barh)+(int64_t)(barh/2)-8,16,16,panel2);
-    rect(p,pitch,w,h,(int64_t)(w/2)+61,(int64_t)(h-barh)+(int64_t)(barh/2)-8,16,16,panel2);
+    rect(p,pitch,w,h,(int64_t)w-78,(int64_t)(h-barh)+14,8,8,accent);
+    rect(p,pitch,w,h,(int64_t)w-62,(int64_t)(h-barh)+14,8,8,muted);
+    rect(p,pitch,w,h,(int64_t)w-46,(int64_t)(h-barh)+14,8,8,muted);
 }
 
 void kmain(void) {
@@ -431,6 +441,7 @@ void kmain(void) {
     if (!fb || !fb->address || fb->bpp != 32 ||
         fb->memory_model != LIMINE_FRAMEBUFFER_RGB ||
         fb->width < 64 || fb->height < 64) halt_forever();
+    vfs_init(); /* Initialize the RAM filesystem before exposing Files. */
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
@@ -443,7 +454,7 @@ void kmain(void) {
             if(packet_index==3) {
                 packet_index=0;
                 if(!(packet[0]&0xC0u)) {
-                    int dx=(int)(int8_t)packet[1], dy=(int)(int8_t)packet[2];
+                    int dx=(int)(int8_t)packet[1]*settings_mouse_speed, dy=(int)(int8_t)packet[2]*settings_mouse_speed;
                     mouse_x+=dx; mouse_y-=dy;
                     if(mouse_x<0) mouse_x=0;
                     if(mouse_y<0) mouse_y=0;
@@ -480,6 +491,13 @@ void kmain(void) {
                                 else if(mouse_y>=my0+158 && mouse_y<=my0+192) active_app=3;
                                 if(active_app) menu_open=0;
                             }
+                        } else if(!menu_open && mouse_y<(int)fb->height-48 && mouse_x<112) {
+                            if(mouse_y>=34 && mouse_y<=112) active_app=EAPP_FILES;
+                            else if(mouse_y>=134 && mouse_y<=212) active_app=EAPP_SETTINGS;
+                            else if(mouse_y>=234 && mouse_y<=312) active_app=EAPP_ABOUT;
+                            if(active_app && !editek_app_find((editek_app_id_t)active_app)) active_app=0;
+                        } else if(!menu_open && mouse_y>=(int)fb->height-44 && mouse_x<100) {
+                            menu_open=1;
                         }
                     }
                     previous_buttons=buttons;
@@ -526,6 +544,12 @@ void kmain(void) {
         if(key==0x3B) { active_app=1; menu_open=0; } /* F1 opens Files */
         if(key==0x3C) { active_app=2; menu_open=0; } /* F2 opens Settings */
         if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
+        if(active_app==2) {
+            if(key==0x14) settings_theme=!settings_theme;       /* T */
+            if(key==0x1E) settings_accent=(settings_accent+1)%3; /* A */
+            if(key==0x32) settings_mouse_speed=settings_mouse_speed%3+1; /* M */
+            if(key==0x2E) settings_cursor_visible=!settings_cursor_visible; /* C */
+        }
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     }
 }

@@ -3,8 +3,11 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-SOURCES := src/kernel.c src/vfs.c
-OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES))
+# GDT/TSS and exception code are linked for validation only; startup does not load them.
+SOURCES := src/kernel.c src/vfs.c src/pmm.c src/kheap.c src/gdt.c src/idt.c src/interrupts.c src/block.c src/net.c src/apps.c src/security.c
+ASM_SOURCES := src/gdt_load.S src/interrupt_stubs.S
+OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES)) \
+           $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
 
 CFLAGS := --target=x86_64-unknown-none-elf \
           -std=c11 -O2 -Wall -Wextra \
@@ -13,8 +16,8 @@ CFLAGS := --target=x86_64-unknown-none-elf \
           -fno-asynchronous-unwind-tables -fno-unwind-tables \
           -Ivendor/limine
 
-LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
-           -T linker.ld
+ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zone
+LDFLAGS := -nostdlib -static -z max-page-size=0x1000 -T linker.ld
 
 .PHONY: all clean check-tools
 
@@ -29,6 +32,9 @@ $(BUILD):
 
 $(BUILD)/%.o: src/%.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/%.o: src/%.S | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
 
 $(KERNEL): $(OBJECTS) linker.ld
 	$(LD) $(LDFLAGS) $(OBJECTS) -o $@
