@@ -11,6 +11,7 @@
 #include "paging.h"
 #include "heap.h"
 #include "gdt.h"
+#include "process.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -737,6 +738,19 @@ static int scheduler_selftest(void) {
 
 
 static vmm_space_t kernel_address_space;
+static editek_as_manager_t kernel_address_spaces;
+static editek_process_manager_t kernel_process_manager;
+
+/* The address-space manager uses this only when a process address space is
+   explicitly activated. The kernel root remains active during boot. */
+static int kernel_activate_address_space(void *context, uint64_t root_physical) {
+    (void)context;
+    if (!root_physical || (root_physical & 4095u) ||
+        (root_physical & ~0x000ffffffffff000ULL)) return 0;
+    __asm__ volatile ("mov %0, %%cr3" :: "r"(root_physical) : "memory");
+    return 1;
+}
+
 static uint64_t kernel_vmm_alloc(void *context) { (void)context; return pmm_alloc_page(); }
 static void kernel_vmm_free(void *context, uint64_t physical) { (void)context; (void)pmm_free_page(physical); }
 static void *kernel_vmm_phys_to_virt(void *context, uint64_t physical) { (void)context; return pmm_phys_to_virt(physical); }
