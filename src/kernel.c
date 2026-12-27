@@ -228,7 +228,7 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
 
 static void desktop(struct limine_framebuffer *fb);
 
-/* File manager state: the VFS is volatile RAM storage for this milestone. */
+/* File manager state; VFS can use RAM fallback or a mounted EDITEKFS volume. */
 static int files_directory = 0;
 static int files_selected = 0;
 static int files_preview = -1;
@@ -712,10 +712,10 @@ void kmain(void) {
             if (storage_partition_count >= EDITEK_MAX_PARTITIONS)
                 break;
             partition_blockdev_t *view = &storage_partitions[storage_partition_count];
-            storage_partition_types[storage_partition_count] = entries[j].type;
-            ++storage_partition_count;
             if (!partition_view_init(view, &storage_devices[i], entries[j].start_lba,
                                      entries[j].sector_count)) continue;
+            storage_partition_types[storage_partition_count] = entries[j].type;
+            ++storage_partition_count;
             if (vfs_attach_storage(&view->device)) {
                 disk_vfs_ready = 1;
                 if (entries[j].type == 0xEEu)
