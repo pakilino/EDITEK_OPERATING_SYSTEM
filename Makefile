@@ -20,7 +20,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean check-tools
+.PHONY: all clean check-tools test-vfs
 
 all: check-tools $(KERNEL)
 
