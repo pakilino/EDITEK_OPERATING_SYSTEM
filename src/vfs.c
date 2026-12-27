@@ -125,7 +125,7 @@ static int allocate_node(int parent, const char *name, vfs_type_t type,
                          const char *content) {
     if (parent < 0 || (size_t)parent >= node_count ||
         nodes[parent].type != VFS_DIRECTORY || !valid_name(name) ||
-        !name_available(parent, name, -1) || node_count >= VFS_MAX_NODES)
+        !name_available(parent, name, -1))
         return -1;
     size_t id = 0;
     while (id < VFS_MAX_NODES && nodes[id].type != VFS_UNUSED) ++id;
