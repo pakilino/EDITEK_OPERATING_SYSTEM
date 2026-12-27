@@ -1,13 +1,14 @@
 #include "acpi.h"
-#include <string.h>
+static void bytes_zero(void *p,size_t n){uint8_t*b=p;for(size_t i=0;i<n;i++)b[i]=0;}
+static int bytes_equal(const void*a,const void*b,size_t n){const uint8_t*x=a,*y=b;for(size_t i=0;i<n;i++)if(x[i]!=y[i])return 0;return 1;}
 #define MAX_TABLE (1024u*1024u)
 typedef struct __attribute__((packed)){char sig[4];uint32_t len;uint8_t rev,check;uint8_t rest[26];}sdt_t;
 static uint32_t u32(const uint8_t*p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static uint64_t u64(const uint8_t*p){return (uint64_t)u32(p)|(uint64_t)u32(p+4)<<32;}
 static int sum(const uint8_t*p,size_t n){uint8_t s=0;for(size_t i=0;i<n;i++)s=(uint8_t)(s+p[i]);return s==0;}
-static const sdt_t*get(edi_acpi_map_fn m,void*x,uint64_t pa,const char*sig){const sdt_t*t=m(x,pa,sizeof(sdt_t));if(!t||t->len<sizeof(*t)||t->len>MAX_TABLE)return 0;t=m(x,pa,t->len);return t&&!memcmp(t->sig,sig,4)&&sum((const uint8_t*)t,t->len)?t:0;}
+static const sdt_t*get(edi_acpi_map_fn m,void*x,uint64_t pa,const char*sig){const sdt_t*t=m(x,pa,sizeof(sdt_t));if(!t||t->len<sizeof(*t)||t->len>MAX_TABLE)return 0;t=m(x,pa,t->len);return t&&!bytes_equal(t->sig,sig,4)&&sum((const uint8_t*)t,t->len)?t:0;}
 int edi_acpi_discover(const void*vp,edi_acpi_map_fn map,void*ctx,edi_acpi_info_t*out){
- if(!vp||!map||!out)return 0;memset(out,0,sizeof(*out));const uint8_t*r=vp;
+ if(!vp||!map||!out)return 0;bytes_zero(out,sizeof(*out));const uint8_t*r=vp;
  if(memcmp(r,"RSD PTR ",8)||!sum(r,20))return 0;uint64_t root=u32(r+16);int wide=0;
  if(r[15]>=2){uint32_t n=u32(r+20);if(n<36||n>4096||!sum(r,n))return 0;if(u64(r+24)){root=u64(r+24);wide=1;}}
  const sdt_t*rt=get(map,ctx,root,wide?"XSDT":"RSDT");if(!rt)return 0;out->used_xsdt=wide;
