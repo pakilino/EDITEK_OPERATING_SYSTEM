@@ -20,7 +20,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean check-tools test-vfs test-blockdev
+.PHONY: all clean check-tools test-vfs test-blockdev qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -53,3 +53,8 @@ test-blockdev:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c tests/blockdev_test.c -o /tmp/editek-blockdev-test
 	/tmp/editek-blockdev-test
 	rm -f /tmp/editek-blockdev-test
+
+# Disposable QEMU image only: build a kernel that exercises real ATA sector I/O.
+qemu-storage-test:
+	$(MAKE) clean
+	$(MAKE) CFLAGS="$(CFLAGS) -DEDITEK_QEMU_STORAGE_TEST" all
