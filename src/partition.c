@@ -5,6 +5,103 @@ static uint32_t read_le32(const uint8_t *p) {
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+#define GPT_MAX_ENTRIES 128u
+#define GPT_ENTRY_SIZE 128u
+#define GPT_MAX_BYTES (GPT_MAX_ENTRIES * GPT_ENTRY_SIZE)
+
+static uint8_t gpt_entries[GPT_MAX_BYTES] __attribute__((aligned(2)));
+
+static uint64_t read_le64(const uint8_t *p) {
+    return (uint64_t)read_le32(p) | ((uint64_t)read_le32(p + 4) << 32);
+}
+
+static uint32_t crc32_bytes(const uint8_t *data, size_t length) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < length; ++i) {
+        crc ^= data[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)-(int32_t)(crc & 1u));
+    }
+    return ~crc;
+}
+
+static int gpt_signature(const uint8_t *sector) {
+    static const uint8_t signature[8] = {'E','F','I',' ','P','A','R','T'};
+    for (size_t i = 0; i < sizeof(signature); ++i)
+        if (sector[i] != signature[i]) return 0;
+    return 1;
+}
+
+static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
+                       mbr_partition_t *partitions, size_t capacity) {
+    uint8_t header_copy[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+    for (size_t i = 0; i < sizeof(header_copy); ++i) header_copy[i] = header_sector[i];
+
+    uint32_t header_size = read_le32(header_copy + 12);
+    uint32_t expected_header_crc = read_le32(header_copy + 16);
+    if (header_size < 92u || header_size > BLOCKDEV_SECTOR_SIZE ||
+        read_le64(header_copy + 24) != 1u ||
+        read_le64(header_copy + 40) > read_le64(header_copy + 48) ||
+        read_le64(header_copy + 48) >= disk->sector_count) return 0;
+    for (unsigned i = 16; i < 20; ++i) header_copy[i] = 0;
+    if (crc32_bytes(header_copy, header_size) != expected_header_crc) return 0;
+
+    uint64_t entries_lba = read_le64(header_sector + 72);
+    uint32_t entry_count = read_le32(header_sector + 80);
+    uint32_t entry_size = read_le32(header_sector + 84);
+    uint32_t entries_crc = read_le32(header_sector + 88);
+    if (!entry_count || entry_count > GPT_MAX_ENTRIES ||
+        entry_size != GPT_ENTRY_SIZE) return 0;
+    uint64_t bytes = (uint64_t)entry_count * entry_size;
+    uint32_t sectors = (uint32_t)((bytes + BLOCKDEV_SECTOR_SIZE - 1u) /
+                                  BLOCKDEV_SECTOR_SIZE);
+    if (!sectors || entries_lba >= disk->sector_count ||
+        sectors > disk->sector_count - entries_lba) return 0;
+    if (!blockdev_read(disk, entries_lba, sectors, gpt_entries)) return 0;
+    if (crc32_bytes(gpt_entries, (size_t)bytes) != entries_crc) return 0;
+
+    uint64_t first_usable = read_le64(header_sector + 40);
+    uint64_t last_usable = read_le64(header_sector + 48);
+    size_t found = 0;
+    for (uint32_t i = 0; i < entry_count && found < capacity; ++i) {
+        const uint8_t *entry = &gpt_entries[(size_t)i * entry_size];
+        int empty_guid = 1;
+        for (unsigned j = 0; j < 16; ++j) if (entry[j]) empty_guid = 0;
+        if (empty_guid) continue;
+
+        uint64_t first = read_le64(entry + 32);
+        uint64_t last = read_le64(entry + 40);
+        if (first < first_usable || last > last_usable || first > last ||
+            last >= disk->sector_count) return 0;
+        uint64_t count = last - first + 1u;
+        for (size_t j = 0; j < found; ++j) {
+            uint64_t other_start = partitions[j].start_lba;
+            uint64_t other_count = partitions[j].sector_count;
+            if (first < other_start + other_count &&
+                other_start < first + count) return 0;
+        }
+        partitions[found].type = 0xEEu;
+        partitions[found].start_lba = first;
+        partitions[found].sector_count = count;
+        ++found;
+    }
+    return found;
+}
+
+size_t partition_scan(block_device_t *disk,
+                      mbr_partition_t *partitions, size_t capacity) {
+    uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+    if (!disk || !partitions || !capacity || !blockdev_read(disk, 0, 1, sector))
+        return 0;
+    if (sector[510] == 0x55u && sector[511] == 0xAAu) {
+        uint8_t header[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+        if (disk->sector_count > 1 && blockdev_read(disk, 1, 1, header) &&
+            gpt_signature(header))
+            return scan_gpt(disk, header, partitions, capacity);
+    }
+    return partition_scan_mbr(disk, partitions, capacity);
+}
+
 size_t partition_scan_mbr(block_device_t *disk,
                           mbr_partition_t *partitions, size_t capacity) {
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
