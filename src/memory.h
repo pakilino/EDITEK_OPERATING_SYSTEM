@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include "limine.h"
 
-/* Physical page allocator: 4 KiB pages, tracking physical addresses up to 64 GiB. */
+/* Physical page allocator: 4 KiB pages, tracking physical addresses up to 4 GiB. */
 int pmm_init(const struct limine_memmap_response *memory_map, uint64_t hhdm_offset);
 uint64_t pmm_alloc_page(void);
 int pmm_free_page(uint64_t physical_address);
