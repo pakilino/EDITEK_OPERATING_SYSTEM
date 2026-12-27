@@ -2,6 +2,13 @@
 #include <stddef.h>
 #include "idt.h"
 
+/* Must match the register push order in interrupt_stubs.S. */
+typedef struct {
+    uint64_t r15, r14, r13, r12, r11, r10, r9, r8;
+    uint64_t rsi, rdi, rbp, rdx, rcx, rbx, rax;
+    uint64_t vector, error_code, rip, cs, rflags;
+} exception_frame_t;
+
 static struct editek_idt_entry idt[EDITEK_IDT_ENTRIES] __attribute__((aligned(16)));
 extern void (*editek_isr_table[EDITEK_EXCEPTION_VECTORS])(void);
 extern void editek_load_idt(const struct editek_idtr *idtr);
