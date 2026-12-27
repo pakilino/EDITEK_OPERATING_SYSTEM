@@ -10,6 +10,7 @@
 #include "cpu.h"
 #include "paging.h"
 #include "heap.h"
+#include "gdt.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -755,6 +756,11 @@ static int kernel_vmm_init(void) {
 void kmain(void) {
     serial_init();
     boot_diag("EDITEK BOOT: KMAIN ENTERED\r\n");
+    if (!editek_gdt_init()) {
+        boot_diag("EDITEK BOOT ERROR: GDT/TSS INITIALIZATION FAILED\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK CPU: EDITEK GDT AND TSS LOADED\r\n");
     editek_idt_init();
     boot_diag("EDITEK CPU: IDT EXCEPTION GATES READY\r\n");
     editek_cpu_info_t cpu_info;
