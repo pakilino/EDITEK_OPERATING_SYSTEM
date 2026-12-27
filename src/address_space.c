@@ -22,6 +22,7 @@ int editek_as_manager_init(editek_as_manager_t *m,const vmm_space_t *k,
     if(!m||!k||!k->root_physical||!k->alloc_page||!k->free_page||
        !k->phys_to_virt) return 0;
     m->kernel=*k; m->activate=activate; m->activate_context=ctx;
+    m->active_root_physical=k->root_physical;
     return 1;
 }
 int editek_as_create(editek_as_manager_t *m,editek_address_space_t *s) {
@@ -73,7 +74,15 @@ int editek_as_translate(const editek_address_space_t *s,uint64_t va,
 }
 int editek_as_activate(editek_address_space_t *s) {
     if(!s||!s->initialized||!s->manager||!s->manager->activate) return 0;
-    return s->manager->activate(s->manager->activate_context,s->vmm.root_physical);
+    if(!s->manager->activate(s->manager->activate_context,s->vmm.root_physical)) return 0;
+    s->manager->active_root_physical=s->vmm.root_physical;
+    return 1;
+}
+int editek_as_activate_kernel(editek_as_manager_t *m) {
+    if(!m||!m->activate) return 0;
+    if(!m->activate(m->activate_context,m->kernel.root_physical)) return 0;
+    m->active_root_physical=m->kernel.root_physical;
+    return 1;
 }
 static void release_table(vmm_space_t *v,uint64_t physical,unsigned level) {
     uint64_t *t=(uint64_t *)page_ptr(v,physical);
@@ -93,6 +102,8 @@ static void release_table(vmm_space_t *v,uint64_t physical,unsigned level) {
 }
 int editek_as_destroy(editek_address_space_t *s) {
     if(!s||!s->initialized||!s->manager) return 0;
+    /* Never free page tables while hardware may still be using this CR3. */
+    if(s->manager->active_root_physical==s->vmm.root_physical) return 0;
     uint64_t *root=(uint64_t *)page_ptr(&s->vmm,s->vmm.root_physical);
     if(!root) return 0;
     /* Reclaim only lower-half process-owned page tables and user frames. */
