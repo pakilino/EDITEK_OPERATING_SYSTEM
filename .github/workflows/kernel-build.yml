@@ -41,6 +41,9 @@ jobs:
       - name: Run interrupt frame ABI tests
         run: make test-interrupt-frame
 
+      - name: Run synchronization and IPC primitive tests
+        run: make test-sync
+
       - name: Run kernel heap allocator tests
         run: make test-heap
 

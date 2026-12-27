@@ -1,0 +1,33 @@
+#ifndef EDITEK_SYNC_H
+#define EDITEK_SYNC_H
+#include <stdint.h>
+#define EDI_SEMAPHORE_MAX 0x7fffffffu
+#define EDI_IPC_CAPACITY 16u
+#define EDI_IPC_MESSAGE_BYTES 64u
+
+typedef struct { volatile uint32_t held; } editek_spinlock_t;
+typedef struct { volatile uint32_t count; uint32_t maximum; } editek_semaphore_t;
+typedef struct {
+    uint32_t sender;
+    uint32_t length;
+    uint8_t bytes[EDI_IPC_MESSAGE_BYTES];
+} editek_ipc_message_t;
+typedef struct {
+    editek_spinlock_t lock;
+    editek_ipc_message_t slots[EDI_IPC_CAPACITY];
+    uint32_t head, tail, count;
+    uint32_t closed;
+} editek_ipc_queue_t;
+
+void editek_spinlock_init(editek_spinlock_t *lock);
+void editek_spinlock_lock(editek_spinlock_t *lock);
+int editek_spinlock_try_lock(editek_spinlock_t *lock);
+void editek_spinlock_unlock(editek_spinlock_t *lock);
+int editek_semaphore_init(editek_semaphore_t *sem, uint32_t initial, uint32_t maximum);
+int editek_semaphore_try_wait(editek_semaphore_t *sem);
+int editek_semaphore_post(editek_semaphore_t *sem);
+int editek_ipc_queue_init(editek_ipc_queue_t *queue);
+int editek_ipc_send(editek_ipc_queue_t *queue, uint32_t sender, const void *data, uint32_t length);
+int editek_ipc_receive(editek_ipc_queue_t *queue, editek_ipc_message_t *message);
+int editek_ipc_close(editek_ipc_queue_t *queue);
+#endif
