@@ -1,4 +1,5 @@
 #include "cpu.h"
+#include "paging.h"
 #include <stddef.h>
 
 #if !defined(__x86_64__)
@@ -83,6 +84,24 @@ int editek_cpu_detect(editek_cpu_info_t *info) {
         info->has_smap = (uint8_t)bit(b, 20);
     }
     return info->has_long_mode != 0;
+}
+
+
+int editek_cpu_enable_nx(const editek_cpu_info_t *info) {
+    if (!info || !info->has_nx) {
+        vmm_set_nx_enabled(0);
+        return 0;
+    }
+    uint32_t lo, hi;
+    __asm__ volatile ("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xC0000080u));
+    uint64_t efer = ((uint64_t)hi << 32) | lo;
+    efer |= (1ULL << 11); /* EFER.NXE */
+    lo = (uint32_t)efer;
+    hi = (uint32_t)(efer >> 32);
+    __asm__ volatile ("wrmsr" :: "c"(0xC0000080u), "a"(lo), "d"(hi) : "memory");
+    __asm__ volatile ("mfence" ::: "memory");
+    vmm_set_nx_enabled(1);
+    return 1;
 }
 
 void editek_cpu_report(const editek_cpu_info_t *info) {
