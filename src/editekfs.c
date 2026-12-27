@@ -82,6 +82,50 @@ int editekfs_format(block_device_t *device) {
     return 1;
 }
 
+int editekfs_install(block_device_t *device) {
+    editekfs_node_t node;
+    if (!editekfs_format(device)) return 0;
+
+    bytes_zero(&node, sizeof(node));
+    node.type = 1u; node.parent = -1;
+    bytes_copy(node.name, "EDITEK", sizeof("EDITEK"));
+    if (!editekfs_write_node(0, &node)) return 0;
+
+    bytes_zero(&node, sizeof(node));
+    node.type = 1u; node.parent = 0;
+    bytes_copy(node.name, "DOCUMENTS", sizeof("DOCUMENTS"));
+    if (!editekfs_write_node(1, &node)) return 0;
+
+    bytes_zero(&node, sizeof(node));
+    node.type = 2u; node.parent = 1;
+    bytes_copy(node.name, "WELCOME.TXT", sizeof("WELCOME.TXT"));
+    bytes_copy(node.content, "WELCOME TO EDITEK OS.", sizeof("WELCOME TO EDITEK OS."));
+    if (!editekfs_write_node(2, &node)) return 0;
+
+    bytes_zero(&node, sizeof(node));
+    node.type = 1u; node.parent = 0;
+    bytes_copy(node.name, "SYSTEM", sizeof("SYSTEM"));
+    if (!editekfs_write_node(3, &node)) return 0;
+
+    bytes_zero(&node, sizeof(node));
+    node.type = 2u; node.parent = 3;
+    bytes_copy(node.name, "README.TXT", sizeof("README.TXT"));
+    bytes_copy(node.content, "EDITEK OS SYSTEM FILES.", sizeof("EDITEK OS SYSTEM FILES."));
+    if (!editekfs_write_node(4, &node)) return 0;
+
+    bytes_zero(&node, sizeof(node));
+    node.type = 1u; node.parent = 0;
+    bytes_copy(node.name, "PICTURES", sizeof("PICTURES"));
+    if (!editekfs_write_node(5, &node)) return 0;
+
+    bytes_zero(&node, sizeof(node));
+    node.type = 2u; node.parent = 5;
+    bytes_copy(node.name, "SAMPLE.TXT", sizeof("SAMPLE.TXT"));
+    bytes_copy(node.content, "EDITEK FILE STORAGE IS READY.", sizeof("EDITEK FILE STORAGE IS READY."));
+    if (!editekfs_write_node(6, &node)) return 0;
+    return 1;
+}
+
 int editekfs_mount(block_device_t *device) {
     mounted_device = 0;
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
