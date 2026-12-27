@@ -3,6 +3,8 @@
 #include "limine.h"
 #include "vfs.h"
 
+void editek_idt_init(void);
+
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
  * will be added in later kernel milestones.
@@ -302,6 +304,7 @@ static void desktop(struct limine_framebuffer *fb) {
 }
 
 void kmain(void) {
+    editek_idt_init();
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) halt_forever();
     struct limine_framebuffer_response *r = framebuffer_request.response;
     if (!r || !r->framebuffer_count) halt_forever();
