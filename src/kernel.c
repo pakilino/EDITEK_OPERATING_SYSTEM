@@ -214,7 +214,31 @@ static int mouse_read(uint8_t *value) {
     *value=inb(0x60);
     return 1;
 }
+extern int editek_keyboard_read_scancode(void);
+extern uint64_t editek_keyboard_irq_count_read(void);
+static int keyboard_irq_active;
+static int keyboard_irq_enable(void) {
+    while (inb(0x64) & 1u) (void)inb(0x60);
+    if (!wait_input_clear()) return 0;
+    outb(0x64, 0x20);
+    if (!wait_output_full()) return 0;
+    uint8_t command = inb(0x60);
+    command = (uint8_t)((command | 0x01u) & ~0x10u);
+    if (!wait_input_clear()) return 0;
+    outb(0x64, 0x60);
+    if (!wait_input_clear()) return 0;
+    outb(0x60, command);
+    if (!edi_apic_route_isa_irq(1, 0x41)) {
+        if (wait_input_clear()) {
+            outb(0x64, 0x60);
+            if (wait_input_clear()) outb(0x60, (uint8_t)(command & ~0x01u));
+        }
+        return 0;
+    }
+    return 1;
+}
 static int keyboard_read(void) {
+    if (keyboard_irq_active) return editek_keyboard_read_scancode();
     uint8_t status=inb(0x64);
     if (!(status&1) || (status&0x20u)) return -1;
     return inb(0x60);
@@ -1239,11 +1263,21 @@ void kmain(void) {
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
+    keyboard_irq_active = keyboard_irq_enable();
+    boot_diag(keyboard_irq_active
+        ? "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41\r\n"
+        : "EDITEK IOAPIC: KEYBOARD IRQ ROUTING UNAVAILABLE - POLLING FALLBACK\r\n");
+    uint64_t keyboard_irq_reported = 0;
     int window_dragging=0, drag_offset_x=0, drag_offset_y=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
     redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     boot_diag("EDITEK_KERNEL_READY\r\n");
     for (;;) {
+        if (keyboard_irq_active && !keyboard_irq_reported &&
+            editek_keyboard_irq_count_read()) {
+            keyboard_irq_reported = 1;
+            boot_diag("EDITEK IOAPIC: KEYBOARD INTERRUPT DELIVERED\r\n");
+        }
         uint8_t byte;
         if(mouse_available && mouse_read(&byte)) {
             if(packet_index==0 && !(byte&0x08u)) continue;

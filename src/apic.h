@@ -10,6 +10,7 @@
  */
 int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space, uint64_t tsc_frequency_hz);
 int edi_apic_timer_start(void);
+int edi_apic_route_isa_irq(uint8_t irq, uint8_t vector);
 uint32_t edi_apic_id(void);
 void edi_apic_eoi(void);
 #endif

@@ -27,6 +27,10 @@ static volatile uint32_t *lapic;
 static volatile uint32_t *ioapic_bases[EDI_ACPI_MAX_IOAPICS];
 static uint32_t lapic_id_value;
 static uint64_t tsc_frequency_hz;
+static uint32_t ioapic_gsi_count[EDI_ACPI_MAX_IOAPICS];
+static uint32_t ioapic_gsi_base[EDI_ACPI_MAX_IOAPICS];
+static edi_acpi_irq_override_t route_overrides[EDI_ACPI_MAX_OVERRIDES];
+static size_t route_override_count;
 
 static uint64_t rdmsr(uint32_t msr) {
     uint32_t lo, hi;
@@ -71,10 +75,12 @@ static void ioapic_write(volatile uint32_t *io, uint8_t reg, uint32_t value) {
     io[4] = value;
     __asm__ volatile ("mfence" ::: "memory");
 }
-static int mask_ioapic(volatile uint32_t *io) {
+static int mask_ioapic(volatile uint32_t *io, size_t index) {
     uint32_t version = ioapic_read(io, 1);
     uint32_t max_redir = (version >> 16) & 0xFFu;
-    if (max_redir > 119u) return 0;
+    if (max_redir > 119u ||
+        ioapic_gsi_base[index] > UINT32_MAX - max_redir) return 0;
+    ioapic_gsi_count[index] = max_redir + 1u;
     for (uint32_t i = 0; i <= max_redir; ++i) {
         uint8_t low_reg = (uint8_t)(0x10u + i * 2u);
         uint8_t high_reg = (uint8_t)(low_reg + 1u);
@@ -108,6 +114,10 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space, uint64
     }
 
     tsc_frequency_hz = tsc_hz;
+    if (info->override_count > EDI_ACPI_MAX_OVERRIDES) return 0;
+    route_override_count = info->override_count;
+    for (size_t i = 0; i < route_override_count; ++i)
+        route_overrides[i] = info->overrides[i];
     uint64_t physical = info->local_apic_address;
     base_msr &= ~APIC_BASE_ADDR_MASK;
     base_msr |= physical & APIC_BASE_ADDR_MASK;
@@ -128,7 +138,7 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space, uint64
     lapic_id_value = lapic_read(LAPIC_ID) >> 24;
 
     for (size_t i = 0; i < info->ioapic_count; ++i) {
-        if (!mask_ioapic(ioapic_bases[i])) {
+        if (!mask_ioapic(ioapic_bases[i], i)) {
             lapic_write(LAPIC_SVR, APIC_SPURIOUS_VECTOR);
             lapic = 0;
             return 0;
@@ -138,6 +148,53 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space, uint64
 }
 uint32_t edi_apic_id(void) { return lapic ? lapic_id_value : 0; }
 void edi_apic_eoi(void) { if (lapic) lapic_write(LAPIC_EOI, 0); }
+
+int edi_apic_route_isa_irq(uint8_t irq, uint8_t vector) {
+    if (!lapic || irq > 15u || vector < 0x20u || vector == 0x80u ||
+        vector == 0xFFu || lapic_id_value > 255u) return 0;
+    uint32_t gsi = irq;
+    uint16_t flags = 0;
+    unsigned matches = 0;
+    for (size_t i = 0; i < route_override_count; ++i) {
+        if (route_overrides[i].source == irq) {
+            gsi = route_overrides[i].gsi;
+            flags = route_overrides[i].flags;
+            ++matches;
+        }
+    }
+    if (matches > 1u) return 0;
+    uint16_t polarity = flags & 3u, trigger = (flags >> 2) & 3u;
+    if (polarity == 2u || trigger == 2u) return 0;
+    if (!polarity) polarity = 1u; /* ISA conforming default: active high. */
+    if (!trigger) trigger = 1u;   /* ISA conforming default: edge triggered. */
+
+    size_t controller = EDI_ACPI_MAX_IOAPICS;
+    uint32_t pin = 0;
+    for (size_t i = 0; i < EDI_ACPI_MAX_IOAPICS; ++i) {
+        if (!ioapic_bases[i] || !ioapic_gsi_count[i]) continue;
+        if (gsi >= ioapic_gsi_base[i] &&
+            (uint64_t)gsi < (uint64_t)ioapic_gsi_base[i] + ioapic_gsi_count[i]) {
+            if (controller != EDI_ACPI_MAX_IOAPICS) return 0;
+            controller = i;
+            pin = gsi - ioapic_gsi_base[i];
+        }
+    }
+    if (controller == EDI_ACPI_MAX_IOAPICS) return 0;
+
+    uint64_t rflags;
+    __asm__ volatile ("pushfq; popq %0; cli" : "=r"(rflags) :: "memory");
+    volatile uint32_t *io = ioapic_bases[controller];
+    uint8_t low_reg = (uint8_t)(0x10u + pin * 2u);
+    uint8_t high_reg = (uint8_t)(low_reg + 1u);
+    uint32_t low = vector | (polarity == 3u ? (1u << 13) : 0u) |
+                   (trigger == 3u ? (1u << 15) : 0u);
+    uint32_t high = lapic_id_value << 24;
+    ioapic_write(io, low_reg, low | APIC_LVT_MASKED);
+    ioapic_write(io, high_reg, high);
+    ioapic_write(io, low_reg, low);
+    if (rflags & (1u << 9)) __asm__ volatile ("sti" ::: "memory");
+    return 1;
+}
 
 static uint64_t read_tsc(void) {
     uint32_t lo, hi;

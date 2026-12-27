@@ -25,9 +25,13 @@ extern void (*editek_isr_table[32])(void);
 extern void editek_load_idt(const idtr_t *idtr);
 extern void editek_irq0_stub(void);
 extern void editek_apic_timer_stub(void);
+extern void editek_keyboard_irq1_stub(void);
 extern void editek_syscall_stub(void);
 extern uint64_t *scheduler_on_timer(uint64_t *frame);
 static volatile uint64_t timer_tick_count;
+static volatile uint8_t keyboard_queue[64];
+static volatile uint32_t keyboard_queue_head, keyboard_queue_tail;
+static volatile uint64_t keyboard_irq_count;
 
 static uint16_t current_cs(void) {
     uint16_t value;
@@ -55,6 +59,7 @@ void editek_idt_init(void) {
         set_gate(i, editek_isr_table[i], selector);
     set_gate(32, editek_irq0_stub, selector);
     set_gate(0x40, editek_apic_timer_stub, selector);
+    set_gate(0x41, editek_keyboard_irq1_stub, selector);
     set_gate(0x80, editek_syscall_stub, selector);
     idt[0x80].attributes = 0xEE; /* Present, DPL 3, 64-bit interrupt gate. */
     boot_diag("EDITEK IDT: EXCEPTION GATES SET\r\n");
@@ -133,6 +138,36 @@ uint64_t *editek_apic_timer_interrupt(const editek_irq_frame_t *frame) {
     edi_apic_eoi();
     return scheduler_on_timer((uint64_t *)(uintptr_t)frame);
 }
+
+static uint8_t keyboard_in8(uint16_t port) {
+    uint8_t value;
+    __asm__ volatile ("inb %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+void editek_keyboard_irq1_interrupt(void) {
+    uint8_t status = keyboard_in8(0x64);
+    if (status & 1u) {
+        uint8_t data = keyboard_in8(0x60);
+        if (!(status & 0x20u)) {
+            uint32_t head = keyboard_queue_head;
+            if (head - keyboard_queue_tail < 64u) {
+                keyboard_queue[head & 63u] = data;
+                keyboard_queue_head = head + 1u;
+            }
+        }
+    }
+    ++keyboard_irq_count;
+    edi_apic_eoi();
+}
+int editek_keyboard_read_scancode(void) {
+    uint32_t tail = keyboard_queue_tail;
+    if (tail == keyboard_queue_head) return -1;
+    uint8_t value = keyboard_queue[tail & 63u];
+    keyboard_queue_tail = tail + 1u;
+    return value;
+}
+uint64_t editek_keyboard_irq_count_read(void) { return keyboard_irq_count; }
+
 uint64_t editek_timer_ticks(void) { return timer_tick_count; }
 void editek_timer_init(void) {
     if (edi_apic_timer_start()) {
