@@ -133,7 +133,7 @@ void scheduler_yield(void) {
 }
 
 uint64_t *scheduler_on_timer(uint64_t *frame) {
-    if(!preemptive_active) return frame;
+    if(!preemptive_active) return 0;
     if(current_task<0) {
         if(!bootstrap_interrupt_frame) bootstrap_interrupt_frame=frame;
     } else {
