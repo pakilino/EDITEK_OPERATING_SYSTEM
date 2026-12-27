@@ -19,8 +19,10 @@ This roadmap records implementation status, not aspirations. A feature is comple
 
 ## Phase 7 — Settings and system services
 - [ ] Persistent settings store
-- [ ] Functional display, input, date/time and accessibility settings
-- [ ] Settings UI controls and validation
+- [x] Session-only desktop theme, accent colour, mouse sensitivity and cursor visibility controls
+- [x] Settings UI keyboard controls with immediate feedback
+- [ ] Persistent settings store
+- [ ] Date/time, accessibility settings, configuration import/export and reset/recovery defaults
 - [ ] Configuration import/export and reset/recovery defaults
 
 ## Phase 8 — Memory, interrupts and multitasking
