@@ -1,4 +1,6 @@
 #include "heap.h"
+#include "memory.h"
+#include "paging.h"
 #include <stdint.h>
 
 #define HEAP_BLOCK_MAGIC 0x45444850u
@@ -41,10 +43,6 @@ static void bytes_copy(void *destination, const void *source, size_t count) {
     unsigned char *d = (unsigned char *)destination;
     const unsigned char *s = (const unsigned char *)source;
     for (size_t i = 0; i < count; ++i) d[i] = s[i];
-}
-
-static heap_block_t *block_at(void *pointer) {
-    return (heap_block_t *)((uintptr_t)pointer - HEADER_SIZE);
 }
 
 static heap_block_t *find_pointer(editek_heap_t *heap, void *pointer) {
@@ -249,15 +247,6 @@ void *editek_heap_realloc(editek_heap_t *heap, void *pointer, size_t size) {
 }
 
 /* The heap's growth callback maps zeroed physical pages into a dedicated VA arena. */
-extern uint64_t pmm_alloc_page(void);
-extern int pmm_free_page(uint64_t physical_address);
-extern void *pmm_phys_to_virt(uint64_t physical_address);
-extern int vmm_map_page(void *space, uint64_t virtual_address,
-                        uint64_t physical_address, uint64_t flags);
-extern int vmm_unmap_page(void *space, uint64_t virtual_address);
-extern int vmm_translate(void *space, uint64_t virtual_address,
-                         uint64_t *physical_address, uint64_t *flags);
-
 static int kernel_heap_grow(void *context, uintptr_t virtual_base,
                             size_t page_count) {
     void *space = context;
