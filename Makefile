@@ -3,9 +3,11 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-# PMM, heap and GDT/TSS modules are linked for validation only; startup does not initialize them.
+# GDT/TSS code is linked for validation only; startup does not load it.
 SOURCES := src/kernel.c src/vfs.c src/pmm.c src/kheap.c src/gdt.c
-OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES))
+ASM_SOURCES := src/gdt_load.S
+OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES)) \
+           $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
 
 CFLAGS := --target=x86_64-unknown-none-elf \
           -std=c11 -O2 -Wall -Wextra \
@@ -14,8 +16,8 @@ CFLAGS := --target=x86_64-unknown-none-elf \
           -fno-asynchronous-unwind-tables -fno-unwind-tables \
           -Ivendor/limine
 
-LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
-           -T linker.ld
+ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zone
+LDFLAGS := -nostdlib -static -z max-page-size=0x1000 -T linker.ld
 
 .PHONY: all clean check-tools
 
@@ -30,6 +32,9 @@ $(BUILD):
 
 $(BUILD)/%.o: src/%.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/%.o: src/%.S | $(BUILD)
+	$(CC) $(ASFLAGS) -c $< -o $@
 
 $(KERNEL): $(OBJECTS) linker.ld
 	$(LD) $(LDFLAGS) $(OBJECTS) -o $@
