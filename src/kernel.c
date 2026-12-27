@@ -495,9 +495,22 @@ static int qemu_storage_selftest(block_device_t *device) {
     static uint8_t actual[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
     for (unsigned i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
         expected[i] = (uint8_t)(i * 37u + 11u);
-    if (!blockdev_write(device, 8, 1, expected)) return 0;
-    if (!blockdev_flush(device)) return 0;
-    if (!blockdev_read(device, 8, 1, actual)) return 0;
+    boot_diag("EDITEK STORAGE TEST: WRITE BEGIN\r\n");
+    if (!blockdev_write(device, 8, 1, expected)) {
+        boot_diag("EDITEK STORAGE TEST: WRITE FAILED\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK STORAGE TEST: WRITE COMPLETE\r\n");
+    if (!blockdev_flush(device)) {
+        boot_diag("EDITEK STORAGE TEST: FLUSH FAILED\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK STORAGE TEST: FLUSH COMPLETE\r\n");
+    if (!blockdev_read(device, 8, 1, actual)) {
+        boot_diag("EDITEK STORAGE TEST: READ FAILED\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK STORAGE TEST: READ COMPLETE\r\n");
     for (unsigned i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
         if (actual[i] != expected[i]) return 0;
     return 1;
