@@ -1051,6 +1051,10 @@ static int kernel_vmm_init(void) {
 }
 
 void kmain(void) {
+    /* Keep legacy PIC IRQs masked until the kernel installs a timer source. */
+    __asm__ volatile ("cli" ::: "memory");
+    outb(0x21, 0xFF);
+    outb(0xA1, 0xFF);
     serial_init();
     boot_diag("EDITEK BOOT: KMAIN ENTERED\r\n");
     if (!editek_gdt_init()) {
