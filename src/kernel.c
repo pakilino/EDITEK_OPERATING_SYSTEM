@@ -13,6 +13,7 @@
 #include "gdt.h"
 #include "process.h"
 #include "thread.h"
+#include "sync.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -790,6 +791,130 @@ static int managed_thread_selftest(void) {
     return editek_process_reap(&kernel_process_manager,p->pid);
 }
 
+
+static editek_semaphore_t managed_sync_sem;
+static editek_ipc_queue_t managed_sync_queue;
+static volatile uint32_t managed_sync_result_a, managed_sync_result_b;
+static const char managed_sync_payload[] = "EDITEK IPC WAKE TEST";
+
+static void managed_sync_sem_waiter(void *argument) {
+    (void)argument;
+    if (editek_semaphore_wait(&managed_sync_sem)) ++managed_sync_result_a;
+    else managed_sync_result_a = 99;
+}
+static void managed_sync_sem_poster(void *argument) {
+    (void)argument;
+    if (editek_semaphore_post(&managed_sync_sem)) ++managed_sync_result_b;
+    else managed_sync_result_b = 99;
+}
+static void managed_sync_ipc_receiver(void *argument) {
+    (void)argument;
+    editek_ipc_message_t message;
+    if (!editek_ipc_receive_wait(&managed_sync_queue, &message) ||
+        message.sender != 71 || message.length != sizeof(managed_sync_payload)) {
+        managed_sync_result_a = 99;
+        return;
+    }
+    for (size_t i=0; i<sizeof(managed_sync_payload); ++i)
+        if (message.bytes[i] != (uint8_t)managed_sync_payload[i]) {
+            managed_sync_result_a = 99;
+            return;
+        }
+    ++managed_sync_result_a;
+}
+static void managed_sync_ipc_sender(void *argument) {
+    (void)argument;
+    if (editek_ipc_send_wait(&managed_sync_queue, 71, managed_sync_payload,
+                             sizeof(managed_sync_payload))) ++managed_sync_result_b;
+    else managed_sync_result_b = 99;
+}
+static void managed_sync_full_sender(void *argument) {
+    (void)argument;
+    if (editek_ipc_send_wait(&managed_sync_queue, 72, managed_sync_payload,
+                             sizeof(managed_sync_payload))) ++managed_sync_result_a;
+    else managed_sync_result_a = 99;
+}
+static void managed_sync_one_receiver(void *argument) {
+    (void)argument;
+    editek_ipc_message_t message;
+    if (editek_ipc_receive_wait(&managed_sync_queue, &message) &&
+        message.sender == 1) ++managed_sync_result_b;
+    else managed_sync_result_b = 99;
+}
+static void managed_sync_close_receiver(void *argument) {
+    (void)argument;
+    editek_ipc_message_t message;
+    if (!editek_ipc_receive_wait(&managed_sync_queue, &message))
+        ++managed_sync_result_a;
+    else managed_sync_result_a = 99;
+}
+static void managed_sync_close_sender(void *argument) {
+    (void)argument;
+    if (!editek_ipc_send_wait(&managed_sync_queue, 73, managed_sync_payload,
+                              sizeof(managed_sync_payload)))
+        ++managed_sync_result_a;
+    else managed_sync_result_a = 99;
+}
+static void managed_sync_closer(void *argument) {
+    (void)argument;
+    if (editek_ipc_close(&managed_sync_queue)) ++managed_sync_result_b;
+    else managed_sync_result_b = 99;
+}
+static int managed_sync_run_pair(const char *name,
+                                 editek_task_entry_t first,
+                                 editek_task_entry_t second) {
+    if (!scheduler_init()) return 0;
+    editek_process_t *process=editek_process_create(&kernel_process_manager,0,name);
+    if (!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
+    if (!scheduler_create_thread(process->pid,"sync-first",first,0) ||
+        !scheduler_create_thread(process->pid,"sync-second",second,0)) return 0;
+    unsigned guard=0;
+    while (!scheduler_all_done() && guard++<2000) scheduler_yield();
+    scheduler_yield();
+    int ok=scheduler_all_done() && editek_thread_count(&kernel_thread_manager)==0;
+    if (process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
+    if (!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
+    return ok;
+}
+static int managed_sync_selftest(void) {
+    managed_sync_result_a=managed_sync_result_b=0;
+    if (!editek_semaphore_init(&managed_sync_sem,0,1) ||
+        !managed_sync_run_pair("sem-block-wake",managed_sync_sem_waiter,
+                               managed_sync_sem_poster) ||
+        managed_sync_result_a!=1 || managed_sync_result_b!=1) return 0;
+
+    managed_sync_result_a=managed_sync_result_b=0;
+    if (!editek_ipc_queue_init(&managed_sync_queue) ||
+        !managed_sync_run_pair("ipc-recv-wake",managed_sync_ipc_receiver,
+                               managed_sync_ipc_sender) ||
+        managed_sync_result_a!=1 || managed_sync_result_b!=1) return 0;
+
+    managed_sync_result_a=managed_sync_result_b=0;
+    if (!editek_ipc_queue_init(&managed_sync_queue)) return 0;
+    for (uint32_t i=0;i<EDI_IPC_CAPACITY;i++)
+        if (!editek_ipc_send(&managed_sync_queue,i+1,managed_sync_payload,
+                             sizeof(managed_sync_payload))) return 0;
+    if (!managed_sync_run_pair("ipc-send-wake",managed_sync_full_sender,
+                               managed_sync_one_receiver) ||
+        managed_sync_result_a!=1 || managed_sync_result_b!=1) return 0;
+
+    managed_sync_result_a=managed_sync_result_b=0;
+    if (!editek_ipc_queue_init(&managed_sync_queue) ||
+        !managed_sync_run_pair("ipc-close-recv",managed_sync_close_receiver,
+                               managed_sync_closer) ||
+        managed_sync_result_a!=1 || managed_sync_result_b!=1) return 0;
+
+    managed_sync_result_a=managed_sync_result_b=0;
+    if (!editek_ipc_queue_init(&managed_sync_queue)) return 0;
+    for (uint32_t i=0;i<EDI_IPC_CAPACITY;i++)
+        if (!editek_ipc_send(&managed_sync_queue,i+1,managed_sync_payload,
+                             sizeof(managed_sync_payload))) return 0;
+    if (!managed_sync_run_pair("ipc-close-send",managed_sync_close_sender,
+                               managed_sync_closer) ||
+        managed_sync_result_a!=1 || managed_sync_result_b!=1) return 0;
+    return 1;
+}
+
 static uint64_t kernel_vmm_alloc(void *context) { (void)context; return pmm_alloc_page(); }
 static void kernel_vmm_free(void *context, uint64_t physical) { (void)context; (void)pmm_free_page(physical); }
 static void *kernel_vmm_phys_to_virt(void *context, uint64_t physical) { (void)context; return pmm_phys_to_virt(physical); }
@@ -931,6 +1056,12 @@ void kmain(void) {
         halt_forever();
     }
     boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\\r\\n");
+    boot_diag("EDITEK BLOCKING SYNC TEST: BEGIN\r\n");
+    if (!managed_sync_selftest()) {
+        boot_diag("EDITEK BLOCKING SYNC TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK BLOCKING SYNC TEST: PASS\r\n");
     editek_timer_init();
     boot_diag("EDITEK TIMER: PIT 100 HZ ENABLED\r\n");
     for (unsigned wait = 0; editek_timer_ticks() < 5 && wait < 50000000u; ++wait)
