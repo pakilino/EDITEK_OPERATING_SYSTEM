@@ -1,6 +1,5 @@
 #include <stdint.h>
 #include <stddef.h>
-#include "scheduler.h"
 
 extern void boot_diag(const char *s);
 
@@ -118,10 +117,9 @@ void editek_exception_handler(const exception_frame_t *frame) {
 static void port_out8(uint16_t port, uint8_t value) {
     __asm__ volatile ("outb %0, %1" :: "a"(value), "Nd"(port));
 }
-uint64_t *editek_timer_interrupt(uint64_t *frame) {
+void editek_timer_interrupt(void) {
     ++timer_tick_count;
     port_out8(0x20, 0x20);
-    return scheduler_on_timer(frame);
 }
 uint64_t editek_timer_ticks(void) { return timer_tick_count; }
 void editek_timer_init(void) {
