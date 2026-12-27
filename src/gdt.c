@@ -3,6 +3,9 @@
 #define GDT_TSS_INDEX 5u
 #define GDT_TSS_LIMIT (EDITEK_TSS_SIZE - 1u)
 
+_Static_assert(sizeof(struct editek_tss) == EDITEK_TSS_SIZE, "TSS must be 104 bytes");
+_Static_assert(sizeof(struct editek_gdt_pointer) == 10u, "GDTR operand must be 10 bytes");
+
 static uint64_t tss_descriptor_low(uint64_t base) {
     const uint64_t limit = GDT_TSS_LIMIT;
     return (limit & 0xFFFFu) |
@@ -16,10 +19,10 @@ int editek_gdt_prepare(struct editek_gdt_state *state, uint64_t kernel_stack_top
     if (!state || kernel_stack_top == 0) return 0;
 
     for (unsigned i = 0; i < EDITEK_GDT_ENTRIES; ++i) state->entries[i] = 0;
-    state->entries[1] = 0x00AF9A000000FFFFULL; /* ring 0, 64-bit code */
-    state->entries[2] = 0x00CF92000000FFFFULL; /* ring 0 data */
-    state->entries[3] = 0x00CFF2000000FFFFULL; /* ring 3 data */
-    state->entries[4] = 0x00AFFA000000FFFFULL; /* ring 3, 64-bit code */
+    state->entries[1] = 0x00AF9A000000FFFFULL;
+    state->entries[2] = 0x00CF92000000FFFFULL;
+    state->entries[3] = 0x00CFF2000000FFFFULL;
+    state->entries[4] = 0x00AFFA000000FFFFULL;
 
     state->tss = (struct editek_tss){0};
     state->tss.rsp0 = kernel_stack_top;
@@ -28,6 +31,14 @@ int editek_gdt_prepare(struct editek_gdt_state *state, uint64_t kernel_stack_top
     uint64_t base = (uint64_t)(uintptr_t)&state->tss;
     state->entries[GDT_TSS_INDEX] = tss_descriptor_low(base);
     state->entries[GDT_TSS_INDEX + 1u] = base >> 32;
+    return 1;
+}
+
+int editek_gdt_pointer_prepare(const struct editek_gdt_state *state,
+                               struct editek_gdt_pointer *pointer) {
+    if (!state || !pointer) return 0;
+    pointer->limit = (uint16_t)(sizeof(state->entries) - 1u);
+    pointer->base = (uint64_t)(uintptr_t)&state->entries[0];
     return 1;
 }
 
