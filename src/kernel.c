@@ -441,32 +441,32 @@ static void desktop(struct limine_framebuffer *fb) {
 
 void kmain(void) {
     serial_init();
-    serial_write("EDITEK BOOT: KMAIN ENTERED\r\n");
+    boot_diag("EDITEK BOOT: KMAIN ENTERED\r\n");
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
-        serial_write("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\r\n");
+        boot_diag("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\r\n");
         halt_forever();
     }
-    serial_write("EDITEK BOOT: LIMINE REVISION OK\r\n");
+    boot_diag("EDITEK BOOT: LIMINE REVISION OK\r\n");
     struct limine_framebuffer_response *r = framebuffer_request.response;
     if (!r || !r->framebuffer_count) {
-        serial_write("EDITEK BOOT ERROR: NO FRAMEBUFFER RESPONSE\r\n");
+        boot_diag("EDITEK BOOT ERROR: NO FRAMEBUFFER RESPONSE\r\n");
         halt_forever();
     }
     struct limine_framebuffer *fb = r->framebuffers[0];
     if (!fb || !fb->address || fb->bpp != 32 ||
         fb->memory_model != LIMINE_FRAMEBUFFER_RGB ||
         fb->width < 64 || fb->height < 64) {
-        serial_write("EDITEK BOOT ERROR: INVALID FRAMEBUFFER\r\n");
+        boot_diag("EDITEK BOOT ERROR: INVALID FRAMEBUFFER\r\n");
         halt_forever();
     }
-    serial_write("EDITEK BOOT: FRAMEBUFFER OK\r\n");
+    boot_diag("EDITEK BOOT: FRAMEBUFFER OK\r\n");
     vfs_init();
-    serial_write("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
+    boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
     redraw(fb,menu_open,active_app,mouse_x,mouse_y);
-    serial_write("EDITEK_KERNEL_READY\r\n");
+    boot_diag("EDITEK_KERNEL_READY\r\n");
     for (;;) {
         uint8_t byte;
         if(mouse_available && mouse_read(&byte)) {
