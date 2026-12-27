@@ -1,30 +1,10 @@
 #include <stdint.h>
 #include <stddef.h>
+#include "idt.h"
 
-typedef struct __attribute__((packed)) {
-    uint16_t offset_low;
-    uint16_t selector;
-    uint8_t ist;
-    uint8_t attributes;
-    uint16_t offset_mid;
-    uint32_t offset_high;
-    uint32_t reserved;
-} idt_entry_t;
-
-typedef struct __attribute__((packed)) {
-    uint16_t limit;
-    uint64_t base;
-} idtr_t;
-
-typedef struct {
-    uint64_t r15, r14, r13, r12, r11, r10, r9, r8;
-    uint64_t rsi, rdi, rbp, rdx, rcx, rbx, rax;
-    uint64_t vector, error_code, rip, cs, rflags;
-} exception_frame_t;
-
-static idt_entry_t idt[256] __attribute__((aligned(16)));
-extern void (*editek_isr_table[32])(void);
-extern void editek_load_idt(const idtr_t *idtr);
+static struct editek_idt_entry idt[EDITEK_IDT_ENTRIES] __attribute__((aligned(16)));
+extern void (*editek_isr_table[EDITEK_EXCEPTION_VECTORS])(void);
+extern void editek_load_idt(const struct editek_idtr *idtr);
 
 static uint16_t current_cs(void) {
     uint16_t value;
@@ -44,19 +24,12 @@ static void set_gate(unsigned vector, void (*handler)(void), uint16_t selector) 
 }
 
 void editek_idt_init(void) {
-    for (size_t i = 0; i < 256; ++i) {
-        idt[i].offset_low = 0;
-        idt[i].selector = 0;
-        idt[i].ist = 0;
-        idt[i].attributes = 0;
-        idt[i].offset_mid = 0;
-        idt[i].offset_high = 0;
-        idt[i].reserved = 0;
-    }
+    struct editek_idtr descriptor;
     uint16_t selector = current_cs();
-    for (unsigned i = 0; i < 32; ++i)
-        set_gate(i, editek_isr_table[i], selector);
-    idtr_t descriptor = { (uint16_t)(sizeof(idt) - 1), (uint64_t)(uintptr_t)idt };
+    if (!editek_idt_build(idt, EDITEK_IDT_ENTRIES, editek_isr_table, selector) ||
+        !editek_idtr_prepare(idt, EDITEK_IDT_ENTRIES, &descriptor)) {
+        for (;;) __asm__ volatile ("cli; hlt");
+    }
     editek_load_idt(&descriptor);
 }
 
