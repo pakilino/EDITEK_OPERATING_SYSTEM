@@ -1,4 +1,4 @@
-name: EDITEK OS QEMU boot smoke test
+name: EDITEK OS QEMU boot and persistence test
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   qemu-bios-boot:
-    name: Boot ISO in QEMU and verify kernel startup
+    name: Boot twice and verify persistent filesystem
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -20,13 +20,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang lld llvm make xorriso qemu-system-x86 curl
 
-      - name: Build kernel with disposable-disk I/O self-test
+      - name: Build kernel with disposable-disk storage tests
         run: make qemu-storage-test
-
-      - name: Disassemble fault location for storage diagnostics
-        run: |
-          llvm-objdump -d --start-address=0xffffffff80001280 --stop-address=0xffffffff80001310 build/editek-kernel.elf
-          llvm-nm -n build/editek-kernel.elf | tail -n 40
 
       - name: Download Limine bootloader tools
         run: |
@@ -38,28 +33,49 @@ jobs:
       - name: Create BIOS and UEFI bootable ISO
         run: bash scripts/build-iso.sh
 
-      - name: Create a disposable IDE disk image
+      - name: Create disposable IDE disk image
         run: dd if=/dev/zero of=build/storage-test.img bs=1M count=16 status=none
 
-      - name: Boot ISO and verify IDE disk write/read-back
+      - name: First boot formats disposable disk and writes persistence marker
         shell: bash
         run: |
           set +e
-          timeout 25s qemu-system-x86_64 \
+          timeout 12s qemu-system-x86_64 \
             -machine pc -m 512M -cpu max -vga std \
             -drive file=build/storage-test.img,format=raw,if=ide,index=0 \
             -cdrom build/editek-os-x86_64.iso -boot d \
-            -display none -serial file:build/qemu-serial.log \
+            -display none -serial file:build/qemu-first-boot.log \
             -monitor none -no-reboot -no-shutdown
-          qemu_status=$?
+          status=$?
           set -e
-          if [ "$qemu_status" -ne 124 ]; then
-            echo "QEMU exited unexpectedly with status $qemu_status"
-            cat build/qemu-serial.log || true
+          if [ "$status" -ne 124 ]; then
+            echo "First QEMU boot exited unexpectedly: $status"
+            cat build/qemu-first-boot.log || true
             exit 1
           fi
-          cat build/qemu-serial.log
-          grep -F "EDITEK PMM: PHYSICAL FRAME ALLOCATOR READY" build/qemu-serial.log
-          grep -F "EDITEK_KERNEL_READY" build/qemu-serial.log
-          grep -F "EDITEK STORAGE: ATA PIO DEVICE DETECTED" build/qemu-serial.log
-          grep -F "EDITEK STORAGE TEST: PASS" build/qemu-serial.log
+          cat build/qemu-first-boot.log
+          grep -F "EDITEK_KERNEL_READY" build/qemu-first-boot.log
+          grep -F "EDITEK STORAGE TEST: PASS" build/qemu-first-boot.log
+          grep -F "EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN" build/qemu-first-boot.log
+
+      - name: Second boot verifies data survived restart
+        shell: bash
+        run: |
+          set +e
+          timeout 12s qemu-system-x86_64 \
+            -machine pc -m 512M -cpu max -vga std \
+            -drive file=build/storage-test.img,format=raw,if=ide,index=0 \
+            -cdrom build/editek-os-x86_64.iso -boot d \
+            -display none -serial file:build/qemu-second-boot.log \
+            -monitor none -no-reboot -no-shutdown
+          status=$?
+          set -e
+          if [ "$status" -ne 124 ]; then
+            echo "Second QEMU boot exited unexpectedly: $status"
+            cat build/qemu-second-boot.log || true
+            exit 1
+          fi
+          cat build/qemu-second-boot.log
+          grep -F "EDITEK VFS: DISK FILESYSTEM MOUNTED" build/qemu-second-boot.log
+          grep -F "EDITEK PERSISTENCE TEST: SECOND BOOT PASS" build/qemu-second-boot.log
+          grep -F "EDITEK_KERNEL_READY" build/qemu-second-boot.log
