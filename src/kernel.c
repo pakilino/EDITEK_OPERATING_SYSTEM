@@ -779,9 +779,20 @@ static int managed_preemptive_scheduler_selftest(void) {
 
 
 
-static void user_mode_test_entry(void *argument) {
-    (void)argument;
-    editek_enter_user_mode(0x400000ULL,0x402000ULL);
+static uint8_t user_test_elf_image[8192] __attribute__((aligned(4096)));
+static uint64_t user_test_elf_entry,user_test_elf_stack;
+static void user_mode_test_entry(void *argument){(void)argument;editek_enter_user_mode(user_test_elf_entry,user_test_elf_stack);}
+static int build_user_test_elf(editek_process_t *process){
+ typedef struct __attribute__((packed)){uint8_t ident[16];uint16_t type,machine;uint32_t version;uint64_t entry,phoff,shoff;uint32_t flags;uint16_t ehsize,phentsize,phnum,shentsize,shnum,shstrndx;} eh_t;
+ typedef struct __attribute__((packed)){uint32_t type,flags;uint64_t offset,vaddr,paddr,filesz,memsz,align;} ph_t;
+ extern const uint8_t editek_user_test_start[],editek_user_test_end[];
+ size_t n=(size_t)(editek_user_test_end-editek_user_test_start);if(!n||n>4096)return 0;
+ for(size_t i=0;i<sizeof(user_test_elf_image);i++)user_test_elf_image[i]=0;
+ eh_t*e=(eh_t*)user_test_elf_image;e->ident[0]=127;e->ident[1]='E';e->ident[2]='L';e->ident[3]='F';e->ident[4]=2;e->ident[5]=1;e->ident[6]=1;e->type=2;e->machine=62;e->version=1;e->entry=0x400000;e->phoff=sizeof(*e);e->ehsize=sizeof(*e);e->phentsize=sizeof(ph_t);e->phnum=1;
+ ph_t*p=(ph_t*)(user_test_elf_image+e->phoff);p->type=1;p->flags=5;p->offset=4096;p->vaddr=0x400000;p->filesz=n;p->memsz=4096;p->align=4096;
+ for(size_t i=0;i<n;i++)user_test_elf_image[4096+i]=editek_user_test_start[i];
+ editek_elf_loaded_image_t loaded;if(!editek_elf_load(process,user_test_elf_image,4096+n,0x402000,&loaded))return 0;
+ user_test_elf_entry=loaded.entry;user_test_elf_stack=loaded.stack_top;return 1;
 }
 static int user_mode_syscall_selftest(void) {
     if(!scheduler_init()) return 0;
