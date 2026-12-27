@@ -165,8 +165,8 @@ static void ata_flush_diag(const char *prefix, uint8_t status) {
     message[i++] = 'x';
     message[i++] = hex[(status >> 4) & 0x0Fu];
     message[i++] = hex[status & 0x0Fu];
-    message[i++] = '\\r';
-    message[i++] = '\\n';
+    message[i++] = '\r';
+    message[i++] = '\n';
     message[i] = 0;
     boot_diag(message);
 }
