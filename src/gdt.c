@@ -42,6 +42,18 @@ int editek_gdt_pointer_prepare(const struct editek_gdt_state *state,
     return 1;
 }
 
+int editek_gdt_set_ist(struct editek_gdt_state *state, unsigned ist_index, uint64_t stack_top) {
+    if (!state || ist_index < 1u || ist_index > 7u || stack_top == 0u ||
+        (stack_top & 0x7u) != 0u) return 0;
+    uint64_t *ist_fields[] = {
+        &state->tss.ist1, &state->tss.ist2, &state->tss.ist3,
+        &state->tss.ist4, &state->tss.ist5, &state->tss.ist6,
+        &state->tss.ist7
+    };
+    *ist_fields[ist_index - 1u] = stack_top;
+    return 1;
+}
+
 uint64_t editek_gdt_tss_base(const struct editek_gdt_state *state) {
     if (!state) return 0;
     uint64_t low = state->entries[GDT_TSS_INDEX];
