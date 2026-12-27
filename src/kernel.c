@@ -706,7 +706,7 @@ static void preempt_worker_a(void *arg) {
 static void preempt_worker_b(void *arg) {
     (void)arg;
     preempt_b_started=1;
-    while(!preempt_a_started) { ++preempt_b_spins; __asm__ volatile("pause"); }
+    while(!preempt_a_done) { ++preempt_b_spins; __asm__ volatile("pause"); }
     preempt_b_done=1;
 }
 static int preemptive_scheduler_selftest(void) {
