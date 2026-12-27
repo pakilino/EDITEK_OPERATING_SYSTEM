@@ -1,99 +1,29 @@
 #include "sync.h"
 #include <stddef.h>
-
-static void cpu_relax(void) { __asm__ volatile("pause" ::: "memory"); }
-static void lock_queue(editek_spinlock_t *lock) {
-    while (__atomic_exchange_n(&lock->held, 1u, __ATOMIC_ACQUIRE)) {
-        while (__atomic_load_n(&lock->held, __ATOMIC_RELAXED)) cpu_relax();
-    }
-}
-void editek_spinlock_init(editek_spinlock_t *lock) {
-    if (lock) __atomic_store_n(&lock->held, 0u, __ATOMIC_RELAXED);
-}
-void editek_spinlock_lock(editek_spinlock_t *lock) {
-    if (lock) lock_queue(lock);
-}
-int editek_spinlock_try_lock(editek_spinlock_t *lock) {
-    uint32_t expected = 0;
-    return lock && __atomic_compare_exchange_n(&lock->held, &expected, 1u, 0,
-                                                __ATOMIC_ACQUIRE, __ATOMIC_RELAXED);
-}
-void editek_spinlock_unlock(editek_spinlock_t *lock) {
-    if (lock) __atomic_store_n(&lock->held, 0u, __ATOMIC_RELEASE);
-}
-int editek_semaphore_init(editek_semaphore_t *sem, uint32_t initial, uint32_t maximum) {
-    if (!sem || !maximum || maximum > EDI_SEMAPHORE_MAX || initial > maximum) return 0;
-    sem->maximum = maximum;
-    __atomic_store_n(&sem->count, initial, __ATOMIC_RELEASE);
-    return 1;
-}
-int editek_semaphore_try_wait(editek_semaphore_t *sem) {
-    if (!sem || !sem->maximum) return 0;
-    uint32_t current = __atomic_load_n(&sem->count, __ATOMIC_ACQUIRE);
-    while (current) {
-        if (__atomic_compare_exchange_n(&sem->count, &current, current - 1u, 1,
-                                        __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 1;
-    }
-    return 0;
-}
-int editek_semaphore_post(editek_semaphore_t *sem) {
-    if (!sem || !sem->maximum) return 0;
-    uint32_t current = __atomic_load_n(&sem->count, __ATOMIC_ACQUIRE);
-    for (;;) {
-        if (current >= sem->maximum) return 0;
-        if (__atomic_compare_exchange_n(&sem->count, &current, current + 1u, 1,
-                                        __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 1;
-    }
-}
-int editek_ipc_queue_init(editek_ipc_queue_t *queue) {
-    if (!queue) return 0;
-    editek_spinlock_init(&queue->lock);
-    queue->head = queue->tail = queue->count = queue->closed = 0;
-    for (uint32_t i = 0; i < EDI_IPC_CAPACITY; ++i) {
-        queue->slots[i].sender = 0;
-        queue->slots[i].length = 0;
-    }
-    return 1;
-}
-int editek_ipc_send(editek_ipc_queue_t *queue, uint32_t sender,
-                    const void *data, uint32_t length) {
-    if (!queue || (!data && length) || length > EDI_IPC_MESSAGE_BYTES) return 0;
-    lock_queue(&queue->lock);
-    if (queue->closed || queue->count == EDI_IPC_CAPACITY) {
-        editek_spinlock_unlock(&queue->lock);
-        return 0;
-    }
-    editek_ipc_message_t *slot = &queue->slots[queue->tail];
-    slot->sender = sender;
-    slot->length = length;
-    const uint8_t *src = (const uint8_t *)data;
-    for (uint32_t i = 0; i < length; ++i) slot->bytes[i] = src[i];
-    queue->tail = (queue->tail + 1u) % EDI_IPC_CAPACITY;
-    ++queue->count;
-    editek_spinlock_unlock(&queue->lock);
-    return 1;
-}
-int editek_ipc_receive(editek_ipc_queue_t *queue, editek_ipc_message_t *message) {
-    if (!queue || !message) return 0;
-    lock_queue(&queue->lock);
-    if (!queue->count) {
-        editek_spinlock_unlock(&queue->lock);
-        return 0;
-    }
-    *message = queue->slots[queue->head];
-    queue->head = (queue->head + 1u) % EDI_IPC_CAPACITY;
-    --queue->count;
-    editek_spinlock_unlock(&queue->lock);
-    return 1;
-}
-int editek_ipc_close(editek_ipc_queue_t *queue) {
-    if (!queue) return 0;
-    lock_queue(&queue->lock);
-    if (queue->closed) {
-        editek_spinlock_unlock(&queue->lock);
-        return 0;
-    }
-    queue->closed = 1;
-    editek_spinlock_unlock(&queue->lock);
-    return 1;
-}
+extern uint32_t scheduler_current_tid(void) __attribute__((weak));
+extern int scheduler_block_current_unlock(editek_spinlock_t *) __attribute__((weak));
+extern int scheduler_wake_thread(uint32_t) __attribute__((weak));
+static void cpu_relax(void){__asm__ volatile("pause":::"memory");}
+static void lock_queue(editek_spinlock_t*l){while(__atomic_exchange_n(&l->held,1u,__ATOMIC_ACQUIRE)){while(__atomic_load_n(&l->held,__ATOMIC_RELAXED))cpu_relax();}}
+void editek_spinlock_init(editek_spinlock_t*l){if(l)__atomic_store_n(&l->held,0u,__ATOMIC_RELAXED);}
+void editek_spinlock_lock(editek_spinlock_t*l){if(l)lock_queue(l);}
+int editek_spinlock_try_lock(editek_spinlock_t*l){uint32_t e=0;return l&&__atomic_compare_exchange_n(&l->held,&e,1u,0,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED);}
+void editek_spinlock_unlock(editek_spinlock_t*l){if(l)__atomic_store_n(&l->held,0u,__ATOMIC_RELEASE);}
+static int add(uint32_t*a,uint32_t*n,uint32_t tid){if(!tid||*n>=EDI_SYNC_MAX_WAITERS)return 0;for(uint32_t i=0;i<*n;i++)if(a[i]==tid)return 1;a[(*n)++]=tid;return 1;}
+static void remove_tid(uint32_t*a,uint32_t*n,uint32_t tid){for(uint32_t i=0;i<*n;i++)if(a[i]==tid){for(uint32_t j=i+1;j<*n;j++)a[j-1]=a[j];--*n;return;}}
+static void wake_one(uint32_t*a,uint32_t*n){while(*n){uint32_t tid=a[0];remove_tid(a,n,tid);if(scheduler_wake_thread&&scheduler_wake_thread(tid))return;}}
+static void wake_all(uint32_t*a,uint32_t*n){while(*n){uint32_t tid=a[0];remove_tid(a,n,tid);if(scheduler_wake_thread)(void)scheduler_wake_thread(tid);}}
+static uint32_t current_tid(void){return scheduler_current_tid?scheduler_current_tid():0;}
+static int block_unlock(editek_spinlock_t*l){return scheduler_block_current_unlock&&scheduler_block_current_unlock(l);}
+int editek_semaphore_init(editek_semaphore_t*s,uint32_t initial,uint32_t maximum){if(!s||!maximum||maximum>EDI_SEMAPHORE_MAX||initial>maximum)return 0;editek_spinlock_init(&s->lock);s->maximum=maximum;s->waiter_count=0;__atomic_store_n(&s->count,initial,__ATOMIC_RELEASE);return 1;}
+int editek_semaphore_try_wait(editek_semaphore_t*s){if(!s||!s->maximum)return 0;lock_queue(&s->lock);uint32_t c=s->count;if(!c){editek_spinlock_unlock(&s->lock);return 0;}__atomic_store_n(&s->count,c-1,__ATOMIC_RELEASE);editek_spinlock_unlock(&s->lock);return 1;}
+int editek_semaphore_wait(editek_semaphore_t*s){if(!s||!s->maximum)return 0;for(;;){lock_queue(&s->lock);uint32_t c=s->count;if(c){__atomic_store_n(&s->count,c-1,__ATOMIC_RELEASE);editek_spinlock_unlock(&s->lock);return 1;}uint32_t tid=current_tid();if(!add(s->waiters,&s->waiter_count,tid)){editek_spinlock_unlock(&s->lock);return 0;}if(!block_unlock(&s->lock)){lock_queue(&s->lock);remove_tid(s->waiters,&s->waiter_count,tid);editek_spinlock_unlock(&s->lock);return 0;}}}
+int editek_semaphore_post(editek_semaphore_t*s){if(!s||!s->maximum)return 0;lock_queue(&s->lock);uint32_t c=s->count;if(c>=s->maximum){editek_spinlock_unlock(&s->lock);return 0;}__atomic_store_n(&s->count,c+1,__ATOMIC_RELEASE);wake_one(s->waiters,&s->waiter_count);editek_spinlock_unlock(&s->lock);return 1;}
+int editek_ipc_queue_init(editek_ipc_queue_t*q){if(!q)return 0;editek_spinlock_init(&q->lock);q->head=q->tail=q->count=q->closed=0;q->send_waiter_count=q->receive_waiter_count=0;for(uint32_t i=0;i<EDI_IPC_CAPACITY;i++){q->slots[i].sender=0;q->slots[i].length=0;}return 1;}
+static int enqueue(editek_ipc_queue_t*q,uint32_t sender,const void*d,uint32_t n){if(q->closed||q->count==EDI_IPC_CAPACITY)return 0;editek_ipc_message_t*m=&q->slots[q->tail];m->sender=sender;m->length=n;const uint8_t*p=d;for(uint32_t i=0;i<n;i++)m->bytes[i]=p[i];q->tail=(q->tail+1)%EDI_IPC_CAPACITY;++q->count;return 1;}
+int editek_ipc_send(editek_ipc_queue_t*q,uint32_t sender,const void*d,uint32_t n){if(!q||(!d&&n)||n>EDI_IPC_MESSAGE_BYTES)return 0;lock_queue(&q->lock);int ok=enqueue(q,sender,d,n);if(ok)wake_one(q->receive_waiters,&q->receive_waiter_count);editek_spinlock_unlock(&q->lock);return ok;}
+int editek_ipc_send_wait(editek_ipc_queue_t*q,uint32_t sender,const void*d,uint32_t n){if(!q||(!d&&n)||n>EDI_IPC_MESSAGE_BYTES)return 0;for(;;){lock_queue(&q->lock);if(q->closed){editek_spinlock_unlock(&q->lock);return 0;}if(enqueue(q,sender,d,n)){wake_one(q->receive_waiters,&q->receive_waiter_count);editek_spinlock_unlock(&q->lock);return 1;}uint32_t tid=current_tid();if(!add(q->send_waiters,&q->send_waiter_count,tid)){editek_spinlock_unlock(&q->lock);return 0;}if(!block_unlock(&q->lock)){lock_queue(&q->lock);remove_tid(q->send_waiters,&q->send_waiter_count,tid);editek_spinlock_unlock(&q->lock);return 0;}}}
+static int dequeue(editek_ipc_queue_t*q,editek_ipc_message_t*m){if(!q->count)return 0;*m=q->slots[q->head];q->head=(q->head+1)%EDI_IPC_CAPACITY;--q->count;return 1;}
+int editek_ipc_receive(editek_ipc_queue_t*q,editek_ipc_message_t*m){if(!q||!m)return 0;lock_queue(&q->lock);int ok=dequeue(q,m);if(ok)wake_one(q->send_waiters,&q->send_waiter_count);editek_spinlock_unlock(&q->lock);return ok;}
+int editek_ipc_receive_wait(editek_ipc_queue_t*q,editek_ipc_message_t*m){if(!q||!m)return 0;for(;;){lock_queue(&q->lock);if(dequeue(q,m)){wake_one(q->send_waiters,&q->send_waiter_count);editek_spinlock_unlock(&q->lock);return 1;}if(q->closed){editek_spinlock_unlock(&q->lock);return 0;}uint32_t tid=current_tid();if(!add(q->receive_waiters,&q->receive_waiter_count,tid)){editek_spinlock_unlock(&q->lock);return 0;}if(!block_unlock(&q->lock)){lock_queue(&q->lock);remove_tid(q->receive_waiters,&q->receive_waiter_count,tid);editek_spinlock_unlock(&q->lock);return 0;}}}
+int editek_ipc_close(editek_ipc_queue_t*q){if(!q)return 0;lock_queue(&q->lock);if(q->closed){editek_spinlock_unlock(&q->lock);return 0;}q->closed=1;wake_all(q->send_waiters,&q->send_waiter_count);wake_all(q->receive_waiters,&q->receive_waiter_count);editek_spinlock_unlock(&q->lock);return 1;}

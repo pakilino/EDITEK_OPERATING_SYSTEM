@@ -2,6 +2,7 @@
 #include "memory.h"
 #include "thread.h"
 #include "gdt.h"
+#include "sync.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -97,6 +98,14 @@ int scheduler_block_current(void) {
     if(!editek_thread_set_blocked(managed_current)) return 0;
     scheduler_yield_managed();
     return managed_current && managed_current->state==EDI_THREAD_RUNNING;
+}
+
+int scheduler_block_current_unlock(editek_spinlock_t *lock) {
+    if (!lock || !managed_threads || !managed_current || managed_current->state != EDI_THREAD_RUNNING) return 0;
+    if (!editek_thread_set_blocked(managed_current)) return 0;
+    editek_spinlock_unlock(lock);
+    scheduler_yield_managed();
+    return managed_current && managed_current->state == EDI_THREAD_RUNNING;
 }
 
 int scheduler_wake_thread(uint32_t tid) {
