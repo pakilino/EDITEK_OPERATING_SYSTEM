@@ -488,6 +488,22 @@ static void desktop(struct limine_framebuffer *fb) {
     draw_text(fb,(int)w-78,(int)by+(int)(barh/2)-3,"EDITEK",muted,1);
 }
 
+#ifdef EDITEK_QEMU_STORAGE_TEST
+/* Writes only to LBA 8 of the disposable disk attached by the QEMU CI job. */
+static int qemu_storage_selftest(block_device_t *device) {
+    static uint8_t expected[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+    static uint8_t actual[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+    for (unsigned i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
+        expected[i] = (uint8_t)(i * 37u + 11u);
+    if (!blockdev_write(device, 8, 1, expected)) return 0;
+    if (!blockdev_flush(device)) return 0;
+    if (!blockdev_read(device, 8, 1, actual)) return 0;
+    for (unsigned i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
+        if (actual[i] != expected[i]) return 0;
+    return 1;
+}
+#endif
+
 extern void editek_idt_init(void);
 
 void kmain(void) {
@@ -525,6 +541,14 @@ void kmain(void) {
     size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
+#ifdef EDITEK_QEMU_STORAGE_TEST
+    if (storage_count && qemu_storage_selftest(&storage_devices[0])) {
+        boot_diag("EDITEK STORAGE TEST: PASS\r\n");
+    } else {
+        boot_diag("EDITEK STORAGE TEST: FAIL\r\n");
+        halt_forever();
+    }
+#endif
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
