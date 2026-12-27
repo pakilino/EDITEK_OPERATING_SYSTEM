@@ -46,6 +46,7 @@ test-memory:
 	$(CC) -std=c11 -Wall -Wextra -Werror -fno-builtin -I src -I vendor/limine src/memory.c tests/memory_test.c -o /tmp/editek-memory-test
 	/tmp/editek-memory-test
 	rm -f /tmp/editek-memory-test
+test-cpu:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/cpu.c tests/cpu_test.c -o /tmp/editek-cpu-test
 	/tmp/editek-cpu-test
 	rm -f /tmp/editek-cpu-test
