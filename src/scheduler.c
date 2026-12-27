@@ -26,6 +26,7 @@ static volatile int preemptive_active;
 extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
 extern void editek_preemptive_task_entry(void);
 extern void *memset(void *destination,int value,size_t count);
+extern void boot_diag(const char *message);
 
 static uint16_t kernel_cs(void) {
     uint16_t value;
@@ -34,6 +35,7 @@ static uint16_t kernel_cs(void) {
 }
 
 void task_bootstrap(void) {
+    boot_diag("EDITEK PREEMPT: TASK ENTRY\r\n");
     if(current_task<0 || current_task>=SCHEDULER_MAX_TASKS)
         for(;;) __asm__ volatile("cli; hlt");
     task_t *task=&tasks[current_task];
@@ -133,7 +135,10 @@ void scheduler_yield(void) {
 uint64_t *scheduler_on_timer(uint64_t *frame) {
     if (!preemptive_active || !frame) return frame;
     if (current_task < 0) {
-        if (!bootstrap_interrupt_frame) bootstrap_interrupt_frame=frame;
+        if (!bootstrap_interrupt_frame) {
+            bootstrap_interrupt_frame=frame;
+            boot_diag("EDITEK PREEMPT: BOOTSTRAP FRAME CAPTURED\r\n");
+        }
     } else {
         tasks[current_task].interrupt_frame=frame;
         if (tasks[current_task].state==TASK_RUNNING)
@@ -156,6 +161,7 @@ uint64_t *scheduler_on_timer(uint64_t *frame) {
     }
     current_task=next;
     tasks[next].state=TASK_RUNNING;
+    boot_diag("EDITEK PREEMPT: SWITCHING TASK\r\n");
     return tasks[next].interrupt_frame;
 }
 
@@ -177,6 +183,7 @@ int scheduler_start_preemptive(void) {
     }
     if (!ready) return 0;
     bootstrap_interrupt_frame=0;
+    boot_diag("EDITEK PREEMPT: STARTING IRQ SCHEDULER\r\n");
     preemptive_active=1;
     while (preemptive_active)
         __asm__ volatile("sti; hlt" ::: "memory");
