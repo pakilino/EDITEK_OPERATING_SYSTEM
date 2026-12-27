@@ -1,129 +1,104 @@
-# EDITEK OS — Three-Stage Development Roadmap
+# EDITEK OS — Unified Completion Specification
 
-EDITEK OS is being developed as an independent x86-64 operating system. The work is organized into three major stages. Each stage may require multiple numbered builds; a stage is complete only after its implementation and acceptance tests pass.
+EDITEK OS is an independent x86-64 operating system intended to provide a usable graphical desktop on a clearly documented set of supported PCs and virtual machines.
 
-## Current baseline
+This is one integrated product target, not a sequence of user-facing stages. Work may require multiple engineering commits and automated test runs, but experimental intermediate builds are not to be presented as finished releases. The final release is accepted only when the complete acceptance requirements below pass together.
 
-- Build #81 boots in the project's QEMU smoke test and displays the first graphical desktop in the user's VirtualBox test.
-- The current desktop is an early prototype. A visible desktop does not yet mean that window management, persistent storage, hardware support, or general-purpose OS services are complete.
-- Do not mark a feature complete merely because the kernel builds or reaches its boot-ready marker.
+## Current baseline and honest status
 
----
+Build #104 is the current bootable development baseline. It has a Limine boot path, a framebuffer desktop prototype, basic polled keyboard/mouse input, prototype desktop windows, a small volatile RAM-only VFS, a physical page-frame allocator, early exception/IDT groundwork, and serial boot diagnostics.
 
-## Stage 1 — Core operating system and interactive desktop
+The baseline is **not a fully operational operating system**. The current VFS is not persistent disk storage; the desktop is not a complete windowing system; there is no general process model, user-mode execution, scheduler, system-call ABI, full hardware driver stack, network stack, package manager, user/account security model, or safe end-user installer. A successful compile or boot smoke test proves neither those features nor their usability.
 
-**Goal:** Turn the current graphical prototype into a usable local desktop environment.
+Keep #104 unchanged as the known bootable baseline while completing the product.
 
-### 1. Interactive desktop and input
-- [ ] Reliable mouse pointer movement and click handling
-- [ ] Keyboard input and basic focus/navigation
-- [ ] Functional Start menu and taskbar
-- [ ] Desktop shortcuts that launch real applications
+## Unified product requirements
 
-### 2. Window manager
-- [ ] Create and manage application windows
-- [ ] Move, resize, minimize, maximize, and close windows
-- [ ] Focus switching and multiple open windows
-- [ ] Redraw and input routing without corrupting other windows
+### Boot, kernel, CPU and memory
+- Reliable BIOS and UEFI boot on the documented x86-64 target set.
+- Correct GDT/TSS/IDT setup, exception handling, interrupt routing, and diagnostic fault reporting.
+- Physical and virtual memory management, page tables, kernel heap, allocation/free validation, and memory protection.
+- Local APIC/PIC and timer support as appropriate to the target platform.
+- Preemptive scheduling, threads, process lifecycle, context switching, synchronization, and inter-process communication.
+- User/kernel privilege separation, validated system-call interface, process isolation, and safe fault containment.
+- Clean initialization, shutdown, and reboot paths.
 
-### 3. Persistent files and storage
-- [ ] Define a stable VFS interface
-- [ ] Add block-device abstraction
-- [ ] Add disk partition and filesystem support
-- [ ] Implement create, read, write, rename, and delete operations
-- [ ] Preserve files across reboots
+### Desktop, input and window management
+- Reliable keyboard and pointer support with focus, text entry, shortcuts, and navigation.
+- A real window manager: multiple windows, focus switching, move, resize, minimize, maximize, close, z-order, clipping, and correct redraw.
+- Functional desktop, Start menu, taskbar, notifications, dialogs, menus, and application launching.
+- Input routing to the focused application and accessibility-minded keyboard operation.
+- Display modes and framebuffer/graphics abstraction appropriate to supported hardware.
 
-### 4. Application framework and essential apps
-- [ ] Define application lifecycle and launch interface
-- [ ] Build a functional file manager
-- [ ] Build Settings, About, text editor, and calculator
-- [ ] Add application error handling and clean shutdown
+### Persistent storage and file explorer
+- A block-device interface with safe read/write/error handling.
+- Device discovery for the supported virtual and physical storage controllers.
+- Partition-table discovery (GPT and MBR where supported) with bounds validation.
+- A documented on-disk filesystem with directory traversal, metadata, allocation, file read/write, rename, copy, move, delete, and persistence across reboot.
+- A mount/VFS layer, path handling, permissions, cache/flush behavior, and corruption/error handling.
+- A fully working graphical file manager with navigation, selection, create/open/edit/copy/move/rename/delete/search, properties, and meaningful error messages.
+- No destructive disk operation without explicit confirmation and safeguards.
 
-**Stage 1 acceptance:** A user can operate the desktop with mouse and keyboard, open and switch between applications, manage files on persistent storage, and reboot without losing saved data.
+### Drivers and hardware
+- PCI/PCIe enumeration and ACPI platform discovery.
+- Driver framework and device/resource management.
+- Keyboard and mouse support for the documented USB and legacy paths; USB host controller and HID support.
+- Storage drivers for the declared supported controllers.
+- Display/graphics support with a documented fallback.
+- Audio architecture and supported audio driver(s).
+- Power, battery, thermal, and other device support only where hardware interfaces are available and tested.
+- Clearly documented supported devices; never claim universal PC compatibility.
 
----
+### Networking
+- Network-device abstraction and supported Ethernet adapter driver(s).
+- Wi-Fi support only for explicitly supported chipsets and firmware with legal redistribution.
+- Ethernet framing, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, routing, and socket API.
+- Network configuration and diagnostics in Settings.
+- Verified connectivity tests; secure protocols for applications that communicate over the network.
 
-## Stage 2 — Hardware, networking, multitasking, and security
+### Applications and software management
+- Stable application ABI/runtime, executable loader, process launch/exit, argument/environment handling, and application lifecycle.
+- Working terminal/shell, file manager, text editor, calculator, settings, system monitor, and diagnostics.
+- Package format and package manager with install, update, remove, dependency/version handling, signature verification, and rollback behavior.
+- Applications must perform real operations through OS services rather than display-only mock interfaces.
 
-**Goal:** Give EDITEK OS the underlying services and device support needed for broader everyday use.
+### Users, security and reliability
+- User accounts, login/session management, password handling using suitable password hashing, and recovery policy.
+- File/process permissions and access checks enforced by the kernel/services, not just UI.
+- Process and memory isolation, safe syscall validation, and secure defaults.
+- Input validation, bounds checking, filesystem consistency checks, and robust error paths.
+- Security review and regression tests before release.
 
-### 5. CPU, memory, and process management
-- [ ] GDT, IDT, exception, and interrupt handling
-- [ ] Physical and virtual memory managers
-- [ ] Kernel heap and memory protection
-- [ ] Timer and scheduler
-- [ ] Kernel/user privilege separation and system-call interface
-- [ ] Process, thread, and inter-process communication model
+### Installer, updates, recovery and system management
+- Installer boot environment, disk/partition selection, clear data-loss warnings, explicit confirmation, installation validation, and failure recovery.
+- Boot configuration setup for supported BIOS/UEFI systems.
+- Safe system updates with integrity/authenticity verification and recovery/rollback strategy.
+- Rescue/recovery environment, backup/restore strategy, persistent logs, and diagnostics.
+- Clean shutdown/reboot and supported power-management behavior.
+- Clear installation, upgrade, recovery, and troubleshooting documentation.
 
-### 6. Hardware support
-- [ ] PCI/PCIe device discovery and ACPI support
-- [ ] Storage controllers and device drivers
-- [ ] USB host controller and USB HID input
-- [ ] Display and graphics driver architecture
-- [ ] Audio support
-- [ ] Ethernet and Wi-Fi driver strategy
+## Unified acceptance gate
 
-### 7. Networking
-- [ ] Network interface abstraction
-- [ ] Ethernet link support
-- [ ] TCP/IP networking
-- [ ] DHCP and DNS
-- [ ] Basic network diagnostics and internet access
+Do not call EDITEK OS complete or publish a final release until all of the following are demonstrated on the documented target configuration:
 
-### 8. Accounts and security
-- [ ] User accounts and login flow
-- [ ] File and application permissions
-- [ ] Process and memory isolation
-- [ ] Secure handling of system configuration
-- [ ] Security review and vulnerability testing
+1. BIOS and UEFI boot tests pass where claimed.
+2. Desktop input, window management, keyboard focus, and all included applications work in interactive tests.
+3. Files can be created, edited, copied, moved, renamed, deleted, and reopened after a full reboot from persistent storage.
+4. Multiple user applications run concurrently under the scheduler; process exit and fault isolation work.
+5. Memory, exception, timer, and syscall tests pass, including negative/error-path tests.
+6. Every advertised device driver is tested against its declared device or emulator.
+7. Networking tests demonstrate address configuration, DNS, and real data transfer on supported adapters.
+8. User permissions and process isolation are tested, including attempts to access unauthorized resources.
+9. Package install/update/remove and failure recovery work.
+10. Installer, update, backup/restore, and recovery paths are tested on disposable virtual disks before any physical-device claim.
+11. Automated build, static checks, unit/integration tests, QEMU tests, and documented VirtualBox/manual tests pass.
+12. Release notes list the exact supported hardware, known limitations, and verified features.
 
-### 9. Software management
-- [ ] Application/package format
-- [ ] Install, update, and remove applications
-- [ ] Dependency and version handling
-- [ ] Trusted package verification
+## Engineering and release policy
 
-**Stage 2 acceptance:** Multiple isolated applications can run reliably, supported hardware is detected and usable, networking works on supported adapters, and account and permission boundaries are enforced.
-
----
-
-## Stage 3 — Installation, maintenance, compatibility, and release
-
-**Goal:** Prepare EDITEK OS for installation and dependable use on compatible computers.
-
-### 10. Installer and disk management
-- [ ] UEFI bootable installer
-- [ ] Disk and partition discovery
-- [ ] Guided installation to a selected disk
-- [ ] Bootloader and system configuration setup
-- [ ] Installation validation and failure recovery
-
-### 11. System maintenance
-- [ ] System update mechanism
-- [ ] Recovery and rescue environment
-- [ ] Diagnostics and system logs
-- [ ] Backup and restore strategy
-- [ ] Power management and clean shutdown/reboot
-
-### 12. Compatibility and release engineering
-- [ ] Define supported hardware baseline
-- [ ] Test BIOS/UEFI and VirtualBox boot paths
-- [ ] Test storage, input, display, networking, and audio on supported devices
-- [ ] Performance, reliability, and security testing
-- [ ] Document known limitations and installation instructions
-- [ ] Alpha release criteria
-- [ ] Stable release criteria
-
-**Stage 3 acceptance:** A user can install EDITEK OS on supported hardware, boot it reliably, update and recover it, and use the documented supported features.
-
----
-
-## Stage 3 dependency and implementation order\n\nStage 3 work may proceed on non-destructive maintenance and compatibility features, but a disk installer must remain disabled until EDITEK has a tested block-device layer, partition parser, persistent filesystem, and recovery strategy. The installer must never format or overwrite a disk without an explicit confirmation screen and a tested rollback/failure path.\n\nPlanned order: validate diagnostics and logging; add safe shutdown/reboot and recovery boot paths when platform support exists; define supported hardware and repeatable compatibility tests; then implement a guided installer only after persistent storage is ready. Updates and backup/restore likewise depend on persistent storage and a verified package/update format.\n\n## Development and testing rules
-
-1. Implement one focused build at a time; do not combine unrelated kernel changes without a reason.
-2. Run the compiler/build workflow and QEMU boot test for every meaningful change.
-3. Add feature-specific tests; a successful boot smoke test alone does not prove desktop, storage, networking, or hardware functionality.
-4. Only ask the user to install an ISO after its build succeeds and the relevant automated tests pass.
-5. Keep incomplete features visibly marked as incomplete. Never treat a mock screen or placeholder as a working subsystem.
-6. Mark a task complete only when code and repeatable tests demonstrate the acceptance criteria.
-
+- Preserve #104 as the known bootable baseline; do not overwrite or mislabel it as the completed OS.
+- Keep implementation changes reviewable and run targeted tests continuously. This is internal engineering discipline, not a user-facing staged release plan.
+- Expand automated testing beyond the current boot-marker smoke test. Add feature-level tests for memory, interrupts, scheduler, filesystem persistence, applications, drivers, networking, permissions, installer, and recovery.
+- A workflow passing means only that workflow's checks passed. Never infer desktop, storage, networking, or hardware functionality from a kernel build or boot marker.
+- Do not ask the user to install an intermediate build as the final OS. Provide one consolidated release ISO only after the unified acceptance gate passes.
+- Never claim support for hardware or features that have not actually been implemented and tested.
