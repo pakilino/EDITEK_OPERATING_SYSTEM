@@ -28,7 +28,7 @@ static void test_high_memory_allocation(void) {
     assert(pmm_alloc_page() == 0x140001000ULL);
     assert(pmm_alloc_page() == 0x140002000ULL);
     assert(pmm_alloc_page() == 0x140003000ULL);
-    assert(pmm_alloc_page() == 0);
+    assert(pmm_alloc_page() == 0x100000ULL);\n    assert(pmm_alloc_page() == 0);
 }
 
 static void test_invalid_free_and_alignment(void) {
