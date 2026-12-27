@@ -153,12 +153,43 @@ static int ata_write(block_device_t *bd, uint64_t lba, uint32_t count, const voi
     }
     return 1;
 }
+#ifdef EDITEK_QEMU_STORAGE_TEST
+extern void boot_diag(const char *message);
+static void ata_flush_diag(const char *prefix, uint8_t status) {
+    static const char hex[] = "0123456789ABCDEF";
+    char message[48];
+    size_t i = 0;
+    while (prefix[i] && i < 32u) { message[i] = prefix[i]; ++i; }
+    message[i++] = ' ';
+    message[i++] = '0';
+    message[i++] = 'x';
+    message[i++] = hex[(status >> 4) & 0x0Fu];
+    message[i++] = hex[status & 0x0Fu];
+    message[i++] = '\\r';
+    message[i++] = '\\n';
+    message[i] = 0;
+    boot_diag(message);
+}
+#endif
+
 static int ata_flush(block_device_t *bd) {
     ata_device_t *d = (ata_device_t *)bd->context;
-    if (!d || !d->present || !wait_not_busy(d->io)) return 0;
+    if (!d || !d->present) return 0;
+    if (!wait_not_busy(d->io)) {
+#ifdef EDITEK_QEMU_STORAGE_TEST
+        ata_flush_diag("EDITEK ATA FLUSH PRE-STATUS", inb((uint16_t)(d->io + ATA_REG_STATUS)));
+#endif
+        return 0;
+    }
     select_device(d);
     outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_CACHE_FLUSH);
-    return wait_not_busy(d->io);
+    if (!wait_not_busy(d->io)) {
+#ifdef EDITEK_QEMU_STORAGE_TEST
+        ata_flush_diag("EDITEK ATA FLUSH POST-STATUS", inb((uint16_t)(d->io + ATA_REG_STATUS)));
+#endif
+        return 0;
+    }
+    return 1;
 }
 size_t ata_pio_init(block_device_t *devices, size_t capacity) {
     static const uint16_t io_ports[2] = { ATA_PRIMARY_IO, ATA_SECONDARY_IO };
