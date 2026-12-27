@@ -21,7 +21,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean check-tools test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -120,3 +120,8 @@ test-pci:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/pci.c tests/pci_test.c -o /tmp/editek-pci-test
 	/tmp/editek-pci-test
 	rm -f /tmp/editek-pci-test
+
+test-thread:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/paging.c src/address_space.c src/process.c src/thread.c tests/thread_test.c -o /tmp/editek-thread-test
+	/tmp/editek-thread-test
+	rm -f /tmp/editek-thread-test
