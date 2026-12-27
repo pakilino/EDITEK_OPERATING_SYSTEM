@@ -1,4 +1,12 @@
 #include "memory.h"
+#include <stddef.h>
+
+/* Freestanding C runtime primitive used by compiler-generated aggregate clears. */
+void *memset(void *destination, int value, size_t count) {
+    unsigned char *bytes = (unsigned char *)destination;
+    for (size_t i = 0; i < count; ++i) bytes[i] = (unsigned char)value;
+    return destination;
+}
 
 #define PAGE_SIZE 4096ULL
 #define PMM_MAX_PHYS_BYTES (4ULL * 1024ULL * 1024ULL * 1024ULL)
