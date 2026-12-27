@@ -86,6 +86,22 @@ static inline uint8_t inb(uint16_t port) {
 static inline void outb(uint16_t port, uint8_t value) {
     __asm__ volatile ("outb %0, %1"::"a"(value),"Nd"(port));
 }
+static void serial_init(void) {
+    outb(0x3F9, 0x00);
+    outb(0x3FB, 0x80);
+    outb(0x3F8, 0x01);
+    outb(0x3F9, 0x00);
+    outb(0x3FB, 0x03);
+    outb(0x3FA, 0xC7);
+    outb(0x3FC, 0x0B);
+}
+static void serial_write(const char *s) {
+    while (*s) {
+        for (unsigned i = 0; i < 100000; ++i)
+            if (inb(0x3FD) & 0x20) break;
+        outb(0x3F8, (uint8_t)*s++);
+    }
+}
 static int wait_input_clear(void) {
     for (unsigned i=0;i<100000;i++) if (!(inb(0x64)&2)) return 1;
     return 0;
@@ -424,17 +440,33 @@ static void desktop(struct limine_framebuffer *fb) {
 }
 
 void kmain(void) {
-    if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) halt_forever();
+    serial_init();
+    serial_write("EDITEK BOOT: KMAIN ENTERED\\r\\n");
+    if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
+        serial_write("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\\r\\n");
+        halt_forever();
+    }
+    serial_write("EDITEK BOOT: LIMINE REVISION OK\\r\\n");
     struct limine_framebuffer_response *r = framebuffer_request.response;
-    if (!r || !r->framebuffer_count) halt_forever();
+    if (!r || !r->framebuffer_count) {
+        serial_write("EDITEK BOOT ERROR: NO FRAMEBUFFER RESPONSE\\r\\n");
+        halt_forever();
+    }
     struct limine_framebuffer *fb = r->framebuffers[0];
     if (!fb || !fb->address || fb->bpp != 32 ||
         fb->memory_model != LIMINE_FRAMEBUFFER_RGB ||
-        fb->width < 64 || fb->height < 64) halt_forever();
+        fb->width < 64 || fb->height < 64) {
+        serial_write("EDITEK BOOT ERROR: INVALID FRAMEBUFFER\\r\\n");
+        halt_forever();
+    }
+    serial_write("EDITEK BOOT: FRAMEBUFFER OK\\r\\n");
+    vfs_init();
+    serial_write("EDITEK BOOT: RAM FILESYSTEM READY\\r\\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
     redraw(fb,menu_open,active_app,mouse_x,mouse_y);
+    serial_write("EDITEK_KERNEL_READY\\r\\n");
     for (;;) {
         uint8_t byte;
         if(mouse_available && mouse_read(&byte)) {
