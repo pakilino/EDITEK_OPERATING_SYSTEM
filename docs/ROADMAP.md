@@ -28,7 +28,8 @@ This roadmap records implementation status, not aspirations. A feature is comple
 - [ ] Runtime validation of physical allocator against Limine memory map
 - [x] Isolated bootstrap heap allocator (aligned allocations, splitting, freeing and coalescing); host-unit-tested, not initialized at boot
 - [x] Isolated GDT code/data and 64-bit TSS descriptor construction; hosted unit-tested, not loaded by the CPU
-- [ ] Activate GDTR/TR, establish dedicated kernel/IST stacks, and complete exception/interrupt entry/return handling
+- [x] IDT gate-table builder and 32 CPU-exception entry stubs; descriptor construction host-tested and assembly compiled, not loaded at boot
+- [ ] Activate GDTR/TR and IDTR, establish dedicated kernel/IST stacks, validate exception-frame/stack alignment, and exercise controlled exception reporting
 - [ ] Virtual memory mapping and PMM-backed kernel heap
 - [ ] APIC timer and preemptive scheduler
 - [ ] Process/thread model, user mode and system-call ABI
