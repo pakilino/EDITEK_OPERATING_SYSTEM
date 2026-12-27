@@ -49,7 +49,13 @@ int pmm_init(const struct limine_memmap_response *memory_map, uint64_t hhdm_offs
     }
     boot_diag("EDITEK PMM: ENTRY ARRAY PRESENT\r\n");
 
-    for (uint64_t i = 0; i < PMM_BITMAP_BYTES; ++i) {
+    boot_diag("EDITEK PMM: BITMAP WRITE TEST\r\n");
+    used_bitmap[0] = 0xFF;
+    boot_diag("EDITEK PMM: USED BITMAP WRITE OK\r\n");
+    allocated_bitmap[0] = 0;
+    boot_diag("EDITEK PMM: ALLOCATED BITMAP WRITE OK\r\n");
+
+    for (uint64_t i = 1; i < PMM_BITMAP_BYTES; ++i) {
         used_bitmap[i] = 0xFF;
         allocated_bitmap[i] = 0;
     }
