@@ -24,7 +24,7 @@ This roadmap records implementation status, not aspirations. A feature is comple
 - [ ] Configuration import/export and reset/recovery defaults
 
 ## Phase 8 — Memory, interrupts and multitasking
-- [x] Bootstrap physical page allocator from Limine usable-memory map (64 GiB address cap; single-core)
+- [ ] Bootstrap physical page allocator (implementation isolated; not enabled in the boot path pending runtime validation)
 - [ ] GDT/TSS and complete exception/interrupt handling
 - [ ] Virtual memory mapping and kernel heap
 - [ ] APIC timer and preemptive scheduler
@@ -61,4 +61,4 @@ This roadmap records implementation status, not aspirations. A feature is comple
 
 ## Current limitations
 
-EDITEK OS remains an experimental kernel and graphical-shell prototype. The current ISO is not a general-purpose or production-ready operating system. The RAM filesystem is volatile. The bootstrap physical allocator is not a substitute for virtual memory, a heap, process isolation, or a scheduler. Disk, USB, networking, user mode, and application execution are not yet implemented.
+EDITEK OS remains an experimental kernel and graphical-shell prototype. The current ISO is not a general-purpose or production-ready operating system. The RAM filesystem is volatile. The experimental physical allocator is not enabled in the boot path; virtual memory, a heap, process isolation, and a scheduler are not implemented. Disk, USB, networking, user mode, and application execution are not yet implemented.
