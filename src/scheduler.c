@@ -24,7 +24,6 @@ static uint32_t created_tasks;
 static volatile int preemptive_active;
 
 extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
-extern void editek_preemptive_task_entry(void);
 extern void *memset(void *destination,int value,size_t count);
 extern void boot_diag(const char *message);
 
@@ -173,9 +172,9 @@ int scheduler_start_preemptive(void) {
         uint8_t *stack=(uint8_t *)pmm_phys_to_virt(tasks[i].stack_physical);
         if (!stack) return 0;
         uint64_t *top=(uint64_t *)(void *)(stack+TASK_STACK_SIZE);
-        uint64_t *irq=top-18;
+        uint64_t *irq=top-19;
         for (unsigned j=0;j<15;++j) irq[j]=0;
-        irq[15]=(uint64_t)(uintptr_t)editek_preemptive_task_entry;
+        irq[15]=(uint64_t)(uintptr_t)task_bootstrap;
         irq[16]=kernel_cs();
         irq[17]=0x202u;
         tasks[i].interrupt_frame=irq;
