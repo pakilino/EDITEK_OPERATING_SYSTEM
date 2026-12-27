@@ -12,7 +12,7 @@ typedef struct __attribute__((packed)) {
     uint32_t version;
     uint32_t node_count;
     uint64_t device_sectors;
-    uint8_t reserved[484];
+    uint8_t reserved[488];
 } fs_super_t;
 
 typedef struct __attribute__((packed)) {
