@@ -20,7 +20,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean check-tools test-vfs
+.PHONY: all clean check-tools test-vfs test-blockdev
 
 all: check-tools $(KERNEL)
 
@@ -48,3 +48,8 @@ test-vfs:
 
 clean:
 	rm -rf $(BUILD)
+
+test-blockdev:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c tests/blockdev_test.c -o /tmp/editek-blockdev-test
+	/tmp/editek-blockdev-test
+	rm -f /tmp/editek-blockdev-test
