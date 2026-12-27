@@ -725,6 +725,9 @@ static editek_thread_manager_t kernel_thread_manager;
 static volatile uint32_t managed_preempt_test_a;
 static volatile uint32_t managed_preempt_test_b;
 static volatile uint32_t managed_preempt_test_failed;
+static volatile uint32_t managed_preempt_waiter_done;
+static volatile uint64_t managed_preempt_tick_target;
+static editek_semaphore_t managed_preempt_sem;
 static void managed_preempt_worker_a(void *argument) {
     (void)argument;
     while(!managed_preempt_test_b) ++managed_preempt_test_a;
@@ -733,6 +736,18 @@ static void managed_preempt_worker_b(void *argument) {
     (void)argument;
     if(!managed_preempt_test_a) managed_preempt_test_failed=1;
     managed_preempt_test_b=1;
+}
+static void managed_preempt_waiter(void *argument) {
+    (void)argument;
+    if(editek_semaphore_wait(&managed_preempt_sem)) ++managed_preempt_waiter_done;
+    else managed_preempt_test_failed=1;
+}
+static void managed_preempt_producer(void *argument) {
+    (void)argument;
+    while(editek_timer_ticks()<managed_preempt_tick_target)
+        ++managed_preempt_test_a;
+    if(!editek_semaphore_post(&managed_preempt_sem))
+        managed_preempt_test_failed=1;
 }
 static int managed_preemptive_scheduler_selftest(void) {
     if(!scheduler_init()) return 0;
@@ -744,6 +759,17 @@ static int managed_preemptive_scheduler_selftest(void) {
     if(!scheduler_start_preemptive()) return 0;
     int ok=managed_preempt_test_a>0 && managed_preempt_test_b==1 &&
            !managed_preempt_test_failed && editek_thread_count(&kernel_thread_manager)==0;
+    if(!editek_semaphore_init(&managed_preempt_sem,0,1)) ok=0;
+    managed_preempt_test_failed=0;
+    managed_preempt_test_a=0;
+    managed_preempt_waiter_done=0;
+    managed_preempt_tick_target=editek_timer_ticks()+3;
+    if(!scheduler_create_thread(process->pid,"managed-waiter",managed_preempt_waiter,0) ||
+       !scheduler_create_thread(process->pid,"managed-producer",managed_preempt_producer,0))
+        ok=0;
+    else if(!scheduler_start_preemptive()) ok=0;
+    if(managed_preempt_waiter_done!=1 || managed_preempt_test_failed ||
+       editek_thread_count(&kernel_thread_manager)!=0) ok=0;
     if(process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
     if(!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
     return ok;
