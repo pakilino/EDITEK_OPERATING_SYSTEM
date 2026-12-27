@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <stddef.h>
+#include "interrupt_frame.h"
 
 extern void boot_diag(const char *s);
 
@@ -17,12 +18,6 @@ typedef struct __attribute__((packed)) {
     uint16_t limit;
     uint64_t base;
 } idtr_t;
-
-typedef struct {
-    uint64_t r15, r14, r13, r12, r11, r10, r9, r8;
-    uint64_t rsi, rdi, rbp, rdx, rcx, rbx, rax;
-    uint64_t vector, error_code, rip, cs, rflags;
-} exception_frame_t;
 
 static idt_entry_t idt[256] __attribute__((aligned(16)));
 extern void (*editek_isr_table[32])(void);
@@ -90,7 +85,7 @@ static void serial_hex(uint64_t value) {
 }
 
 __attribute__((noreturn))
-void editek_exception_handler(const exception_frame_t *frame) {
+void editek_exception_handler(const editek_exception_frame_t *frame) {
     static const char *names[32] = {
         "DIVIDE ERROR","DEBUG","NMI","BREAKPOINT","OVERFLOW","BOUND RANGE",
         "INVALID OPCODE","DEVICE NOT AVAILABLE","DOUBLE FAULT","COPROCESSOR OVERRUN",
@@ -117,7 +112,8 @@ void editek_exception_handler(const exception_frame_t *frame) {
 static void port_out8(uint16_t port, uint8_t value) {
     __asm__ volatile ("outb %0, %1" :: "a"(value), "Nd"(port));
 }
-void editek_timer_interrupt(void) {
+void editek_timer_interrupt(const editek_irq_frame_t *frame) {
+    (void)frame; /* The frame is retained for the scheduler's future IRQ switch path. */
     ++timer_tick_count;
     port_out8(0x20, 0x20);
 }
