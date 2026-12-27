@@ -693,6 +693,35 @@ extern void editek_idt_init(void);
 extern void editek_timer_init(void);
 extern uint64_t editek_timer_ticks(void);
 
+
+static volatile uint32_t preempt_a_started,preempt_b_started;
+static volatile uint32_t preempt_a_done,preempt_b_done;
+static volatile uint64_t preempt_a_spins,preempt_b_spins;
+static void preempt_worker_a(void *arg) {
+    (void)arg;
+    preempt_a_started=1;
+    while(!preempt_b_started) { ++preempt_a_spins; __asm__ volatile("pause"); }
+    preempt_a_done=1;
+}
+static void preempt_worker_b(void *arg) {
+    (void)arg;
+    preempt_b_started=1;
+    while(!preempt_a_started) { ++preempt_b_spins; __asm__ volatile("pause"); }
+    preempt_b_done=1;
+}
+static int preemptive_scheduler_selftest(void) {
+    preempt_a_started=preempt_b_started=0;
+    preempt_a_done=preempt_b_done=0;
+    preempt_a_spins=preempt_b_spins=0;
+    if(!scheduler_init() ||
+       !scheduler_create(preempt_worker_a,0) ||
+       !scheduler_create(preempt_worker_b,0)) return 0;
+    if(!scheduler_start_preemptive()) return 0;
+    return preempt_a_done && preempt_b_done &&
+           preempt_a_spins && preempt_b_spins &&
+           scheduler_all_done() && scheduler_task_count()==2;
+}
+
 static volatile uint32_t scheduler_test_a;
 static volatile uint32_t scheduler_test_b;
 
@@ -813,6 +842,12 @@ void kmain(void) {
         boot_diag("EDITEK SCHEDULER TEST: PASS\\r\\n");
     else {
         boot_diag("EDITEK SCHEDULER TEST: FAIL\\r\\n");
+        halt_forever();
+    }
+    if (preemptive_scheduler_selftest())
+        boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: PASS\\r\\n");
+    else {
+        boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: FAIL\\r\\n");
         halt_forever();
     }
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
