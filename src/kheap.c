@@ -65,6 +65,8 @@ void *kheap_alloc(size_t size) {
             }
             block->is_free = 0;
             free_bytes -= block->size;
+            if (remainder >= sizeof(heap_block_t) + KHEAP_ALIGNMENT)
+                free_bytes -= sizeof(heap_block_t);
             used_bytes += block->size;
             return cursor + sizeof(*block);
         }
@@ -110,11 +112,12 @@ int kheap_free(void *pointer) {
     while (cursor + sizeof(heap_block_t) <= limit) {
         heap_block_t *block = (heap_block_t *)(void *)cursor;
         uint8_t *next_address = cursor + sizeof(*block) + block->size;
-        if (next_address + sizeof(heap_block_t) > limit)
+        if ((size_t)(limit - next_address) < sizeof(heap_block_t))
             break;
         heap_block_t *next = (heap_block_t *)(void *)next_address;
         if (block->is_free && next->magic == KHEAP_MAGIC && next->is_free) {
             block->size += sizeof(*next) + next->size;
+            free_bytes += sizeof(*next);
             next->magic = 0;
             continue;
         }
