@@ -106,6 +106,10 @@ int scheduler_wake_thread(uint32_t tid) {
     return editek_thread_set_ready(thread);
 }
 
+uint32_t scheduler_current_tid(void) {
+    return managed_current ? managed_current->tid : 0;
+}
+
 static void scheduler_yield_managed(void) {
     managed_reap_pending();
     editek_thread_t *previous=managed_current;
