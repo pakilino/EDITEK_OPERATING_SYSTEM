@@ -599,7 +599,7 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
 
     editekfs_node_t node = {0};
     if (editekfs_mount(&view->device)) {
-        if (!editekfs_read_node(1, &node) || node.type != 2u ||
+        if (!editekfs_read_node(7, &node) || node.type != 2u ||
             node.parent != 0 || !qemu_text_equal(node.name, "PERSIST.TXT") ||
             !qemu_text_equal(node.content, "DATA SURVIVES REBOOT")) {
             boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT FAIL\r\n");
@@ -608,21 +608,17 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
         boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT PASS\r\n");
         return 1;
     }
-    if (!editekfs_format(&view->device)) {
-        boot_diag("EDITEK PERSISTENCE TEST: FORMAT FAIL\r\n");
+    if (!editekfs_install(&view->device)) {
+        boot_diag("EDITEK PERSISTENCE TEST: INSTALL FAIL\r\n");
         return 0;
     }
-    node.type = 1u;
-    node.parent = -1;
-    for (size_t i = 0; i < sizeof("EDITEK"); ++i) node.name[i] = "EDITEK"[i];
-    if (!editekfs_write_node(0, &node)) return 0;
     node = (editekfs_node_t){0};
     node.type = 2u;
     node.parent = 0;
     for (size_t i = 0; i < sizeof("PERSIST.TXT"); ++i) node.name[i] = "PERSIST.TXT"[i];
     for (size_t i = 0; i < sizeof("DATA SURVIVES REBOOT"); ++i)
         node.content[i] = "DATA SURVIVES REBOOT"[i];
-    if (!editekfs_write_node(1, &node)) return 0;
+    if (!editekfs_write_node(7, &node)) return 0;
     boot_diag("EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN\r\n");
     return 1;
 }
