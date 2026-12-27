@@ -753,6 +753,31 @@ static int kernel_activate_address_space(void *context, uint64_t root_physical) 
     return 1;
 }
 
+static volatile uint32_t managed_thread_test_a, managed_thread_test_b;
+static void managed_thread_worker_a(void *argument) {
+    (void)argument;
+    for(unsigned i=0;i<5;i++) { ++managed_thread_test_a; scheduler_yield(); }
+}
+static void managed_thread_worker_b(void *argument) {
+    (void)argument;
+    for(unsigned i=0;i<5;i++) { ++managed_thread_test_b; scheduler_yield(); }
+}
+static int managed_thread_selftest(void) {
+    managed_thread_test_a=0; managed_thread_test_b=0;
+    editek_process_t *p=editek_process_create(&kernel_process_manager,0,"thread-test");
+    if(!p || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
+    if(!scheduler_create_thread(p->pid,"managed-a",managed_thread_worker_a,0) ||
+       !scheduler_create_thread(p->pid,"managed-b",managed_thread_worker_b,0)) return 0;
+    unsigned guard=0;
+    while(!scheduler_all_done() && guard++<1000) scheduler_yield();
+    scheduler_yield(); /* reap the final thread after returning to the bootstrap stack */
+    if(!scheduler_all_done() || managed_thread_test_a!=5 ||
+       managed_thread_test_b!=5 || editek_thread_count(&kernel_thread_manager)!=0)
+        return 0;
+    if(p->state!=EDI_PROCESS_EXITED && !editek_process_exit(p,0)) return 0;
+    return editek_process_reap(&kernel_process_manager,p->pid);
+}
+
 static uint64_t kernel_vmm_alloc(void *context) { (void)context; return pmm_alloc_page(); }
 static void kernel_vmm_free(void *context, uint64_t physical) { (void)context; (void)pmm_free_page(physical); }
 static void *kernel_vmm_phys_to_virt(void *context, uint64_t physical) { (void)context; return pmm_phys_to_virt(physical); }
@@ -837,6 +862,12 @@ void kmain(void) {
         halt_forever();
     }
     boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\\r\\n");
+    boot_diag("EDITEK THREAD SCHEDULER TEST: BEGIN\\r\\n");
+    if (!managed_thread_selftest()) {
+        boot_diag("EDITEK THREAD SCHEDULER TEST: FAIL\\r\\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\\r\\n");
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
