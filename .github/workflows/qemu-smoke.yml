@@ -81,9 +81,20 @@ jobs:
               except OSError:
                   data = ""
               if "EDITEK IOAPIC: KEYBOARD INTERRUPT DELIVERED" in data:
+                  break
+              time.sleep(0.05)
+          else:
+              sys.exit("QEMU keyboard event did not reach the APIC interrupt handler")
+          client.sendall(b"mouse_move 10 10\n")
+          while time.time() < deadline:
+              try:
+                  data = open(log, encoding="utf-8", errors="ignore").read()
+              except OSError:
+                  data = ""
+              if "EDITEK IOAPIC: MOUSE INTERRUPT DELIVERED" in data:
                   sys.exit(0)
               time.sleep(0.05)
-          sys.exit("QEMU keyboard event did not reach the APIC interrupt handler")
+          sys.exit("QEMU mouse event did not reach the APIC interrupt handler")
           PY
           sender=$!
           set +e
@@ -108,6 +119,7 @@ jobs:
           grep -F "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41" build/qemu-first-boot.log
           grep -F "EDITEK IOAPIC: ISA IRQ12 MOUSE ROUTED TO VECTOR 0x4C" build/qemu-first-boot.log
           grep -F "EDITEK IOAPIC: KEYBOARD INTERRUPT DELIVERED" build/qemu-first-boot.log
+          grep -F "EDITEK IOAPIC: MOUSE INTERRUPT DELIVERED" build/qemu-first-boot.log
 
       - name: Second boot verifies data survived restart
         shell: bash
