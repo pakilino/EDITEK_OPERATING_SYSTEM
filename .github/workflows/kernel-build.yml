@@ -26,6 +26,9 @@ jobs:
       - name: Run physical memory manager tests
         run: make test-memory
 
+      - name: Run virtual memory mapping tests
+        run: make test-paging
+
       - name: Run CPU feature discovery tests
         run: make test-cpu
 

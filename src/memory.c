@@ -131,7 +131,8 @@ uint64_t pmm_free_count(void) {
 }
 
 void *pmm_phys_to_virt(uint64_t physical_address) {
-    if (!direct_map_offset || physical_address > UINT64_MAX - direct_map_offset)
+    if (!direct_map_offset || physical_address >= PMM_MAX_PHYS_BYTES ||
+        physical_address > UINT64_MAX - direct_map_offset)
         return 0;
     return (void *)(uintptr_t)(direct_map_offset + physical_address);
 }

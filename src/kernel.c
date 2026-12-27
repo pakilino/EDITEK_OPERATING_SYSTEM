@@ -8,6 +8,7 @@
 #include "partition.h"
 #include "scheduler.h"
 #include "cpu.h"
+#include "paging.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -732,6 +733,24 @@ static int scheduler_selftest(void) {
 }
 
 
+
+static vmm_space_t kernel_address_space;
+static uint64_t kernel_vmm_alloc(void *context) { (void)context; return pmm_alloc_page(); }
+static void kernel_vmm_free(void *context, uint64_t physical) { (void)context; (void)pmm_free_page(physical); }
+static void *kernel_vmm_phys_to_virt(void *context, uint64_t physical) { (void)context; return pmm_phys_to_virt(physical); }
+static void kernel_vmm_invalidate(void *context, uint64_t address) {
+    (void)context;
+    __asm__ volatile ("invlpg (%0)" :: "r"((void *)(uintptr_t)address) : "memory");
+}
+static int kernel_vmm_init(void) {
+    uint64_t cr3;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    cr3 &= 0x000ffffffffff000ULL;
+    return vmm_space_init(&kernel_address_space, cr3, 0,
+                          kernel_vmm_alloc, kernel_vmm_free,
+                          kernel_vmm_phys_to_virt, kernel_vmm_invalidate);
+}
+
 void kmain(void) {
     serial_init();
     boot_diag("EDITEK BOOT: KMAIN ENTERED\r\n");
@@ -763,10 +782,15 @@ void kmain(void) {
     boot_diag("EDITEK BOOT: FRAMEBUFFER OK\r\n");
     struct limine_memmap_response *memory_map = memmap_request.response;
     struct limine_hhdm_response *hhdm = hhdm_request.response;
-    if (!pmm_init(memory_map, hhdm ? hhdm->offset : 0)) {
+    if (!hhdm || !hhdm->offset || !pmm_init(memory_map, hhdm->offset)) {
         boot_diag("EDITEK BOOT ERROR: PHYSICAL MEMORY MANAGER FAILED\r\n");
         halt_forever();
     }
+    if (!kernel_vmm_init()) {
+        boot_diag("EDITEK BOOT ERROR: VIRTUAL MEMORY MANAGER FAILED\\r\\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK VMM: EXISTING FOUR-LEVEL ADDRESS SPACE ATTACHED\\r\\n");
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];

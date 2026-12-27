@@ -24,6 +24,7 @@ static void test_high_memory_allocation(void) {
     assert(!pmm_free_page(first));
     assert(pmm_free_count() == 6);
     assert(pmm_alloc_page() == 0x100000ULL);
+    assert(pmm_alloc_page() == 0x102000ULL);
     assert(pmm_alloc_page() == 0x140000000ULL);
     assert(pmm_alloc_page() == 0x140001000ULL);
     assert(pmm_alloc_page() == 0x140002000ULL);
