@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "idt.h"
+#include "gdt.h"
 
 /* Must match the register push order in interrupt_stubs.S. */
 typedef struct {
@@ -9,10 +10,41 @@ typedef struct {
     uint64_t vector, error_code, rip, cs, rflags;
 } exception_frame_t;
 
+_Static_assert(offsetof(exception_frame_t, vector) == 120u, "ISR vector offset mismatch");
+_Static_assert(offsetof(exception_frame_t, error_code) == 128u, "ISR error-code offset mismatch");
+_Static_assert(offsetof(exception_frame_t, rip) == 136u, "ISR RIP offset mismatch");
+_Static_assert(offsetof(exception_frame_t, rflags) == 152u, "ISR RFLAGS offset mismatch");
+_Static_assert(sizeof(exception_frame_t) == 160u, "ISR frame size mismatch");
+
+#define EDITEK_INTERRUPT_STACK_SIZE 16384u
+static uint8_t kernel_stack[EDITEK_INTERRUPT_STACK_SIZE] __attribute__((aligned(16)));
+static uint8_t double_fault_stack[EDITEK_INTERRUPT_STACK_SIZE] __attribute__((aligned(16)));
+static uint8_t nmi_stack[EDITEK_INTERRUPT_STACK_SIZE] __attribute__((aligned(16)));
+static uint8_t machine_check_stack[EDITEK_INTERRUPT_STACK_SIZE] __attribute__((aligned(16)));
+static struct editek_gdt_state gdt_state;
+static struct editek_gdt_pointer gdtr;
 static struct editek_idt_entry idt[EDITEK_IDT_ENTRIES] __attribute__((aligned(16)));
 extern void (*editek_isr_table[EDITEK_EXCEPTION_VECTORS])(void);
 extern void editek_load_idt(const struct editek_idtr *idtr);
 
+/* Prepare GDT/TSS/IDT data and dedicated stacks without loading CPU tables. */
+int editek_interrupt_tables_prepare(void) {
+    const uint64_t kernel_top = (uint64_t)(uintptr_t)&kernel_stack[sizeof(kernel_stack)];
+    const uint64_t df_top = (uint64_t)(uintptr_t)&double_fault_stack[sizeof(double_fault_stack)];
+    const uint64_t nmi_top = (uint64_t)(uintptr_t)&nmi_stack[sizeof(nmi_stack)];
+    const uint64_t mc_top = (uint64_t)(uintptr_t)&machine_check_stack[sizeof(machine_check_stack)];
+    if (!editek_gdt_prepare(&gdt_state, kernel_top) ||
+        !editek_gdt_set_ist(&gdt_state, 1u, df_top) ||
+        !editek_gdt_set_ist(&gdt_state, 2u, nmi_top) ||
+        !editek_gdt_set_ist(&gdt_state, 3u, mc_top) ||
+        !editek_gdt_pointer_prepare(&gdt_state, &gdtr) ||
+        !editek_idt_build(idt, EDITEK_IDT_ENTRIES, editek_isr_table,
+                          EDITEK_GDT_KERNEL_CODE_SELECTOR) ||
+        !editek_idt_set_ist(idt, EDITEK_IDT_ENTRIES, 8u, 1u) ||
+        !editek_idt_set_ist(idt, EDITEK_IDT_ENTRIES, 2u, 2u) ||
+        !editek_idt_set_ist(idt, EDITEK_IDT_ENTRIES, 18u, 3u)) return 0;
+    return 1;
+}
 static uint16_t current_cs(void) {
     uint16_t value;
     __asm__ volatile ("mov %%cs, %0" : "=r"(value));
