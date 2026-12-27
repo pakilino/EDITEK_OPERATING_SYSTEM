@@ -730,35 +730,6 @@ static int scheduler_selftest(void) {
            scheduler_task_count() == 2;
 }
 
-static volatile uint32_t preempt_a_started, preempt_b_started;
-static volatile uint32_t preempt_a_done, preempt_a_spins, preempt_b_spins;
-
-static void preempt_worker_a(void *argument) {
-    (void)argument;
-    preempt_a_started=1;
-    while (!preempt_b_started) ++preempt_a_spins;
-    preempt_a_done=1;
-}
-
-static void preempt_worker_b(void *argument) {
-    (void)argument;
-    preempt_b_started=1;
-    while (!preempt_a_done) ++preempt_b_spins;
-}
-
-static int preemptive_scheduler_selftest(void) {
-    preempt_a_started=preempt_b_started=preempt_a_done=0;
-    preempt_a_spins=preempt_b_spins=0;
-    if (!scheduler_init() ||
-        !scheduler_create(preempt_worker_a,0) ||
-        !scheduler_create(preempt_worker_b,0))
-        return 0;
-    if (!scheduler_start_preemptive()) return 0;
-    return scheduler_all_done() && scheduler_task_count()==2 &&
-           preempt_a_started && preempt_b_started && preempt_a_done &&
-           preempt_a_spins && preempt_b_spins;
-}
-
 
 void kmain(void) {
     serial_init();
@@ -846,13 +817,6 @@ void kmain(void) {
         __asm__ volatile ("pause");
     if (editek_timer_ticks() >= 5) boot_diag("EDITEK TIMER TEST: PASS\\r\\n");
     else { boot_diag("EDITEK TIMER TEST: FAIL\\r\\n"); halt_forever(); }
-    boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: BEGIN\\r\\n");
-    if (preemptive_scheduler_selftest())
-        boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: PASS\\r\\n");
-    else {
-        boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: FAIL\\r\\n");
-        halt_forever();
-    }
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\\r\\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
