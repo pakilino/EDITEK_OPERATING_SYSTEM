@@ -22,6 +22,18 @@ static void put32(uint8_t *p, uint32_t value) {
     p[0]=(uint8_t)value; p[1]=(uint8_t)(value>>8);
     p[2]=(uint8_t)(value>>16); p[3]=(uint8_t)(value>>24);
 }
+static void put64(uint8_t *p, uint64_t value) {
+    put32(p, (uint32_t)value); put32(p + 4, (uint32_t)(value >> 32));
+}
+static uint32_t crc32_test(const uint8_t *data, size_t length) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < length; ++i) {
+        crc ^= data[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)-(int32_t)(crc & 1u));
+    }
+    return ~crc;
+}
 
 int main(void) {
     block_device_t diskdev = {"mock", SECTORS, read_disk, write_disk, flush_disk, 0};
@@ -64,5 +76,40 @@ int main(void) {
 
     disk[0][510] = 0;
     assert(partition_scan_mbr(&diskdev, entries, 4) == 0);
+
+    /* Valid GPT with a protective MBR and one usable partition. */
+    memset(disk, 0, sizeof(disk));
+    disk[0][510] = 0x55; disk[0][511] = 0xAA;
+    disk[0][446 + 4] = 0xEE;
+    put32(&disk[0][446 + 8], 1);
+    put32(&disk[0][446 + 12], SECTORS - 1);
+    uint8_t *header = disk[1];
+    memcpy(header, "EFI PART", 8);
+    put32(header + 8, 0x00010000u);
+    put32(header + 12, 92);
+    put64(header + 24, 1);
+    put64(header + 32, SECTORS - 1);
+    put64(header + 40, 34);
+    put64(header + 48, 100);
+    put64(header + 72, 2);
+    put32(header + 80, 4);
+    put32(header + 84, 128);
+    uint8_t *entry = disk[2];
+    entry[0] = 0xA2; /* non-empty type GUID */
+    entry[16] = 0xB3; /* unique GUID */
+    put64(entry + 32, 40);
+    put64(entry + 40, 79);
+    put32(header + 88, crc32_test(&disk[2][0], 4u * 128u));
+    put32(header + 16, crc32_test(header, 92));
+    assert(partition_scan(&diskdev, entries, 4) == 1);
+    assert(entries[0].start_lba == 40 && entries[0].sector_count == 40);
+    assert(partition_view_init(&view, &diskdev, entries[0].start_lba,
+                               entries[0].sector_count));
+
+    header[16] ^= 0x01u;
+    assert(partition_scan(&diskdev, entries, 4) == 0);
+    header[16] ^= 0x01u;
+    disk[2][0] ^= 0x01u;
+    assert(partition_scan(&diskdev, entries, 4) == 0);
     return 0;
 }
