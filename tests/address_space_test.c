@@ -29,6 +29,8 @@ int main(void){
  assert(!editek_as_translate(&b,0x400000,&p,&f));
  assert(!editek_as_map_owned(&a,0xffff800000000000ULL,VMM_PAGE_USER));
  assert(editek_as_activate(&a)&&active_root==a.vmm.root_physical);
+ assert(!editek_as_destroy(&a)); /* active CR3 must not be reclaimed */
+ assert(editek_as_activate_kernel(&manager));
  assert(editek_as_unmap_owned(&a,0x400000));
  assert(!editek_as_translate(&a,0x400000,&p,&f));
  assert(editek_as_map_owned(&a,0x800000,VMM_PAGE_USER));
