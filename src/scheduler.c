@@ -35,6 +35,7 @@ static unsigned task_cursor;
 
 extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
 extern void *memset(void *destination,int value,size_t count);
+extern void boot_diag(const char *s);
 static void scheduler_yield_managed(void);
 
 static uint16_t kernel_cs(void) {
@@ -219,7 +220,9 @@ static void task_bootstrap(void) {
     if(current_task<0 || current_task>=SCHEDULER_MAX_TASKS)
         for(;;) __asm__ volatile("cli; hlt");
     task_t *task=&tasks[current_task];
+    boot_diag("EDITEK PREEMPT: TASK START\r\n");
     task->entry(task->argument);
+    boot_diag("EDITEK PREEMPT: TASK FINISHED\r\n");
     task->state=TASK_DEAD;
     if(preemptive_active) {
         for(;;) __asm__ volatile("sti; hlt");
@@ -320,6 +323,7 @@ void scheduler_yield(void) {
 
 uint64_t *scheduler_on_timer(uint64_t *frame) {
     if (!frame || !preemptive_active || managed_threads) return frame;
+    boot_diag("EDITEK PREEMPT: TIMER HANDLER\r\n");
 
     int previous=current_task;
     if (previous>=0 && previous<SCHEDULER_MAX_TASKS) {
@@ -343,6 +347,7 @@ uint64_t *scheduler_on_timer(uint64_t *frame) {
         current_task=next;
         task_cursor=(unsigned)next;
         if (next==previous) return frame;
+        boot_diag("EDITEK PREEMPT: CONTEXT SWITCH\r\n");
         if (previous>=0)
             editek_context_switch(&tasks[previous].stack_pointer,
                                   tasks[next].stack_pointer);
