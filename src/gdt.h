@@ -37,6 +37,8 @@ int editek_gdt_pointer_prepare(const struct editek_gdt_state *state,
 /* Privileged: call only after the state and its stack are valid and mapped. */
 void editek_gdt_load(const struct editek_gdt_pointer *pointer);
 
+int editek_gdt_set_ist(struct editek_gdt_state *state, unsigned ist_index, uint64_t stack_top);
+
 uint64_t editek_gdt_tss_base(const struct editek_gdt_state *state);
 uint64_t editek_gdt_tss_descriptor(const struct editek_gdt_state *state, unsigned half);
 
