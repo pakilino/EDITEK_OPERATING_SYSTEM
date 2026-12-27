@@ -13,6 +13,16 @@ int main(void) {
     assert(((uintptr_t)&state & 15u) == 0u);
     assert(state.tss.rsp0 == 0x12345000);
     assert(state.tss.iomap_base == EDITEK_TSS_SIZE);
+    assert(!editek_gdt_set_ist(0, 1, 0x2000));
+    assert(!editek_gdt_set_ist(&state, 0, 0x2000));
+    assert(!editek_gdt_set_ist(&state, 8, 0x2000));
+    assert(!editek_gdt_set_ist(&state, 1, 0x2001));
+    assert(editek_gdt_set_ist(&state, 1, 0x2000));
+    assert(editek_gdt_set_ist(&state, 2, 0x3000));
+    assert(editek_gdt_set_ist(&state, 3, 0x4000));
+    assert(state.tss.ist1 == 0x2000);
+    assert(state.tss.ist2 == 0x3000);
+    assert(state.tss.ist3 == 0x4000);
     assert(editek_gdt_tss_base(&state) == (uint64_t)(uintptr_t)&state.tss);
     assert((editek_gdt_tss_descriptor(&state, 0) >> 40 & 0xFFu) == 0x89u);
     assert(editek_gdt_tss_descriptor(&state, 1) ==
