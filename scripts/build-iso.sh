@@ -28,7 +28,7 @@ cp "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI"
 # Create a BIOS + UEFI El Torito optical-disc image. The Limine
 # bios-install command modifies hybrid disk images and rejects this
 # plain optical ISO because it has no MBR/GPT partition table.
-xorriso -as mkisofs -iso-level 2 -V EDITEK_OS_BUILD9 -R -r -J \
+xorriso -as mkisofs -iso-level 2 -V EDITEK_OS_BUILD70 -R -r -J \
     -b boot/limine-bios-cd.bin \
     -no-emul-boot -boot-load-size 4 -boot-info-table \
     --efi-boot boot/limine-uefi-cd.bin \
