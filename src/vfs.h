@@ -2,6 +2,7 @@
 #define EDITEK_VFS_H
 
 #include <stddef.h>
+#include "blockdev.h"
 
 #define VFS_NAME_MAX 24
 #define VFS_CONTENT_MAX 160
@@ -21,6 +22,7 @@ typedef struct {
 } vfs_node_t;
 
 void vfs_init(void);
+int vfs_attach_storage(block_device_t *device);
 int vfs_root(void);
 int vfs_parent(int node);
 size_t vfs_child_count(int directory);
