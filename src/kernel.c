@@ -720,6 +720,8 @@ static int preemptive_scheduler_selftest(void) {
     return preempt_test_a>0 && preempt_test_b==1 && !preempt_test_failed &&
            scheduler_all_done();
 }
+static editek_process_manager_t kernel_process_manager;
+static editek_thread_manager_t kernel_thread_manager;
 static volatile uint32_t managed_preempt_test_a;
 static volatile uint32_t managed_preempt_test_b;
 static volatile uint32_t managed_preempt_test_failed;
