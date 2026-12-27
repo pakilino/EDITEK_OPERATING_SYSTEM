@@ -144,8 +144,8 @@ static void draw_cursor(struct limine_framebuffer *fb,int x,int y) {
 static void draw_start_menu(struct limine_framebuffer *fb) {
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
     uint64_t pitch=fb->pitch/4, w=fb->width, h=fb->height;
-    uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
-    uint32_t white=rgb(fb,245,248,252), muted=rgb(fb,155,177,204);
+    uint32_t panel=ui_panel(fb), edge=ui_edge(fb);
+    uint32_t white=ui_text(fb), muted=ui_muted(fb);
     uint64_t mw=w<360?w-16:340, mh=h<300?h-70:250;
     int x=8, y=(int)h-(int)mh-52;
     rect(p,pitch,w,h,x,y,mw,mh,edge);
@@ -159,6 +159,30 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
 }
 
 static void desktop(struct limine_framebuffer *fb);
+
+/* Runtime desktop settings; session-only until persistent storage exists. */
+static int settings_theme=0, settings_accent=0, settings_mouse_speed=1, settings_cursor_visible=1;
+static uint32_t ui_accent(struct limine_framebuffer *fb) {
+    if(settings_accent==1) return rgb(fb,20,166,126);
+    if(settings_accent==2) return rgb(fb,139,92,246);
+    return rgb(fb,35,126,235);
+}
+static uint32_t ui_background(struct limine_framebuffer *fb) {
+    return settings_theme ? rgb(fb,235,240,247) : rgb(fb,10,22,43);
+}
+static uint32_t ui_panel(struct limine_framebuffer *fb) {
+    return settings_theme ? rgb(fb,250,252,255) : rgb(fb,24,39,62);
+}
+static uint32_t ui_edge(struct limine_framebuffer *fb) {
+    return settings_theme ? rgb(fb,170,185,204) : rgb(fb,55,78,108);
+}
+static uint32_t ui_text(struct limine_framebuffer *fb) {
+    return settings_theme ? rgb(fb,25,39,58) : rgb(fb,245,248,252);
+}
+static uint32_t ui_muted(struct limine_framebuffer *fb) {
+    return settings_theme ? rgb(fb,85,101,122) : rgb(fb,155,177,204);
+}
+
 
 /* File manager state: the VFS is volatile RAM storage for this milestone. */
 static int files_directory = 0;
@@ -281,8 +305,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     if(ww<100) ww=w; if(wh<80) wh=h;
     int x=(int)((w-ww)/2), y=(int)((h-wh)/2);
     uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
-    uint32_t blue=rgb(fb,35,126,235), white=rgb(fb,245,248,252);
-    uint32_t muted=rgb(fb,155,177,204), pale=rgb(fb,34,54,82);
+    uint32_t blue=ui_accent(fb), white=ui_text(fb);
+    uint32_t muted=ui_muted(fb), pale=settings_theme?rgb(fb,220,230,242):rgb(fb,34,54,82);
     rect(p,pitch,w,h,x+4,y+6,ww,wh,rgb(fb,5,12,25));
     rect(p,pitch,w,h,x,y,ww,wh,edge);
     rect(p,pitch,w,h,x+2,y+2,ww-4,wh-4,panel);
@@ -336,12 +360,14 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             }
         }
     } else if(app==2) {
-        draw_text(fb,x+20,y+58,"SYSTEM SETTINGS",white,2);
-        draw_text(fb,x+20,y+104,"DISPLAY",muted,1);
-        rect(p,pitch,w,h,x+20,y+120,ww-40,2,pale);
-        draw_text(fb,x+20,y+146,"INPUT",muted,1);
-        rect(p,pitch,w,h,x+20,y+162,ww-40,2,pale);
-        draw_text(fb,x+20,y+188,"MORE OPTIONS WILL BE ADDED",muted,1);
+        draw_text(fb,x+20,y+52,"SYSTEM SETTINGS",white,2);
+        draw_text(fb,x+20,y+91,settings_theme?"THEME: LIGHT  [T]":"THEME: DARK  [T]",muted,1);
+        draw_text(fb,x+20,y+119,settings_accent==0?"ACCENT: BLUE  [A]":settings_accent==1?"ACCENT: TEAL  [A]":"ACCENT: PURPLE  [A]",muted,1);
+        draw_text(fb,x+20,y+147,settings_mouse_speed==1?"MOUSE SPEED: 1X  [M]":settings_mouse_speed==2?"MOUSE SPEED: 2X  [M]":"MOUSE SPEED: 3X  [M]",muted,1);
+        draw_text(fb,x+20,y+175,settings_cursor_visible?"CURSOR: VISIBLE  [C]":"CURSOR: HIDDEN  [C]",muted,1);
+        rect(p,pitch,w,h,x+20,y+198,ww-40,2,pale);
+        draw_text(fb,x+20,y+216,"CHANGES APPLY IMMEDIATELY",muted,1);
+        draw_text(fb,x+20,y+244,"SESSION ONLY - NOT YET SAVED",muted,1);
     } else {
         draw_text(fb,x+20,y+58,"EDITEK OPERATING SYSTEM",white,2);
         draw_text(fb,x+20,y+104,"INDEPENDENT X86-64 OS PROJECT",muted,1);
@@ -353,18 +379,18 @@ static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,in
     desktop(fb);
     if(app) draw_app_window(fb,app);
     if(menu_open) draw_start_menu(fb);
-    draw_cursor(fb,mx,my);
+    if(settings_cursor_visible) draw_cursor(fb,mx,my);
 }
 static void desktop(struct limine_framebuffer *fb) {
     volatile uint32_t *p = (volatile uint32_t *)fb->address;
     uint64_t pitch = fb->pitch / 4, w = fb->width, h = fb->height;
-    uint32_t navy = rgb(fb, 10, 22, 43);
-    uint32_t blue = rgb(fb, 35, 126, 235);
-    uint32_t light = rgb(fb, 225, 235, 248);
-    uint32_t panel = rgb(fb, 24, 39, 62);
-    uint32_t panel2 = rgb(fb, 34, 54, 82);
-    uint32_t white = rgb(fb, 245, 248, 252);
-    uint32_t muted = rgb(fb, 130, 157, 190);
+    uint32_t navy = ui_background(fb);
+    uint32_t blue = ui_accent(fb);
+    uint32_t light = ui_text(fb);
+    uint32_t panel = ui_panel(fb);
+    uint32_t panel2 = settings_theme ? rgb(fb,220,230,242) : rgb(fb,34,54,82);
+    uint32_t white = ui_text(fb);
+    uint32_t muted = ui_muted(fb);
 
     rect(p,pitch,w,h,0,0,w,h,navy);
 
@@ -443,7 +469,7 @@ void kmain(void) {
             if(packet_index==3) {
                 packet_index=0;
                 if(!(packet[0]&0xC0u)) {
-                    int dx=(int)(int8_t)packet[1], dy=(int)(int8_t)packet[2];
+                    int dx=(int)(int8_t)packet[1]*settings_mouse_speed, dy=(int)(int8_t)packet[2]*settings_mouse_speed;
                     mouse_x+=dx; mouse_y-=dy;
                     if(mouse_x<0) mouse_x=0;
                     if(mouse_y<0) mouse_y=0;
@@ -526,6 +552,12 @@ void kmain(void) {
         if(key==0x3B) { active_app=1; menu_open=0; } /* F1 opens Files */
         if(key==0x3C) { active_app=2; menu_open=0; } /* F2 opens Settings */
         if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
+        if(active_app==2) {
+            if(key==0x14) settings_theme=!settings_theme;       /* T */
+            if(key==0x1E) settings_accent=(settings_accent+1)%3; /* A */
+            if(key==0x32) settings_mouse_speed=settings_mouse_speed%3+1; /* M */
+            if(key==0x2E) settings_cursor_visible=!settings_cursor_visible; /* C */
+        }
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     }
 }
