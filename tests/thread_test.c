@@ -37,6 +37,13 @@ int main(void) {
     assert(t->kernel_stack_physical && t->kernel_stack_top-t->kernel_stack_base==4096);
     assert(t->address_space_root==p->address_space.vmm.root_physical);
     assert(t->entry==worker && t->argument==(void *)7);
+    assert(t->saved_rsp==0);
+    assert(!editek_thread_prepare_context(t,0));
+    assert(editek_thread_prepare_context(t,(uintptr_t)worker));
+    uint64_t *initial=(uint64_t *)(uintptr_t)t->saved_rsp;
+    for(unsigned i=0;i<6;i++) assert(initial[i]==0);
+    assert(initial[6]==(uint64_t)(uintptr_t)worker);
+    assert((t->saved_rsp&15u)==0);
     assert(editek_thread_count(&tm)==1 && editek_thread_find(&tm,1)==t);
     assert(!editek_thread_set_ready(t));
     assert(editek_thread_set_running(t));

@@ -54,6 +54,20 @@ editek_thread_t *editek_thread_create(editek_thread_manager_t *m,uint32_t pid,
     thread_name_copy(t->name,name); ++m->live_count;
     return t;
 }
+int editek_thread_prepare_context(editek_thread_t *t, uintptr_t bootstrap) {
+    if (!thread_valid(t) || t->state != EDI_THREAD_READY || !bootstrap ||
+        !t->kernel_stack_base || t->kernel_stack_top <= t->kernel_stack_base ||
+        t->kernel_stack_top - t->kernel_stack_base < 8u * sizeof(uint64_t) ||
+        (t->kernel_stack_top & 15u)) return 0;
+    uint64_t *frame = (uint64_t *)(uintptr_t)(t->kernel_stack_top -
+                                               8u * sizeof(uint64_t));
+    /* Matches editek_context_switch: r15,r14,r13,r12,rbx,rbp,return RIP.
+       After the return, RSP is 8 mod 16 as required by the x86-64 ABI. */
+    for (size_t i = 0; i < 6; ++i) frame[i] = 0;
+    frame[6] = (uint64_t)bootstrap;
+    t->saved_rsp = (uint64_t)(uintptr_t)frame;
+    return 1;
+}
 editek_thread_t *editek_thread_find(editek_thread_manager_t *m,uint32_t tid) {
     if (!m || !m->initialized || !tid) return 0;
     for (size_t i=0;i<EDI_THREAD_MAX;i++)

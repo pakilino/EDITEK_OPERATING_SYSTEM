@@ -40,6 +40,7 @@ typedef struct {
 int editek_thread_manager_init(editek_thread_manager_t *, editek_process_manager_t *);
 editek_thread_t *editek_thread_create(editek_thread_manager_t *, uint32_t, const char *, void (*)(void *), void *);
 editek_thread_t *editek_thread_find(editek_thread_manager_t *, uint32_t);
+int editek_thread_prepare_context(editek_thread_t *, uintptr_t bootstrap);
 int editek_thread_set_running(editek_thread_t *);
 int editek_thread_set_blocked(editek_thread_t *);
 int editek_thread_set_ready(editek_thread_t *);
