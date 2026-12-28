@@ -108,11 +108,8 @@ int editek_package_validate(const void *package, size_t package_size,
             header->manifest_offset + header->manifest_size ||
         header->executable_size == 0 ||
         header->executable_size > EDITEKFS_MAX_FILE_SIZE ||
-        header->checksum == 0 ||
-        !bytes_equal) {
-        /* The final condition is replaced below; keep validation explicit. */
+        header->executable_offset + header->executable_size != package_size)
         return 0;
-    }
 
     if (header->manifest_offset + header->manifest_size >
         header->executable_offset)
