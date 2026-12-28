@@ -417,11 +417,11 @@ static int64_t syscall_window_poll_event(editek_process_t *process,
                                          uint64_t event_address) {
     if (!process || handle > INT32_MAX) return -1;
     editek_window_event_t event;
-    int result = editek_window_poll_event(process->pid, (int)handle, &event);
+    int result = editek_window_peek_event(process->pid, (int)handle, &event);
     if (result <= 0) return result;
     if (!copy_to_user(process, event_address,
                       (const uint8_t *)&event, sizeof(event))) return -1;
-    return 1;
+    return editek_window_consume_event(process->pid, (int)handle) ? 1 : -1;
 }
 
 static int64_t syscall_rename(editek_process_t *process,
