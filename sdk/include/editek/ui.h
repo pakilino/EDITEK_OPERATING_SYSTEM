@@ -97,21 +97,27 @@ static inline int editek_ui_button_handle_event(
 static inline int editek_ui_button_handle_key(
     editek_ui_button_t *button, const edi_window_event_t *event,
     int focused) {
-    if (!button || !event ||
-        event->type != EDI_WINDOW_EVENT_KEY ||
+    if (!button || !event) return 0;
+    if (event->type == EDI_WINDOW_EVENT_BLUR) {
+        button->keyboard_down = 0u;
+        button->state = button->enabled
+            ? EDI_UI_BUTTON_NORMAL : EDI_UI_BUTTON_DISABLED;
+        return 0;
+    }
+    if (event->type != EDI_WINDOW_EVENT_KEY ||
         (event->key != 0x1Cu && event->key != 0x39u))
         return 0;
     if (event->buttons != EDI_KEY_STATE_DOWN) {
-        if (button->keyboard_down) {
-            button->keyboard_down = 0u;
-            button->state = EDI_UI_BUTTON_NORMAL;
-        }
-        return 0;
+        int activated = button->keyboard_down && focused && button->enabled;
+        button->keyboard_down = 0u;
+        button->state = button->enabled
+            ? EDI_UI_BUTTON_NORMAL : EDI_UI_BUTTON_DISABLED;
+        return activated;
     }
     if (!focused || !button->enabled || button->keyboard_down) return 0;
     button->keyboard_down = 1u;
     button->state = EDI_UI_BUTTON_PRESSED;
-    return 1;
+    return 0;
 }
 
 /* Draws into an existing window surface; the caller presents the window. */
@@ -222,18 +228,25 @@ static inline int editek_ui_checkbox_handle_event(
 static inline int editek_ui_checkbox_handle_key(
     editek_ui_checkbox_t *checkbox, const edi_window_event_t *event,
     int focused) {
-    if (!checkbox || !event ||
-        event->type != EDI_WINDOW_EVENT_KEY ||
-        (event->key != 0x1Cu && event->key != 0x39u))
-        return 0;
-    if (event->buttons != EDI_KEY_STATE_DOWN) {
+    if (!checkbox || !event) return 0;
+    if (event->type == EDI_WINDOW_EVENT_BLUR) {
         checkbox->keyboard_down = 0u;
         return 0;
     }
+    if (event->type != EDI_WINDOW_EVENT_KEY ||
+        (event->key != 0x1Cu && event->key != 0x39u))
+        return 0;
+    if (event->buttons != EDI_KEY_STATE_DOWN) {
+        int activated = checkbox->keyboard_down && focused &&
+                        checkbox->enabled;
+        checkbox->keyboard_down = 0u;
+        if (activated)
+            checkbox->checked = checkbox->checked ? 0u : 1u;
+        return activated;
+    }
     if (!focused || !checkbox->enabled || checkbox->keyboard_down) return 0;
     checkbox->keyboard_down = 1u;
-    checkbox->checked = checkbox->checked ? 0u : 1u;
-    return 1;
+    return 0;
 }
 
 /* Draws into an existing window surface; the caller presents the window. */
