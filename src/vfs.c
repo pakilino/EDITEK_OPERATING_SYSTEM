@@ -1,5 +1,4 @@
 #include "vfs.h"
-#include <string.h>
 #include "editekfs.h"
 #include "heap.h"
 
@@ -10,6 +9,14 @@ extern void boot_diag(const char *s);
  * Names and file contents live in owned buffers so they can be edited.
  * Storage is volatile and resets on reboot.
  */
+static void vfs_zero_bytes(uint8_t *destination, size_t length) {
+    for (size_t i = 0; i < length; ++i) destination[i] = 0;
+}
+static void vfs_copy_bytes(uint8_t *destination, const uint8_t *source,
+                           size_t length) {
+    for (size_t i = 0; i < length; ++i) destination[i] = source[i];
+}
+
 static vfs_node_t nodes[VFS_MAX_NODES];
 static char name_storage[VFS_MAX_NODES][VFS_NAME_MAX + 1];
 static char content_storage[VFS_MAX_NODES][VFS_CONTENT_MAX];
@@ -318,20 +325,23 @@ size_t vfs_write_binary_file(int node, uint64_t offset,
         int valid = !old_size ||
             editekfs_file_read((unsigned)node, 0, contents, old_size);
         if (valid && offset > metadata.file_size)
-            memset(contents + old_size, 0,
-                   (size_t)(offset - metadata.file_size));
+            vfs_zero_bytes(contents + old_size,
+                           (size_t)(offset - metadata.file_size));
         if (valid) {
-            memcpy(contents + (size_t)offset, buffer, length);
+            vfs_copy_bytes(contents + (size_t)offset,
+                           (const uint8_t *)buffer, length);
             valid = editekfs_file_write((unsigned)node, contents,
                                         (size_t)new_size);
         }
         if (valid) {
             valid = editekfs_read_node((unsigned)node, &disk_nodes[node]);
             if (valid) {
-                memset(content_storage[node], 0, VFS_CONTENT_MAX);
+                vfs_zero_bytes((uint8_t *)content_storage[node],
+                               VFS_CONTENT_MAX);
                 size_t preview = new_size < VFS_CONTENT_MAX - 1u
                     ? (size_t)new_size : VFS_CONTENT_MAX - 1u;
-                memcpy(content_storage[node], contents, preview);
+                vfs_copy_bytes((uint8_t *)content_storage[node],
+                               contents, preview);
                 nodes[node].content = content_storage[node];
             }
         }
@@ -345,9 +355,10 @@ size_t vfs_write_binary_file(int node, uint64_t offset,
         return 0;
     size_t end = (size_t)offset + length;
     if ((size_t)offset > old_size)
-        memset(content_storage[node] + old_size, 0,
-               (size_t)offset - old_size);
-    memcpy(content_storage[node] + (size_t)offset, buffer, length);
+        vfs_zero_bytes((uint8_t *)content_storage[node] + old_size,
+                       (size_t)offset - old_size);
+    vfs_copy_bytes((uint8_t *)content_storage[node] + (size_t)offset,
+                   (const uint8_t *)buffer, length);
     if (end > old_size) content_storage[node][end] = 0;
     nodes[node].content = content_storage[node];
     return length;
