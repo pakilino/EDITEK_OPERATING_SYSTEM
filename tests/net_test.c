@@ -270,6 +270,72 @@ static int capture_netdev_transmit(editek_net_device_t *device,
     return 1;
 }
 
+static size_t received_arp_count;
+static size_t received_ipv4_count;
+
+static int capture_arp_packet(editek_net_device_t *device,
+                              const editek_arp_packet_t *packet,
+                              void *context) {
+    (void)device;
+    assert(context == (void *)(uintptr_t)0x55u);
+    assert(packet->operation == 1u);
+    ++received_arp_count;
+    return 1;
+}
+
+static int capture_ipv4_packet(editek_net_device_t *device,
+                               const editek_ipv4_packet_t *packet,
+                               void *context) {
+    (void)device;
+    assert(context == (void *)(uintptr_t)0x55u);
+    assert(packet->protocol == 17u);
+    ++received_ipv4_count;
+    return 1;
+}
+
+static void test_net_receive_dispatch(void) {
+    const uint8_t mac[6] = {0x02,0x10,0x20,0x30,0x40,0x50};
+    const uint8_t peer_mac[6] = {0x02,0xAA,0xBB,0xCC,0xDD,0xEE};
+    editek_net_device_t device = {0};
+    assert(editek_netdev_init(&device, "rx0", mac, 1500u, 0,
+                              capture_netdev_transmit, 0));
+    editek_net_stack_t stack;
+    editek_net_stack_init(&stack, capture_arp_packet, capture_ipv4_packet,
+                          (void *)(uintptr_t)0x55u);
+    uint8_t frame[EDI_ETHERNET_MIN_FRAME_SIZE] = {0};
+    for (size_t i = 0; i < 6u; ++i) {
+        frame[i] = mac[i];
+        frame[6u+i] = peer_mac[i];
+    }
+    write_be16(frame + 12u, EDI_ETHERTYPE_ARP);
+    assert(editek_arp_build_packet(frame + 14u, 28u, 1u,
+                                   peer_mac, 0xC0000201u,
+                                   (const uint8_t[6]){0}, 0xC000020Au));
+    assert(editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
+    assert(stack.rx_frames == 1u && stack.rx_arp == 1u);
+    assert(received_arp_count == 1u);
+
+    uint8_t ip_packet[32] = {0};
+    size_t ip_size = 0u;
+    assert(editek_ipv4_build_packet(ip_packet, sizeof(ip_packet),
+                                    0xC0000201u, 0xC000020Au,
+                                    17u, 64u, 2u, 0u, 0, 0u, &ip_size));
+    write_be16(frame + 12u, EDI_ETHERTYPE_IPV4);
+    for (size_t i = 0; i < ip_size; ++i) frame[14u+i] = ip_packet[i];
+    assert(editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
+    assert(stack.rx_frames == 2u && stack.rx_ipv4 == 1u);
+    assert(received_ipv4_count == 1u);
+
+    assert(!editek_net_stack_receive(&stack, &device, frame, 13u));
+    write_be16(frame + 12u, 0x86DDu);
+    assert(!editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
+    assert(stack.rx_frames == 4u && stack.rx_dropped == 2u);
+
+    editek_net_stack_init(&stack, 0, 0, 0);
+    assert(!editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
+    assert(stack.rx_dropped == 1u);
+}
+
 static void test_net_send_path(void) {
     const uint8_t local_mac[6] = {0x02,0x10,0x20,0x30,0x40,0x50};
     const uint8_t remote_mac[6] = {0x02,0xAA,0xBB,0xCC,0xDD,0xEE};
@@ -972,6 +1038,7 @@ int main(void) {
     test_dns();
     test_dhcp_build();
     test_dhcp();
+    test_net_receive_dispatch();
     test_net_send_path();
     test_net_config();
     test_net_routes();

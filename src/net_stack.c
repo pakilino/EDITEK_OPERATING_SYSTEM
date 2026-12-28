@@ -81,3 +81,54 @@ int editek_net_send_arp_request(editek_net_device_t *device,
     *frame_size_out = frame_size;
     return 1;
 }
+
+void editek_net_stack_init(editek_net_stack_t *stack,
+                           editek_net_arp_handler_fn arp_handler,
+                           editek_net_ipv4_handler_fn ipv4_handler,
+                           void *context) {
+    if (!stack) return;
+    stack->arp_handler = arp_handler;
+    stack->ipv4_handler = ipv4_handler;
+    stack->context = context;
+    stack->rx_frames = 0u;
+    stack->rx_arp = 0u;
+    stack->rx_ipv4 = 0u;
+    stack->rx_dropped = 0u;
+}
+
+int editek_net_stack_receive(editek_net_stack_t *stack,
+                             editek_net_device_t *device,
+                             const void *frame, size_t frame_size) {
+    if (!stack || !device || !device->initialized || !frame) return 0;
+    ++stack->rx_frames;
+    editek_ethernet_frame_t ethernet;
+    if (!editek_ethernet_parse(frame, frame_size, &ethernet)) {
+        ++stack->rx_dropped;
+        return 0;
+    }
+    if (ethernet.ethertype == EDI_ETHERTYPE_ARP) {
+        editek_arp_packet_t arp;
+        if (!stack->arp_handler ||
+            !editek_arp_parse(ethernet.payload, ethernet.payload_size, &arp) ||
+            !stack->arp_handler(device, &arp, stack->context)) {
+            ++stack->rx_dropped;
+            return 0;
+        }
+        ++stack->rx_arp;
+        return 1;
+    }
+    if (ethernet.ethertype == EDI_ETHERTYPE_IPV4) {
+        editek_ipv4_packet_t ipv4;
+        if (!stack->ipv4_handler ||
+            !editek_ipv4_parse(ethernet.payload, ethernet.payload_size,
+                               &ipv4) ||
+            !stack->ipv4_handler(device, &ipv4, stack->context)) {
+            ++stack->rx_dropped;
+            return 0;
+        }
+        ++stack->rx_ipv4;
+        return 1;
+    }
+    ++stack->rx_dropped;
+    return 0;
+}
