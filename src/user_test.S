@@ -22,6 +22,8 @@ editek_user_test_start:
     cmpq $(.Luser_message_end-.Luser_message),%rax
     jne .Luser_fail
 
+    cmpb $0,editek_user_test_file_test_enabled(%rip)
+    je .Luser_file_test_done
     leaq .Luser_path(%rip),%rdi
     movq $1,%rsi
     movq $3,%rax
@@ -48,6 +50,7 @@ editek_user_test_start:
     jne .Luser_fail
     addq $128,%rsp
 
+.Luser_file_test_done:
     xorq %rdi,%rdi
     movq $2,%rax
     int $0x80
@@ -65,6 +68,9 @@ editek_user_test_start:
 .Luser_message_end:
 .Luser_path:
     .asciz "/SYSTEM/SYSREAD.TMP"
+.global editek_user_test_file_test_enabled
+editek_user_test_file_test_enabled:
+    .byte 1
 editek_user_test_end:
 
 .section .note.GNU-stack,"",@progbits
