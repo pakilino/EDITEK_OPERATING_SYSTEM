@@ -1414,17 +1414,27 @@ static uint64_t qemu_smoke_package_hash(const uint8_t *manifest,
 static int qemu_package_launch_selftest(void) {
     static const char message[] =
         "EDITEK INSTALLED PACKAGE EXECUTION: PASS\r\n";
-    if (!editekfs_is_mounted()) return 0;
+    if (!editekfs_is_mounted()) {
+        boot_diag("EDITEK PACKAGE SMOKE: EDITEKFS NOT MOUNTED\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK PACKAGE SMOKE: STORAGE READY\r\n");
 
     if (vfs_find_path("/APPLICATIONS/qemu-smoke") >= 0 &&
-        !editek_package_uninstall("qemu-smoke")) return 0;
+        !editek_package_uninstall("qemu-smoke")) {
+        boot_diag("EDITEK PACKAGE SMOKE: OLD PACKAGE CLEANUP FAIL\r\n");
+        return 0;
+    }
 
     const size_t message_size = sizeof(message) - 1u;
     const size_t executable_size = 4096u + 64u + message_size;
     const size_t package_size = sizeof(editek_package_header_t) +
         sizeof(editek_package_manifest_t) + executable_size;
     uint8_t *package = (uint8_t *)kmalloc(package_size);
-    if (!package) return 0;
+    if (!package) {
+        boot_diag("EDITEK PACKAGE SMOKE: ALLOCATION FAIL\r\n");
+        return 0;
+    }
     qemu_smoke_zero(package, package_size);
 
     editek_package_header_t *package_header =
@@ -1524,15 +1534,21 @@ static int qemu_package_launch_selftest(void) {
     int install_ok = editek_package_install(package, package_size,
                                             &installed);
     kfree(package);
-    if (!install_ok) return 0;
+    if (!install_ok) {
+        boot_diag("EDITEK PACKAGE SMOKE: INSTALL FAIL\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK PACKAGE SMOKE: INSTALLED\r\n");
 
     editek_process_t *process = 0;
     if (!editek_package_start("qemu-smoke", &kernel_process_manager,
                               &kernel_thread_manager, &process) ||
         !process) {
+        boot_diag("EDITEK PACKAGE SMOKE: START FAIL\r\n");
         (void)editek_package_uninstall("qemu-smoke");
         return 0;
     }
+    boot_diag("EDITEK PACKAGE SMOKE: STARTED\r\n");
 
     uint64_t start_ticks = editek_timer_ticks();
     while (process->state != EDI_PROCESS_EXITED &&
@@ -1543,7 +1559,16 @@ static int qemu_package_launch_selftest(void) {
         (process->state == EDI_PROCESS_EXITED && process->exit_code == 0);
     scheduler_reap_exited_processes();
     int uninstall_ok = editek_package_uninstall("qemu-smoke");
-    if (!completed || !uninstall_ok) return 0;
+    if (!completed) {
+        boot_diag("EDITEK PACKAGE SMOKE: PROCESS EXIT FAIL\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK PACKAGE SMOKE: PROCESS EXITED\r\n");
+    if (!uninstall_ok) {
+        boot_diag("EDITEK PACKAGE SMOKE: UNINSTALL FAIL\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK PACKAGE SMOKE: UNINSTALLED\r\n");
     boot_diag("EDITEK INSTALLED PACKAGE TEST: PASS\r\n");
     return 1;
 }
