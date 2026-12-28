@@ -239,6 +239,30 @@ static void scheduler_yield_managed_internal(int reap_dead) {
     editek_thread_t *previous=managed_current;
     if(previous && previous->state==EDI_THREAD_RUNNING)
         previous->state=EDI_THREAD_READY;
+
+    /* Return to the desktop bootstrap at each timer quantum. The bootstrap
+       drives the next runnable thread after processing input and redraws. */
+    if (previous && preemptive_active && !reap_dead) {
+        if (previous->owner &&
+            previous->owner->state == EDI_PROCESS_RUNNING) {
+            (void)editek_process_set_blocked(previous->owner);
+            (void)editek_process_set_ready(previous->owner);
+        }
+        if (managed_bootstrap_rsp &&
+            editek_as_activate_kernel(managed_threads->processes->address_spaces)) {
+            managed_current = 0;
+            editek_context_switch((uint64_t **)&previous->saved_rsp,
+                                  managed_bootstrap_rsp);
+            return;
+        }
+        previous->state = EDI_THREAD_RUNNING;
+        managed_current = previous;
+        if (previous->owner)
+            (void)editek_as_activate(&previous->owner->address_space);
+        (void)editek_tss_set_kernel_stack(previous->kernel_stack_top);
+        return;
+    }
+
     unsigned start=previous ? (unsigned)(previous-managed_threads->threads) :
                     (managed_cursor+EDI_THREAD_MAX-1u)%EDI_THREAD_MAX;
     editek_thread_t *next=0;
