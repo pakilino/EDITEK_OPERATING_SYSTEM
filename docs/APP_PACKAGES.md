@@ -91,7 +91,7 @@ current syscall surface is intentionally small and will grow as the kernel
 adds validated file, memory, window, and input services.
 
 
-The SDK exposes filesystem access through OPEN, READ, WRITE_FILE, READDIR, MKDIR, REMOVE, SEEK, TRUNCATE, RENAME, and CLOSE.
+The SDK exposes filesystem access through OPEN, READ, WRITE_FILE, READDIR, MKDIR, REMOVE, SEEK, TRUNCATE, RENAME, COPY_FILE, and CLOSE.
 
 OPEN supports READ and WRITE access. CREATE may be combined with WRITE to
 create a missing file in an existing parent directory; an existing file is
@@ -121,10 +121,14 @@ Paths are absolute and relative to the EDITEKFS root. For example:
     editek_remove("/SYSTEM/PROJECTS/NOTES.TXT");
     editek_rename("/SYSTEM/PROJECTS/NOTES.TXT",
                   "/SYSTEM/ARCHIVE/NOTES.TXT");
+    editek_copy_file("/SYSTEM/ARCHIVE/NOTES.TXT",
+                     "/SYSTEM/ARCHIVE/NOTES-COPY.TXT");
     editek_remove("/SYSTEM/PROJECTS"); /* only if the directory is empty */
 
 RENAME moves or renames a file or directory atomically when the destination
-parent exists. It rejects name collisions and directory cycles. REMOVE deletes
+parent exists. It rejects name collisions and directory cycles. COPY_FILE
+copies a file's complete binary contents and size into an existing destination
+directory, rejecting non-file sources and name collisions. REMOVE deletes
 files or empty directories. It refuses the filesystem root, non-empty
 directories, and nodes that still have an open process descriptor.
 
@@ -136,5 +140,5 @@ SEEK sets an absolute descriptor offset no greater than the current file size.
 TRUNCATE changes the file size and zero-fills any extension. Writes update
 files at the descriptor's current offset. CREATE only creates
 files in an existing directory; MKDIR creates one directory inside an existing
-parent. Parent-directory creation in one operation, file copy, permissions, and asynchronous file I/O are not
+parent. Parent-directory creation in one operation, permissions, and asynchronous file I/O are not
 exposed to applications yet.
