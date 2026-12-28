@@ -1005,7 +1005,7 @@ static int qemu_install_notepad_from_external_fat32(void) {
     }
     for (size_t i = 0; i < external_package_count; ++i) {
         if (!qemu_string_equal(external_packages[i].file.name,
-                               "NOTEPAD.EDP"))
+                               "NOTEPAD INSTALLER.EDP"))
             continue;
         boot_diag("EDITEK APP IMPORT: NOTEPAD FILE MATCH\r\n");
         apps_selected = (int)i;
