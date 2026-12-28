@@ -1088,8 +1088,16 @@ static void draw_user_window_taskbar(struct limine_framebuffer *fb) {
         rect((volatile uint32_t *)fb->address, fb->pitch / 4u,
              fb->width, fb->height, left, bar_top + 7, 110,
              bar_height - 14u, color);
+        char label[17];
+        size_t label_length = 0;
+        while (label_length < sizeof(label) - 1u &&
+               window.title[label_length]) {
+            label[label_length] = window.title[label_length];
+            ++label_length;
+        }
+        label[label_length] = 0;
         draw_text(fb, left + 7, bar_top + (int)(bar_height / 2u) - 3,
-                  window.title, rgb(fb, 245, 248, 252), 1);
+                  label, rgb(fb, 245, 248, 252), 1);
         if (window.minimized)
             rect((volatile uint32_t *)fb->address, fb->pitch / 4u,
                  fb->width, fb->height, left + 8, bar_top + (int)bar_height - 10,
