@@ -261,10 +261,18 @@ editek_user_test_start:
     int $0x80
     testq %rax,%rax
     jne .Luser_fail
+    subq $32,%rsp
+    movl $8,0(%rsp)
+    movl $8,4(%rsp)
+    movl $0x00FFFFFF,8(%rsp)
+    movl $0,12(%rsp)
+    leaq .Luser_window_text(%rip),%rax
+    movq %rax,16(%rsp)
     movq %r15,%rdi
-    leaq .Luser_window_text_args(%rip),%rsi
+    movq %rsp,%rsi
     movq $16,%rax
     int $0x80
+    addq $32,%rsp
     testq %rax,%rax
     jne .Luser_fail
     movq %r15,%rdi
@@ -368,9 +376,6 @@ editek_user_test_start:
     .asciz "EDITEK USER WINDOW"
 .Luser_window_rect:
     .long 0,0,160,100,0x00112233
-.Luser_window_text_args:
-    .long 8,8,0x00FFFFFF,0
-    .quad .Luser_window_text
 .Luser_window_text:
     .asciz "EDITEK GUI"
 .Luser_rename_data:
