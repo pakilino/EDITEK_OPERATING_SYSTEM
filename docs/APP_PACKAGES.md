@@ -71,7 +71,8 @@ and scheduler tests are also included in the GitHub Actions workflow.
 
 A minimal freestanding C application SDK is provided under sdk/:
 
-- sdk/include/editek/syscall.h exposes GETPID, WRITE, and EXIT.
+- sdk/include/editek/syscall.h exposes process, serial output, file, and
+  directory syscalls.
 - sdk/runtime/start.S provides the application entry point.
 - sdk/linker.ld creates a static x86-64 ELF image with separate executable and
   writable load segments.
@@ -90,10 +91,13 @@ current syscall surface is intentionally small and will grow as the kernel
 adds validated file, memory, window, and input services.
 
 
-The SDK exposes filesystem access through OPEN, READ, WRITE_FILE, and CLOSE.
-OPEN supports READ, WRITE, and CREATE flags. CREATE must be combined with
-WRITE; it creates a missing file in an existing parent directory and leaves
-an already-existing file unchanged (it does not truncate it).
+The SDK exposes filesystem access through OPEN, READ, WRITE_FILE, READDIR,
+and CLOSE.
+
+OPEN supports READ and WRITE access. CREATE may be combined with WRITE to
+create a missing file in an existing parent directory; an existing file is
+left unchanged and is not truncated. DIRECTORY opens an existing directory
+for enumeration and cannot be combined with other flags.
 Paths are absolute and relative to the EDITEKFS root. For example:
 
     int fd = editek_open("/DOCUMENTS/NOTES.TXT",
@@ -104,8 +108,18 @@ Paths are absolute and relative to the EDITEKFS root. For example:
         editek_write_file(fd, data, (size_t)count);
     editek_close(fd);
 
+    int directory = editek_opendir("/SYSTEM");
+    editek_dirent_t entry;
+    while (editek_readdir(directory, &entry) == 1) {
+        /* entry.type and entry.name[0..entry.name_length) describe one child. */
+    }
+    editek_close(directory);
+
+Directory reads return one fixed 32-byte entry at a time. The entry type is
+1 for directory and 2 for file; name_length gives the number of name bytes.
+
 Reads and writes are chunked to the kernel's bounded 512-byte syscall buffer.
 Writes update files at the descriptor's current offset. CREATE only creates
 files in an existing directory; parent-directory creation, truncate/seek,
-directory enumeration, permissions, and asynchronous file I/O are not exposed
+directory creation, permissions, and asynchronous file I/O are not exposed
 to applications yet.

@@ -73,7 +73,7 @@ editek_user_test_start:
 
 .Luser_create_test:
     cmpb $0,editek_user_test_create_test_enabled(%rip)
-    je .Luser_file_test_done
+    je .Luser_directory_test
     leaq .Luser_bad_parent_path(%rip),%rdi
     movq $6,%rsi
     movq $3,%rax
@@ -106,6 +106,40 @@ editek_user_test_start:
     testq %rax,%rax
     jne .Luser_fail
 
+.Luser_directory_test:
+    cmpb $0,editek_user_test_directory_test_enabled(%rip)
+    je .Luser_file_test_done
+    leaq .Luser_system_path(%rip),%rdi
+    movq $8,%rsi
+    movq $3,%rax
+    int $0x80
+    cmpq $3,%rax
+    jl .Luser_fail
+    movq %rax,%r12
+    subq $64,%rsp
+    movq %r12,%rdi
+    movq $0x500000,%rsi
+    movq $7,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+    movq %r12,%rdi
+    movq %rsp,%rsi
+    movq $7,%rax
+    int $0x80
+    cmpq $1,%rax
+    jne .Luser_fail
+    cmpl $0,(%rsp)
+    je .Luser_fail
+    cmpb $0,4(%rsp)
+    je .Luser_fail
+    movq %r12,%rdi
+    movq $5,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    addq $64,%rsp
+
 .Luser_file_test_done:
     xorq %rdi,%rdi
     movq $2,%rax
@@ -124,6 +158,8 @@ editek_user_test_start:
 .Luser_message_end:
 .Luser_path:
     .asciz "/SYSTEM/SYSREAD.TMP"
+.Luser_system_path:
+    .asciz "/SYSTEM"
 .Luser_create_path:
     .asciz "/SYSTEM/SYSCREATE.TMP"
 .Luser_bad_parent_path:
@@ -138,6 +174,9 @@ editek_user_test_file_test_enabled:
     .byte 1
 .global editek_user_test_create_test_enabled
 editek_user_test_create_test_enabled:
+    .byte 1
+.global editek_user_test_directory_test_enabled
+editek_user_test_directory_test_enabled:
     .byte 1
 editek_user_test_end:
 
