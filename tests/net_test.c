@@ -494,12 +494,21 @@ static void test_udp_sockets(void) {
     udp.destination_port = 54u;
     assert(!editek_udp_socket_dispatch(&table, &ipv4, &udp));
     udp.destination_port = 53u;
+    const uint8_t *saved_payload = udp.payload;
+    udp.payload = 0;
+    assert(!editek_udp_socket_dispatch(&table, &ipv4, &udp));
+    udp.payload = saved_payload;
     ipv4.protocol = 6u;
     assert(!editek_udp_socket_dispatch(&table, &ipv4, &udp));
     ipv4.protocol = 17u;
     assert(editek_udp_socket_unbind(&table, 53u));
     assert(table.count == 0u);
     assert(!editek_udp_socket_dispatch(&table, &ipv4, &udp));
+
+    assert(editek_udp_socket_bind(&table, 53u, udp_socket_receive, 0));
+    table.sockets[0].receive = 0;
+    assert(!editek_udp_socket_dispatch(&table, &ipv4, &udp));
+    assert(editek_udp_socket_unbind(&table, 53u));
 
     for (uint16_t port = 1000u; port < 1000u + EDI_UDP_SOCKET_MAX; ++port)
         assert(editek_udp_socket_bind(&table, port, udp_socket_receive, 0));

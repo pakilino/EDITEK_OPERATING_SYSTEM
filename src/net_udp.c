@@ -61,6 +61,7 @@ int editek_udp_socket_dispatch(const editek_udp_socket_table_t *table,
         const editek_udp_socket_t *socket = &table->sockets[i];
         if (!socket->bound || socket->local_port != udp->destination_port)
             continue;
+        if (!socket->receive) return 0;
         return socket->receive(ipv4->source, udp->source_port,
                                udp->payload, udp->payload_size,
                                socket->context) > 0;
