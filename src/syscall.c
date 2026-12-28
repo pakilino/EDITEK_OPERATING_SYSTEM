@@ -124,24 +124,25 @@ static editek_file_descriptor_t *find_file_descriptor(
     return file->node >= 0 ? file : 0;
 }
 
-static int create_node_for_path(const char *path, vfs_type_t type) {
-    if (!path || path[0] != '/') return -1;
+static int resolve_parent_and_name(const char *path, int *parent_out,
+                                     char name[VFS_NAME_MAX + 1u]) {
+    if (!path || !parent_out || !name || path[0] != '/') return 0;
     size_t length = 0;
     while (length < EDITEK_USER_PATH_MAX && path[length]) ++length;
     if (length < 2u || length >= EDITEK_USER_PATH_MAX ||
-        path[length - 1u] == '/') return -1;
+        path[length - 1u] == '/') return 0;
 
     size_t name_start = length;
     while (name_start && path[name_start - 1u] != '/') --name_start;
-    if (!name_start) return -1;
+    if (!name_start) return 0;
     size_t name_length = length - name_start;
     if (!name_length || name_length > VFS_NAME_MAX ||
         (name_length == 1u && path[name_start] == '.') ||
         (name_length == 2u && path[name_start] == '.' &&
-         path[name_start + 1u] == '.')) return -1;
+         path[name_start + 1u] == '.')) return 0;
 
     size_t parent_length = name_start - 1u;
-    if (name_start > 1u && path[name_start - 2u] == '/') return -1;
+    if (name_start > 1u && path[name_start - 2u] == '/') return 0;
     char parent_path[EDITEK_USER_PATH_MAX];
     if (!parent_length) {
         parent_path[0] = '/';
@@ -151,14 +152,21 @@ static int create_node_for_path(const char *path, vfs_type_t type) {
             parent_path[i] = path[i];
         parent_path[parent_length] = 0;
     }
-    char name[VFS_NAME_MAX + 1u];
     for (size_t i = 0; i < name_length; ++i)
         name[i] = path[name_start + i];
     name[name_length] = 0;
 
     int parent = vfs_find_path(parent_path);
     const vfs_node_t *directory = vfs_get(parent);
-    if (!directory || directory->type != VFS_DIRECTORY) return -1;
+    if (!directory || directory->type != VFS_DIRECTORY) return 0;
+    *parent_out = parent;
+    return 1;
+}
+
+static int create_node_for_path(const char *path, vfs_type_t type) {
+    int parent = -1;
+    char name[VFS_NAME_MAX + 1u];
+    if (!resolve_parent_and_name(path, &parent, name)) return -1;
     if (type == VFS_FILE) return vfs_create_file(parent, name, "");
     if (type == VFS_DIRECTORY) return vfs_create_directory(parent, name);
     return -1;
