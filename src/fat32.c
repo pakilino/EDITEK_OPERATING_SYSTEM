@@ -190,11 +190,14 @@ static void reset_lfn(char *name, uint8_t *expected,
     *valid = 0;
 }
 
-int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
-                    size_t capacity, size_t *count) {
-    if (!fs || !fs->mounted || !count || (capacity && !entries)) return 0;
+int fat32_list_directory(fat32_fs_t *fs, uint32_t directory_cluster,
+                         fat32_dirent_t *entries, size_t capacity,
+                         size_t *count) {
+    if (!fs || !fs->mounted || directory_cluster < 2u ||
+        directory_cluster > fs->max_cluster || !count ||
+        (capacity && !entries)) return 0;
     *count = 0;
-    uint32_t cluster = fs->root_cluster;
+    uint32_t cluster = directory_cluster;
     uint32_t slow = cluster, fast = cluster;
     uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
     char long_name[FAT32_NAME_MAX + 1u];
@@ -310,6 +313,13 @@ int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
         if (chain_status < 0) return 0;
     }
     return 0;
+}
+
+int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
+                    size_t capacity, size_t *count) {
+    if (!fs || !fs->mounted) return 0;
+    return fat32_list_directory(fs, fs->root_cluster, entries, capacity,
+                                count);
 }
 
 int fat32_read_file(fat32_fs_t *fs, const fat32_dirent_t *file,
