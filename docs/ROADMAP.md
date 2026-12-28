@@ -24,6 +24,8 @@ The native application path now has:
   including create-on-open,
   directory enumeration, single-level mkdir, and removal of files/empty directories.
 - Per-process file descriptor tables and VFS absolute-path lookup.
+- A shared 512-byte system clipboard with bounded SET/GET syscalls, SDK
+  wrappers, invalid-pointer rejection, and a ring-3 QEMU round-trip test.
 - Native user-mode windows with process-owned pixel surfaces, rectangle/text
   drawing, presentation, focus/key/mouse/close/resize events, title-bar
   dragging, bottom-right pointer resizing, and focus-aware z-order.

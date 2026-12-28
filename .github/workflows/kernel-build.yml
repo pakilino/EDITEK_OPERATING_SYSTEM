@@ -136,6 +136,7 @@ jobs:
           grep -q "EDITEK MANAGED PREEMPTION TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER MODE SYSCALL TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER WINDOW TEST: PASS" build/qemu-serial.log
+          grep -q "EDITEK USER CLIPBOARD TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER FILE SYSCALL TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER FILE TRUNCATE TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER FILE CREATE TEST: PASS" build/qemu-serial.log

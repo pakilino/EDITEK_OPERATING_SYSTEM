@@ -91,7 +91,7 @@ current syscall surface is intentionally small and will grow as the kernel
 adds validated file, memory, window, and input services.
 
 
-The SDK exposes filesystem access through OPEN, READ, WRITE_FILE, READDIR, MKDIR, REMOVE, SEEK, TRUNCATE, RENAME, COPY_FILE, and CLOSE.
+The SDK exposes filesystem access through OPEN, READ, WRITE_FILE, READDIR, MKDIR, REMOVE, SEEK, TRUNCATE, RENAME, COPY_FILE, and CLOSE. It also exposes a shared system clipboard through CLIPBOARD_SET and CLIPBOARD_GET.
 
 OPEN supports READ and WRITE access. CREATE may be combined with WRITE to
 create a missing file in an existing parent directory; an existing file is
@@ -175,7 +175,9 @@ and resize. KEY events carry the Set-1 scan code in `key` and use `buttons` for
 key state (`1` pressed, `0` released). TEXT events carry a translated ASCII
 character in `key`; the current US keyboard mapping supports Shift and Caps
 Lock, plus Backspace, Tab, and Enter. Unicode input methods and configurable
-keyboard layouts are future work. The desktop also intercepts Alt+Tab to cycle
+keyboard layouts are future work. Clipboard data is a shared 512-byte binary buffer; reads are bounded by the
+requested capacity, and invalid user buffers are rejected without changing the
+stored contents. The desktop also intercepts Alt+Tab to cycle
 through open windows, Alt+F4 to send a close-request event, and Ctrl+W to send
 the same close request. These shortcuts request application closure; they do
 not forcibly terminate the process. If the event output buffer is invalid, polling returns an error and
@@ -197,3 +199,20 @@ resizes the application surface to the available framebuffer area within the
 window manager's supported surface bounds; restoring returns the original
 position and dimensions. Both transitions preserve overlapping pixels and
 deliver a resize event so the application can update its layout.
+
+### System clipboard
+
+The SDK exposes a shared 512-byte binary clipboard:
+
+```c
+static const char copied[] = "EDITEK";
+char pasted[EDI_CLIPBOARD_MAX];
+int64_t stored = editek_clipboard_set(copied, sizeof(copied) - 1u);
+int64_t received = editek_clipboard_get(pasted, sizeof(pasted));
+```
+
+SET returns the number of bytes stored; GET returns the number of bytes copied,
+which may be shorter than the stored data when the supplied capacity is smaller.
+The data is not NUL-terminated. Passing a zero-length SET clears the clipboard.
+Invalid application-memory buffers are rejected, and a failed operation does
+not consume or alter the existing clipboard contents.

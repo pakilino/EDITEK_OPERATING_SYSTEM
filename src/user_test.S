@@ -302,6 +302,38 @@ editek_user_test_start:
     int $0x80
     testq %rax,%rax
     jne .Luser_fail
+    subq $32,%rsp
+    movl $0x4C4C4548,0(%rsp)
+    movb $0x4F,4(%rsp)
+    movabsq $0x400000000000,%rdi
+    movq $5,%rsi
+    movq $20,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+    movq %rsp,%rdi
+    movq $5,%rsi
+    movq $20,%rax
+    int $0x80
+    cmpq $5,%rax
+    jne .Luser_fail
+    movabsq $0x400000000000,%rdi
+    movq $5,%rsi
+    movq $21,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+    leaq 8(%rsp),%rdi
+    movq $5,%rsi
+    movq $21,%rax
+    int $0x80
+    cmpq $5,%rax
+    jne .Luser_fail
+    cmpl $0x4C4C4548,8(%rsp)
+    jne .Luser_fail
+    cmpb $0x4F,12(%rsp)
+    jne .Luser_fail
+    addq $32,%rsp
     movq %r15,%rdi
     movq $18,%rax
     int $0x80
