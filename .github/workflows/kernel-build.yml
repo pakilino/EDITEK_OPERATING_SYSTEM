@@ -79,6 +79,9 @@ jobs:
       - name: Run EDITEK window manager surface tests
         run: make test-window-manager
 
+      - name: Run native EDITEK executable converter tests
+        run: make test-edxpack
+
       - name: Run EDITEK package builder tests
         run: make test-edipack
 
