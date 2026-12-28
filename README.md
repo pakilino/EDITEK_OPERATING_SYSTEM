@@ -45,7 +45,7 @@ compatibility.
 - Native EDITEKX1 `.EDX` executable images and installable `.EDP` application packages.
 - SDK, package creation/conversion tools, application installation and removal, plus reusable native SDK button, checkbox, single-line text-input, radio-group, and slider controls.
 
-- Prototype desktop with windows, Start menu, Files, Settings, Applications manager,
+- Prototype desktop with windows, Start menu, Files, Settings (including selectable desktop wallpapers), Applications manager,
   Task Manager, and a native multiline Notepad sample.
 - Process-scoped file operations, windows/events, and shared clipboard syscalls.
 - Serial boot diagnostics and automated QEMU selftests.
