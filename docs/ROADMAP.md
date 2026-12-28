@@ -34,6 +34,8 @@ The native application path now has:
   splitting, coalescing, calloc, and realloc; the Notepad sample now uses it.
 - A freestanding standard C runtime subset with malloc/free/calloc/realloc and
   common string and memory functions, covered by host-side regression tests.
+- Per-application capability manifests and syscall enforcement for file,
+  window, and clipboard access, with least-privilege defaults.
 - Native user-mode windows with process-owned pixel surfaces, rectangle/text
   drawing, presentation, focus/key/mouse/close/resize events, title-bar
   dragging, bottom-right pointer resizing, and focus-aware z-order.
