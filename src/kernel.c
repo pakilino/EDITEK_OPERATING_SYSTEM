@@ -561,7 +561,7 @@ static editek_process_t *qemu_launch_notepad_from_app_manager(void) {
         applications_launch_selected();
         if (apps_last_started_process &&
             qemu_string_equal(apps_status, "APPLICATION STARTED")) {
-            boot_diag("EDITEK APPLICATION MANAGER: NOTEPAD LAUNCH PASS\\r\\n");
+            boot_diag("EDITEK APPLICATION MANAGER: NOTEPAD LAUNCH PASS\r\n");
             return apps_last_started_process;
         }
         return 0;
