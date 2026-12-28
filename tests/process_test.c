@@ -60,7 +60,7 @@ int main(void) {
     uint32_t pid=p->pid;
     assert(editek_process_reap(&manager,pid));
     assert(!editek_process_find(&manager,pid));
-    assert(p->capabilities == 0);
+    assert(p->capabilities == 0 && p->app_data_root[0] == 0);
     assert(editek_process_count(&manager)==0);
     p = editek_process_create(&manager, 0, "next");
     assert(p && p->capabilities == 0 &&
