@@ -43,7 +43,7 @@ compatibility.
   scheduling, context switching, and a ring-3 syscall ABI.
 - VFS, EDITEKFS, GPT partition handling, and an ATA PIO path tested with QEMU IDE.
 - Native EDITEKX1 `.EDX` executable images and installable `.EDP` application packages.
-- SDK, package creation/conversion tools, application installation and removal, plus an initial reusable native button control.
+- SDK, package creation/conversion tools, application installation and removal, plus reusable native SDK button and checkbox controls.
 
 - Prototype desktop with windows, Start menu, Files, Settings, Applications manager,
   Task Manager, and a native multiline Notepad sample.
@@ -89,7 +89,7 @@ make
 
 The output is `build/editek-kernel.elf`.
 
-The GitHub Actions workflows build the bootable ISO and run QEMU tests. Download artifacts only from successful workflow runs, and use disposable virtual disks for all testing.
+The build workflow compiles the kernel, creates the bootable ISO, and publishes build artifacts. It does not boot or test the ISO; the project owner will perform ISO testing separately using disposable virtual disks.
 
 ## Boot testing
 
