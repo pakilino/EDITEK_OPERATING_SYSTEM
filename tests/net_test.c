@@ -4,6 +4,7 @@
 #include "net_config.h"
 #include "net_dhcp.h"
 #include "net_dns.h"
+#include "net_stack.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -254,6 +255,86 @@ static void test_dhcp(void) {
     packet[p-1u] = 0u;
     assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
                                     client_mac, &reply));
+}
+
+static uint8_t captured_frame[1600];
+static size_t captured_frame_size;
+
+static int capture_netdev_transmit(editek_net_device_t *device,
+                                   const void *frame, size_t frame_size) {
+    (void)device;
+    if (frame_size > sizeof(captured_frame)) return 0;
+    const uint8_t *bytes = (const uint8_t *)frame;
+    for (size_t i = 0; i < frame_size; ++i) captured_frame[i] = bytes[i];
+    captured_frame_size = frame_size;
+    return 1;
+}
+
+static void test_net_send_path(void) {
+    const uint8_t local_mac[6] = {0x02,0x10,0x20,0x30,0x40,0x50};
+    const uint8_t remote_mac[6] = {0x02,0xAA,0xBB,0xCC,0xDD,0xEE};
+    const uint32_t local_ip = 0xC000020Au;
+    const uint32_t remote_ip = 0xC0000201u;
+    editek_net_device_t device = {0};
+    assert(editek_netdev_init(&device, "stack0", local_mac, 1500u, 0,
+                              capture_netdev_transmit, 0));
+    editek_net_route_table_t routes;
+    editek_net_route_table_init(&routes);
+    assert(editek_net_route_add(&routes, 0xC0000200u, 24u, 0u, 10u,
+                                &device));
+    editek_arp_cache_t cache;
+    editek_arp_cache_init(&cache);
+    assert(editek_arp_cache_update(&cache, remote_ip, remote_mac));
+
+    uint8_t ip_packet[32] = {0};
+    const uint8_t payload[] = {0x11,0x22,0x33};
+    size_t ip_size = 0u, frame_size = 0u;
+    assert(editek_ipv4_build_packet(ip_packet, sizeof(ip_packet),
+                                    local_ip, remote_ip, 17u, 64u, 1u,
+                                    0x4000u, payload, sizeof(payload),
+                                    &ip_size));
+    uint8_t frame[1600] = {0};
+    assert(editek_net_send_ipv4(&device, &routes, &cache, remote_ip,
+                                ip_packet, ip_size, frame, sizeof(frame),
+                                &frame_size));
+    assert(frame_size == EDI_ETHERNET_HEADER_SIZE + ip_size);
+    assert(captured_frame_size == frame_size);
+    assert(memcmp(frame, captured_frame, frame_size) == 0);
+    assert(memcmp(frame, remote_mac, 6u) == 0);
+    assert(memcmp(frame + 6u, local_mac, 6u) == 0);
+    assert(frame[12] == 0x08u && frame[13] == 0u);
+    assert(memcmp(frame + 14u, ip_packet, ip_size) == 0);
+
+    size_t unchanged = frame_size;
+    assert(!editek_net_send_ipv4(&device, &routes, &cache,
+                                 0xC0000202u, ip_packet, ip_size,
+                                 frame, sizeof(frame), &frame_size));
+    assert(frame_size == unchanged);
+    assert(!editek_net_send_ipv4(&device, &routes, &cache, remote_ip,
+                                 ip_packet, ip_size - 1u,
+                                 frame, sizeof(frame), &frame_size));
+
+    editek_net_route_table_init(&routes);
+    assert(editek_net_route_add(&routes, 0u, 0u, 0xC0000201u, 1u,
+                                &device));
+    assert(editek_arp_cache_remove(&cache, remote_ip));
+    assert(!editek_net_send_ipv4(&device, &routes, &cache, remote_ip,
+                                 ip_packet, ip_size, frame, sizeof(frame),
+                                 &frame_size));
+    assert(editek_arp_cache_update(&cache, 0xC0000201u, remote_mac));
+    assert(editek_net_send_ipv4(&device, &routes, &cache, remote_ip,
+                                ip_packet, ip_size, frame, sizeof(frame),
+                                &frame_size));
+
+    assert(editek_net_send_arp_request(&device, local_ip, remote_ip,
+                                       frame, sizeof(frame), &frame_size));
+    assert(frame_size == 42u);
+    for (size_t i = 0; i < 6u; ++i) assert(frame[i] == 0xFFu);
+    assert(frame[12] == 0x08u && frame[13] == 0x06u);
+    editek_arp_packet_t arp;
+    assert(editek_arp_parse(frame + 14u, 28u, &arp));
+    assert(arp.operation == 1u);
+    assert(arp.sender_ipv4 == local_ip && arp.target_ipv4 == remote_ip);
 }
 
 static void test_net_config(void) {
@@ -885,6 +966,7 @@ int main(void) {
     test_dns();
     test_dhcp_build();
     test_dhcp();
+    test_net_send_path();
     test_net_config();
     test_net_routes();
     test_netdev();
