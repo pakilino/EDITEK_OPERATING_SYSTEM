@@ -1,6 +1,7 @@
 #include "net.h"
 #include "netdev.h"
 #include "net_route.h"
+#include "net_config.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -30,6 +31,40 @@ static void test_netdev_receive(editek_net_device_t *device,
     assert(frame != 0);
     assert(frame_size >= EDI_ETHERNET_HEADER_SIZE);
     ++netdev_rx_count;
+}
+
+static void test_net_config(void) {
+    editek_net_config_t config = {
+        .address = 0xC000020Au,
+        .netmask = 0xFFFFFF00u,
+        .gateway = 0xC0000201u,
+        .dns_primary = 0x01010101u,
+        .dns_secondary = 0x08080808u,
+        .dhcp_enabled = 0u
+    };
+    assert(editek_net_config_valid(&config));
+    config.netmask = 0xFF00FF00u;
+    assert(!editek_net_config_valid(&config));
+    config.netmask = 0xFFFFFF00u;
+    config.address = 0xC0000200u;
+    assert(!editek_net_config_valid(&config));
+    config.address = 0xC00002FFu;
+    assert(!editek_net_config_valid(&config));
+    config.address = 0xC000020Au;
+    config.gateway = 0xC0000301u;
+    assert(!editek_net_config_valid(&config));
+    config.gateway = 0xC0000201u;
+    config.dns_primary = 0xE0000001u;
+    assert(!editek_net_config_valid(&config));
+    config.dns_primary = 0x01010101u;
+    config.dhcp_enabled = 1u;
+    assert(!editek_net_config_valid(&config));
+    config.address = 0u;
+    config.netmask = 0u;
+    config.gateway = 0u;
+    assert(editek_net_config_valid(&config));
+    config.dhcp_enabled = 2u;
+    assert(!editek_net_config_valid(&config));
 }
 
 static void test_net_routes(void) {
@@ -440,6 +475,7 @@ static void test_ipv4(void) {
 }
 
 int main(void) {
+    test_net_config();
     test_net_routes();
     test_netdev();
     test_ethernet();
