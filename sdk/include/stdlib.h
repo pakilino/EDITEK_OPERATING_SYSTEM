@@ -1,5 +1,5 @@
-#ifndef EDITEK_STDLIB_H
-#define EDITEK_STDLIB_H
+#ifndef EDITEK_C_STDLIB_H
+#define EDITEK_C_STDLIB_H
 
 #include <stddef.h>
 
