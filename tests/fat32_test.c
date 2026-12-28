@@ -89,6 +89,35 @@ static void make_lfn_volume(void) {
     put32(entry + 28, 700u);
 }
 
+static void make_nested_lfn_volume(void) {
+    static const char long_name[] = "NOTEPAD INSTALLER.EDP";
+    static const uint8_t short_name[11] = {
+        'N','O','T','E','P','A','~','1','E','D','P'
+    };
+    make_volume();
+    fat_entry(5u, 0x0FFFFFFFu);
+    uint8_t *root = disk[2];
+    memset(root, 0, BLOCKDEV_SECTOR_SIZE);
+    memcpy(root, "APPS       ", 11u);
+    root[11] = 0x10u;
+    put16(root + 20u, 0u);
+    put16(root + 26u, 5u);
+
+    uint8_t *directory = disk[5];
+    memset(directory, 0, BLOCKDEV_SECTOR_SIZE);
+    uint8_t checksum = short_checksum(short_name);
+    set_lfn_entry(directory, 2u, 1, long_name,
+                  sizeof(long_name) - 1u, checksum);
+    set_lfn_entry(directory + 32u, 1u, 0, long_name,
+                  sizeof(long_name) - 1u, checksum);
+    uint8_t *file = directory + 64u;
+    memcpy(file, short_name, sizeof(short_name));
+    file[11] = 0x20u;
+    put16(file + 20u, 0u);
+    put16(file + 26u, 3u);
+    put32(file + 28u, 700u);
+}
+
 static void make_volume(void) {
     memset(disk, 0, sizeof(disk));
     uint8_t *boot = disk[0];
@@ -174,6 +203,23 @@ int main(void) {
     assert(fat32_list_root(&fs, entries, 4u, &count));
     assert(count == 1u);
     assert(strcmp(entries[0].name, "EDITEK~1.EDP") == 0);
+
+    /* Directory-cluster listing exposes long filenames below the root. */
+    make_nested_lfn_volume();
+    assert(fat32_mount(&fs, &device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 1u);
+    assert(strcmp(entries[0].name, "APPS") == 0);
+    assert((entries[0].attributes & 0x10u) != 0u);
+    assert(fat32_list_directory(&fs, entries[0].first_cluster,
+                                entries, 4u, &count));
+    assert(count == 1u);
+    assert(strcmp(entries[0].name, "NOTEPAD INSTALLER.EDP") == 0);
+    assert(fat32_read_file(&fs, &entries[0], 0, recovered,
+                           sizeof(recovered)));
+    assert(!fat32_list_directory(&fs, 0u, entries, 4u, &count));
+    assert(!fat32_list_directory(&fs, fs.max_cluster + 1u,
+                                 entries, 4u, &count));
 
     /* Cyclic and prematurely terminated cluster chains are rejected. */
     fat_entry(3u, 3u);
