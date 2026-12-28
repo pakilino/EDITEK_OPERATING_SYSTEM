@@ -43,7 +43,7 @@ compatibility.
   scheduling, context switching, and a ring-3 syscall ABI.
 - VFS, EDITEKFS, GPT partition handling, and an ATA PIO path tested with QEMU IDE.
 - Native EDITEKX1 `.EDX` executable images and installable `.EDP` application packages.
-- SDK, package creation/conversion tools, application installation and removal, plus reusable native SDK button, checkbox, and single-line text-input controls.
+- SDK, package creation/conversion tools, application installation and removal, plus reusable native SDK button, checkbox, single-line text-input, and radio-group controls.
 
 - Prototype desktop with windows, Start menu, Files, Settings, Applications manager,
   Task Manager, and a native multiline Notepad sample.
