@@ -26,6 +26,7 @@ typedef struct {
     uint32_t enabled;
     uint32_t mouse_down;
     uint32_t armed;
+    uint32_t keyboard_down;
 } editek_ui_button_t;
 
 static inline void editek_ui_button_init(editek_ui_button_t *button,
@@ -47,6 +48,7 @@ static inline void editek_ui_button_init(editek_ui_button_t *button,
     button->enabled = 1u;
     button->mouse_down = 0u;
     button->armed = 0u;
+    button->keyboard_down = 0u;
 }
 
 static inline int editek_ui_button_contains(const editek_ui_button_t *button,
@@ -95,11 +97,19 @@ static inline int editek_ui_button_handle_event(
 static inline int editek_ui_button_handle_key(
     editek_ui_button_t *button, const edi_window_event_t *event,
     int focused) {
-    if (!button || !event || !focused || !button->enabled ||
+    if (!button || !event || !focused ||
         event->type != EDI_WINDOW_EVENT_KEY ||
-        event->buttons != EDI_KEY_STATE_DOWN ||
         (event->key != 0x1Cu && event->key != 0x39u))
         return 0;
+    if (event->buttons != EDI_KEY_STATE_DOWN) {
+        if (button->keyboard_down) {
+            button->keyboard_down = 0u;
+            button->state = EDI_UI_BUTTON_NORMAL;
+        }
+        return 0;
+    }
+    if (!button->enabled || button->keyboard_down) return 0;
+    button->keyboard_down = 1u;
     button->state = EDI_UI_BUTTON_PRESSED;
     return 1;
 }
@@ -142,6 +152,7 @@ typedef struct {
     uint32_t enabled;
     uint32_t mouse_down;
     uint32_t armed;
+    uint32_t keyboard_down;
     uint32_t box_color;
     uint32_t check_color;
     uint32_t text_color;
@@ -161,6 +172,7 @@ static inline void editek_ui_checkbox_init(editek_ui_checkbox_t *checkbox,
     checkbox->enabled = 1u;
     checkbox->mouse_down = 0u;
     checkbox->armed = 0u;
+    checkbox->keyboard_down = 0u;
     checkbox->box_color = 0x007C91A8u;
     checkbox->check_color = 0x00FFFFFFu;
     checkbox->text_color = 0x00E8EEF4u;
@@ -210,11 +222,16 @@ static inline int editek_ui_checkbox_handle_event(
 static inline int editek_ui_checkbox_handle_key(
     editek_ui_checkbox_t *checkbox, const edi_window_event_t *event,
     int focused) {
-    if (!checkbox || !event || !focused || !checkbox->enabled ||
+    if (!checkbox || !event || !focused ||
         event->type != EDI_WINDOW_EVENT_KEY ||
-        event->buttons != EDI_KEY_STATE_DOWN ||
         (event->key != 0x1Cu && event->key != 0x39u))
         return 0;
+    if (event->buttons != EDI_KEY_STATE_DOWN) {
+        checkbox->keyboard_down = 0u;
+        return 0;
+    }
+    if (!checkbox->enabled || checkbox->keyboard_down) return 0;
+    checkbox->keyboard_down = 1u;
     checkbox->checked = checkbox->checked ? 0u : 1u;
     return 1;
 }
