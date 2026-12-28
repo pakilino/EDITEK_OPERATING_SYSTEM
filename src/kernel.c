@@ -292,7 +292,7 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     uint64_t pitch=fb->pitch/4, w=fb->width, h=fb->height;
     uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
     uint32_t white=rgb(fb,245,248,252), muted=rgb(fb,155,177,204);
-    uint64_t mw=w<360?w-16:340, mh=h<360?h-50:320;
+    uint64_t mw=w<360?w-16:340, mh=h<410?h-50:360;
     int x=8, y=(int)h-(int)mh-52;
     rect(p,pitch,w,h,x,y,mw,mh,edge);
     rect(p,pitch,w,h,x+2,y+2,mw-4,mh-4,panel);
@@ -304,6 +304,8 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     draw_text(fb,x+18,y+186,"APPLICATIONS",white,1);
     draw_text(fb,x+18,y+220,"INSTALL",white,2);
     draw_text(fb,x+18,y+254,"DIAGNOSTICS",white,1);
+    if (mh >= 350u)
+        draw_text(fb,x+18,y+288,"TASK MANAGER",white,1);
     draw_text(fb,x+18,y+(int)mh-18,"SPACE CLOSES MENU",muted,1);
 }
 
@@ -887,6 +889,69 @@ static void applications_manifest_labels(const vfs_node_t *entry,
 }
 
 
+static int task_selected = 0;
+static int task_scroll_offset = 0;
+
+static size_t task_process_count(void) {
+    size_t count = 0;
+    for (size_t i = 0; i < EDI_PROCESS_MAX; ++i)
+        if (kernel_process_manager.processes[i].state != EDI_PROCESS_UNUSED)
+            ++count;
+    return count;
+}
+
+static editek_process_t *task_process_at(size_t index) {
+    for (size_t i = 0; i < EDI_PROCESS_MAX; ++i) {
+        editek_process_t *process = &kernel_process_manager.processes[i];
+        if (process->state == EDI_PROCESS_UNUSED) continue;
+        if (!index) return process;
+        --index;
+    }
+    return 0;
+}
+
+static void task_move_selection(int direction) {
+    size_t count = task_process_count();
+    if (!count) {
+        task_selected = 0;
+        task_scroll_offset = 0;
+        return;
+    }
+    if (direction < 0)
+        task_selected = task_selected > 0 ? task_selected - 1 : (int)count - 1;
+    else
+        task_selected = (task_selected + 1) % (int)count;
+    if (task_selected < task_scroll_offset)
+        task_scroll_offset = task_selected;
+    if (task_selected >= task_scroll_offset + 5)
+        task_scroll_offset = task_selected - 4;
+}
+
+static const char *task_state_name(editek_process_state_t state) {
+    switch (state) {
+        case EDI_PROCESS_CREATED: return "CREATED";
+        case EDI_PROCESS_READY: return "READY";
+        case EDI_PROCESS_RUNNING: return "RUNNING";
+        case EDI_PROCESS_BLOCKED: return "BLOCKED";
+        case EDI_PROCESS_EXITED: return "EXITED";
+        default: return "UNKNOWN";
+    }
+}
+
+static void task_format_number(uint64_t value, char *out, size_t capacity) {
+    if (!out || !capacity) return;
+    char reversed[20];
+    size_t length = 0;
+    do {
+        reversed[length++] = (char)('0' + value % 10u);
+        value /= 10u;
+    } while (value && length < sizeof(reversed));
+    size_t output = 0;
+    while (length && output + 1u < capacity)
+        out[output++] = reversed[--length];
+    out[output] = 0;
+}
+
 static int app_window_x = -1;
 static int app_window_y = -1;
 static int app_window_width = -1;
@@ -922,7 +987,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     rect(p,pitch,w,h,x,y,ww,wh,edge);
     rect(p,pitch,w,h,x+2,y+2,ww-4,wh-4,panel);
     rect(p,pitch,w,h,x+2,y+2,ww-4,32,blue);
-    draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":(app==3?"ABOUT":(app==4?"DIAGNOSTICS":(app==5?"INSTALLER":"APPLICATIONS")))),white,1);
+    draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":(app==3?"ABOUT":(app==4?"DIAGNOSTICS":(app==5?"INSTALLER":(app==7?"TASK MANAGER":"APPLICATIONS"))))),white,1);
     rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
     rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
     rect(p,pitch,w,h,x+(int)ww-12,y+(int)wh-12,8,8,muted);
@@ -1049,6 +1114,58 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             }
         }
         draw_text(fb,x+20,y+(int)wh-28,apps_status,muted,1);
+    } else if(app==7) {
+        draw_text(fb,x+20,y+52,"RUNNING APPLICATION PROCESSES",white,1);
+        draw_text(fb,x+28,y+80,"PID",muted,1);
+        draw_text(fb,x+88,y+80,"APPLICATION",muted,1);
+        draw_text(fb,x+300,y+80,"STATE",muted,1);
+        draw_text(fb,x+(int)ww-92,y+80,"HEAP KB",muted,1);
+        size_t count = task_process_count();
+        if (!count) {
+            draw_text(fb,x+24,y+120,"NO APPLICATION PROCESSES",muted,1);
+            task_selected = 0;
+            task_scroll_offset = 0;
+        } else {
+            if (task_selected < 0) task_selected = 0;
+            if ((size_t)task_selected >= count) task_selected = (int)count - 1;
+            if (task_selected < task_scroll_offset)
+                task_scroll_offset = task_selected;
+            if (task_selected >= task_scroll_offset + 5)
+                task_scroll_offset = task_selected - 4;
+            for (size_t row = 0; row < 5; ++row) {
+                size_t index = (size_t)(task_scroll_offset + (int)row);
+                if (index >= count) break;
+                editek_process_t *process = task_process_at(index);
+                if (!process) continue;
+                int row_y = y+104+(int)row*25;
+                if ((int)index == task_selected)
+                    rect(p,pitch,w,h,x+18,row_y-3,ww-36,22,pale);
+                char pid_text[12];
+                char heap_text[12];
+                uint64_t heap_bytes = process->user_heap_break >=
+                    process->user_heap_base
+                    ? process->user_heap_break - process->user_heap_base : 0;
+                task_format_number(process->pid, pid_text, sizeof(pid_text));
+                task_format_number(heap_bytes / 1024u, heap_text,
+                                   sizeof(heap_text));
+                draw_text(fb,x+28,row_y,pid_text,
+                          (int)index == task_selected ? white : muted,1);
+                draw_text(fb,x+88,row_y,process->name,
+                          (int)index == task_selected ? white : muted,1);
+                draw_text(fb,x+300,row_y,task_state_name(process->state),
+                          muted,1);
+                draw_text(fb,x+(int)ww-92,row_y,heap_text,muted,1);
+            }
+            editek_process_t *selected =
+                task_process_at((size_t)task_selected);
+            if (selected) {
+                draw_text(fb,x+20,y+242,"SELECTED PROCESS",muted,1);
+                draw_text(fb,x+20,y+260,selected->name,white,1);
+                draw_text(fb,x+20,y+278,"DATA ROOT",muted,1);
+                draw_text(fb,x+104,y+278,selected->app_data_root,muted,1);
+            }
+        }
+        draw_text(fb,x+20,y+(int)wh-28,"UP DOWN SELECT  F8 TASK MANAGER",muted,1);
     } else if(app==5) {
         draw_text(fb,x+20,y+52,"EDITEK OS INSTALLER",white,1);
         if (disk_vfs_ready) {
@@ -2592,6 +2709,14 @@ void kmain(void) {
                                       mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
                                       mouse_y>=wy+75 && mouse_y<wy+140) {
                                 files_preview=-1;
+                            } else if(active_app==7 &&
+                                      mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
+                                      mouse_y>=wy+100 && mouse_y<wy+225) {
+                                int row=(mouse_y-(wy+104))/25;
+                                size_t count=task_process_count();
+                                int index=task_scroll_offset+row;
+                                if(row>=0 && row<5 && (size_t)index<count)
+                                    task_selected=index;
                             } else if(active_app==6 &&
                                       mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
                                       mouse_y>=wy+92 && mouse_y<wy+245) {
@@ -2606,7 +2731,7 @@ void kmain(void) {
                                 }
                             }
                         } else if(menu_open) {
-                            uint64_t mh=fb->height<360?fb->height-50:320;
+                            uint64_t mh=fb->height<410?fb->height-50:360;
                             int my0=(int)fb->height-(int)mh-52;
                             if(mouse_x>=8 && mouse_x<=348) {
                                 if(mouse_y>=my0+80 && mouse_y<=my0+110) active_app=1;
@@ -2615,6 +2740,8 @@ void kmain(void) {
                                 else if(mouse_y>=my0+182 && mouse_y<=my0+212) { active_app=6; apps_import_mode=0; }
                                 else if(mouse_y>=my0+216 && mouse_y<=my0+246) active_app=5;
                                 else if(mouse_y>=my0+250 && mouse_y<=my0+280) active_app=4;
+                                else if(mh>=350u && mouse_y>=my0+284 &&
+                                        mouse_y<=my0+314) active_app=7;
                                 if(active_app) menu_open=0;
                             }
                         } else {
@@ -2692,6 +2819,10 @@ void kmain(void) {
                 }
             }
         }
+        if(active_app==7) {
+            if (key==0x48) task_move_selection(-1);
+            if (key==0x50) task_move_selection(1);
+        }
         if(active_app==6) {
             if (key==0x48) applications_move_selection(-1);
             if (key==0x50) applications_move_selection(1);
@@ -2753,6 +2884,7 @@ void kmain(void) {
         if(key==0x3F) { active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
         if(key==0x40) { active_app=6; apps_import_mode=0; apps_uninstall_confirm=0; menu_open=0; } /* F6 opens Applications */
         if(key==0x41) { active_app=6; apps_import_mode=1; apps_uninstall_confirm=0; menu_open=0; scan_external_packages(); } /* F7 imports .edp */
+        if(key==0x42) { active_app=7; menu_open=0; } /* F8 opens Task Manager */
         }
         int window_redraw = editek_window_take_redraw_request();
         if(key>=0 || window_redraw)
