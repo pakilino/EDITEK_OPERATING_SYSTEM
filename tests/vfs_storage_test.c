@@ -146,6 +146,8 @@ int main(void) {
     assert(vfs_truncate_file(3, 0u));
     assert(vfs_file_size(3, &file_size) && file_size == 0u);
     assert(vfs_read_binary_file(3, 0, binary_out, 1u) == 0u);
+    assert(vfs_write_binary_file(3, 0, binary, sizeof(binary)) ==
+           sizeof(binary));
     assert(vfs_rename(3, "APP_RENAMED.EDX"));
     assert(editekfs_read_node(3, &disk_app));
     assert(disk_app.file_size == sizeof(binary) && disk_app.data_lba >= 66u);
