@@ -3,6 +3,7 @@
 #include "net_route.h"
 #include "net_config.h"
 #include "net_dhcp.h"
+#include "net_dns.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -32,6 +33,43 @@ static void test_netdev_receive(editek_net_device_t *device,
     assert(frame != 0);
     assert(frame_size >= EDI_ETHERNET_HEADER_SIZE);
     ++netdev_rx_count;
+}
+
+static void test_dns(void) {
+    uint8_t packet[64] = {
+        0x12,0x34, 0x81,0x80, 0,1, 0,1, 0,0, 0,0,
+        3,'w','w','w', 7,'e','x','a','m','p','l','e',
+        3,'c','o','m',0, 0,1, 0,1,
+        0xC0,0x0C, 0,1, 0,1, 0,0,0,60, 0,4,
+        93,184,216,34
+    };
+    editek_dns_a_response_t response;
+    assert(editek_dns_parse_a_response(packet, 49u, 0x1234u,
+                                       "www.example.com", &response));
+    assert(response.address == 0x5DB8D822u);
+    assert(response.ttl == 60u);
+    assert(response.answer_count == 1u);
+    assert(strcmp(response.name, "www.example.com") == 0);
+    assert(editek_dns_parse_a_response(packet, 49u, 0x1234u,
+                                       "WWW.EXAMPLE.COM", &response));
+    assert(!editek_dns_parse_a_response(packet, 49u, 0x1235u,
+                                        "www.example.com", &response));
+    assert(!editek_dns_parse_a_response(packet, 49u, 0x1234u,
+                                        "other.example.com", &response));
+    assert(!editek_dns_parse_a_response(packet, 11u, 0x1234u,
+                                        "www.example.com", &response));
+    packet[2] = 0x01u;
+    assert(!editek_dns_parse_a_response(packet, 49u, 0x1234u,
+                                        "www.example.com", &response));
+    packet[2] = 0x81u;
+    packet[3] = 0x83u;
+    assert(!editek_dns_parse_a_response(packet, 49u, 0x1234u,
+                                        "www.example.com", &response));
+    packet[3] = 0x80u;
+    packet[33] = 0xFFu;
+    packet[34] = 0xFFu;
+    assert(!editek_dns_parse_a_response(packet, 49u, 0x1234u,
+                                        "www.example.com", &response));
 }
 
 static void test_dhcp(void) {
@@ -580,6 +618,7 @@ static void test_ipv4(void) {
 }
 
 int main(void) {
+    test_dns();
     test_dhcp();
     test_net_config();
     test_net_routes();

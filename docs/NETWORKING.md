@@ -4,7 +4,7 @@
 
 A small caller-owned network-device interface and fixed-size registry now validate interface names,
 unicast MAC addresses, and MTU bounds, and bounds complete Ethernet frames
-before invoking driver transmit or protocol receive callbacks. The registry tracks up to eight caller-owned descriptors without allocating memory. A fixed-size IPv4 route table supports direct/gateway routes and longest-prefix/metric lookup. DHCP OFFER/ACK parsing checks transaction ID, client hardware address, magic cookie, required options, and bounded option lengths. Network configuration validation checks contiguous netmasks, host/network/broadcast addresses, same-subnet gateways, DNS addresses, and DHCP/static mode consistency. No hardware
+before invoking driver transmit or protocol receive callbacks. The registry tracks up to eight caller-owned descriptors without allocating memory. A fixed-size IPv4 route table supports direct/gateway routes and longest-prefix/metric lookup. DNS A-response parsing checks transaction IDs, question names, bounded compression pointers, answer lengths, and IPv4 address validity. DHCP OFFER/ACK parsing checks transaction ID, client hardware address, magic cookie, required options, and bounded option lengths. Network configuration validation checks contiguous netmasks, host/network/broadcast addresses, same-subnet gateways, DNS addresses, and DHCP/static mode consistency. No hardware
 adapter driver is registered yet.
 
 The initial network module is a protocol-parsing foundation in `src/net.c`
