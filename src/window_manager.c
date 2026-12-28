@@ -34,8 +34,9 @@ static int next_handle = 1;
 static uint64_t next_z_order = 1;
 static int focused_handle;
 static int redraw_requested;
-static int keyboard_shift_down;
+static uint32_t keyboard_shift_mask;
 static int keyboard_caps_lock;
+static int keyboard_caps_down;
 
 static const uint8_t *window_glyph(char ch) {
     static const uint8_t blank[7] = {0,0,0,0,0,0,0};
@@ -127,8 +128,9 @@ void editek_window_manager_init(void) {
     next_z_order = 1;
     focused_handle = 0;
     redraw_requested = 0;
-    keyboard_shift_down = 0;
+    keyboard_shift_mask = 0;
     keyboard_caps_lock = 0;
+    keyboard_caps_down = 0;
 }
 
 int editek_window_create(uint32_t owner_pid, const char *title,
@@ -594,7 +596,7 @@ int editek_window_take_redraw_request(void) {
         [0x39]=' '
     };
     if (code >= 128u) return 0;
-    char value = keyboard_shift_down ? shifted[code] : normal[code];
+    char value = keyboard_shift_mask ? shifted[code] : normal[code];
     if (value >= 'a' && value <= 'z' && keyboard_caps_lock)
         value = (char)(value - 'a' + 'A');
     else if (value >= 'A' && value <= 'Z' && keyboard_caps_lock)
@@ -607,10 +609,20 @@ int editek_window_dispatch_key(uint32_t key) {
     if (!window || window->minimized) return 0;
     uint32_t code = key & 0x7Fu;
     int released = (key & 0x80u) != 0;
-    if (code == 0x2Au || code == 0x36u)
-        keyboard_shift_down = !released;
-    if (code == 0x3Au && !released)
-        keyboard_caps_lock = !keyboard_caps_lock;
+    if (code == 0x2Au) {
+        if (released) keyboard_shift_mask &= ~1u;
+        else keyboard_shift_mask |= 1u;
+    } else if (code == 0x36u) {
+        if (released) keyboard_shift_mask &= ~2u;
+        else keyboard_shift_mask |= 2u;
+    }
+    if (code == 0x3Au) {
+        if (released) keyboard_caps_down = 0;
+        else if (!keyboard_caps_down) {
+            keyboard_caps_lock = !keyboard_caps_lock;
+            keyboard_caps_down = 1;
+        }
+    }
 
     editek_window_event_t event = {
         EDITEK_WINDOW_EVENT_KEY, 0, 0, code, released ? 0u : 1u
