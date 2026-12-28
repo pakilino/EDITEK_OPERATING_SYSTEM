@@ -297,6 +297,7 @@ static void test_dhcp_client_state_machine(void) {
     reply_bytes[16] = reply_bytes[17] = 0u;
     reply_bytes[18] = reply_bytes[19] = 0u;
     /* NAK needs only message type, server identifier, and END. */
+    reply_bytes[248] = 2u;
     reply_bytes[249] = 255u;
     reply_size = 250u;
     assert(editek_udp_build_ipv4(udp_bytes, sizeof(udp_bytes),
