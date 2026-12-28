@@ -1135,7 +1135,7 @@ static int user_mode_syscall_selftest(void) {
             created_test_file = test_file >= 0;
         }
         if (test_file >= 0 &&
-            vfs_write_file(test_file, "EDITEK USER FILE SYSCALL PASS\\r\\n"))
+            vfs_write_file(test_file, "EDITEK USER FILE SYSCALL PASS\r\n"))
             file_test_enabled = 1;
     }
 
