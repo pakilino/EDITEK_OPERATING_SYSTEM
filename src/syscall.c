@@ -204,7 +204,8 @@ static int64_t syscall_open(editek_process_t *process,
         if (directory_slot == EDI_PROCESS_FD_MAX) return -24;
         char directory_path[EDITEK_USER_PATH_MAX];
         if (!copy_user_string(process, path_address, directory_path,
-                              sizeof(directory_path))) return -1;
+                              sizeof(directory_path)) ||
+            !editek_process_path_allowed(process, directory_path)) return -1;
         int directory_node = vfs_find_path(directory_path);
         const vfs_node_t *directory = vfs_get(directory_node);
         if (!directory || directory->type != VFS_DIRECTORY) return -1;
@@ -235,7 +236,8 @@ static int64_t syscall_open(editek_process_t *process,
     if (slot == EDI_PROCESS_FD_MAX) return -24; /* EMFILE */
 
     char path[EDITEK_USER_PATH_MAX];
-    if (!copy_user_string(process, path_address, path, sizeof(path)))
+    if (!copy_user_string(process, path_address, path, sizeof(path)) ||
+        !editek_process_path_allowed(process, path))
         return -1;
     int node = vfs_find_path(path);
     if (node < 0 && (flags & EDITEK_OPEN_CREATE)) {
@@ -300,7 +302,8 @@ static int64_t syscall_mkdir(editek_process_t *process,
     char path[EDITEK_USER_PATH_MAX];
     if (!process ||
         !process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE) ||
-        !copy_user_string(process, path_address, path, sizeof(path)))
+        !copy_user_string(process, path_address, path, sizeof(path)) ||
+        !editek_process_path_allowed(process, path))
         return -1;
     int directory = create_node_for_path(path, VFS_DIRECTORY);
     if (directory < 0) return -1;
@@ -313,7 +316,8 @@ static int64_t syscall_remove(editek_process_t *process,
     char path[EDITEK_USER_PATH_MAX];
     if (!process ||
         !process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE) ||
-        !copy_user_string(process, path_address, path, sizeof(path)))
+        !copy_user_string(process, path_address, path, sizeof(path)) ||
+        !editek_process_path_allowed(process, path))
         return -1;
     int node = vfs_find_path(path);
     if (node <= 0) return -1;
@@ -376,7 +380,9 @@ static int64_t syscall_copy_file(editek_process_t *process,
         !copy_user_string(process, source_path_address, source_path,
                           sizeof(source_path)) ||
         !copy_user_string(process, destination_path_address,
-                          destination_path, sizeof(destination_path)))
+                          destination_path, sizeof(destination_path)) ||
+        !editek_process_path_allowed(process, source_path) ||
+        !editek_process_path_allowed(process, destination_path))
         return -1;
     int source = vfs_find_path(source_path);
     if (source <= 0) return -1;
@@ -552,7 +558,9 @@ static int64_t syscall_rename(editek_process_t *process,
         !copy_user_string(process, old_path_address, old_path,
                           sizeof(old_path)) ||
         !copy_user_string(process, new_path_address, new_path,
-                          sizeof(new_path))) return -1;
+                          sizeof(new_path)) ||
+        !editek_process_path_allowed(process, old_path) ||
+        !editek_process_path_allowed(process, new_path)) return -1;
     int node = vfs_find_path(old_path);
     if (node <= 0) return -1;
     int new_parent = -1;
