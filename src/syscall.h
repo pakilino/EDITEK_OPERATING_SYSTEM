@@ -64,5 +64,9 @@ void editek_syscall_test_require_copy(int required);
 void editek_syscall_test_require_window(int required);
 int editek_syscall_test_passed(void);
 uint32_t editek_syscall_test_status(void);
+#ifdef EDITEK_QEMU_STORAGE_TEST
+size_t editek_syscall_test_clipboard_snapshot(uint8_t *buffer,
+                                               size_t capacity);
+#endif
 
 #endif
