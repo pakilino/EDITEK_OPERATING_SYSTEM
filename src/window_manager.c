@@ -133,6 +133,8 @@ void editek_window_manager_init(void) {
     keyboard_shift_mask = 0;
     keyboard_caps_lock = 0;
     keyboard_caps_down = 0;
+    keyboard_ctrl_down = 0;
+    keyboard_alt_down = 0;
 }
 
 int editek_window_create(uint32_t owner_pid, const char *title,
