@@ -30,8 +30,42 @@ _Static_assert(sizeof(edipack_program_header_t) == 56u, "ELF64 program header AB
 static void usage(const char *program) {
     fprintf(stderr,
         "Usage: %s --id APP_ID --name DISPLAY_NAME --version VERSION "
-        "--executable FILE.EDX --output FILE.EDP [--executable-name NAME.EDX]\n",
+        "--executable FILE.EDX --output FILE.EDP [--executable-name NAME.EDX] "
+        "[--permissions window,file-read,file-write,clipboard-read,clipboard-write]\n",
         program);
+}
+
+static int parse_permissions(const char *text, uint32_t *flags) {
+    if (!flags) return 0;
+    if (!text || !*text || !strcmp(text, "none")) {
+        *flags = 0;
+        return 1;
+    }
+    uint32_t result = 0;
+    const char *start = text;
+    for (const char *cursor = text;; ++cursor) {
+        if (*cursor != ',' && *cursor != 0) continue;
+        size_t length = (size_t)(cursor - start);
+        uint32_t bit = 0;
+        if (length == 6u && !memcmp(start, "window", 6u))
+            bit = EDI_PROCESS_CAP_WINDOW;
+        else if (length == 9u && !memcmp(start, "file-read", 9u))
+            bit = EDI_PROCESS_CAP_FILE_READ;
+        else if (length == 10u && !memcmp(start, "file-write", 10u))
+            bit = EDI_PROCESS_CAP_FILE_WRITE;
+        else if (length == 14u && !memcmp(start, "clipboard-read", 14u))
+            bit = EDI_PROCESS_CAP_CLIPBOARD_READ;
+        else if (length == 15u && !memcmp(start, "clipboard-write", 15u))
+            bit = EDI_PROCESS_CAP_CLIPBOARD_WRITE;
+        else
+            return 0;
+        result |= bit;
+        if (!*cursor) break;
+        start = cursor + 1;
+        if (!*start) return 0;
+    }
+    *flags = result;
+    return 1;
 }
 
 static int safe_component(const char *text, size_t maximum, int dots) {
@@ -156,6 +190,7 @@ int main(int argc, char **argv) {
     const char *app_id = 0, *display_name = 0, *version = 0;
     const char *executable_path = 0, *output_path = 0;
     const char *executable_name_arg = 0;
+    const char *permissions_arg = 0;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--help")) { usage(argv[0]); return 0; }
         if (i + 1 >= argc) { usage(argv[0]); return 2; }
@@ -167,6 +202,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i - 1], "--output")) output_path = value;
         else if (!strcmp(argv[i - 1], "--executable-name"))
             executable_name_arg = value;
+        else if (!strcmp(argv[i - 1], "--permissions"))
+            permissions_arg = value;
         else { usage(argv[0]); return 2; }
     }
 
@@ -176,6 +213,11 @@ int main(int argc, char **argv) {
         !safe_display_name(display_name) ||
         !safe_component(version, EDI_PACKAGE_VERSION_TEXT_MAX, 1)) {
         usage(argv[0]);
+        return 2;
+    }
+    uint32_t permission_flags = 0;
+    if (!parse_permissions(permissions_arg, &permission_flags)) {
+        fprintf(stderr, "Invalid application permissions.\\n");
         return 2;
     }
 
@@ -236,6 +278,7 @@ int main(int argc, char **argv) {
     memcpy(manifest->version, version, strlen(version));
     memcpy(manifest->executable_name, executable_name,
            strlen(executable_name));
+    manifest->flags = permission_flags;
     memcpy(package + header->executable_offset, executable, executable_size);
     header->checksum = payload_hash((const uint8_t *)manifest,
                                     sizeof(*manifest), executable,
