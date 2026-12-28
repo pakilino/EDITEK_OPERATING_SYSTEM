@@ -171,6 +171,7 @@ int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
     if (!fs || !fs->mounted || !count || (capacity && !entries)) return 0;
     *count = 0;
     uint32_t cluster = fs->root_cluster;
+    uint32_t slow = cluster, fast = cluster;
     uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
 
     for (uint32_t hops = 0; hops < fs->cluster_count; ++hops) {
@@ -203,7 +204,6 @@ int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
                 ++*count;
             }
         }
-        uint32_t slow = cluster, fast = cluster;
         int chain_status = advance_chain(fs, &cluster, &slow, &fast);
         if (chain_status == 0) return 1;
         if (chain_status < 0) return 0;
