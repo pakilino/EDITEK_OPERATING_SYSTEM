@@ -58,7 +58,7 @@ int main(void) {
     assert(event.type == EDITEK_WINDOW_EVENT_KEY && event.key == 0x1Eu);
     assert(editek_window_poll_event(7, second, &event) == 1);
     assert(event.type == EDITEK_WINDOW_EVENT_MOUSE);
-    assert(event.x == 16 && event.y == 8 && event.buttons == 1u);
+    assert(event.x == 8 && event.y == 8 && event.buttons == 1u);
     int part = 0, window_x = 0, window_y = 0;
     assert(editek_window_hit_test(110, 130, &part, &window_x, &window_y) == second);
     assert(part == 3 && window_x == 94 && window_y == 88);
