@@ -1101,11 +1101,13 @@ static int managed_preemptive_scheduler_selftest(void) {
 static uint8_t user_test_elf_image[8192] __attribute__((aligned(4096)));
 static uint64_t user_test_elf_entry,user_test_elf_stack;
 static void user_mode_test_entry(void *argument){(void)argument;editek_enter_user_mode(user_test_elf_entry,user_test_elf_stack);}
-static int build_user_test_elf(editek_process_t *process, int file_test_enabled){
+static int build_user_test_elf(editek_process_t *process, int file_test_enabled,
+                               int create_test_enabled){
  typedef struct __attribute__((packed)){uint8_t ident[16];uint16_t type,machine;uint32_t version;uint64_t entry,phoff,shoff;uint32_t flags;uint16_t ehsize,phentsize,phnum,shentsize,shnum,shstrndx;} eh_t;
  typedef struct __attribute__((packed)){uint32_t type,flags;uint64_t offset,vaddr,paddr,filesz,memsz,align;} ph_t;
  extern const uint8_t editek_user_test_start[],editek_user_test_end[];
  extern const uint8_t editek_user_test_file_test_enabled[];
+ extern const uint8_t editek_user_test_create_test_enabled[];
  size_t n=(size_t)(editek_user_test_end-editek_user_test_start);if(!n||n>4096)return 0;
  for(size_t i=0;i<sizeof(user_test_elf_image);i++)user_test_elf_image[i]=0;
  eh_t*e=(eh_t*)user_test_elf_image;e->ident[0]=127;e->ident[1]='E';e->ident[2]='L';e->ident[3]='F';e->ident[4]=2;e->ident[5]=1;e->ident[6]=1;e->type=2;e->machine=62;e->version=1;e->entry=0x400000;e->phoff=sizeof(*e);e->ehsize=sizeof(*e);e->phentsize=sizeof(ph_t);e->phnum=1;
@@ -1114,6 +1116,9 @@ static int build_user_test_elf(editek_process_t *process, int file_test_enabled)
  size_t file_flag_offset=(size_t)(editek_user_test_file_test_enabled-editek_user_test_start);
  if(file_flag_offset>=n)return 0;
  user_test_elf_image[4096+file_flag_offset]=(uint8_t)(file_test_enabled?1u:0u);
+ size_t create_flag_offset=(size_t)(editek_user_test_create_test_enabled-editek_user_test_start);
+ if(create_flag_offset>=n)return 0;
+ user_test_elf_image[4096+create_flag_offset]=(uint8_t)(create_test_enabled?1u:0u);
  editek_elf_loaded_image_t loaded;if(!editek_elf_load(process,user_test_elf_image,4096+n,0x410000,&loaded))return 0;
  user_test_elf_entry=loaded.entry;user_test_elf_stack=loaded.stack_top;return 1;
 }
@@ -1123,6 +1128,7 @@ static int user_mode_syscall_selftest(void) {
     int test_file = -1;
     int created_test_file = 0;
     int file_test_enabled = 0;
+    int create_test_enabled = 0;
     int ok = 0;
     if (system_directory < 0) {
         system_directory = vfs_create_directory(0, "SYSTEM");
@@ -1137,16 +1143,20 @@ static int user_mode_syscall_selftest(void) {
         if (test_file >= 0 &&
             vfs_write_file(test_file, "EDITEK USER FILE SYSCALL PASS\r\n"))
             file_test_enabled = 1;
+        create_test_enabled =
+            vfs_find_path("/SYSTEM/SYSCREATE.TMP") < 0;
     }
 
     if (!scheduler_init()) goto cleanup;
     editek_syscall_test_reset();
     editek_syscall_test_require_file(file_test_enabled);
+    editek_syscall_test_require_create(create_test_enabled);
     editek_process_t *process = editek_process_create(
         &kernel_process_manager, 0, "user-syscall-test");
     if (!process || !scheduler_bind_thread_manager(&kernel_thread_manager))
         goto cleanup;
-    if (!build_user_test_elf(process, file_test_enabled) ||
+    if (!build_user_test_elf(process, file_test_enabled,
+                             create_test_enabled) ||
         !scheduler_create_thread(process->pid, "user-mode-test",
                                  user_mode_test_entry, 0)) {
         if (process->state != EDI_PROCESS_EXITED)
@@ -1162,16 +1172,37 @@ static int user_mode_syscall_selftest(void) {
     }
     ok = editek_syscall_test_passed() &&
          editek_thread_count(&kernel_thread_manager) == 0;
+    if (create_test_enabled) {
+        static const char expected[] = "EDITEK USER CREATE SYSCALL PASS\r\n";
+        uint8_t actual[sizeof(expected)];
+        int created = vfs_find_path("/SYSTEM/SYSCREATE.TMP");
+        size_t actual_size = created >= 0
+            ? vfs_read_binary_file(created, 0, actual, sizeof(actual)) : 0;
+        if (actual_size != sizeof(expected) - 1u) {
+            ok = 0;
+        } else {
+            for (size_t i = 0; i < sizeof(expected) - 1u; ++i)
+                if (actual[i] != (uint8_t)expected[i]) ok = 0;
+        }
+    }
     if (process->state != EDI_PROCESS_EXITED &&
         !editek_process_exit(process, 0)) ok = 0;
     if (!editek_process_reap(&kernel_process_manager, process->pid)) ok = 0;
 
 cleanup:
+    if (create_test_enabled) {
+        int created = vfs_find_path("/SYSTEM/SYSCREATE.TMP");
+        if (created >= 0) (void)vfs_delete(created);
+    }
     if (created_test_file && test_file >= 0) (void)vfs_delete(test_file);
     if (created_system_directory) (void)vfs_delete(system_directory);
-    if (ok) boot_diag(file_test_enabled
-        ? "EDITEK USER FILE SYSCALL TEST: PASS\r\n"
-        : "EDITEK USER FILE SYSCALL TEST: SKIPPED\r\n");
+    if (ok) {
+        boot_diag(file_test_enabled
+            ? "EDITEK USER FILE SYSCALL TEST: PASS\r\n"
+            : "EDITEK USER FILE SYSCALL TEST: SKIPPED\r\n");
+        if (create_test_enabled)
+            boot_diag("EDITEK USER FILE CREATE TEST: PASS\r\n");
+    }
     return ok;
 }
 

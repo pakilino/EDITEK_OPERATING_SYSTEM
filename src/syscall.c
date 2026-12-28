@@ -25,6 +25,8 @@ static volatile uint32_t test_open_seen;
 static volatile uint32_t test_read_seen;
 static volatile uint32_t test_close_seen;
 static volatile uint32_t test_write_file_seen;
+static volatile uint32_t test_create_seen;
+static volatile uint32_t test_create_required;
 static volatile uint32_t test_file_required;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
@@ -111,26 +113,74 @@ static editek_file_descriptor_t *find_file_descriptor(
     return file->node >= 0 ? file : 0;
 }
 
+static int create_file_for_path(const char *path) {
+    if (!path || path[0] != '/') return -1;
+    size_t length = 0;
+    while (length < EDITEK_USER_PATH_MAX && path[length]) ++length;
+    if (length < 2u || length >= EDITEK_USER_PATH_MAX ||
+        path[length - 1u] == '/') return -1;
+
+    size_t name_start = length;
+    while (name_start && path[name_start - 1u] != '/') --name_start;
+    if (!name_start) return -1;
+    size_t name_length = length - name_start;
+    if (!name_length || name_length > VFS_NAME_MAX ||
+        (name_length == 1u && path[name_start] == '.') ||
+        (name_length == 2u && path[name_start] == '.' &&
+         path[name_start + 1u] == '.')) return -1;
+
+    size_t parent_length = name_start - 1u;
+    if (name_start > 1u && path[name_start - 2u] == '/') return -1;
+    char parent_path[EDITEK_USER_PATH_MAX];
+    if (!parent_length) {
+        parent_path[0] = '/';
+        parent_path[1] = 0;
+    } else {
+        for (size_t i = 0; i < parent_length; ++i)
+            parent_path[i] = path[i];
+        parent_path[parent_length] = 0;
+    }
+    char name[VFS_NAME_MAX + 1u];
+    for (size_t i = 0; i < name_length; ++i)
+        name[i] = path[name_start + i];
+    name[name_length] = 0;
+
+    int parent = vfs_find_path(parent_path);
+    const vfs_node_t *directory = vfs_get(parent);
+    if (!directory || directory->type != VFS_DIRECTORY) return -1;
+    return vfs_create_file(parent, name, "");
+}
+
 static int64_t syscall_open(editek_process_t *process,
                             uint64_t path_address, uint64_t flags) {
-    if (!flags || (flags & ~(EDITEK_OPEN_READ | EDITEK_OPEN_WRITE)))
+    uint64_t access_flags = flags & (EDITEK_OPEN_READ | EDITEK_OPEN_WRITE);
+    if (!process || !access_flags ||
+        (flags & ~(EDITEK_OPEN_READ | EDITEK_OPEN_WRITE | EDITEK_OPEN_CREATE)) ||
+        ((flags & EDITEK_OPEN_CREATE) && !(access_flags & EDITEK_OPEN_WRITE)))
         return -1;
+
+    size_t slot = 0;
+    while (slot < EDI_PROCESS_FD_MAX &&
+           process->file_descriptors[slot].node >= 0) ++slot;
+    if (slot == EDI_PROCESS_FD_MAX) return -24; /* EMFILE */
+
     char path[EDITEK_USER_PATH_MAX];
     if (!copy_user_string(process, path_address, path, sizeof(path)))
         return -1;
     int node = vfs_find_path(path);
+    if (node < 0 && (flags & EDITEK_OPEN_CREATE)) {
+        node = create_file_for_path(path);
+        if (node >= 0) test_create_seen = 1;
+    }
     const vfs_node_t *entry = vfs_get(node);
     if (!entry || entry->type != VFS_FILE) return -1;
-    for (size_t i = 0; i < EDI_PROCESS_FD_MAX; ++i) {
-        editek_file_descriptor_t *file = &process->file_descriptors[i];
-        if (file->node >= 0) continue;
-        file->node = node;
-        file->flags = (uint32_t)flags;
-        file->offset = 0;
-        test_open_seen = 1;
-        return (int64_t)(EDI_PROCESS_FD_BASE + i);
-    }
-    return -24; /* EMFILE */
+
+    editek_file_descriptor_t *file = &process->file_descriptors[slot];
+    file->node = node;
+    file->flags = (uint32_t)access_flags;
+    file->offset = 0;
+    test_open_seen = 1;
+    return (int64_t)(EDI_PROCESS_FD_BASE + slot);
 }
 
 static int64_t syscall_read(editek_process_t *process, uint64_t descriptor,
@@ -269,14 +319,19 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
 void editek_syscall_test_reset(void) {
     test_pid_seen=0; test_write_seen=0; test_exit_seen=0;
     test_open_seen=0; test_read_seen=0; test_close_seen=0;
-    test_write_file_seen=0; test_file_required=0;
+    test_write_file_seen=0; test_create_seen=0;
+    test_file_required=0; test_create_required=0;
 }
 void editek_syscall_test_require_file(int required) {
     test_file_required = required != 0;
+}
+void editek_syscall_test_require_create(int required) {
+    test_create_required = required != 0;
 }
 int editek_syscall_test_passed(void) {
     return test_pid_seen && test_write_seen && test_exit_seen &&
            (!test_file_required ||
             (test_open_seen && test_read_seen && test_write_file_seen &&
-             test_close_seen));
+             test_close_seen)) &&
+           (!test_create_required || test_create_seen);
 }
