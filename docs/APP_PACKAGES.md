@@ -71,7 +71,8 @@ and scheduler tests are also included in the GitHub Actions workflow.
 
 A minimal freestanding C application SDK is provided under sdk/:
 
-- sdk/include/editek/syscall.h exposes GETPID, WRITE, and EXIT.
+- sdk/include/editek/syscall.h exposes process, serial output, file, and
+  directory syscalls.
 - sdk/runtime/start.S provides the application entry point.
 - sdk/linker.ld creates a static x86-64 ELF image with separate executable and
   writable load segments.
