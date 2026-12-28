@@ -23,6 +23,9 @@ typedef struct {
     uint32_t offered_address;
     uint32_t server_identifier;
     uint32_t lease_seconds;
+    uint64_t now_ms;
+    uint64_t retry_deadline_ms;
+    uint8_t retry_count;
     editek_dhcp_client_state_t state;
     void *frame_buffer;
     size_t frame_capacity;

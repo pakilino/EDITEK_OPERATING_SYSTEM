@@ -76,6 +76,9 @@ int editek_dhcp_client_init(editek_dhcp_client_t *client,
     client->offered_address = 0u;
     client->server_identifier = 0u;
     client->lease_seconds = 0u;
+    client->now_ms = 0u;
+    client->retry_deadline_ms = 0u;
+    client->retry_count = 0u;
     client->state = EDI_DHCP_CLIENT_IDLE;
     client->frame_buffer = frame_buffer;
     client->frame_capacity = frame_capacity;
@@ -141,6 +144,17 @@ int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
         return 1;
     }
 
+    if (reply.message_type == 6u) {
+        if (reply.server_identifier != client->server_identifier)
+            return 0;
+        client->offered_address = 0u;
+        client->server_identifier = 0u;
+        client->lease_seconds = 0u;
+        client->retry_deadline_ms = 0u;
+        client->retry_count = 0u;
+        client->state = EDI_DHCP_CLIENT_FAILED;
+        return 1;
+    }
     if (reply.message_type != 5u ||
         reply.offered_address != client->offered_address ||
         reply.server_identifier != client->server_identifier ||
