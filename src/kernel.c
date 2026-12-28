@@ -2116,6 +2116,36 @@ static int qemu_package_launch_selftest(void) {
         return 0;
     }
     boot_diag("EDITEK PACKAGE SMOKE: PROCESS EXITED\r\n");
+
+    editek_process_t *request_process = 0;
+    __asm__ volatile("cli" ::: "memory");
+    int request_started = editek_package_start(
+        "qemu-smoke", &kernel_process_manager, &kernel_thread_manager,
+        &request_process);
+    int request_set = request_started && request_process &&
+        editek_process_request_exit(request_process, -7);
+    __asm__ volatile("sti" ::: "memory");
+    if (!request_set) {
+        boot_diag("EDITEK PACKAGE SMOKE: EXIT REQUEST SET FAIL\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK PACKAGE SMOKE: EXIT REQUESTED\r\n");
+    start_ticks = editek_timer_ticks();
+    while (request_process->state != EDI_PROCESS_EXITED &&
+           request_process->state != EDI_PROCESS_UNUSED &&
+           editek_timer_ticks() - start_ticks < 500u)
+        __asm__ volatile("pause");
+    int request_completed =
+        request_process->state == EDI_PROCESS_EXITED &&
+        request_process->exit_code == -7;
+    scheduler_reap_exited_processes();
+    if (!request_completed ||
+        request_process->state != EDI_PROCESS_UNUSED) {
+        boot_diag("EDITEK PACKAGE SMOKE: COOPERATIVE EXIT FAIL\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK COOPERATIVE EXIT TEST: PASS\r\n");
+
     if (!uninstall_ok) {
         boot_diag("EDITEK PACKAGE SMOKE: UNINSTALL FAIL\r\n");
         return 0;
