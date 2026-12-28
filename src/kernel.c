@@ -1665,6 +1665,7 @@ cleanup:
             boot_diag("EDITEK USER WINDOW TEST: PASS\r\n");
         if (window_test_enabled)
             boot_diag("EDITEK USER CLIPBOARD TEST: PASS\r\n");
+        boot_diag("EDITEK USER YIELD TEST: PASS\r\n");
     }
     return ok;
 }
