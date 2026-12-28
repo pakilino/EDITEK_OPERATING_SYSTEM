@@ -109,6 +109,10 @@ int main(void) {
             continue;
         }
 
+        if (event.type == EDI_WINDOW_EVENT_BLUR) {
+            control_down = 0;
+            continue;
+        }
         if (event.type == EDI_WINDOW_EVENT_CLOSE) {
             (void)editek_window_close(handle);
             return 0;
