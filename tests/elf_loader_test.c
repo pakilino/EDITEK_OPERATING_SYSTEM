@@ -148,6 +148,10 @@ static void test_large_image_load(void) {
         image[4096u + i] = (uint8_t)(0xA0u + i);
 
     editek_elf_loaded_image_t loaded;
+    unsigned baseline_pages = used_pages();
+    assert(!editek_elf_load(process, image, 4096u + 16u,
+                            0x4000u, &loaded));
+    assert(used_pages() == baseline_pages);
     assert(editek_elf_load(process, image, 4096u + 16u,
                            0x540000u, &loaded));
     assert(loaded.entry == 0x400000u);
