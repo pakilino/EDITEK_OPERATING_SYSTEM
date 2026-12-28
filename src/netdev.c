@@ -82,6 +82,12 @@ static int netdev_names_equal(const char *a, const char *b) {
     return a[i] == b[i];
 }
 
+static int netdev_macs_equal(const uint8_t a[6], const uint8_t b[6]) {
+    for (size_t i = 0; i < 6u; ++i)
+        if (a[i] != b[i]) return 0;
+    return 1;
+}
+
 void editek_netdev_registry_init(void) {
     for (size_t i = 0; i < EDI_NETDEV_MAX_DEVICES; ++i)
         registered_devices[i] = 0;
@@ -98,7 +104,8 @@ int editek_netdev_register(editek_net_device_t *device) {
             continue;
         }
         if (current == device ||
-            netdev_names_equal(current->name, device->name))
+            netdev_names_equal(current->name, device->name) ||
+            netdev_macs_equal(current->mac_address, device->mac_address))
             return 0;
     }
     if (free_slot == EDI_NETDEV_MAX_DEVICES) return 0;
