@@ -28,6 +28,8 @@ The native application path now has:
   wrappers, invalid-pointer rejection, and a ring-3 QEMU round-trip test.
 - A cooperative yield syscall and an installable native Notepad sample using
   the window, text-input, file, and clipboard APIs.
+- A per-process 64 MiB user heap with brk/sbrk SDK calls, guarded from the user
+  stack and validated by a ring-3 allocation/write/shrink selftest.
 - Native user-mode windows with process-owned pixel surfaces, rectangle/text
   drawing, presentation, focus/key/mouse/close/resize events, title-bar
   dragging, bottom-right pointer resizing, and focus-aware z-order.
