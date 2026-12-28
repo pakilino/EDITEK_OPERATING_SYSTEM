@@ -317,6 +317,7 @@ void editek_arp_cache_init(editek_arp_cache_t *cache) {
     for (size_t i = 0; i < EDI_ARP_CACHE_CAPACITY; ++i) {
         cache->entries[i].ipv4 = 0u;
         cache->entries[i].valid = 0u;
+        cache->entries[i].last_seen_ms = 0u;
         for (size_t j = 0; j < 6u; ++j) cache->entries[i].mac[j] = 0u;
     }
 }

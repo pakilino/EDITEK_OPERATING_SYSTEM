@@ -89,12 +89,12 @@ int editek_net_arp_endpoint_handle(editek_net_device_t *device,
     }
     frame[12] = 0x08u;
     frame[13] = 0x06u;
-    size_t arp_size = 0u;
+    const size_t arp_size = 28u;
     int built = editek_arp_build_packet(
         frame + EDI_ETHERNET_HEADER_SIZE,
         endpoint->frame_capacity - EDI_ETHERNET_HEADER_SIZE,
         2u, endpoint->local_mac, endpoint->local_ipv4,
-        packet->sender_mac, packet->sender_ipv4, &arp_size);
+        packet->sender_mac, packet->sender_ipv4);
     if (!built || EDI_ETHERNET_HEADER_SIZE + arp_size >
                   EDI_NET_ARP_REPLY_FRAME_SIZE) {
         endpoint->busy = 0u;

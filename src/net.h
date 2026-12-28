@@ -136,10 +136,17 @@ int editek_udp_parse_ipv4(uint32_t source, uint32_t destination,
 
 /* Fixed-size caller-owned ARP cache; a full cache rejects new entries. */
 void editek_arp_cache_init(editek_arp_cache_t *cache);
+int editek_arp_cache_update_at(editek_arp_cache_t *cache, uint32_t ipv4,
+                               const uint8_t mac[6], uint64_t now_ms);
 int editek_arp_cache_update(editek_arp_cache_t *cache, uint32_t ipv4,
                             const uint8_t mac[6]);
+int editek_arp_cache_lookup_at(const editek_arp_cache_t *cache, uint32_t ipv4,
+                               uint8_t mac_out[6], uint64_t now_ms,
+                               uint64_t max_age_ms);
 int editek_arp_cache_lookup(const editek_arp_cache_t *cache, uint32_t ipv4,
                             uint8_t mac_out[6]);
+size_t editek_arp_cache_expire(editek_arp_cache_t *cache, uint64_t now_ms,
+                               uint64_t max_age_ms);
 int editek_arp_cache_remove(editek_arp_cache_t *cache, uint32_t ipv4);
 
 /* Builds a 28-byte Ethernet/IPv4 ARP request or reply payload. */

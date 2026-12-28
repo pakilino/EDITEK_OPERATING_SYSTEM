@@ -519,11 +519,11 @@ static void test_arp_endpoint(void) {
     }
     frame[12] = 0x08u;
     frame[13] = 0x06u;
-    size_t arp_size = 0u;
+    size_t arp_size = 28u;
     assert(editek_arp_build_packet(frame + EDI_ETHERNET_HEADER_SIZE,
                                    sizeof(frame) - EDI_ETHERNET_HEADER_SIZE,
                                    1u, remote_mac, 0xC000020Au,
-                                   zero_mac, 0xC0000201u, &arp_size));
+                                   zero_mac, 0xC0000201u));
     assert(editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
     assert(stack.rx_arp == 1u && stack.rx_dropped == 0u);
     uint8_t found[6] = {0};
@@ -550,7 +550,7 @@ static void test_arp_endpoint(void) {
     assert(editek_arp_build_packet(frame + EDI_ETHERNET_HEADER_SIZE,
                                    sizeof(frame) - EDI_ETHERNET_HEADER_SIZE,
                                    1u, remote_mac, 0xC000020Au,
-                                   zero_mac, 0xC0000263u, &arp_size));
+                                   zero_mac, 0xC0000263u));
     assert(editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
     assert(endpoint.rx_requests == 2u && endpoint.tx_replies == 1u);
     assert(device.tx_packets == 1u);
