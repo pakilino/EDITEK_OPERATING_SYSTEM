@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edipack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-sdk test-sdk-heap test-sdk-string test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager qemu-storage-test
+.PHONY: all clean edipack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-notepad-editor test-sdk test-sdk-heap test-sdk-string test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -72,6 +72,10 @@ example-hello-package: $(BUILD)/hello.EDP
 
 test-sdk: example-hello-package
 	python3 tests/sdk_hello_test.py $(BUILD)/hello.EDP
+
+test-notepad-editor: | $(BUILD)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I examples/notepad tests/notepad_editor_test.c -o $(BUILD)/notepad-editor-test
+	$(BUILD)/notepad-editor-test
 
 test-sdk-heap: | $(BUILD)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I sdk/include tests/sdk_heap_test.c sdk/heap.c -o $(BUILD)/sdk-heap-test
