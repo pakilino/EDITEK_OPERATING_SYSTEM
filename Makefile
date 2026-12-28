@@ -22,12 +22,28 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edipack test-edipack example-hello example-hello-package test-sdk test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager qemu-storage-test
+.PHONY: all clean edipack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-sdk test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager qemu-storage-test
 
 all: check-tools $(KERNEL)
 
 $(BUILD)/hello.o: examples/hello/hello.c sdk/include/editek/syscall.h | $(BUILD)
 	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -I sdk/include -c $< -o $@
+
+$(BUILD)/notepad.o: examples/notepad/notepad.c sdk/include/editek/syscall.h | $(BUILD)
+	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -I sdk/include -c $< -o $@
+
+$(BUILD)/notepad.EDX: $(BUILD)/start.o $(BUILD)/notepad.o sdk/linker.ld
+	$(CC) --target=x86_64-elf -nostdlib -static -no-pie -fuse-ld=lld -Wl,-T,sdk/linker.ld -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack -o $@ $(BUILD)/start.o $(BUILD)/notepad.o
+
+example-notepad: $(BUILD)/notepad.EDX
+
+$(BUILD)/notepad.EDP: $(BUILD)/notepad.EDX $(BUILD)/edipack
+	$(BUILD)/edipack --id notepad --name "EDITEK Notepad" --version 1.0.0 --executable $(BUILD)/notepad.EDX --output $@
+
+example-notepad-package: $(BUILD)/notepad.EDP
+
+test-notepad-package: $(BUILD)/notepad.EDP
+	python3 tests/sdk_hello_test.py $(BUILD)/notepad.EDP notepad "EDITEK Notepad" "NOTEPAD.EDX"
 
 $(BUILD)/start.o: sdk/runtime/start.S | $(BUILD)
 	$(CC) --target=x86_64-elf -c $< -o $@
