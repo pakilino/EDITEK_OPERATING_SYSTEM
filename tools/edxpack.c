@@ -118,7 +118,7 @@ static int validate_elf(const uint8_t *bytes, size_t size,
             (program->vaddr & (EDI_EXECUTABLE_PAGE_SIZE - 1u)) ||
             program->align != EDI_EXECUTABLE_PAGE_SIZE ||
             (program->flags & ~7u) ||
-            ((program->flags & 6u) == 6u) ||
+            ((program->flags & 3u) == 3u) ||
             program->vaddr < USER_MIN || program->vaddr >= USER_TOP ||
             !add_ok(program->vaddr, program->memsz, &end) ||
             end > USER_TOP)
