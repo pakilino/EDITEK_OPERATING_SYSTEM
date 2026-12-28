@@ -51,6 +51,23 @@ int vfs_attach_storage(block_device_t *device) {
             }
         }
     }
+    /* Every live node must reach the single root. This rejects directory
+       cycles and disconnected subtrees before path traversal can loop. */
+    for (size_t i = 1; i < VFS_MAX_NODES; ++i) {
+        if (disk_nodes[i].type == VFS_UNUSED) continue;
+        int current = (int)i;
+        size_t depth = 0;
+        while (current != 0 && depth < VFS_MAX_NODES) {
+            if (current < 0 || current >= (int)VFS_MAX_NODES) return 0;
+            current = disk_nodes[current].parent;
+            if (current < 0 || current >= (int)VFS_MAX_NODES ||
+                disk_nodes[current].type != VFS_DIRECTORY)
+                return 0;
+            ++depth;
+        }
+        if (current != 0) return 0;
+    }
+
     for (size_t i = 0; i < VFS_MAX_NODES; ++i) {
         text_copy(name_storage[i], disk_nodes[i].name, sizeof(name_storage[i]));
         text_copy(content_storage[i], disk_nodes[i].content, sizeof(content_storage[i]));
