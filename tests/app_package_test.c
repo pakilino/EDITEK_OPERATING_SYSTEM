@@ -127,6 +127,7 @@ static void test_load_installed_application(void) {
     editek_elf_loaded_image_t loaded;
     assert(editek_package_load("calculator", &processes, &process, &loaded));
     assert(process && process->state == EDI_PROCESS_CREATED);
+    assert(process->capabilities == EDI_PROCESS_CAP_ALL);
     assert(loaded.entry == 0x400000u);
     assert(loaded.stack_top == 0x00007FFFFFFF0000ULL);
 
@@ -286,6 +287,7 @@ static uint8_t *make_package(size_t *package_size) {
     strcpy(manifest->display_name, "EDITEK Calculator");
     strcpy(manifest->version, "1.0.0");
     strcpy(manifest->executable_name, "CALC.EDX");
+    manifest->flags = EDI_PROCESS_CAP_ALL;
 
     uint8_t *executable = package + executable_offset;
     make_elf(executable, executable_size);
@@ -386,6 +388,13 @@ int main(void) {
     assert(!editek_package_validate(package, package_size, &info));
 
     strcpy(manifest->app_id, "calculator");
+    manifest->flags = 0x80000000u;
+    header->checksum = payload_hash((const uint8_t *)manifest,
+                                    sizeof(*manifest),
+                                    package + header->executable_offset,
+                                    (size_t)header->executable_size);
+    assert(!editek_package_validate(package, package_size, &info));
+    manifest->flags = EDI_PROCESS_CAP_ALL;
     uint8_t *executable = package + header->executable_offset;
     ((test_elf_header_t *)executable)->machine = 3;
     header->checksum = payload_hash((const uint8_t *)manifest,
