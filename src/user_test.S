@@ -183,7 +183,7 @@ editek_user_test_start:
 
 .Luser_rename_test:
     cmpb $0,editek_user_test_rename_test_enabled(%rip)
-    je .Luser_remove_test
+    je .Luser_window_test
     leaq .Luser_rename_old_path(%rip),%rdi
     movq $6,%rsi
     movq $3,%rax
@@ -230,7 +230,7 @@ editek_user_test_start:
 
 .Luser_copy_test:
     cmpb $0,editek_user_test_copy_test_enabled(%rip)
-    je .Luser_remove_test
+    je .Luser_window_test
     leaq .Luser_rename_new_path(%rip),%rdi
     leaq .Luser_copy_path(%rip),%rsi
     movq $13,%rax
