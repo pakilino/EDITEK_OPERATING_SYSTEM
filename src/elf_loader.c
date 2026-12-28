@@ -337,5 +337,5 @@ int editek_executable_load(editek_process_t *process, const void *image,
                            editek_elf_loaded_image_t *out) {
     editek_elf_image_info_t info;
     if (!editek_executable_validate(image, size, &info)) return 0;
-    return load_validated_image(process, image, size, &info, stack_top, out);
+    return load_validated_image(process, image, &info, stack_top, out);
 }
