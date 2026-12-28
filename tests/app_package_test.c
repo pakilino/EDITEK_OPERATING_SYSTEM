@@ -414,6 +414,9 @@ int main(void) {
     assert(editekfs_file_read((unsigned)updated.manifest_node, 0,
                               &updated_manifest_disk,
                               sizeof(updated_manifest_disk)));
+    printf("Package update manifest: input=[%s] stored=[%s] node=%d\\n",
+           update_input_manifest->version, updated_manifest_disk.version,
+           updated.manifest_node);
     assert(strcmp(updated_manifest_disk.version, "1.1.0") == 0);
     assert(editek_package_get_manifest("calculator", &installed_manifest));
     assert(strcmp(installed_manifest.version, "1.1.0") == 0);
