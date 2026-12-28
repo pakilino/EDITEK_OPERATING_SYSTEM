@@ -131,6 +131,16 @@ int main(void) {
     assert(vfs_read_binary_file(3, 500u, binary_out, 200u) == 200u);
     assert(memcmp(binary_out, patch_bytes, sizeof(patch_bytes)) == 0);
     memcpy(binary + 500u, patch_bytes, sizeof(patch_bytes));
+    int binary_copy = vfs_copy_file(3, 0, "APP_COPY.EDX");
+    assert(binary_copy >= 0);
+    uint64_t copied_size = 0;
+    assert(vfs_file_size(binary_copy, &copied_size) &&
+           copied_size == sizeof(binary));
+    memset(binary_out, 0, sizeof(binary_out));
+    assert(vfs_read_binary_file(binary_copy, 0, binary_out,
+                                sizeof(binary_out)) == sizeof(binary_out));
+    assert(memcmp(binary_out, binary, sizeof(binary)) == 0);
+    assert(vfs_delete(binary_copy));
     uint64_t file_size = 0;
     assert(vfs_file_size(3, &file_size) && file_size == sizeof(binary));
     assert(vfs_truncate_file(3, 300u));
