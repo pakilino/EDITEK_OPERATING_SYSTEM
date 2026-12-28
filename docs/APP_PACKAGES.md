@@ -303,8 +303,11 @@ F7 opens the external-package import view.
 The built-in Task Manager opens with F8 or from the Start menu on displays tall
 enough to show the additional entry. It lists application process IDs, names,
 states, and committed user-heap usage, and shows the selected process's private
-data root. It is currently a read-only monitor; ending processes and detailed
-resource accounting are future work.
+data root. Press E to request that the selected application exit. The request
+is cooperative: the kernel honors it at the application's next syscall
+boundary, closes its windows, and reclaims the process after its threads exit.
+An application that remains in user code without making another syscall may
+remain in the STOPPING state; this is not a forced termination mechanism.
 
 
 The editor text-buffer operations and line-navigation behavior are covered by
