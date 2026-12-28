@@ -110,6 +110,13 @@ int editek_icmpv4_parse(const void *message, size_t message_size,
 uint16_t editek_udp_checksum_ipv4(uint32_t source, uint32_t destination,
                                   const void *datagram, size_t length);
 
+/* Builds a UDP datagram with an IPv4 pseudo-header checksum. */
+int editek_udp_build_ipv4(void *buffer, size_t capacity,
+                          uint32_t source, uint32_t destination,
+                          uint16_t source_port, uint16_t destination_port,
+                          const void *payload, size_t payload_size,
+                          size_t *datagram_size_out);
+
 /* Parses a UDP datagram and validates a nonzero IPv4 UDP checksum. */
 int editek_udp_parse_ipv4(uint32_t source, uint32_t destination,
                           const void *datagram, size_t datagram_size,

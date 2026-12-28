@@ -169,6 +169,32 @@ uint16_t editek_udp_checksum_ipv4(uint32_t source, uint32_t destination,
     return checksum ? checksum : 0xFFFFu;
 }
 
+
+int editek_udp_build_ipv4(void *buffer, size_t capacity,
+                          uint32_t source, uint32_t destination,
+                          uint16_t source_port, uint16_t destination_port,
+                          const void *payload, size_t payload_size,
+                          size_t *datagram_size_out) {
+    if (!buffer || !datagram_size_out || (payload_size && !payload) ||
+        payload_size > 65527u || capacity < 8u + payload_size)
+        return 0;
+    uint8_t *bytes = (uint8_t *)buffer;
+    write_be16(bytes, source_port);
+    write_be16(bytes + 2, destination_port);
+    write_be16(bytes + 4, (uint16_t)(8u + payload_size));
+    bytes[6] = 0u;
+    bytes[7] = 0u;
+    if (payload_size) {
+        const uint8_t *source_bytes = (const uint8_t *)payload;
+        for (size_t i = 0; i < payload_size; ++i)
+            bytes[8u + i] = source_bytes[i];
+    }
+    write_be16(bytes + 6, editek_udp_checksum_ipv4(
+        source, destination, bytes, 8u + payload_size));
+    *datagram_size_out = 8u + payload_size;
+    return 1;
+}
+
 int editek_udp_parse_ipv4(uint32_t source, uint32_t destination,
                           const void *datagram, size_t datagram_size,
                           editek_udp_datagram_t *out) {

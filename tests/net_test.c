@@ -604,6 +604,35 @@ static void test_icmpv4(void) {
     assert(parsed.payload_size == 0u);
 }
 
+static void test_udp_build(void) {
+    uint8_t datagram[20] = {0};
+    const uint8_t payload[] = {1u,2u,3u,4u,5u};
+    const uint32_t source = 0xC0000201u;
+    const uint32_t destination = 0xC6336402u;
+    size_t size = 0u;
+    assert(editek_udp_build_ipv4(datagram, sizeof(datagram),
+                                 source, destination, 12345u, 53u,
+                                 payload, sizeof(payload), &size));
+    assert(size == 13u);
+    editek_udp_datagram_t parsed;
+    assert(editek_udp_parse_ipv4(source, destination, datagram, size,
+                                 &parsed));
+    assert(parsed.source_port == 12345u);
+    assert(parsed.destination_port == 53u);
+    assert(parsed.payload_size == sizeof(payload));
+    assert(memcmp(parsed.payload, payload, sizeof(payload)) == 0);
+    assert(!editek_udp_parse_ipv4(source, destination + 1u, datagram, size,
+                                  &parsed));
+    size_t unchanged = size;
+    assert(!editek_udp_build_ipv4(datagram, 7u, source, destination,
+                                  1u, 2u, payload, sizeof(payload), &size));
+    assert(size == unchanged);
+    assert(!editek_udp_build_ipv4(datagram, sizeof(datagram), source,
+                                  destination, 1u, 2u, 0, 1u, &size));
+    assert(!editek_udp_build_ipv4(datagram, sizeof(datagram), source,
+                                  destination, 1u, 2u, payload, 65528u, &size));
+}
+
 static void test_udp(void) {
     const uint32_t source = 0xC0000201u;
     const uint32_t destination = 0xC6336402u;
@@ -766,6 +795,7 @@ int main(void) {
     test_tcp();
     test_icmpv4_build();
     test_icmpv4();
+    test_udp_build();
     test_udp();
     test_ipv4_build();
     test_ipv4();
