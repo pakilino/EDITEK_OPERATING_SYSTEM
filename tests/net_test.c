@@ -137,11 +137,10 @@ static void test_dhcp_build(void) {
     assert(size == 261u);
     assert(packet[242] == 3u);
     assert(packet[243] == 50u && packet[244] == 4u);
-    assert(packet[248] == 54u && packet[249] == 4u);
-    assert(packet[258] == 55u && packet[260] == 1u);
-    assert(packet[260] != 255u);
-    assert(packet[260] == 1u && packet[261] == 3u && packet[262] == 6u);
-    assert(packet[263] == 255u);
+    assert(packet[249] == 54u && packet[250] == 4u);
+    assert(packet[255] == 55u && packet[256] == 3u);
+    assert(packet[257] == 1u && packet[258] == 3u && packet[259] == 6u);
+    assert(packet[260] == 255u);
 
     size_t unchanged = size;
     assert(!editek_dhcp_build_discover(packet, 248u, 1u, mac, &size));
