@@ -142,3 +142,43 @@ files at the descriptor's current offset. CREATE only creates
 files in an existing directory; MKDIR creates one directory inside an existing
 parent. Parent-directory creation in one operation, permissions, and asynchronous file I/O are not
 exposed to applications yet.
+
+
+## Native application windows and input events
+
+The freestanding SDK exposes a first native window surface through
+`sdk/include/editek/syscall.h`. An application can create a window, draw
+rectangles and text, present the surface, and poll its own event queue:
+
+```c
+int window = editek_window_create("My application", 480, 300);
+if (window > 0) {
+    edi_window_rect_t background = {0, 0, 480, 300, 0x00182438u};
+    (void)editek_window_fill_rect(window, &background);
+    (void)editek_window_draw_text(window, 16, 16, "HELLO EDITEK",
+                                  0x00FFFFFFu);
+    (void)editek_window_present(window);
+
+    edi_window_event_t event;
+    while (editek_window_poll_event(window, &event) == 1) {
+        if (event.type == EDI_WINDOW_EVENT_CLOSE) break;
+        if (event.type == EDI_WINDOW_EVENT_RESIZE) {
+            /* event.x and event.y contain the new surface width and height. */
+        }
+    }
+    (void)editek_window_close(window);
+}
+```
+
+Window events currently include focus, blur, key, mouse, close-request, and
+resize. Mouse coordinates are relative to the application surface. The desktop
+supports moving windows by dragging the title bar and resizing them from the
+bottom-right grip. A resize preserves the existing overlapping pixels,
+initializes newly exposed pixels, and sends a resize event to the owning
+process. Applications should redraw after receiving that event if their layout
+depends on the surface dimensions.
+
+The current window system is an early single-desktop implementation: it has a
+bounded number of surfaces and does not yet provide minimize/maximize,
+application-controlled decorations, clipboard integration, or a complete
+widget toolkit.
