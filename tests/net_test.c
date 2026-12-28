@@ -56,6 +56,60 @@ static void test_arp(void) {
     assert(!editek_arp_parse(packet, sizeof(packet), &parsed));
 }
 
+static void test_tcp(void) {
+    const uint32_t source = 0xC0000201u;
+    const uint32_t destination = 0xC6336402u;
+    uint8_t segment[21] = {
+        0x30,0x39, 0x00,0x50, 0x01,0x02,0x03,0x04,
+        0x05,0x06,0x07,0x08, 0x50,0x18, 0x20,0x00,
+        0,0, 0,0, 0xA5
+    };
+    write_be16(segment + 16,
+               editek_tcp_checksum_ipv4(source, destination,
+                                         segment, sizeof(segment)));
+    editek_tcp_segment_t parsed;
+    assert(editek_tcp_parse_ipv4(source, destination, segment,
+                                 sizeof(segment), &parsed));
+    assert(parsed.source_port == 12345u);
+    assert(parsed.destination_port == 80u);
+    assert(parsed.sequence == 0x01020304u);
+    assert(parsed.acknowledgement == 0x05060708u);
+    assert(parsed.header_length == 20u);
+    assert(parsed.flags == 0x18u);
+    assert(parsed.window == 8192u);
+    assert(parsed.payload_size == 1u && parsed.payload[0] == 0xA5u);
+
+    assert(!editek_tcp_parse_ipv4(source, destination + 1u, segment,
+                                  sizeof(segment), &parsed));
+    segment[20] ^= 0x01u;
+    assert(!editek_tcp_parse_ipv4(source, destination, segment,
+                                  sizeof(segment), &parsed));
+    segment[20] ^= 0x01u;
+    segment[12] = 0x40u;
+    assert(!editek_tcp_parse_ipv4(source, destination, segment,
+                                  sizeof(segment), &parsed));
+    segment[12] = 0x5Eu;
+    assert(!editek_tcp_parse_ipv4(source, destination, segment,
+                                  sizeof(segment), &parsed));
+    segment[12] = 0x50u;
+    assert(!editek_tcp_parse_ipv4(source, destination, segment, 19u,
+                                  &parsed));
+    assert(!editek_tcp_parse_ipv4(source, destination, segment,
+                                  sizeof(segment), 0));
+
+    uint8_t options[24] = {
+        0x00,0x16, 0x01,0xBB, 0,0,0,1, 0,0,0,0,
+        0x60,0x02, 0x10,0x00, 0,0, 0,0, 1,1,1,1
+    };
+    write_be16(options + 16,
+               editek_tcp_checksum_ipv4(source, destination,
+                                         options, sizeof(options)));
+    assert(editek_tcp_parse_ipv4(source, destination, options,
+                                 sizeof(options), &parsed));
+    assert(parsed.header_length == 24u);
+    assert(parsed.payload_size == 0u);
+}
+
 static void test_icmpv4(void) {
     uint8_t echo[9] = {
         8u,0u,0u,0u, 0x12,0x34, 0x00,0x07, 0xA5
@@ -198,6 +252,7 @@ static void test_ipv4(void) {
 int main(void) {
     test_ethernet();
     test_arp();
+    test_tcp();
     test_icmpv4();
     test_udp();
     test_ipv4();

@@ -32,6 +32,50 @@ int editek_ethernet_parse(const void *frame, size_t frame_size,
 
 
 
+
+static uint32_t tcp_checksum_sum(uint32_t source, uint32_t destination,
+                                 const uint8_t *segment, size_t length) {
+    uint32_t sum = (source >> 16) + (source & 0xFFFFu) +
+                   (destination >> 16) + (destination & 0xFFFFu) +
+                   6u + (uint32_t)length;
+    return checksum_add_bytes(sum, segment, length);
+}
+
+uint16_t editek_tcp_checksum_ipv4(uint32_t source, uint32_t destination,
+                                  const void *segment, size_t length) {
+    if (!segment || length < 20u || length > 0xFFFFu) return 0u;
+    return checksum_finish(tcp_checksum_sum(
+        source, destination, (const uint8_t *)segment, length));
+}
+
+int editek_tcp_parse_ipv4(uint32_t source, uint32_t destination,
+                          const void *segment, size_t segment_size,
+                          editek_tcp_segment_t *out) {
+    if (!segment || !out || segment_size < 20u || segment_size > 0xFFFFu)
+        return 0;
+    const uint8_t *bytes = (const uint8_t *)segment;
+    uint8_t header_length = (uint8_t)((bytes[12] >> 4) * 4u);
+    if (header_length < 20u || header_length > segment_size ||
+        (bytes[12] & 0x0Eu) != 0u)
+        return 0;
+    uint32_t sum = tcp_checksum_sum(source, destination, bytes, segment_size);
+    while (sum >> 16) sum = (sum & 0xFFFFu) + (sum >> 16);
+    if (sum != 0xFFFFu) return 0;
+
+    out->source_port = read_be16(bytes);
+    out->destination_port = read_be16(bytes + 2);
+    out->sequence = read_be32(bytes + 4);
+    out->acknowledgement = read_be32(bytes + 8);
+    out->header_length = header_length;
+    out->flags = (uint16_t)(((uint16_t)(bytes[12] & 1u) << 8) | bytes[13]);
+    out->window = read_be16(bytes + 14);
+    out->checksum = read_be16(bytes + 16);
+    out->urgent_pointer = read_be16(bytes + 18);
+    out->payload = bytes + header_length;
+    out->payload_size = segment_size - header_length;
+    return 1;
+}
+
 int editek_icmpv4_parse(const void *message, size_t message_size,
                         editek_icmpv4_message_t *out) {
     if (!message || !out || message_size < 4u) return 0;
