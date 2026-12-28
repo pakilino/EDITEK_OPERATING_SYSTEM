@@ -506,6 +506,8 @@ static void files_paste_clipboard(void) {
 }
 
 #ifdef EDITEK_QEMU_STORAGE_TEST
+extern uint64_t editek_timer_ticks(void);
+
 static int qemu_string_equal(const char *left, const char *right) {
     if (!left || !right) return 0;
     while (*left && *left == *right) { ++left; ++right; }
