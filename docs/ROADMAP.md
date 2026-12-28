@@ -17,7 +17,7 @@ The storage stack includes ATA PIO, GPT/MBR partition discovery, EDITEKFS,
 persistent VFS attachment, and multi-sector file extents.
 
 The native application path now has:
-- .EDX as the current static x86-64 ELF64 executable payload.
+- .EDX as the native EDITEKX1 x86-64 executable image, with validated segment permissions, entry point, bounds, alignment, checksum, and W^X; legacy ELF64 loading remains a compatibility path.
 - .EDP version-1 packages with a manifest and corruption-detection checksum.
 - A host-side edipack package creator and a freestanding C SDK starter.
 - User-mode GETPID, serial WRITE, EXIT, and OPEN/READ/WRITE_FILE/READDIR/MKDIR/REMOVE/SEEK/TRUNCATE/RENAME/COPY_FILE/CLOSE calls,
@@ -52,7 +52,7 @@ The native application path now has:
   window creation/drawing/event delivery, resize surface preservation,
   rename/move, binary-safe copy, and end-to-end native package installation,
   launch, save/load, clipboard, window-close, clean exit, and removal across
-  two persistent-storage boots. Workflow run 52287937840 passed the integrated
+  two persistent-storage boots. Workflow run 52289104541 passed the integrated
   QEMU suite and generated a BIOS/UEFI ISO plus the native Notepad `.EDP`
   package. The test imports the package from a separate FAT32 virtual disk via
   the Applications manager and verifies the user's note survives reboot.
