@@ -166,6 +166,30 @@ static int decode_short_name(const uint8_t *raw, char *out, size_t capacity) {
     return position != 0;
 }
 
+static uint8_t short_name_checksum(const uint8_t *name) {
+    uint8_t checksum = 0;
+    for (size_t i = 0; i < 11u; ++i)
+        checksum = (uint8_t)(((checksum & 1u) ? 0x80u : 0u) +
+                             (checksum >> 1) + name[i]);
+    return checksum;
+}
+
+static uint16_t lfn_character(const uint8_t *entry, size_t index) {
+    static const uint8_t offsets[13] = {
+        1u, 3u, 5u, 7u, 9u, 14u, 16u,
+        18u, 20u, 22u, 24u, 28u, 30u
+    };
+    return read_le16(entry + offsets[index]);
+}
+
+static void reset_lfn(char *name, uint8_t *expected,
+                      uint8_t *checksum, int *valid) {
+    for (size_t i = 0; i <= FAT32_NAME_MAX; ++i) name[i] = 0;
+    *expected = 0;
+    *checksum = 0;
+    *valid = 0;
+}
+
 int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
                     size_t capacity, size_t *count) {
     if (!fs || !fs->mounted || !count || (capacity && !entries)) return 0;
@@ -173,6 +197,10 @@ int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
     uint32_t cluster = fs->root_cluster;
     uint32_t slow = cluster, fast = cluster;
     uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    char long_name[FAT32_NAME_MAX + 1u];
+    uint8_t lfn_expected = 0, lfn_checksum = 0;
+    int lfn_valid = 0;
+    reset_lfn(long_name, &lfn_expected, &lfn_checksum, &lfn_valid);
 
     for (uint32_t hops = 0; hops < fs->cluster_count; ++hops) {
         uint64_t first_lba = 0;
@@ -184,14 +212,79 @@ int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
                  offset += 32u) {
                 const uint8_t *raw = sector + offset;
                 if (raw[0] == 0u) return 1;
-                if (raw[0] == 0xE5u || raw[11] == 0x0Fu ||
-                    (raw[11] & 0x08u))
+                if (raw[0] == 0xE5u) {
+                    reset_lfn(long_name, &lfn_expected, &lfn_checksum,
+                              &lfn_valid);
                     continue;
-                if (raw[0] == '.' || !capacity || *count >= capacity)
+                }
+                if (raw[11] == 0x0Fu) {
+                    uint8_t sequence = raw[0] & 0x1Fu;
+                    if (raw[0] & 0x40u) {
+                        reset_lfn(long_name, &lfn_expected, &lfn_checksum,
+                                  &lfn_valid);
+                        if (!sequence || sequence > 20u) continue;
+                        lfn_expected = sequence;
+                        lfn_checksum = raw[13];
+                        lfn_valid = 1;
+                    }
+                    if (!lfn_valid || !sequence ||
+                        sequence != lfn_expected ||
+                        (raw[0] & 0xA0u) || raw[12] != 0u ||
+                        read_le16(raw + 26) != 0u ||
+                        raw[13] != lfn_checksum) {
+                        reset_lfn(long_name, &lfn_expected, &lfn_checksum,
+                                  &lfn_valid);
+                        continue;
+                    }
+                    size_t base = (size_t)(sequence - 1u) * 13u;
+                    for (size_t i = 0; i < 13u; ++i) {
+                        size_t position = base + i;
+                        uint16_t character = lfn_character(raw, i);
+                        if (character == 0xFFFFu || character == 0u) {
+                            if (position <= FAT32_NAME_MAX)
+                                long_name[position] = 0;
+                            continue;
+                        }
+                        if (position >= FAT32_NAME_MAX ||
+                            character < 0x20u || character > 0x7Eu) {
+                            lfn_valid = 0;
+                            continue;
+                        }
+                        long_name[position] = (char)character;
+                    }
+                    --lfn_expected;
                     continue;
+                }
+                if (raw[11] & 0x08u) {
+                    reset_lfn(long_name, &lfn_expected, &lfn_checksum,
+                              &lfn_valid);
+                    continue;
+                }
+                if (raw[0] == '.' || !capacity || *count >= capacity) {
+                    reset_lfn(long_name, &lfn_expected, &lfn_checksum,
+                              &lfn_valid);
+                    continue;
+                }
+
                 fat32_dirent_t entry = {0};
-                if (!decode_short_name(raw, entry.name, sizeof(entry.name)))
+                int use_long_name = lfn_valid && lfn_expected == 0u &&
+                    lfn_checksum == short_name_checksum(raw);
+                size_t name_length = 0;
+                if (use_long_name) {
+                    while (name_length < FAT32_NAME_MAX &&
+                           long_name[name_length])
+                        ++name_length;
+                    if (!name_length) use_long_name = 0;
+                }
+                if (use_long_name) {
+                    copy_bytes(entry.name, long_name, name_length);
+                    entry.name[name_length] = 0;
+                } else if (!decode_short_name(raw, entry.name,
+                                              sizeof(entry.name))) {
+                    reset_lfn(long_name, &lfn_expected, &lfn_checksum,
+                              &lfn_valid);
                     continue;
+                }
                 entry.attributes = raw[11];
                 entry.first_cluster =
                     ((uint32_t)read_le16(raw + 20) << 16) |
@@ -202,6 +295,8 @@ int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
                     return 0;
                 entries[*count] = entry;
                 ++*count;
+                reset_lfn(long_name, &lfn_expected, &lfn_checksum,
+                          &lfn_valid);
             }
         }
         int chain_status = advance_chain(fs, &cluster, &slow, &fast);
