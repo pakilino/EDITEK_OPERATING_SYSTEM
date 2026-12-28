@@ -73,5 +73,23 @@ int main(void) {
     assert(vfs_read_file(created, text, sizeof(text)) == 15);
     assert(strcmp(text, "UPDATED ON DISK") == 0);
     assert(vfs_get(2) == 0);
+
+    /* A corrupt pair of directories must not create an endless parent chain. */
+    memset(disk, 0, sizeof(disk));
+    assert(editekfs_format(&device));
+    editekfs_node_t node = {0};
+    node.type = VFS_DIRECTORY; node.parent = -1;
+    strcpy(node.name, "EDITEK");
+    assert(editekfs_write_node(0, &node));
+    memset(&node, 0, sizeof(node));
+    node.type = VFS_DIRECTORY; node.parent = 2;
+    strcpy(node.name, "LOOP_A");
+    assert(editekfs_write_node(1, &node));
+    memset(&node, 0, sizeof(node));
+    node.type = VFS_DIRECTORY; node.parent = 1;
+    strcpy(node.name, "LOOP_B");
+    assert(editekfs_write_node(2, &node));
+    vfs_init();
+    assert(!vfs_attach_storage(&device));
     return 0;
 }
