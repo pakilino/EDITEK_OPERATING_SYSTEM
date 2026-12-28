@@ -228,4 +228,229 @@ static inline int editek_ui_checkbox_draw(
         checkbox->y + 3u, checkbox->label, text_color);
 }
 
+
+typedef struct {
+    uint32_t x;
+    uint32_t y;
+    uint32_t width;
+    uint32_t height;
+    char *buffer;
+    uint32_t capacity;
+    uint32_t length;
+    uint32_t cursor;
+    const char *placeholder;
+    uint32_t focused;
+    uint32_t enabled;
+    uint32_t mouse_down;
+    uint32_t armed;
+    uint32_t background_color;
+    uint32_t border_color;
+    uint32_t text_color;
+    uint32_t placeholder_color;
+    uint32_t caret_color;
+} editek_ui_text_input_t;
+
+static inline uint32_t editek_ui_text_input_length(const char *text,
+                                                   uint32_t capacity) {
+    uint32_t length = 0u;
+    if (!text || !capacity) return 0u;
+    while (length < capacity && text[length]) ++length;
+    return length;
+}
+
+static inline void editek_ui_text_input_init(
+    editek_ui_text_input_t *input, uint32_t x, uint32_t y,
+    uint32_t width, uint32_t height, char *buffer, uint32_t capacity,
+    const char *placeholder) {
+    if (!input) return;
+    input->x = x;
+    input->y = y;
+    input->width = width;
+    input->height = height;
+    input->buffer = buffer;
+    input->capacity = capacity;
+    input->length = editek_ui_text_input_length(buffer, capacity);
+    if (input->length == capacity && capacity) {
+        input->length = capacity - 1u;
+        buffer[input->length] = '\0';
+    }
+    input->cursor = input->length;
+    input->placeholder = placeholder;
+    input->focused = 0u;
+    input->enabled = 1u;
+    input->mouse_down = 0u;
+    input->armed = 0u;
+    input->background_color = 0x00111A27u;
+    input->border_color = 0x006A8299u;
+    input->text_color = 0x00F2F5F8u;
+    input->placeholder_color = 0x00818B95u;
+    input->caret_color = 0x00FFFFFFu;
+}
+
+static inline int editek_ui_text_input_valid(
+    const editek_ui_text_input_t *input) {
+    return input && input->buffer && input->capacity &&
+        input->length < input->capacity &&
+        input->cursor <= input->length &&
+        input->buffer[input->length] == '\0' &&
+        input->width >= 32u && input->height >= 22u &&
+        input->x <= UINT32_MAX - input->width &&
+        input->y <= UINT32_MAX - input->height;
+}
+
+static inline int editek_ui_text_input_contains(
+    const editek_ui_text_input_t *input, int32_t x, int32_t y) {
+    if (!input || x < 0 || y < 0 || !input->width || !input->height ||
+        input->x > UINT32_MAX - input->width ||
+        input->y > UINT32_MAX - input->height)
+        return 0;
+    return (uint32_t)x >= input->x && (uint32_t)y >= input->y &&
+        (uint32_t)x - input->x < input->width &&
+        (uint32_t)y - input->y < input->height;
+}
+
+static inline void editek_ui_text_input_insert(
+    editek_ui_text_input_t *input, char value) {
+    if (!editek_ui_text_input_valid(input) ||
+        !input->enabled || input->length >= input->capacity - 1u)
+        return;
+    for (uint32_t i = input->length; i > input->cursor; --i)
+        input->buffer[i] = input->buffer[i - 1u];
+    input->buffer[input->cursor++] = value;
+    ++input->length;
+    input->buffer[input->length] = '\0';
+}
+
+/* Returns 1 when text or focus state changes, otherwise 0. */
+static inline int editek_ui_text_input_handle_event(
+    editek_ui_text_input_t *input, const edi_window_event_t *event) {
+    if (!input || !event || !input->buffer || !input->capacity)
+        return 0;
+    if (!input->enabled) {
+        int changed = input->focused || input->mouse_down || input->armed;
+        input->focused = 0u;
+        input->mouse_down = 0u;
+        input->armed = 0u;
+        return changed;
+    }
+    if (!editek_ui_text_input_valid(input)) return 0;
+
+    if (event->type == EDI_WINDOW_EVENT_BLUR) {
+        int changed = input->focused != 0u;
+        input->focused = 0u;
+        input->mouse_down = 0u;
+        input->armed = 0u;
+        return changed;
+    }
+
+    if (event->type == EDI_WINDOW_EVENT_MOUSE) {
+        int inside = editek_ui_text_input_contains(input, event->x, event->y);
+        int left_down = (event->buttons & EDI_UI_MOUSE_LEFT_BUTTON) != 0;
+        if (left_down) {
+            if (!input->mouse_down)
+                input->armed = inside ? 1u : 0u;
+            input->mouse_down = 1u;
+            return 0;
+        }
+        int changed = input->focused !=
+            (input->mouse_down && input->armed && inside);
+        input->focused = input->mouse_down && input->armed && inside;
+        input->mouse_down = 0u;
+        input->armed = 0u;
+        return changed;
+    }
+
+    if (!input->focused) return 0;
+    if (event->type == EDI_WINDOW_EVENT_KEY &&
+        event->buttons == EDI_KEY_STATE_DOWN) {
+        switch (event->key) {
+            case 0x4Bu: /* Left */
+                if (input->cursor) --input->cursor;
+                return 1;
+            case 0x4Du: /* Right */
+                if (input->cursor < input->length) ++input->cursor;
+                return 1;
+            case 0x47u: /* Home */
+                input->cursor = 0u;
+                return 1;
+            case 0x4Fu: /* End */
+                input->cursor = input->length;
+                return 1;
+            case 0x53u: /* Delete */
+                if (input->cursor < input->length) {
+                    for (uint32_t i = input->cursor; i < input->length; ++i)
+                        input->buffer[i] = input->buffer[i + 1u];
+                    --input->length;
+                    return 1;
+                }
+                return 0;
+            default:
+                return 0;
+        }
+    }
+
+    if (event->type == EDI_WINDOW_EVENT_TEXT) {
+        if (event->key == 8u) {
+            if (!input->cursor) return 0;
+            for (uint32_t i = input->cursor - 1u; i < input->length; ++i)
+                input->buffer[i] = input->buffer[i + 1u];
+            --input->cursor;
+            --input->length;
+            return 1;
+        }
+        if (event->key >= 32u && event->key <= 126u &&
+            input->length < input->capacity - 1u) {
+            editek_ui_text_input_insert(input, (char)event->key);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Draws a horizontally scrolling single-line field into an existing window. */
+static inline int editek_ui_text_input_draw(
+    int handle, const editek_ui_text_input_t *input) {
+    if (handle <= 0 || !editek_ui_text_input_valid(input)) return -1;
+
+    edi_window_rect_t border = {
+        input->x, input->y, input->width, input->height,
+        input->focused ? 0x004C8DCCu : input->border_color
+    };
+    edi_window_rect_t surface = {
+        input->x + 1u, input->y + 1u,
+        input->width - 2u, input->height - 2u,
+        input->background_color
+    };
+    if (editek_window_fill_rect(handle, &border) < 0 ||
+        editek_window_fill_rect(handle, &surface) < 0)
+        return -1;
+
+    uint32_t columns = (input->width - 18u) / 6u;
+    uint32_t first = input->cursor > columns
+        ? input->cursor - columns : 0u;
+    uint32_t shown = input->length - first;
+    if (shown > columns) shown = columns;
+    const char *visible = input->buffer + first;
+    if (!input->length && input->placeholder && !input->focused)
+        visible = input->placeholder;
+    uint32_t text_y = input->y + (input->height - 8u) / 2u;
+    uint32_t color = (!input->length && input->placeholder &&
+                      !input->focused)
+        ? input->placeholder_color : input->text_color;
+    if (editek_window_draw_text(handle, input->x + 8u, text_y,
+                                visible, color) < 0)
+        return -1;
+
+    if (input->focused) {
+        uint32_t caret_column = input->cursor - first;
+        edi_window_rect_t caret = {
+            input->x + 8u + caret_column * 6u,
+            input->y + (input->height - 10u) / 2u,
+            2u, 10u, input->caret_color
+        };
+        if (editek_window_fill_rect(handle, &caret) < 0) return -1;
+    }
+    return 0;
+}
+
 #endif
