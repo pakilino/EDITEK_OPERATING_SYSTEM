@@ -20,7 +20,7 @@ The native application path now has:
 - .EDX as the current static x86-64 ELF64 executable payload.
 - .EDP version-1 packages with a manifest and corruption-detection checksum.
 - A host-side edipack package creator and a freestanding C SDK starter.
-- User-mode GETPID, serial WRITE, EXIT, and OPEN/READ/WRITE_FILE/READDIR/MKDIR/REMOVE/SEEK/TRUNCATE/RENAME/CLOSE calls,
+- User-mode GETPID, serial WRITE, EXIT, and OPEN/READ/WRITE_FILE/READDIR/MKDIR/REMOVE/SEEK/TRUNCATE/RENAME/COPY_FILE/CLOSE calls,
   including create-on-open,
   directory enumeration, single-level mkdir, and removal of files/empty directories.
 - Per-process file descriptor tables and VFS absolute-path lookup.
@@ -42,9 +42,10 @@ create a missing file in an existing directory. READDIR enumerates directory
 entries, MKDIR creates a directory within an existing parent, and REMOVE
 deletes files or empty directories while rejecting open nodes and non-empty
 directories. SEEK sets an absolute offset within the current file size;
-TRUNCATE resizes files with zero-filled extension, and RENAME atomically moves
-or renames files/directories while rejecting collisions and cycles.
-Parent-directory creation, file copy, and file permissions remain unavailable. The package checksum detects accidental corruption but does not authenticate a publisher.
+TRUNCATE resizes files with zero-filled extension, RENAME atomically moves or
+renames files/directories while rejecting collisions and cycles, and COPY_FILE
+duplicates complete binary file contents into an existing directory.
+Parent-directory creation and file permissions remain unavailable. The package checksum detects accidental corruption but does not authenticate a publisher.
 
 Do not describe the project as finished or treat a successful build/QEMU smoke
 test as proof of full hardware or desktop usability. Keep #104 unchanged as the

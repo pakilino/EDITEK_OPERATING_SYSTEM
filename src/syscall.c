@@ -40,6 +40,8 @@ static volatile uint32_t test_seek_seen;
 static volatile uint32_t test_truncate_seen;
 static volatile uint32_t test_rename_seen;
 static volatile uint32_t test_rename_required;
+static volatile uint32_t test_copy_seen;
+static volatile uint32_t test_copy_required;
 static volatile uint32_t test_file_required;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
@@ -335,6 +337,29 @@ static int64_t syscall_readdir(editek_process_t *process,
     return 1;
 }
 
+static int64_t syscall_copy_file(editek_process_t *process,
+                                 uint64_t source_path_address,
+                                 uint64_t destination_path_address) {
+    char source_path[EDITEK_USER_PATH_MAX];
+    char destination_path[EDITEK_USER_PATH_MAX];
+    if (!process ||
+        !copy_user_string(process, source_path_address, source_path,
+                          sizeof(source_path)) ||
+        !copy_user_string(process, destination_path_address,
+                          destination_path, sizeof(destination_path)))
+        return -1;
+    int source = vfs_find_path(source_path);
+    if (source <= 0) return -1;
+    int destination_parent = -1;
+    char destination_name[VFS_NAME_MAX + 1u];
+    if (!resolve_parent_and_name(destination_path, &destination_parent,
+                                 destination_name)) return -1;
+    int copied = vfs_copy_file(source, destination_parent, destination_name);
+    if (copied < 0) return -1;
+    test_copy_seen = 1;
+    return 0;
+}
+
 static int64_t syscall_rename(editek_process_t *process,
                              uint64_t old_path_address,
                              uint64_t new_path_address) {
@@ -464,6 +489,10 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         frame->rax=(uint64_t)syscall_rename(process,frame->rdi,frame->rsi);
         return;
     }
+    if(number==EDITEK_SYS_COPY_FILE) {
+        frame->rax=(uint64_t)syscall_copy_file(process,frame->rdi,frame->rsi);
+        return;
+    }
     if(number==EDITEK_SYS_WRITE_FILE) {
         frame->rax=(uint64_t)syscall_write_file(process,frame->rdi,
                                                 frame->rsi,frame->rdx);
@@ -507,6 +536,7 @@ void editek_syscall_test_reset(void) {
     test_remove_seen=0; test_remove_required=0;
     test_seek_seen=0; test_truncate_seen=0;
     test_rename_seen=0; test_rename_required=0;
+    test_copy_seen=0; test_copy_required=0;
 }
 void editek_syscall_test_require_file(int required) {
     test_file_required = required != 0;
@@ -526,6 +556,9 @@ void editek_syscall_test_require_remove(int required) {
 void editek_syscall_test_require_rename(int required) {
     test_rename_required = required != 0;
 }
+void editek_syscall_test_require_copy(int required) {
+    test_copy_required = required != 0;
+}
 int editek_syscall_test_passed(void) {
     return test_pid_seen && test_write_seen && test_exit_seen &&
            (!test_file_required ||
@@ -535,5 +568,6 @@ int editek_syscall_test_passed(void) {
            (!test_directory_required || test_readdir_seen) &&
            (!test_mkdir_required || test_mkdir_seen) &&
            (!test_remove_required || test_remove_seen) &&
-           (!test_rename_required || test_rename_seen);
+           (!test_rename_required || test_rename_seen) &&
+           (!test_copy_required || test_copy_seen);
 }
