@@ -55,6 +55,18 @@ static volatile uint32_t test_file_required;
 static uint8_t system_clipboard[512];
 static size_t system_clipboard_length;
 
+#ifdef EDITEK_QEMU_STORAGE_TEST
+size_t editek_syscall_test_clipboard_snapshot(uint8_t *buffer,
+                                               size_t capacity) {
+    if (!buffer && capacity) return 0;
+    size_t length = system_clipboard_length;
+    if (length > capacity) length = capacity;
+    for (size_t i = 0; i < length; ++i)
+        buffer[i] = system_clipboard[i];
+    return length;
+}
+#endif
+
 static int user_range_readable(editek_process_t *process,uint64_t address,
                                uint64_t length) {
     if(!process || !process->address_space.initialized || !length ||
