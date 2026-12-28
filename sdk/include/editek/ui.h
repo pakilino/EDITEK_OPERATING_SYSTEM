@@ -91,6 +91,19 @@ static inline int editek_ui_button_handle_event(
     return clicked;
 }
 
+/* Keyboard activation uses Set-1 Enter/Space make codes (0x1C/0x39). */
+static inline int editek_ui_button_handle_key(
+    editek_ui_button_t *button, const edi_window_event_t *event,
+    int focused) {
+    if (!button || !event || !focused || !button->enabled ||
+        event->type != EDI_WINDOW_EVENT_KEY ||
+        event->buttons != EDI_KEY_STATE_DOWN ||
+        (event->key != 0x1Cu && event->key != 0x39u))
+        return 0;
+    button->state = EDI_UI_BUTTON_PRESSED;
+    return 1;
+}
+
 /* Draws into an existing window surface; the caller presents the window. */
 static inline int editek_ui_button_draw(int handle,
                                          const editek_ui_button_t *button) {
@@ -191,6 +204,19 @@ static inline int editek_ui_checkbox_handle_event(
     checkbox->armed = 0u;
     if (toggled) checkbox->checked = checkbox->checked ? 0u : 1u;
     return toggled;
+}
+
+/* Space or Enter toggles a focused, enabled checkbox. */
+static inline int editek_ui_checkbox_handle_key(
+    editek_ui_checkbox_t *checkbox, const edi_window_event_t *event,
+    int focused) {
+    if (!checkbox || !event || !focused || !checkbox->enabled ||
+        event->type != EDI_WINDOW_EVENT_KEY ||
+        event->buttons != EDI_KEY_STATE_DOWN ||
+        (event->key != 0x1Cu && event->key != 0x39u))
+        return 0;
+    checkbox->checked = checkbox->checked ? 0u : 1u;
+    return 1;
 }
 
 /* Draws into an existing window surface; the caller presents the window. */
@@ -569,6 +595,26 @@ static inline int editek_ui_radio_group_handle_event(
     return 0;
 }
 
+/* Arrow keys move the selected radio option, wrapping at either end. */
+static inline int editek_ui_radio_group_handle_key(
+    editek_ui_radio_group_t *group, const edi_window_event_t *event,
+    int focused) {
+    if (!group || !event || !focused || !group->enabled ||
+        !editek_ui_radio_group_valid(group) ||
+        event->type != EDI_WINDOW_EVENT_KEY ||
+        event->buttons != EDI_KEY_STATE_DOWN)
+        return 0;
+    int reverse = event->key == 0x48u || event->key == 0x4Bu;
+    int forward = event->key == 0x50u || event->key == 0x4Du;
+    if (!reverse && !forward) return 0;
+    uint32_t next = reverse
+        ? (group->selected ? group->selected - 1u : group->count - 1u)
+        : (group->selected + 1u == group->count ? 0u : group->selected + 1u);
+    if (next == group->selected) return 0;
+    group->selected = next;
+    return 1;
+}
+
 /* Draws circular radio indicators and labels into an existing window. */
 static inline int editek_ui_radio_group_draw(
     int handle, const editek_ui_radio_group_t *group) {
@@ -704,6 +750,30 @@ static inline int editek_ui_slider_handle_event(
     slider->value = next;
     if (!left_down) slider->dragging = 0u;
     return changed;
+}
+
+/* Arrow keys adjust a focused slider by one value unit. */
+static inline int editek_ui_slider_handle_key(
+    editek_ui_slider_t *slider, const edi_window_event_t *event,
+    int focused) {
+    if (!slider || !event || !focused || !slider->enabled ||
+        !editek_ui_slider_valid(slider) ||
+        event->type != EDI_WINDOW_EVENT_KEY ||
+        event->buttons != EDI_KEY_STATE_DOWN)
+        return 0;
+    int decrease = event->key == 0x4Bu || event->key == 0x50u;
+    int increase = event->key == 0x4Du || event->key == 0x48u;
+    if (decrease) {
+        if (slider->value == slider->minimum) return 0;
+        --slider->value;
+        return 1;
+    }
+    if (increase) {
+        if (slider->value == slider->maximum) return 0;
+        ++slider->value;
+        return 1;
+    }
+    return 0;
 }
 
 /* Draws a track, filled range, and draggable thumb into an existing window. */
