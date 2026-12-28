@@ -160,6 +160,60 @@ int editek_net_arp_endpoint_handle(editek_net_device_t *device,
     return 1;
 }
 
+int editek_net_arp_endpoint_send_ipv4(
+    editek_net_arp_endpoint_t *endpoint,
+    const editek_net_route_table_t *routes, uint32_t destination,
+    const void *ip_packet, size_t ip_packet_size,
+    void *frame_buffer, size_t frame_capacity, size_t *frame_size_out,
+    int *arp_request_sent) {
+    if (frame_size_out) *frame_size_out = 0u;
+    if (arp_request_sent) *arp_request_sent = 0;
+    if (!endpoint || !endpoint->device || !endpoint->cache || !routes ||
+        !ip_packet || !frame_buffer || !frame_size_out || !arp_request_sent ||
+        !endpoint->device->initialized ||
+        ip_packet_size > endpoint->device->mtu)
+        return 0;
+
+    size_t raw_frame_size = EDI_ETHERNET_HEADER_SIZE + ip_packet_size;
+    size_t required_frame_size = raw_frame_size < EDI_ETHERNET_MIN_FRAME_SIZE
+        ? EDI_ETHERNET_MIN_FRAME_SIZE : raw_frame_size;
+    if (frame_capacity < required_frame_size) return 0;
+    uintptr_t frame_address = (uintptr_t)frame_buffer;
+    uintptr_t packet_address = (uintptr_t)ip_packet;
+    if ((frame_address <= packet_address &&
+         packet_address - frame_address < required_frame_size) ||
+        (packet_address < frame_address &&
+         frame_address - packet_address < ip_packet_size))
+        return 0;
+
+    editek_ipv4_packet_t parsed;
+    if (!editek_ipv4_parse(ip_packet, ip_packet_size, &parsed) ||
+        parsed.destination != destination)
+        return 0;
+    if (destination == 0xFFFFFFFFu)
+        return editek_net_send_ipv4(endpoint->device, routes,
+                                    endpoint->cache, destination,
+                                    ip_packet, ip_packet_size, frame_buffer,
+                                    frame_capacity, frame_size_out);
+
+    const editek_net_route_t *route =
+        editek_net_route_lookup(routes, destination);
+    if (!route || route->device != endpoint->device) return 0;
+    uint32_t next_hop = route->gateway ? route->gateway : destination;
+    uint8_t next_hop_mac[6];
+    int request_sent = 0;
+    if (!editek_net_arp_endpoint_resolve(endpoint, next_hop,
+                                         next_hop_mac, &request_sent))
+        return 0;
+    if (request_sent) {
+        *arp_request_sent = 1;
+        return 1;
+    }
+    return editek_net_send_ipv4(endpoint->device, routes, endpoint->cache,
+                                destination, ip_packet, ip_packet_size,
+                                frame_buffer, frame_capacity, frame_size_out);
+}
+
 size_t editek_net_arp_endpoint_tick(editek_net_arp_endpoint_t *endpoint,
                                     uint64_t now_ms, uint64_t max_age_ms) {
     if (!endpoint || !endpoint->cache) return 0u;

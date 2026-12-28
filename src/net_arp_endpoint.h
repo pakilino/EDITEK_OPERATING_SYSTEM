@@ -30,6 +30,13 @@ int editek_net_arp_endpoint_resolve(editek_net_arp_endpoint_t *endpoint,
                                     uint32_t target_ipv4,
                                     uint8_t mac_out[6],
                                     int *request_sent);
+/* Sends IPv4 immediately on a cache hit, or sends ARP and reports pending. */
+int editek_net_arp_endpoint_send_ipv4(
+    editek_net_arp_endpoint_t *endpoint,
+    const editek_net_route_table_t *routes, uint32_t destination,
+    const void *ip_packet, size_t ip_packet_size,
+    void *frame_buffer, size_t frame_capacity, size_t *frame_size_out,
+    int *arp_request_sent);
 int editek_net_arp_endpoint_handle(editek_net_device_t *device,
                                    const editek_arp_packet_t *packet,
                                    void *context);

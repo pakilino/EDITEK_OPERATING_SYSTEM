@@ -561,6 +561,26 @@ static void test_arp_endpoint(void) {
     assert(request_sent == 0);
     for (size_t i = 0; i < 6u; ++i) assert(resolved_mac[i] == remote_mac[i]);
 
+    editek_net_route_table_t routes;
+    editek_net_route_table_init(&routes);
+    assert(editek_net_route_add(&routes, 0xC0000200u, 24u, 0u, 10u,
+                                &device));
+    uint8_t ip_packet[32] = {0};
+    const uint8_t ip_payload[3] = {0x11u,0x22u,0x33u};
+    size_t ip_size = 0u, ipv4_frame_size = 0u;
+    assert(editek_ipv4_build_packet(ip_packet, sizeof(ip_packet),
+                                    0xC0000201u, 0xC000020Au, 17u, 64u,
+                                    1u, 0x4000u, ip_payload,
+                                    sizeof(ip_payload), &ip_size));
+    uint8_t ipv4_frame[1600] = {0};
+    int arp_pending = 0;
+    assert(editek_net_arp_endpoint_send_ipv4(
+        &endpoint, &routes, 0xC000020Au, ip_packet, ip_size,
+        ipv4_frame, sizeof(ipv4_frame), &ipv4_frame_size, &arp_pending));
+    assert(!arp_pending && ipv4_frame_size == EDI_ETHERNET_MIN_FRAME_SIZE);
+    assert(device.tx_packets == 2u);
+    assert(ipv4_frame[12] == 0x08u && ipv4_frame[13] == 0u);
+
     assert(editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
     assert(stack.rx_arp == 2u && stack.rx_dropped == 0u);
     uint8_t found[6] = {0};
@@ -583,15 +603,29 @@ static void test_arp_endpoint(void) {
     assert(editek_net_arp_endpoint_tick(&endpoint, 1000u, 100u) == 1u);
     assert(!editek_arp_cache_lookup(&cache, 0xC000020Au, found));
 
+    /* On a cache miss the send helper starts ARP and reports a pending send. */
+    assert(editek_net_arp_endpoint_send_ipv4(
+        &endpoint, &routes, 0xC000020Au, ip_packet, ip_size,
+        ipv4_frame, sizeof(ipv4_frame), &ipv4_frame_size, &arp_pending));
+    assert(arp_pending && ipv4_frame_size == 0u);
+    assert(device.tx_packets == 4u);
+    assert(editek_net_stack_receive(&stack, &device, reply_frame,
+                                    sizeof(reply_frame)));
+    assert(editek_net_arp_endpoint_send_ipv4(
+        &endpoint, &routes, 0xC000020Au, ip_packet, ip_size,
+        ipv4_frame, sizeof(ipv4_frame), &ipv4_frame_size, &arp_pending));
+    assert(!arp_pending && ipv4_frame_size == EDI_ETHERNET_MIN_FRAME_SIZE);
+    assert(device.tx_packets == 5u);
+
     /* Requests for other addresses are learned but do not trigger a reply. */
     assert(editek_arp_build_packet(frame + EDI_ETHERNET_HEADER_SIZE,
                                    sizeof(frame) - EDI_ETHERNET_HEADER_SIZE,
                                    1u, remote_mac, 0xC000020Au,
                                    zero_mac, 0xC0000263u));
     assert(editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
-    assert(endpoint.rx_requests == 2u && endpoint.rx_replies == 1u &&
-           endpoint.tx_replies == 1u && endpoint.tx_requests == 1u);
-    assert(device.tx_packets == 2u);
+    assert(endpoint.rx_requests == 2u && endpoint.rx_replies == 2u &&
+           endpoint.tx_replies == 1u && endpoint.tx_requests == 2u);
+    assert(device.tx_packets == 5u);
 
     editek_net_device_t other = {0};
     assert(!editek_net_arp_endpoint_handle(&other, &reply, &endpoint));
