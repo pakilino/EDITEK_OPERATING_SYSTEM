@@ -351,6 +351,7 @@ size_t vfs_write_binary_file(int node, uint64_t offset,
                 vfs_copy_bytes((uint8_t *)content_storage[node],
                                contents, preview);
                 nodes[node].content = content_storage[node];
+                ram_file_sizes[node] = (size_t)new_size;
             }
         }
         kfree(contents);
@@ -419,6 +420,7 @@ int vfs_truncate_file(int node, uint64_t new_size) {
                 vfs_copy_bytes((uint8_t *)content_storage[node],
                                contents, preview);
             nodes[node].content = content_storage[node];
+            ram_file_sizes[node] = (size_t)new_size;
         }
         kfree(contents);
         return valid;
