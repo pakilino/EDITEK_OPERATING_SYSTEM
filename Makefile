@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edipack edxpack test-edxpack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-notepad-editor test-sdk test-sdk-heap test-sdk-string test-sdk-ui test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager qemu-storage-test
+.PHONY: all clean edipack edxpack test-edxpack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-notepad-editor test-sdk test-sdk-heap test-sdk-string test-sdk-ui test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager test-net qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -247,3 +247,9 @@ test-apic-routes:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/apic_routes.c tests/apic_routes_test.c -o /tmp/editek-apic-routes-test
 	/tmp/editek-apic-routes-test
 	rm -f /tmp/editek-apic-routes-test
+
+
+test-net:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/net.c tests/net_test.c -o /tmp/editek-net-test
+	/tmp/editek-net-test
+	rm -f /tmp/editek-net-test

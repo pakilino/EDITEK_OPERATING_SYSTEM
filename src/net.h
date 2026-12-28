@@ -1,0 +1,43 @@
+#ifndef EDITEK_NET_H
+#define EDITEK_NET_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define EDI_ETHERNET_HEADER_SIZE 14u
+#define EDI_ETHERTYPE_IPV4 0x0800u
+#define EDI_ETHERTYPE_ARP 0x0806u
+
+typedef struct {
+    uint8_t destination[6];
+    uint8_t source[6];
+    uint16_t ethertype;
+    const uint8_t *payload;
+    size_t payload_size;
+} editek_ethernet_frame_t;
+
+typedef struct {
+    uint8_t header_length;
+    uint8_t ttl;
+    uint8_t protocol;
+    uint16_t total_length;
+    uint16_t identification;
+    uint16_t fragment_field;
+    uint32_t source;
+    uint32_t destination;
+    const uint8_t *payload;
+    size_t payload_size;
+} editek_ipv4_packet_t;
+
+/* Parses an Ethernet II frame. Length-field 802.3 frames are not accepted. */
+int editek_ethernet_parse(const void *frame, size_t frame_size,
+                          editek_ethernet_frame_t *out);
+
+/* Returns the one's-complement checksum; a valid complete header returns 0. */
+uint16_t editek_ipv4_checksum(const void *data, size_t length);
+
+/* Validates IPv4 version, IHL, total length, and header checksum. */
+int editek_ipv4_parse(const void *packet, size_t packet_size,
+                      editek_ipv4_packet_t *out);
+
+#endif

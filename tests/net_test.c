@@ -1,0 +1,77 @@
+#include "net.h"
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+static void write_be16(uint8_t *p, uint16_t value) {
+    p[0] = (uint8_t)(value >> 8);
+    p[1] = (uint8_t)value;
+}
+
+static void test_ethernet(void) {
+    uint8_t frame[18] = {
+        0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,
+        0x02,0x11,0x22,0x33,0x44,0x55,
+        0x08,0x00, 0x45,0x00,0x00,0x14
+    };
+    editek_ethernet_frame_t parsed;
+    assert(editek_ethernet_parse(frame, sizeof(frame), &parsed));
+    assert(parsed.ethertype == EDI_ETHERTYPE_IPV4);
+    assert(parsed.payload == frame + EDI_ETHERNET_HEADER_SIZE);
+    assert(parsed.payload_size == 4u);
+    assert(parsed.destination[0] == 0xFFu);
+    assert(parsed.source[0] == 0x02u);
+    assert(!editek_ethernet_parse(frame, 13u, &parsed));
+    assert(!editek_ethernet_parse(frame, sizeof(frame), 0));
+    write_be16(frame + 12, 1500u);
+    assert(!editek_ethernet_parse(frame, sizeof(frame), &parsed));
+}
+
+static void test_ipv4(void) {
+    uint8_t packet[24] = {
+        0x45,0x00,0x00,0x18, 0x12,0x34,0x40,0x00,
+        64,17,0,0, 192,0,2,1, 198,51,100,2,
+        0xAA,0xBB,0xCC,0xDD
+    };
+    write_be16(packet + 10, editek_ipv4_checksum(packet, 20u));
+    assert(editek_ipv4_checksum(packet, 20u) == 0u);
+
+    editek_ipv4_packet_t parsed;
+    assert(editek_ipv4_parse(packet, sizeof(packet), &parsed));
+    assert(parsed.header_length == 20u);
+    assert(parsed.total_length == 24u);
+    assert(parsed.ttl == 64u);
+    assert(parsed.protocol == 17u);
+    assert(parsed.identification == 0x1234u);
+    assert(parsed.fragment_field == 0x4000u);
+    assert(parsed.source == 0xC0000201u);
+    assert(parsed.destination == 0xC6336402u);
+    assert(parsed.payload_size == 4u);
+    assert(parsed.payload[0] == 0xAAu);
+
+    assert(!editek_ipv4_parse(packet, 19u, &parsed));
+    assert(!editek_ipv4_parse(packet, sizeof(packet), 0));
+    uint8_t saved = packet[0];
+    packet[0] = 0x65u;
+    assert(!editek_ipv4_parse(packet, sizeof(packet), &parsed));
+    packet[0] = saved;
+    packet[0] = 0x44u;
+    assert(!editek_ipv4_parse(packet, sizeof(packet), &parsed));
+    packet[0] = saved;
+    write_be16(packet + 2, 19u);
+    assert(!editek_ipv4_parse(packet, sizeof(packet), &parsed));
+    write_be16(packet + 2, 25u);
+    assert(!editek_ipv4_parse(packet, sizeof(packet), &parsed));
+    write_be16(packet + 2, 24u);
+    packet[10] ^= 0x01u;
+    assert(!editek_ipv4_parse(packet, sizeof(packet), &parsed));
+    assert(editek_ipv4_checksum(0, 0u) == 0xFFFFu);
+}
+
+int main(void) {
+    test_ethernet();
+    test_ipv4();
+    puts("EDITEK Ethernet/IPv4 parsing tests: PASS");
+    return 0;
+}

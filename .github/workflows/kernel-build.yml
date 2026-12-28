@@ -60,6 +60,9 @@ jobs:
       - name: Run PCI enumeration tests
         run: make test-pci
 
+      - name: Run Ethernet and IPv4 parsing tests
+        run: make test-net
+
       - name: Run kernel heap allocator tests
         run: make test-heap
 
