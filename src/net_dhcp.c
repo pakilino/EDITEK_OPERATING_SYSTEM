@@ -14,6 +14,99 @@ static int mac_equal(const uint8_t *a, const uint8_t *b) {
     return difference == 0u;
 }
 
+
+static int dhcp_client_mac_valid(const uint8_t mac[6]) {
+    if (!mac || (mac[0] & 1u)) return 0;
+    uint8_t any = 0u;
+    for (size_t i = 0; i < 6u; ++i) any |= mac[i];
+    return any != 0u;
+}
+
+static void write_be16(uint8_t *p, uint16_t value) {
+    p[0] = (uint8_t)(value >> 8);
+    p[1] = (uint8_t)value;
+}
+static void write_be32(uint8_t *p, uint32_t value) {
+    p[0] = (uint8_t)(value >> 24);
+    p[1] = (uint8_t)(value >> 16);
+    p[2] = (uint8_t)(value >> 8);
+    p[3] = (uint8_t)value;
+}
+
+static int dhcp_build_request_packet(void *packet, size_t capacity,
+                                     uint32_t transaction_id,
+                                     const uint8_t client_mac[6],
+                                     uint8_t message_type,
+                                     uint32_t requested_address,
+                                     uint32_t server_identifier,
+                                     size_t *packet_size_out) {
+    size_t required = message_type == 1u ? 249u : 261u;
+    if (!packet || !packet_size_out || !dhcp_client_mac_valid(client_mac) ||
+        capacity < required ||
+        (message_type != 1u && message_type != 3u))
+        return 0;
+    if (message_type == 3u &&
+        (!ipv4_unicast(requested_address) ||
+         !ipv4_unicast(server_identifier)))
+        return 0;
+
+    uint8_t *bytes = (uint8_t *)packet;
+    for (size_t i = 0; i < required; ++i) bytes[i] = 0u;
+    bytes[0] = 1u;
+    bytes[1] = 1u;
+    bytes[2] = 6u;
+    write_be32(bytes + 4, transaction_id);
+    write_be16(bytes + 10, 0x8000u);
+    for (size_t i = 0; i < 6u; ++i) bytes[28u + i] = client_mac[i];
+    bytes[236] = 99u;
+    bytes[237] = 130u;
+    bytes[238] = 83u;
+    bytes[239] = 99u;
+
+    size_t offset = 240u;
+    bytes[offset++] = 53u;
+    bytes[offset++] = 1u;
+    bytes[offset++] = message_type;
+    if (message_type == 3u) {
+        bytes[offset++] = 50u;
+        bytes[offset++] = 4u;
+        write_be32(bytes + offset, requested_address);
+        offset += 4u;
+        bytes[offset++] = 54u;
+        bytes[offset++] = 4u;
+        write_be32(bytes + offset, server_identifier);
+        offset += 4u;
+    }
+    bytes[offset++] = 55u;
+    bytes[offset++] = 3u;
+    bytes[offset++] = 1u;
+    bytes[offset++] = 3u;
+    bytes[offset++] = 6u;
+    bytes[offset++] = 255u;
+    *packet_size_out = offset;
+    return offset == required;
+}
+
+int editek_dhcp_build_discover(void *packet, size_t capacity,
+                               uint32_t transaction_id,
+                               const uint8_t client_mac[6],
+                               size_t *packet_size_out) {
+    return dhcp_build_request_packet(packet, capacity, transaction_id,
+                                     client_mac, 1u, 0u, 0u,
+                                     packet_size_out);
+}
+
+int editek_dhcp_build_request(void *packet, size_t capacity,
+                              uint32_t transaction_id,
+                              const uint8_t client_mac[6],
+                              uint32_t requested_address,
+                              uint32_t server_identifier,
+                              size_t *packet_size_out) {
+    return dhcp_build_request_packet(packet, capacity, transaction_id,
+                                     client_mac, 3u, requested_address,
+                                     server_identifier, packet_size_out);
+}
+
 int editek_dhcp_parse_reply(const void *packet, size_t packet_size,
                             uint32_t expected_transaction_id,
                             const uint8_t expected_client_mac[6],

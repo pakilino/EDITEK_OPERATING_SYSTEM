@@ -117,6 +117,42 @@ static void test_dns(void) {
                                         "www.example.com", &response));
 }
 
+static void test_dhcp_build(void) {
+    uint8_t packet[280] = {0};
+    const uint8_t mac[6] = {0x02,0x10,0x20,0x30,0x40,0x50};
+    size_t size = 0u;
+    assert(editek_dhcp_build_discover(packet, sizeof(packet), 0x12345678u,
+                                      mac, &size));
+    assert(size == 249u);
+    assert(packet[0] == 1u && packet[1] == 1u && packet[2] == 6u);
+    assert(packet[4] == 0x12u && packet[7] == 0x78u);
+    assert(packet[10] == 0x80u && packet[11] == 0u);
+    assert(packet[236] == 99u && packet[239] == 99u);
+    assert(packet[240] == 53u && packet[242] == 1u);
+    assert(packet[243] == 55u && packet[244] == 3u);
+    assert(packet[248] == 255u);
+
+    assert(editek_dhcp_build_request(packet, sizeof(packet), 0x12345678u,
+                                     mac, 0xC000020Au, 0xC0000201u, &size));
+    assert(size == 261u);
+    assert(packet[242] == 3u);
+    assert(packet[243] == 50u && packet[244] == 4u);
+    assert(packet[248] == 54u && packet[249] == 4u);
+    assert(packet[258] == 55u && packet[260] == 1u);
+    assert(packet[260] != 255u);
+    assert(packet[260] == 1u && packet[261] == 3u && packet[262] == 6u);
+    assert(packet[263] == 255u);
+
+    size_t unchanged = size;
+    assert(!editek_dhcp_build_discover(packet, 248u, 1u, mac, &size));
+    assert(size == unchanged);
+    assert(!editek_dhcp_build_request(packet, sizeof(packet), 1u, mac,
+                                      0u, 0xC0000201u, &size));
+    const uint8_t bad_mac[6] = {1,0,0,0,0,1};
+    assert(!editek_dhcp_build_discover(packet, sizeof(packet), 1u,
+                                       bad_mac, &size));
+}
+
 static void test_dhcp(void) {
     const uint8_t client_mac[6] = {0x02,0x10,0x20,0x30,0x40,0x50};
     uint8_t packet[280] = {0};
@@ -848,6 +884,7 @@ static void test_ipv4(void) {
 int main(void) {
     test_dns_build();
     test_dns();
+    test_dhcp_build();
     test_dhcp();
     test_net_config();
     test_net_routes();
