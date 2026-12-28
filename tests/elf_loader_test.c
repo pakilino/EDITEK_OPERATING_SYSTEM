@@ -102,8 +102,8 @@ static void make_header(eh_t *header, ph_t *program, uint64_t memory_size) {
 static size_t make_native_executable(uint8_t *image, size_t capacity) {
     const size_t payload_offset =
         (sizeof(editek_executable_header_t) +
-         sizeof(editek_executable_segment_t) + 15u) & ~15u;
-    const size_t image_size = payload_offset + 16u;
+         2u * sizeof(editek_executable_segment_t) + 15u) & ~15u;
+    const size_t image_size = payload_offset + 24u;
     assert(capacity >= image_size);
     memset(image, 0, image_size);
     editek_executable_header_t *header =
@@ -112,23 +112,32 @@ static size_t make_native_executable(uint8_t *image, size_t capacity) {
     header->version = EDI_EXECUTABLE_VERSION;
     header->architecture = EDI_EXECUTABLE_ARCH_X86_64;
     header->header_size = sizeof(*header);
-    header->segment_count = 1u;
+    header->segment_count = 2u;
     header->entry = 0x400000u;
     header->image_size = image_size;
     header->segment_table_offset = sizeof(*header);
     header->payload_offset = payload_offset;
-    editek_executable_segment_t *segment =
+    editek_executable_segment_t *segments =
         (editek_executable_segment_t *)(image +
             header->segment_table_offset);
-    segment->virtual_address = 0x400000u;
-    segment->file_offset = payload_offset;
-    segment->file_size = 16u;
-    segment->memory_size = VMM_PAGE_SIZE;
-    segment->flags = EDI_EXECUTABLE_FLAG_READ |
-                     EDI_EXECUTABLE_FLAG_EXEC;
-    segment->alignment = EDI_EXECUTABLE_PAGE_SIZE;
+    segments[0].virtual_address = 0x400000u;
+    segments[0].file_offset = payload_offset;
+    segments[0].file_size = 16u;
+    segments[0].memory_size = VMM_PAGE_SIZE;
+    segments[0].flags = EDI_EXECUTABLE_FLAG_READ |
+                        EDI_EXECUTABLE_FLAG_EXEC;
+    segments[0].alignment = EDI_EXECUTABLE_PAGE_SIZE;
+    segments[1].virtual_address = 0x401000u;
+    segments[1].file_offset = payload_offset + 16u;
+    segments[1].file_size = 8u;
+    segments[1].memory_size = VMM_PAGE_SIZE;
+    segments[1].flags = EDI_EXECUTABLE_FLAG_READ |
+                        EDI_EXECUTABLE_FLAG_WRITE;
+    segments[1].alignment = EDI_EXECUTABLE_PAGE_SIZE;
     for (unsigned i = 0; i < 16; ++i)
         image[payload_offset + i] = (uint8_t)(0xB0u + i);
+    for (unsigned i = 0; i < 8; ++i)
+        image[payload_offset + 16u + i] = (uint8_t)(0xD0u + i);
     header->checksum = editek_executable_checksum(image, image_size);
     return image_size;
 }
@@ -138,8 +147,8 @@ static void test_native_validation(void) {
     size_t image_size = make_native_executable(image, sizeof(image));
     editek_elf_image_info_t info;
     assert(editek_executable_validate(image, image_size, &info));
-    assert(info.entry == 0x400000u && info.segment_count == 1u);
-    assert(info.segments[0].offset == 112u);
+    assert(info.entry == 0x400000u && info.segment_count == 2u);
+    assert(info.segments[0].offset == 144u);
     assert(info.segments[0].file_size == 16u);
 
     editek_executable_header_t *header =
@@ -196,7 +205,7 @@ static void test_native_executable_load(void) {
     assert(editek_executable_load(process, image, image_size,
                                   0x540000u, &loaded));
     assert(loaded.entry == 0x400000u && loaded.stack_top == 0x540000u);
-    assert(loaded.segment_count == 1u);
+    assert(loaded.segment_count == 2u);
 
     uint64_t physical = 0, flags = 0;
     assert(editek_as_translate(&process->address_space, 0x400000u,
@@ -208,6 +217,18 @@ static void test_native_executable_load(void) {
     assert(page);
     for (unsigned i = 0; i < 16; ++i)
         assert(page[i] == (uint8_t)(0xB0u + i));
+
+    uint64_t data_physical = 0, data_flags = 0;
+    assert(editek_as_translate(&process->address_space, 0x401000u,
+                               &data_physical, &data_flags));
+    assert((data_flags & VMM_PAGE_USER) &&
+           (data_flags & VMM_PAGE_WRITABLE) &&
+           (data_flags & VMM_PAGE_NO_EXEC));
+    uint8_t *data_page = physical_to_virtual(
+        0, data_physical & ~(VMM_PAGE_SIZE - 1u));
+    assert(data_page);
+    for (unsigned i = 0; i < 8; ++i)
+        assert(data_page[i] == (uint8_t)(0xD0u + i));
 
     uint32_t pid = process->pid;
     assert(editek_process_exit(process, 0));
