@@ -467,4 +467,142 @@ static inline int editek_ui_text_input_draw(
     return 0;
 }
 
+
+typedef struct {
+    uint32_t x;
+    uint32_t y;
+    uint32_t width;
+    uint32_t item_height;
+    const char *const *labels;
+    uint32_t count;
+    uint32_t selected;
+    uint32_t enabled;
+    uint32_t mouse_down;
+    uint32_t armed_index;
+    uint32_t radio_color;
+    uint32_t selected_color;
+    uint32_t text_color;
+    uint32_t disabled_color;
+} editek_ui_radio_group_t;
+
+static inline void editek_ui_radio_group_init(
+    editek_ui_radio_group_t *group, uint32_t x, uint32_t y,
+    uint32_t width, uint32_t item_height, const char *const *labels,
+    uint32_t count, uint32_t selected) {
+    if (!group) return;
+    group->x = x;
+    group->y = y;
+    group->width = width;
+    group->item_height = item_height;
+    group->labels = labels;
+    group->count = count;
+    group->selected = selected < count ? selected : 0u;
+    group->enabled = 1u;
+    group->mouse_down = 0u;
+    group->armed_index = UINT32_MAX;
+    group->radio_color = 0x007C91A8u;
+    group->selected_color = 0x004C9BE8u;
+    group->text_color = 0x00E8EEF4u;
+    group->disabled_color = 0x00515B65u;
+}
+
+static inline int editek_ui_radio_group_valid(
+    const editek_ui_radio_group_t *group) {
+    if (!group || !group->labels || !group->count ||
+        group->width < 18u || group->item_height < 16u ||
+        group->selected >= group->count ||
+        group->x > UINT32_MAX - group->width ||
+        group->count > UINT32_MAX / group->item_height)
+        return 0;
+    uint32_t height = group->count * group->item_height;
+    return group->y <= UINT32_MAX - height;
+}
+
+static inline int editek_ui_radio_group_contains(
+    const editek_ui_radio_group_t *group, int32_t x, int32_t y,
+    uint32_t *index_out) {
+    if (!editek_ui_radio_group_valid(group) || x < 0 || y < 0 ||
+        (uint32_t)x < group->x || (uint32_t)y < group->y ||
+        (uint32_t)x - group->x >= group->width)
+        return 0;
+    uint32_t row = (uint32_t)y - group->y;
+    if (row / group->item_height >= group->count) return 0;
+    if (index_out) *index_out = row / group->item_height;
+    return 1;
+}
+
+/* Returns 1 only when a click selects a different radio option. */
+static inline int editek_ui_radio_group_handle_event(
+    editek_ui_radio_group_t *group, const edi_window_event_t *event) {
+    if (!group || !event) return 0;
+    if (!group->enabled) {
+        group->mouse_down = 0u;
+        group->armed_index = UINT32_MAX;
+        return 0;
+    }
+    if (!editek_ui_radio_group_valid(group) ||
+        event->type != EDI_WINDOW_EVENT_MOUSE)
+        return 0;
+
+    uint32_t index = UINT32_MAX;
+    int inside = editek_ui_radio_group_contains(
+        group, event->x, event->y, &index);
+    int left_down = (event->buttons & EDI_UI_MOUSE_LEFT_BUTTON) != 0;
+    if (left_down) {
+        if (!group->mouse_down)
+            group->armed_index = inside ? index : UINT32_MAX;
+        group->mouse_down = 1u;
+        return 0;
+    }
+
+    int selected = group->mouse_down &&
+        group->armed_index < group->count && inside &&
+        index == group->armed_index;
+    group->mouse_down = 0u;
+    group->armed_index = UINT32_MAX;
+    if (selected && group->selected != index) {
+        group->selected = index;
+        return 1;
+    }
+    return 0;
+}
+
+/* Draws circular radio indicators and labels into an existing window. */
+static inline int editek_ui_radio_group_draw(
+    int handle, const editek_ui_radio_group_t *group) {
+    if (handle <= 0 || !editek_ui_radio_group_valid(group)) return -1;
+    for (uint32_t i = 0; i < group->count; ++i) {
+        if (!group->labels[i]) return -1;
+        uint32_t top = group->y + i * group->item_height +
+            (group->item_height - 8u) / 2u;
+        uint32_t ring = group->enabled
+            ? group->radio_color : group->disabled_color;
+        uint32_t dot = group->enabled
+            ? group->selected_color : group->disabled_color;
+        edi_window_rect_t parts[5] = {
+            {group->x + 2u, top, 4u, 1u, ring},
+            {group->x + 1u, top + 1u, 6u, 1u, ring},
+            {group->x, top + 2u, 8u, 4u, ring},
+            {group->x + 1u, top + 6u, 6u, 1u, ring},
+            {group->x + 2u, top + 7u, 4u, 1u, ring}
+        };
+        for (uint32_t part = 0; part < 5u; ++part)
+            if (editek_window_fill_rect(handle, &parts[part]) < 0)
+                return -1;
+        if (group->selected == i) {
+            edi_window_rect_t mark = {
+                group->x + 2u, top + 2u, 4u, 4u, dot
+            };
+            if (editek_window_fill_rect(handle, &mark) < 0) return -1;
+        }
+        if (editek_window_draw_text(handle, group->x + 12u,
+                group->y + i * group->item_height +
+                    (group->item_height - 8u) / 2u,
+                group->labels[i], group->enabled
+                    ? group->text_color : group->disabled_color) < 0)
+            return -1;
+    }
+    return 0;
+}
+
 #endif
