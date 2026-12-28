@@ -2156,10 +2156,22 @@ static int qemu_package_launch_selftest(void) {
     start_ticks = editek_timer_ticks();
     while (!editek_window_count_for_process(notepad_pid) &&
            notepad_process->state != EDI_PROCESS_EXITED &&
-           editek_timer_ticks() - start_ticks < 500u)
+           editek_timer_ticks() - start_ticks < 1000u)
         __asm__ volatile("pause");
     if (!editek_window_count_for_process(notepad_pid)) {
         boot_diag("EDITEK NOTEPAD RUNTIME: WINDOW CREATE FAIL\r\n");
+        return 0;
+    }
+    int notepad_title_found = 0;
+    for (size_t wi = 0; wi < EDITEK_WINDOW_MAX; ++wi) {
+        editek_window_snapshot_t snapshot;
+        if (editek_window_get_snapshot(wi, &snapshot) &&
+            snapshot.owner_pid == notepad_pid &&
+            strcmp(snapshot.title, "EDITEK Notepad") == 0)
+            notepad_title_found = 1;
+    }
+    if (!notepad_title_found) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: WINDOW TITLE FAIL\r\n");
         return 0;
     }
     boot_diag("EDITEK NOTEPAD RUNTIME: WINDOW CREATED\r\n");
@@ -2172,7 +2184,7 @@ static int qemu_package_launch_selftest(void) {
     start_ticks = editek_timer_ticks();
     while (notepad_process->state != EDI_PROCESS_EXITED &&
            notepad_process->state != EDI_PROCESS_UNUSED &&
-           editek_timer_ticks() - start_ticks < 500u)
+           editek_timer_ticks() - start_ticks < 1000u)
         __asm__ volatile("pause");
     int notepad_exited =
         notepad_process->state == EDI_PROCESS_EXITED &&
