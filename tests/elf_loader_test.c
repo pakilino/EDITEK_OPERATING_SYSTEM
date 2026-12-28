@@ -158,6 +158,11 @@ static void test_large_image_load(void) {
     assert(loaded.entry == 0x400000u);
     assert(loaded.stack_top == 0x540000u);
     assert(loaded.segment_count == 1);
+    assert(process->user_heap_base > 0x400000u);
+    assert(process->user_heap_break == process->user_heap_base);
+    assert(process->user_heap_limit > process->user_heap_base);
+    assert(process->user_heap_limit - process->user_heap_base <=
+           64u * 1024u * 1024u);
 
     uint64_t physical = 0, flags = 0;
     assert(editek_as_translate(&process->address_space, 0x400000u,
@@ -184,6 +189,8 @@ static void test_large_image_load(void) {
     uint32_t pid = process->pid;
     assert(editek_process_exit(process, 0));
     assert(editek_process_reap(&processes, pid));
+    assert(process->user_heap_base == 0 && process->user_heap_break == 0 &&
+           process->user_heap_limit == 0);
     assert(used_pages() == 1u); /* only the kernel root remains */
 }
 
