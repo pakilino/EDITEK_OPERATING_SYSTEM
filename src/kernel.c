@@ -313,6 +313,15 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
 static void desktop(struct limine_framebuffer *fb);
 
 /* File manager state; VFS can use RAM fallback or a mounted EDITEKFS volume. */
+static unsigned desktop_wallpaper;
+static unsigned settings_selected;
+static const char *settings_status = "CHOOSE A WALLPAPER";
+static uint32_t desktop_accent(struct limine_framebuffer *fb) {
+    if (desktop_wallpaper == 1u) return rgb(fb, 150, 94, 238);
+    if (desktop_wallpaper == 2u) return rgb(fb, 35, 166, 122);
+    return rgb(fb, 35, 126, 235);
+}
+
 static int files_directory = 0;
 static int files_selected = 0;
 static int files_preview = -1;
@@ -1203,7 +1212,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     if (app_window_y > max_y) app_window_y = max_y;
     int x=app_window_x, y=app_window_y;
     uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
-    uint32_t blue=rgb(fb,35,126,235), white=rgb(fb,245,248,252);
+    uint32_t blue=desktop_accent(fb), white=rgb(fb,245,248,252);
     uint32_t muted=rgb(fb,155,177,204), pale=rgb(fb,34,54,82);
     rect(p,pitch,w,h,x+4,y+6,ww,wh,rgb(fb,5,12,25));
     rect(p,pitch,w,h,x,y,ww,wh,edge);
@@ -1259,12 +1268,29 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             }
         }
     } else if(app==2) {
+        static const char *const wallpaper_names[3] = {
+            "DEEP BLUE", "PURPLE NIGHT", "FOREST GREEN"
+        };
+        uint32_t swatches[3] = {
+            rgb(fb, 35, 126, 235),
+            rgb(fb, 150, 94, 238),
+            rgb(fb, 35, 166, 122)
+        };
         draw_text(fb,x+20,y+58,"SYSTEM SETTINGS",white,2);
-        draw_text(fb,x+20,y+104,"DISPLAY",muted,1);
-        rect(p,pitch,w,h,x+20,y+120,ww-40,2,pale);
-        draw_text(fb,x+20,y+146,"INPUT",muted,1);
-        rect(p,pitch,w,h,x+20,y+162,ww-40,2,pale);
-        draw_text(fb,x+20,y+188,"MORE OPTIONS WILL BE ADDED",muted,1);
+        draw_text(fb,x+20,y+92,"DESKTOP WALLPAPER",muted,1);
+        if (settings_selected >= 3u) settings_selected = 0u;
+        for (unsigned option = 0; option < 3u; ++option) {
+            int row_y = y + 112 + (int)option * 38;
+            if (option == settings_selected)
+                rect(p,pitch,w,h,x+18,row_y-4,ww-36,30,pale);
+            rect(p,pitch,w,h,x+28,row_y,18,18,swatches[option]);
+            draw_text(fb,x+58,row_y+5,wallpaper_names[option],
+                      option == settings_selected ? white : muted,1);
+            if (option == desktop_wallpaper)
+                draw_text(fb,x+(int)ww-112,row_y+5,"APPLIED",white,1);
+        }
+        draw_text(fb,x+20,y+(int)wh-48,settings_status,muted,1);
+        draw_text(fb,x+20,y+(int)wh-30,"UP DOWN SELECT  ENTER APPLY",muted,1);
     } else if(app==3) {
         draw_text(fb,x+20,y+58,"EDITEK OPERATING SYSTEM",white,2);
         draw_text(fb,x+20,y+104,"INDEPENDENT X86-64 OS PROJECT",muted,1);
@@ -1538,20 +1564,30 @@ static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,in
 static void desktop(struct limine_framebuffer *fb) {
     volatile uint32_t *p = (volatile uint32_t *)fb->address;
     uint64_t pitch = fb->pitch / 4, w = fb->width, h = fb->height;
-    uint32_t navy = rgb(fb, 10, 22, 43);
-    uint32_t blue = rgb(fb, 35, 126, 235);
-    uint32_t light = rgb(fb, 225, 235, 248);
+    uint32_t navy = desktop_wallpaper == 1u
+        ? rgb(fb, 24, 12, 42) : (desktop_wallpaper == 2u
+        ? rgb(fb, 7, 35, 30) : rgb(fb, 10, 22, 43));
+    uint32_t blue = desktop_accent(fb);
     uint32_t panel = rgb(fb, 24, 39, 62);
     uint32_t panel2 = rgb(fb, 34, 54, 82);
     uint32_t white = rgb(fb, 245, 248, 252);
     uint32_t muted = rgb(fb, 130, 157, 190);
+    uint32_t motif_a = desktop_wallpaper == 1u
+        ? rgb(fb, 45, 20, 78) : (desktop_wallpaper == 2u
+        ? rgb(fb, 10, 55, 42) : rgb(fb, 13, 39, 70));
+    uint32_t motif_b = desktop_wallpaper == 1u
+        ? rgb(fb, 56, 24, 95) : (desktop_wallpaper == 2u
+        ? rgb(fb, 15, 72, 54) : rgb(fb, 17, 51, 88));
+    uint32_t motif_c = desktop_wallpaper == 1u
+        ? rgb(fb, 32, 14, 64) : (desktop_wallpaper == 2u
+        ? rgb(fb, 8, 43, 35) : rgb(fb, 12, 31, 57));
 
     rect(p,pitch,w,h,0,0,w,h,navy);
 
-    /* Soft geometric wallpaper motif. */
-    rect(p,pitch,w,h,(int64_t)(w*2/3),(int64_t)(h/8),w/3,h/2,rgb(fb,13,39,70));
-    rect(p,pitch,w,h,(int64_t)(w*3/4),(int64_t)(h/5),w/4,h/3,rgb(fb,17,51,88));
-    rect(p,pitch,w,h,(int64_t)(w/2),(int64_t)(h/3),w/3,h/3,rgb(fb,12,31,57));
+    /* Soft geometric wallpaper motif changes with the selected appearance. */
+    rect(p,pitch,w,h,(int64_t)(w*2/3),(int64_t)(h/8),w/3,h/2,motif_a);
+    rect(p,pitch,w,h,(int64_t)(w*3/4),(int64_t)(h/5),w/4,h/3,motif_b);
+    rect(p,pitch,w,h,(int64_t)(w/2),(int64_t)(h/3),w/3,h/3,motif_c);
 
     draw_text(fb, (int)(w/2)-105, 24, "EDITEK OS", white, 2);
     /* Desktop shortcuts: clickable launch targets. */
@@ -3078,6 +3114,15 @@ void kmain(void) {
                                       mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
                                       mouse_y>=wy+75 && mouse_y<wy+140) {
                                 files_preview=-1;
+                            } else if(active_app==2 &&
+                                      mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
+                                      mouse_y>=wy+108 && mouse_y<wy+222) {
+                                int row=(mouse_y-(wy+108))/38;
+                                if(row>=0 && row<3) {
+                                    settings_selected=(unsigned)row;
+                                    desktop_wallpaper=(unsigned)row;
+                                    settings_status="WALLPAPER APPLIED";
+                                }
                             } else if(active_app==7 &&
                                       mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
                                       mouse_y>=wy+94 && mouse_y<wy+150) {
@@ -3189,6 +3234,20 @@ void kmain(void) {
                         installer_confirm=0;
                     }
                 }
+            }
+        }
+        if(active_app==2) {
+            if (key==0x48) {
+                settings_selected = settings_selected ? settings_selected - 1u : 2u;
+                settings_status = "WALLPAPER SELECTED - PRESS ENTER TO APPLY";
+            }
+            if (key==0x50) {
+                settings_selected = (settings_selected + 1u) % 3u;
+                settings_status = "WALLPAPER SELECTED - PRESS ENTER TO APPLY";
+            }
+            if (key==0x1C) {
+                desktop_wallpaper = settings_selected;
+                settings_status = "WALLPAPER APPLIED";
             }
         }
         if(active_app==7) {
