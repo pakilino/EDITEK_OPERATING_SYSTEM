@@ -45,6 +45,7 @@ int editek_dhcp_client_init(editek_dhcp_client_t *client,
     client->transaction_id = transaction_id;
     client->offered_address = 0u;
     client->server_identifier = 0u;
+    client->lease_seconds = 0u;
     client->state = EDI_DHCP_CLIENT_IDLE;
     client->frame_buffer = frame_buffer;
     client->frame_capacity = frame_capacity;
@@ -58,6 +59,7 @@ int editek_dhcp_client_start(editek_dhcp_client_t *client) {
         return 0;
     client->offered_address = 0u;
     client->server_identifier = 0u;
+    client->lease_seconds = 0u;
     client->state = EDI_DHCP_CLIENT_SELECTING;
     uint8_t dhcp[280];
     size_t dhcp_size = 0u;
@@ -108,7 +110,8 @@ int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
     if (reply.message_type != 5u ||
         reply.offered_address != client->offered_address ||
         reply.server_identifier != client->server_identifier ||
-        !reply.has_subnet_mask)
+        !reply.has_subnet_mask || !reply.has_lease ||
+        !reply.lease_seconds)
         return 0;
     editek_net_config_t configuration = {
         .address = reply.offered_address,
@@ -123,6 +126,7 @@ int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
         return 0;
     }
     *client->configuration = configuration;
+    client->lease_seconds = reply.lease_seconds;
     client->state = EDI_DHCP_CLIENT_BOUND;
     return 1;
 }

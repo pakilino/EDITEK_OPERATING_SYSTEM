@@ -22,6 +22,7 @@ typedef struct {
     uint32_t transaction_id;
     uint32_t offered_address;
     uint32_t server_identifier;
+    uint32_t lease_seconds;
     editek_dhcp_client_state_t state;
     void *frame_buffer;
     size_t frame_capacity;

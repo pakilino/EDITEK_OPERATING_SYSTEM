@@ -226,6 +226,32 @@ static void test_dhcp_client_state_machine(void) {
     assert(!editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
     assert(client.state == EDI_DHCP_CLIENT_REQUESTING);
     reply_bytes[19] = 44u;
+
+    /* An ACK without a lease duration, or with a zero lease, is not usable. */
+    reply_bytes[271] = 255u;
+    assert(editek_udp_build_ipv4(udp_bytes, sizeof(udp_bytes),
+                                 0xC0000201u, 0xFFFFFFFFu,
+                                 67u, 68u, reply_bytes, 272u, &udp_size));
+    assert(editek_udp_parse_ipv4(0xC0000201u, 0xFFFFFFFFu,
+                                 udp_bytes, udp_size, &udp));
+    assert(!editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
+    assert(client.state == EDI_DHCP_CLIENT_REQUESTING);
+
+    reply_size = build_dhcp_server_reply(reply_bytes, sizeof(reply_bytes),
+                                         0x12345678u, mac, 5u);
+    reply_bytes[273] = reply_bytes[274] = 0u;
+    reply_bytes[275] = reply_bytes[276] = 0u;
+    assert(editek_udp_build_ipv4(udp_bytes, sizeof(udp_bytes),
+                                 0xC0000201u, 0xFFFFFFFFu,
+                                 67u, 68u, reply_bytes, reply_size,
+                                 &udp_size));
+    assert(editek_udp_parse_ipv4(0xC0000201u, 0xFFFFFFFFu,
+                                 udp_bytes, udp_size, &udp));
+    assert(!editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
+    assert(client.state == EDI_DHCP_CLIENT_REQUESTING);
+
+    reply_size = build_dhcp_server_reply(reply_bytes, sizeof(reply_bytes),
+                                         0x12345678u, mac, 5u);
     assert(editek_udp_build_ipv4(udp_bytes, sizeof(udp_bytes),
                                  0xC0000201u, 0xFFFFFFFFu,
                                  67u, 68u, reply_bytes, reply_size,
@@ -234,6 +260,7 @@ static void test_dhcp_client_state_machine(void) {
                                  udp_bytes, udp_size, &udp));
     assert(editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
     assert(client.state == EDI_DHCP_CLIENT_BOUND);
+    assert(client.lease_seconds == 3600u);
     assert(config.dhcp_enabled == 1u);
     assert(config.address == 0xC000022Cu);
     assert(config.netmask == 0xFFFFFF00u);
