@@ -297,7 +297,7 @@ static void test_net_send_path(void) {
     assert(editek_net_send_ipv4(&device, &routes, &cache, remote_ip,
                                 ip_packet, ip_size, frame, sizeof(frame),
                                 &frame_size));
-    assert(frame_size == EDI_ETHERNET_HEADER_SIZE + ip_size);
+    assert(frame_size == EDI_ETHERNET_MIN_FRAME_SIZE);
     assert(captured_frame_size == frame_size);
     assert(memcmp(frame, captured_frame, frame_size) == 0);
     assert(memcmp(frame, remote_mac, 6u) == 0);
@@ -328,7 +328,7 @@ static void test_net_send_path(void) {
 
     assert(editek_net_send_arp_request(&device, local_ip, remote_ip,
                                        frame, sizeof(frame), &frame_size));
-    assert(frame_size == 42u);
+    assert(frame_size == EDI_ETHERNET_MIN_FRAME_SIZE);
     for (size_t i = 0; i < 6u; ++i) assert(frame[i] == 0xFFu);
     assert(frame[12] == 0x08u && frame[13] == 0x06u);
     editek_arp_packet_t arp;

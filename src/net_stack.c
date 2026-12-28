@@ -12,10 +12,12 @@ int editek_net_send_ipv4(editek_net_device_t *device,
                          const void *ip_packet, size_t ip_packet_size,
                          void *frame_buffer, size_t frame_capacity,
                          size_t *frame_size_out) {
+    size_t raw_frame_size = EDI_ETHERNET_HEADER_SIZE + ip_packet_size;
+    size_t frame_size = raw_frame_size < EDI_ETHERNET_MIN_FRAME_SIZE
+        ? EDI_ETHERNET_MIN_FRAME_SIZE : raw_frame_size;
     if (!device || !device->initialized || !routes || !arp_cache ||
         !ip_packet || !frame_buffer || !frame_size_out ||
-        ip_packet_size > device->mtu ||
-        frame_capacity < EDI_ETHERNET_HEADER_SIZE + ip_packet_size)
+        ip_packet_size > device->mtu || frame_capacity < frame_size)
         return 0;
 
     editek_ipv4_packet_t parsed;
@@ -39,7 +41,7 @@ int editek_net_send_ipv4(editek_net_device_t *device,
     const uint8_t *source = (const uint8_t *)ip_packet;
     for (size_t i = 0; i < ip_packet_size; ++i)
         frame[EDI_ETHERNET_HEADER_SIZE + i] = source[i];
-    size_t frame_size = EDI_ETHERNET_HEADER_SIZE + ip_packet_size;
+    for (size_t i = raw_frame_size; i < frame_size; ++i) frame[i] = 0u;
     if (!editek_netdev_send(device, frame, frame_size)) return 0;
     *frame_size_out = frame_size;
     return 1;
@@ -50,8 +52,7 @@ int editek_net_send_arp_request(editek_net_device_t *device,
                                 void *frame_buffer, size_t frame_capacity,
                                 size_t *frame_size_out) {
     if (!device || !device->initialized || !frame_buffer || !frame_size_out ||
-        frame_capacity < EDI_ETHERNET_HEADER_SIZE + 28u ||
-        28u > device->mtu)
+        frame_capacity < EDI_ETHERNET_MIN_FRAME_SIZE || 28u > device->mtu)
         return 0;
     uint8_t *frame = (uint8_t *)frame_buffer;
     for (size_t i = 0; i < 6u; ++i) {
@@ -64,7 +65,10 @@ int editek_net_send_arp_request(editek_net_device_t *device,
                                  device->mac_address, source_ipv4,
                                  zero_mac, target_ipv4))
         return 0;
-    size_t frame_size = EDI_ETHERNET_HEADER_SIZE + 28u;
+    for (size_t i = EDI_ETHERNET_HEADER_SIZE + 28u;
+         i < EDI_ETHERNET_MIN_FRAME_SIZE; ++i)
+        frame[i] = 0u;
+    size_t frame_size = EDI_ETHERNET_MIN_FRAME_SIZE;
     if (!editek_netdev_send(device, frame, frame_size)) return 0;
     *frame_size_out = frame_size;
     return 1;

@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #define EDI_ETHERNET_HEADER_SIZE 14u
+#define EDI_ETHERNET_MIN_FRAME_SIZE 60u
 #define EDI_ETHERTYPE_IPV4 0x0800u
 #define EDI_ETHERTYPE_ARP 0x0806u
 
