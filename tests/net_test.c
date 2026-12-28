@@ -5,6 +5,7 @@
 #include "net_dhcp.h"
 #include "net_dns.h"
 #include "net_stack.h"
+#include "net_loopback.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -291,6 +292,59 @@ static int capture_ipv4_packet(editek_net_device_t *device,
     assert(packet->protocol == 17u);
     ++received_ipv4_count;
     return 1;
+}
+
+static editek_net_stack_t loopback_stack;
+static size_t loopback_received_ipv4;
+
+static int loopback_ipv4_handler(editek_net_device_t *device,
+                                 const editek_ipv4_packet_t *packet,
+                                 void *context) {
+    (void)device;
+    (void)context;
+    assert(packet->destination == 0xC0000201u);
+    ++loopback_received_ipv4;
+    return 1;
+}
+
+static void loopback_receive(editek_net_device_t *device,
+                             const void *frame, size_t frame_size) {
+    assert(editek_net_stack_receive(&loopback_stack, device,
+                                    frame, frame_size));
+}
+
+static void test_net_loopback_integration(void) {
+    const uint8_t mac[6] = {0x02,0,0,0,0,1};
+    const uint8_t payload[] = {0xAA,0xBB};
+    editek_net_device_t device = {0};
+    assert(editek_netdev_loopback_init(&device, "loop0", mac, 1500u,
+                                       loopback_receive));
+    editek_net_stack_init(&loopback_stack, 0, loopback_ipv4_handler, 0);
+    loopback_received_ipv4 = 0u;
+
+    editek_net_route_table_t routes;
+    editek_net_route_table_init(&routes);
+    assert(editek_net_route_add(&routes, 0xC0000200u, 24u, 0u, 1u,
+                                &device));
+    editek_arp_cache_t cache;
+    editek_arp_cache_init(&cache);
+    assert(editek_arp_cache_update(&cache, 0xC0000201u, mac));
+
+    uint8_t ip_packet[32] = {0};
+    uint8_t frame[1600] = {0};
+    size_t ip_size = 0u, frame_size = 0u;
+    assert(editek_ipv4_build_packet(ip_packet, sizeof(ip_packet),
+                                    0xC000020Au, 0xC0000201u, 17u, 64u,
+                                    0x1234u, 0u, payload, sizeof(payload),
+                                    &ip_size));
+    assert(editek_net_send_ipv4(&device, &routes, &cache, 0xC0000201u,
+                                ip_packet, ip_size, frame, sizeof(frame),
+                                &frame_size));
+    assert(loopback_received_ipv4 == 1u);
+    assert(device.tx_packets == 1u && device.rx_packets == 1u);
+    assert(loopback_stack.rx_frames == 1u &&
+           loopback_stack.rx_ipv4 == 1u &&
+           loopback_stack.rx_dropped == 0u);
 }
 
 static void test_net_receive_dispatch(void) {
@@ -1041,6 +1095,7 @@ int main(void) {
     test_dns();
     test_dhcp_build();
     test_dhcp();
+    test_net_loopback_integration();
     test_net_receive_dispatch();
     test_net_send_path();
     test_net_config();
