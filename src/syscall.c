@@ -44,6 +44,8 @@ static volatile uint32_t test_rename_required;
 static volatile uint32_t test_copy_seen;
 static volatile uint32_t test_copy_required;
 static volatile uint32_t test_window_seen;
+static volatile uint32_t test_window_event_copy_failure_seen;
+static volatile uint32_t test_window_event_seen;
 static volatile uint32_t test_window_required;
 static volatile uint32_t test_file_required;
 
@@ -420,8 +422,16 @@ static int64_t syscall_window_poll_event(editek_process_t *process,
     int result = editek_window_peek_event(process->pid, (int)handle, &event);
     if (result <= 0) return result;
     if (!copy_to_user(process, event_address,
-                      (const uint8_t *)&event, sizeof(event))) return -1;
-    return editek_window_consume_event(process->pid, (int)handle) ? 1 : -1;
+                      (const uint8_t *)&event, sizeof(event))) {
+        if (event.type == EDITEK_WINDOW_EVENT_FOCUS)
+            test_window_event_copy_failure_seen = 1;
+        return -1;
+    }
+    if (!editek_window_consume_event(process->pid, (int)handle)) return -1;
+    if (event.type == EDITEK_WINDOW_EVENT_FOCUS &&
+        test_window_event_copy_failure_seen)
+        test_window_event_seen = 1;
+    return 1;
 }
 
 static int64_t syscall_rename(editek_process_t *process,
@@ -630,7 +640,8 @@ void editek_syscall_test_reset(void) {
     test_seek_seen=0; test_truncate_seen=0;
     test_rename_seen=0; test_rename_required=0;
     test_copy_seen=0; test_copy_required=0;
-    test_window_seen=0; test_window_required=0;
+    test_window_seen=0; test_window_event_copy_failure_seen=0;
+    test_window_event_seen=0; test_window_required=0;
 }
 void editek_syscall_test_require_file(int required) {
     test_file_required = required != 0;
