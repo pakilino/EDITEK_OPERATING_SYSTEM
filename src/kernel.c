@@ -2741,6 +2741,8 @@ void kmain(void) {
     size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
+    if (storage_count > 1u)
+        boot_diag("EDITEK STORAGE: MULTIPLE ATA DEVICES DETECTED\r\n");
     disk_vfs_ready = 0;
     storage_partition_count = 0;
     for (size_t i = 0; i < storage_count; ++i) {
