@@ -88,3 +88,16 @@ The current user ABI uses interrupt vector 0x80. WRITE accepts up to 128 bytes
 per call; the SDK wrapper splits longer messages into bounded calls. The
 current syscall surface is intentionally small and will grow as the kernel
 adds validated file, memory, window, and input services.
+
+
+The SDK also exposes read-only filesystem access through OPEN, READ, and CLOSE.
+Paths are absolute and relative to the EDITEKFS root. For example:
+
+    int fd = editek_open("/SYSTEM/README.TXT", EDI_OPEN_READ);
+    char data[128];
+    int64_t count = editek_read(fd, data, sizeof(data));
+    editek_close(fd);
+
+Reads are chunked to the kernel's bounded 512-byte syscall buffer. File creation,
+writes, directory enumeration, and asynchronous file I/O are not exposed to
+applications yet.
