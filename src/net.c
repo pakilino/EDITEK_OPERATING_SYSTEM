@@ -183,8 +183,8 @@ int editek_arp_build_packet(void *buffer, size_t capacity, uint16_t operation,
         sender_any |= sender_mac[i];
         target_any |= target_mac[i];
     }
-    if (!sender_any || (operation == 2u &&
-        (!target_any || (target_mac[0] & 1u))))
+    if (!sender_any || (target_any && (target_mac[0] & 1u)) ||
+        (operation == 2u && !target_any))
         return 0;
 
     uint8_t *bytes = (uint8_t *)buffer;
