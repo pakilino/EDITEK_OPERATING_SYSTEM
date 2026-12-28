@@ -477,6 +477,7 @@ static void test_focus_group(void) {
     assert(editek_ui_focus_group_clear(&group));
     assert(group.focused == UINT32_MAX);
     assert(!editek_ui_focus_group_clear(&group));
+    editek_ui_focus_group_init(&group, enabled, 4u, 0u);
     assert(editek_ui_focus_group_advance(&group, 0));
     assert(group.focused == 2u);
     assert(editek_ui_focus_group_advance(&group, 0));
