@@ -180,7 +180,7 @@ jobs:
           if-no-files-found: error
 
       - name: Preserve the standard bootable ISO for download
-        run: cp build/editek-os-x86_64.iso build/editek-os-x86_64-release.iso
+        run: cp build/editek-os-x86_64.iso editek-os-x86_64-release.iso
 
       - name: Build storage-backed package execution test kernel
         run: make qemu-storage-test
@@ -276,6 +276,6 @@ jobs:
         with:
           name: editek-os-x86_64-release-iso
           path: |
-            build/editek-os-x86_64-release.iso
+            editek-os-x86_64-release.iso
             build/notepad.EDP
           if-no-files-found: error
