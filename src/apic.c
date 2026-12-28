@@ -31,6 +31,7 @@ static uint32_t ioapic_gsi_count[EDI_ACPI_MAX_IOAPICS];
 static uint32_t ioapic_gsi_base[EDI_ACPI_MAX_IOAPICS];
 static edi_acpi_irq_override_t route_overrides[EDI_ACPI_MAX_OVERRIDES];
 static size_t route_override_count;
+static size_t active_ioapic_count;
 
 static uint64_t rdmsr(uint32_t msr) {
     uint32_t lo, hi;
@@ -109,6 +110,7 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space, uint64
     }
     lapic = 0;
     route_override_count = 0;
+    active_ioapic_count = info->ioapic_count;
 
     /* Limine base revision 4 does not promise HHDM mappings for arbitrary
        device MMIO. Install explicit uncached mappings in a reserved VA slot. */
@@ -186,7 +188,7 @@ int edi_apic_route_isa_irq(uint8_t irq, uint8_t vector) {
     size_t controller = 0;
     uint32_t pin = 0;
     if (!edi_apic_find_gsi_controller(ioapic_gsi_base, ioapic_gsi_count,
-                                      EDI_ACPI_MAX_IOAPICS, gsi,
+                                      active_ioapic_count, gsi,
                                       &controller, &pin) ||
         !ioapic_bases[controller]) return 0;
 
