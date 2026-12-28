@@ -108,7 +108,7 @@ editek_user_test_start:
 
 .Luser_directory_test:
     cmpb $0,editek_user_test_directory_test_enabled(%rip)
-    je .Luser_file_test_done
+    je .Luser_mkdir_test
     leaq .Luser_system_path(%rip),%rdi
     movq $8,%rsi
     movq $3,%rax
@@ -140,6 +140,20 @@ editek_user_test_start:
     jne .Luser_fail
     addq $64,%rsp
 
+.Luser_mkdir_test:
+    cmpb $0,editek_user_test_mkdir_test_enabled(%rip)
+    je .Luser_file_test_done
+    leaq .Luser_mkdir_path(%rip),%rdi
+    movq $8,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    leaq .Luser_mkdir_path(%rip),%rdi
+    movq $8,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+
 .Luser_file_test_done:
     xorq %rdi,%rdi
     movq $2,%rax
@@ -160,6 +174,8 @@ editek_user_test_start:
     .asciz "/SYSTEM/SYSREAD.TMP"
 .Luser_system_path:
     .asciz "/SYSTEM"
+.Luser_mkdir_path:
+    .asciz "/SYSTEM/USERDIR.TMP"
 .Luser_create_path:
     .asciz "/SYSTEM/SYSCREATE.TMP"
 .Luser_bad_parent_path:
@@ -177,6 +193,9 @@ editek_user_test_create_test_enabled:
     .byte 1
 .global editek_user_test_directory_test_enabled
 editek_user_test_directory_test_enabled:
+    .byte 1
+.global editek_user_test_mkdir_test_enabled
+editek_user_test_mkdir_test_enabled:
     .byte 1
 editek_user_test_end:
 

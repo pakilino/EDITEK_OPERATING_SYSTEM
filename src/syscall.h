@@ -12,6 +12,7 @@
 #define EDITEK_SYS_CLOSE  5u
 #define EDITEK_SYS_WRITE_FILE 6u
 #define EDITEK_SYS_READDIR 7u
+#define EDITEK_SYS_MKDIR 8u
 #define EDITEK_OPEN_READ  1u
 #define EDITEK_OPEN_WRITE 2u
 #define EDITEK_OPEN_CREATE 4u
@@ -40,6 +41,7 @@ void editek_syscall_test_reset(void);
 void editek_syscall_test_require_file(int required);
 void editek_syscall_test_require_create(int required);
 void editek_syscall_test_require_directory(int required);
+void editek_syscall_test_require_mkdir(int required);
 int editek_syscall_test_passed(void);
 
 #endif

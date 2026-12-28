@@ -71,8 +71,8 @@ and scheduler tests are also included in the GitHub Actions workflow.
 
 A minimal freestanding C application SDK is provided under sdk/:
 
-- sdk/include/editek/syscall.h exposes process, serial output, file, and
-  directory syscalls.
+- sdk/include/editek/syscall.h exposes process, serial output, file, directory,
+  and directory-creation syscalls.
 - sdk/runtime/start.S provides the application entry point.
 - sdk/linker.ld creates a static x86-64 ELF image with separate executable and
   writable load segments.
@@ -92,7 +92,7 @@ adds validated file, memory, window, and input services.
 
 
 The SDK exposes filesystem access through OPEN, READ, WRITE_FILE, READDIR,
-and CLOSE.
+MKDIR, and CLOSE.
 
 OPEN supports READ and WRITE access. CREATE may be combined with WRITE to
 create a missing file in an existing parent directory; an existing file is
@@ -115,11 +115,13 @@ Paths are absolute and relative to the EDITEKFS root. For example:
     }
     editek_close(directory);
 
+    editek_mkdir("/SYSTEM/PROJECTS");
+
 Directory reads return one fixed 32-byte entry at a time. The entry type is
 1 for directory and 2 for file; name_length gives the number of name bytes.
 
 Reads and writes are chunked to the kernel's bounded 512-byte syscall buffer.
 Writes update files at the descriptor's current offset. CREATE only creates
-files in an existing directory; parent-directory creation, truncate/seek,
-directory creation, permissions, and asynchronous file I/O are not exposed
-to applications yet.
+files in an existing directory; MKDIR creates one directory inside an existing
+parent. Parent-directory creation in one operation, truncate/seek, deletion,
+permissions, and asynchronous file I/O are not exposed to applications yet.
