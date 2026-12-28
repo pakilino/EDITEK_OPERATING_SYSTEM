@@ -11,12 +11,23 @@
 #define EDI_SYS_READ   4u
 #define EDI_SYS_CLOSE  5u
 #define EDI_SYS_WRITE_FILE 6u
+#define EDI_SYS_READDIR 7u
 #define EDI_OPEN_READ  1u
 #define EDI_OPEN_WRITE 2u
 #define EDI_OPEN_CREATE 4u
+#define EDI_OPEN_DIRECTORY 8u
 #define EDI_OPEN_READ_WRITE (EDI_OPEN_READ | EDI_OPEN_WRITE)
 #define EDI_SYS_WRITE_MAX 128u
 #define EDI_SYS_READ_MAX 512u
+#define EDI_DIRENT_DIRECTORY 1u
+#define EDI_DIRENT_FILE 2u
+
+typedef struct {
+    uint32_t type;
+    uint8_t name_length;
+    char name[24];
+    uint8_t reserved[3];
+} editek_dirent_t;
 
 static inline int64_t editek_syscall3(uint64_t number,
                                       uint64_t arg1,
@@ -36,6 +47,17 @@ static inline int64_t editek_syscall3(uint64_t number,
 static inline int editek_open(const char *absolute_path, uint32_t flags) {
     return (int)editek_syscall3(EDI_SYS_OPEN,
         (uint64_t)(uintptr_t)absolute_path, flags, 0);
+}
+
+static inline int editek_opendir(const char *absolute_path) {
+    return editek_open(absolute_path, EDI_OPEN_DIRECTORY);
+}
+
+static inline int editek_readdir(int descriptor, editek_dirent_t *entry) {
+    if (!entry) return -1;
+    return (int)editek_syscall3(EDI_SYS_READDIR,
+        (uint64_t)(uint32_t)descriptor,
+        (uint64_t)(uintptr_t)entry, 0);
 }
 
 static inline int64_t editek_read(int descriptor, void *buffer, size_t length) {
