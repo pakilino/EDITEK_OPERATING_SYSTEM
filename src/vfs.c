@@ -296,7 +296,14 @@ int vfs_create_directory(int parent, const char *name) {
 }
 
 int vfs_create_file(int parent, const char *name, const char *content) {
-    return allocate_node(parent, name, VFS_FILE, content);
+    int node = allocate_node(parent, name, VFS_FILE, content);
+    if (node < 0) return node;
+    if (storage_active && content && text_length(content) &&
+        !vfs_write_file(node, content)) {
+        (void)vfs_delete(node);
+        return -1;
+    }
+    return node;
 }
 
 int vfs_rename(int node, const char *name) {
