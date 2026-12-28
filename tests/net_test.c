@@ -157,6 +157,46 @@ static size_t build_dhcp_server_reply(uint8_t *packet, size_t capacity,
     return p;
 }
 
+static void test_dhcp_client_retries(void) {
+    const uint8_t mac[6] = {0x02,0x10,0x20,0x30,0x40,0x51};
+    editek_net_device_t device = {0};
+    assert(editek_netdev_init(&device, "dhcpretry0", mac, 1500u, 0,
+                              capture_netdev_transmit, 0));
+    editek_net_route_table_t routes;
+    editek_net_route_table_init(&routes);
+    editek_arp_cache_t cache;
+    editek_arp_cache_init(&cache);
+    editek_net_config_t config = {0};
+    uint8_t frame[512] = {0};
+    editek_dhcp_client_t client;
+    assert(editek_dhcp_client_init(&client, &device, &routes, &cache,
+                                   &config, 0xAABBCCDDu, mac,
+                                   frame, sizeof(frame)));
+    assert(editek_dhcp_client_tick(&client, 1000u));
+    assert(editek_dhcp_client_start(&client));
+    assert(client.retry_deadline_ms == 5000u);
+    assert(device.tx_packets == 1u);
+    assert(editek_dhcp_client_tick(&client, 4999u));
+    assert(device.tx_packets == 1u);
+    assert(editek_dhcp_client_tick(&client, 5000u));
+    assert(client.retry_count == 1u);
+    assert(client.retry_deadline_ms == 13000u);
+    assert(device.tx_packets == 2u);
+    assert(editek_dhcp_client_tick(&client, 13000u));
+    assert(client.retry_count == 2u);
+    assert(client.retry_deadline_ms == 29000u);
+    assert(device.tx_packets == 3u);
+    assert(editek_dhcp_client_tick(&client, 29000u));
+    assert(client.retry_count == 3u);
+    assert(client.retry_deadline_ms == 61000u);
+    assert(editek_dhcp_client_tick(&client, 61000u));
+    assert(client.retry_count == 4u);
+    assert(client.retry_deadline_ms == 93000u);
+    assert(!editek_dhcp_client_tick(&client, 93000u));
+    assert(client.state == EDI_DHCP_CLIENT_FAILED);
+    assert(device.tx_packets == 5u);
+}
+
 static void test_dhcp_client_state_machine(void) {
     const uint8_t mac[6] = {0x02,0x10,0x20,0x30,0x40,0x50};
     editek_net_device_t device = {0};
@@ -1647,6 +1687,7 @@ static void test_ipv4(void) {
 int main(void) {
     test_dns_build();
     test_dns();
+    test_dhcp_client_retries();
     test_dhcp_client_state_machine();
     test_dhcp_build();
     test_dhcp();
