@@ -30,6 +30,8 @@ size_t vfs_read_binary_file(int node, uint64_t offset,
                             void *buffer, size_t length);
 size_t vfs_write_binary_file(int node, uint64_t offset,
                              const void *buffer, size_t length);
+int vfs_file_size(int node, uint64_t *size);
+int vfs_truncate_file(int node, uint64_t size);
 int vfs_parent(int node);
 size_t vfs_child_count(int directory);
 int vfs_child_at(int directory, size_t index);
