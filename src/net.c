@@ -31,6 +31,32 @@ int editek_ethernet_parse(const void *frame, size_t frame_size,
 
 
 
+
+int editek_icmpv4_parse(const void *message, size_t message_size,
+                        editek_icmpv4_message_t *out) {
+    if (!message || !out || message_size < 4u) return 0;
+    const uint8_t *bytes = (const uint8_t *)message;
+    if (editek_ipv4_checksum(bytes, message_size) != 0u) return 0;
+    uint8_t type = bytes[0];
+    size_t header_size = 4u;
+    uint16_t identifier = 0u;
+    uint16_t sequence = 0u;
+    if (type == 0u || type == 8u) {
+        if (message_size < 8u) return 0;
+        header_size = 8u;
+        identifier = read_be16(bytes + 4);
+        sequence = read_be16(bytes + 6);
+    }
+    out->type = type;
+    out->code = bytes[1];
+    out->checksum = read_be16(bytes + 2);
+    out->identifier = identifier;
+    out->sequence = sequence;
+    out->payload = bytes + header_size;
+    out->payload_size = message_size - header_size;
+    return 1;
+}
+
 static uint32_t checksum_add_bytes(uint32_t sum, const uint8_t *bytes,
                                    size_t length) {
     size_t i = 0;

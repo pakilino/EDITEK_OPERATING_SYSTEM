@@ -56,6 +56,36 @@ static void test_arp(void) {
     assert(!editek_arp_parse(packet, sizeof(packet), &parsed));
 }
 
+static void test_icmpv4(void) {
+    uint8_t echo[9] = {
+        8u,0u,0u,0u, 0x12,0x34, 0x00,0x07, 0xA5
+    };
+    write_be16(echo + 2, editek_ipv4_checksum(echo, sizeof(echo)));
+    assert(editek_ipv4_checksum(echo, sizeof(echo)) == 0u);
+    editek_icmpv4_message_t parsed;
+    assert(editek_icmpv4_parse(echo, sizeof(echo), &parsed));
+    assert(parsed.type == 8u && parsed.code == 0u);
+    assert(parsed.identifier == 0x1234u);
+    assert(parsed.sequence == 7u);
+    assert(parsed.payload_size == 1u && parsed.payload[0] == 0xA5u);
+
+    echo[8] ^= 0x01u;
+    assert(!editek_icmpv4_parse(echo, sizeof(echo), &parsed));
+    echo[8] ^= 0x01u;
+    echo[0] = 0u;
+    write_be16(echo + 2, 0u);
+    write_be16(echo + 2, editek_ipv4_checksum(echo, sizeof(echo)));
+    assert(editek_icmpv4_parse(echo, sizeof(echo), &parsed));
+    assert(parsed.type == 0u);
+    assert(!editek_icmpv4_parse(echo, 7u, &parsed));
+    assert(!editek_icmpv4_parse(echo, sizeof(echo), 0));
+
+    uint8_t generic[4] = {3u,1u,0u,0u};
+    write_be16(generic + 2, editek_ipv4_checksum(generic, sizeof(generic)));
+    assert(editek_icmpv4_parse(generic, sizeof(generic), &parsed));
+    assert(parsed.payload_size == 0u);
+}
+
 static void test_udp(void) {
     const uint32_t source = 0xC0000201u;
     const uint32_t destination = 0xC6336402u;
@@ -168,6 +198,7 @@ static void test_ipv4(void) {
 int main(void) {
     test_ethernet();
     test_arp();
+    test_icmpv4();
     test_udp();
     test_ipv4();
     puts("EDITEK Ethernet/IPv4 parsing tests: PASS");

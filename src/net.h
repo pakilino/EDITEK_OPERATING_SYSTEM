@@ -17,6 +17,16 @@ typedef struct {
 } editek_ethernet_frame_t;
 
 typedef struct {
+    uint8_t type;
+    uint8_t code;
+    uint16_t checksum;
+    uint16_t identifier;
+    uint16_t sequence;
+    const uint8_t *payload;
+    size_t payload_size;
+} editek_icmpv4_message_t;
+
+typedef struct {
     uint16_t source_port;
     uint16_t destination_port;
     uint16_t length;
@@ -49,6 +59,10 @@ typedef struct {
 /* Parses an Ethernet II frame. Length-field 802.3 frames are not accepted. */
 int editek_ethernet_parse(const void *frame, size_t frame_size,
                           editek_ethernet_frame_t *out);
+
+/* Validates the ICMPv4 message checksum and parses echo identifiers. */
+int editek_icmpv4_parse(const void *message, size_t message_size,
+                        editek_icmpv4_message_t *out);
 
 /* Computes an IPv4 UDP checksum; the datagram checksum field must be zero. */
 uint16_t editek_udp_checksum_ipv4(uint32_t source, uint32_t destination,
