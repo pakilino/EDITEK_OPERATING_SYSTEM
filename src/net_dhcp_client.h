@@ -53,4 +53,10 @@ int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
                                        const editek_ipv4_packet_t *ipv4,
                                        const editek_udp_datagram_t *udp);
 
+/* Direct adapter for editek_net_stack_set_transport_handlers(..., udp_handler). */
+int editek_dhcp_client_udp_handler(editek_net_device_t *device,
+                                   const editek_ipv4_packet_t *ipv4,
+                                   const editek_udp_datagram_t *udp,
+                                   void *context);
+
 #endif

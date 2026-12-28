@@ -247,7 +247,8 @@ static void test_dhcp_client_state_machine(void) {
                                  &udp_size));
     assert(editek_udp_parse_ipv4(0xC0000201u, 0xFFFFFFFFu,
                                  udp_bytes, udp_size, &udp));
-    assert(editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
+    assert(!editek_dhcp_client_udp_handler(0, &ipv4, &udp, &client));
+    assert(editek_dhcp_client_udp_handler(&device, &ipv4, &udp, &client));
     assert(client.state == EDI_DHCP_CLIENT_REQUESTING);
     assert(device.tx_packets == 2u);
     assert(captured_frame[12] == 0x08u && captured_frame[13] == 0u);

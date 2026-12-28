@@ -181,6 +181,15 @@ int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
     return 1;
 }
 
+int editek_dhcp_client_udp_handler(editek_net_device_t *device,
+                                   const editek_ipv4_packet_t *ipv4,
+                                   const editek_udp_datagram_t *udp,
+                                   void *context) {
+    editek_dhcp_client_t *client = (editek_dhcp_client_t *)context;
+    if (!client || device != client->device) return 0;
+    return editek_dhcp_client_handle_datagram(client, ipv4, udp);
+}
+
 int editek_dhcp_client_tick(editek_dhcp_client_t *client, uint64_t now_ms) {
     if (!client) return 0;
     client->now_ms = now_ms;
