@@ -398,8 +398,10 @@ static void test_focus_group(void) {
     assert(group.focused == 3u);
     assert(editek_ui_focus_group_advance(&group, 1));
     assert(group.focused == 2u);
-    assert(!editek_ui_focus_group_advance(&group, 1));
-    assert(group.focused == 2u);
+    assert(editek_ui_focus_group_advance(&group, 1));
+    assert(group.focused == 0u);
+    assert(editek_ui_focus_group_advance(&group, 1));
+    assert(group.focused == 3u);
 
     const uint8_t none[] = {0u, 0u};
     editek_ui_focus_group_init(&group, none, 2u, 0u);
