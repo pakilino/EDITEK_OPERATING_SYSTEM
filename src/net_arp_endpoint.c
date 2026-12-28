@@ -1,0 +1,112 @@
+#include "net_arp_endpoint.h"
+
+static int endpoint_ipv4_valid(uint32_t address) {
+    return address != 0u && address != 0xFFFFFFFFu &&
+           (address >> 28) < 0xEu;
+}
+static int endpoint_mac_valid(const uint8_t mac[6]) {
+    if (!mac || (mac[0] & 1u)) return 0;
+    uint8_t any = 0u;
+    for (size_t i = 0; i < 6u; ++i) any |= mac[i];
+    return any != 0u;
+}
+static int endpoint_mac_equal(const uint8_t a[6], const uint8_t b[6]) {
+    for (size_t i = 0; i < 6u; ++i)
+        if (a[i] != b[i]) return 0;
+    return 1;
+}
+
+int editek_net_arp_endpoint_init(editek_net_arp_endpoint_t *endpoint,
+                                 editek_net_device_t *device,
+                                 editek_arp_cache_t *cache,
+                                 uint32_t local_ipv4,
+                                 const uint8_t local_mac[6],
+                                 void *frame_buffer,
+                                 size_t frame_capacity) {
+    if (!endpoint || !device || !device->initialized || !cache ||
+        !endpoint_ipv4_valid(local_ipv4) ||
+        !endpoint_mac_valid(local_mac) ||
+        !endpoint_mac_equal(device->mac_address, local_mac) ||
+        !frame_buffer ||
+        frame_capacity < EDI_NET_ARP_REPLY_FRAME_SIZE)
+        return 0;
+    endpoint->device = device;
+    endpoint->cache = cache;
+    endpoint->local_ipv4 = local_ipv4;
+    for (size_t i = 0; i < 6u; ++i) endpoint->local_mac[i] = local_mac[i];
+    endpoint->frame_buffer = (uint8_t *)frame_buffer;
+    endpoint->frame_capacity = frame_capacity;
+    endpoint->rx_requests = 0u;
+    endpoint->rx_replies = 0u;
+    endpoint->tx_replies = 0u;
+    endpoint->rx_dropped = 0u;
+    endpoint->busy = 0u;
+    return 1;
+}
+
+int editek_net_arp_endpoint_handle(editek_net_device_t *device,
+                                   const editek_arp_packet_t *packet,
+                                   void *context) {
+    editek_net_arp_endpoint_t *endpoint =
+        (editek_net_arp_endpoint_t *)context;
+    if (!endpoint || !packet || device != endpoint->device ||
+        !device || !device->initialized ||
+        (packet->operation != 1u && packet->operation != 2u)) {
+        if (endpoint) ++endpoint->rx_dropped;
+        return 0;
+    }
+    if (!endpoint_mac_valid(packet->sender_mac)) {
+        ++endpoint->rx_dropped;
+        return 0;
+    }
+    if (packet->operation == 1u) ++endpoint->rx_requests;
+    else ++endpoint->rx_replies;
+
+    if (packet->sender_ipv4 != 0u) {
+        if (!endpoint_ipv4_valid(packet->sender_ipv4)) {
+            ++endpoint->rx_dropped;
+            return 0;
+        }
+        /* A full cache must not prevent answering a request for our address. */
+        (void)editek_arp_cache_update(endpoint->cache, packet->sender_ipv4,
+                                      packet->sender_mac);
+    }
+
+    if (packet->operation != 1u ||
+        packet->target_ipv4 != endpoint->local_ipv4 ||
+        packet->sender_ipv4 == 0u)
+        return 1;
+    if (endpoint->busy) {
+        ++endpoint->rx_dropped;
+        return 0;
+    }
+    endpoint->busy = 1u;
+    uint8_t *frame = endpoint->frame_buffer;
+    for (size_t i = 0; i < 6u; ++i) {
+        frame[i] = packet->sender_mac[i];
+        frame[6u + i] = endpoint->local_mac[i];
+    }
+    frame[12] = 0x08u;
+    frame[13] = 0x06u;
+    size_t arp_size = 0u;
+    int built = editek_arp_build_packet(
+        frame + EDI_ETHERNET_HEADER_SIZE,
+        endpoint->frame_capacity - EDI_ETHERNET_HEADER_SIZE,
+        2u, endpoint->local_mac, endpoint->local_ipv4,
+        packet->sender_mac, packet->sender_ipv4, &arp_size);
+    if (!built || EDI_ETHERNET_HEADER_SIZE + arp_size >
+                  EDI_NET_ARP_REPLY_FRAME_SIZE) {
+        endpoint->busy = 0u;
+        ++endpoint->rx_dropped;
+        return 0;
+    }
+    size_t frame_size = EDI_NET_ARP_REPLY_FRAME_SIZE;
+    for (size_t i = EDI_ETHERNET_HEADER_SIZE + arp_size;
+         i < frame_size; ++i)
+        frame[i] = 0u;
+    int sent = editek_netdev_send(device, frame, frame_size);
+    endpoint->busy = 0u;
+    if (!sent) return 0;
+    ++endpoint->tx_replies;
+    return 1;
+}

@@ -5,6 +5,7 @@
 #include "net_dhcp.h"
 #include "net_dns.h"
 #include "net_stack.h"
+#include "net_arp_endpoint.h"
 #include "net_loopback.h"
 #include "net_udp.h"
 #include "net_dhcp_client.h"
@@ -492,6 +493,70 @@ static void test_dhcp(void) {
                                     client_mac, &reply));
 }
 
+static void test_arp_endpoint(void) {
+    const uint8_t local_mac[6] = {0x02,0xAA,0xBB,0xCC,0xDD,0x01};
+    const uint8_t remote_mac[6] = {0x02,0x11,0x22,0x33,0x44,0x55};
+    const uint8_t zero_mac[6] = {0,0,0,0,0,0};
+    editek_net_device_t device;
+    assert(editek_netdev_init(&device, "arp-test", local_mac, 1500u,
+                              (void *)(uintptr_t)0x1234u,
+                              capture_netdev_transmit, 0));
+    editek_arp_cache_t cache;
+    editek_arp_cache_init(&cache);
+    uint8_t reply_buffer[EDI_NET_ARP_REPLY_FRAME_SIZE];
+    editek_net_arp_endpoint_t endpoint;
+    assert(editek_net_arp_endpoint_init(&endpoint, &device, &cache,
+                                        0xC0000201u, local_mac,
+                                        reply_buffer, sizeof(reply_buffer)));
+    editek_net_stack_t stack;
+    editek_net_stack_init(&stack, editek_net_arp_endpoint_handle, 0,
+                          &endpoint);
+
+    uint8_t frame[EDI_NET_ARP_REPLY_FRAME_SIZE] = {0};
+    for (size_t i = 0; i < 6u; ++i) {
+        frame[i] = 0xFFu;
+        frame[6u + i] = remote_mac[i];
+    }
+    frame[12] = 0x08u;
+    frame[13] = 0x06u;
+    size_t arp_size = 0u;
+    assert(editek_arp_build_packet(frame + EDI_ETHERNET_HEADER_SIZE,
+                                   sizeof(frame) - EDI_ETHERNET_HEADER_SIZE,
+                                   1u, remote_mac, 0xC000020Au,
+                                   zero_mac, 0xC0000201u, &arp_size));
+    assert(editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
+    assert(stack.rx_arp == 1u && stack.rx_dropped == 0u);
+    uint8_t found[6] = {0};
+    assert(editek_arp_cache_lookup(&cache, 0xC000020Au, found));
+    assert(endpoint.tx_replies == 1u && device.tx_packets == 1u);
+    assert(captured_frame_size == EDI_NET_ARP_REPLY_FRAME_SIZE);
+    assert(captured_frame[12] == 0x08u && captured_frame[13] == 0x06u);
+    for (size_t i = 0; i < 6u; ++i) {
+        assert(captured_frame[i] == remote_mac[i]);
+        assert(captured_frame[6u + i] == local_mac[i]);
+        assert(found[i] == remote_mac[i]);
+    }
+    editek_arp_packet_t reply;
+    assert(editek_arp_parse(captured_frame + EDI_ETHERNET_HEADER_SIZE,
+                            captured_frame_size - EDI_ETHERNET_HEADER_SIZE,
+                            &reply));
+    assert(reply.operation == 2u);
+    assert(reply.sender_ipv4 == 0xC0000201u);
+    assert(reply.target_ipv4 == 0xC000020Au);
+
+    /* Requests for other addresses are learned but do not trigger a reply. */
+    assert(editek_arp_build_packet(frame + EDI_ETHERNET_HEADER_SIZE,
+                                   sizeof(frame) - EDI_ETHERNET_HEADER_SIZE,
+                                   1u, remote_mac, 0xC000020Au,
+                                   zero_mac, 0xC0000263u, &arp_size));
+    assert(editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
+    assert(endpoint.rx_requests == 2u && endpoint.tx_replies == 1u);
+    assert(device.tx_packets == 1u);
+
+    editek_net_device_t other = {0};
+    assert(!editek_net_arp_endpoint_handle(&other, &reply, &endpoint));
+    assert(endpoint.rx_dropped == 1u);
+}
 static int capture_netdev_transmit(editek_net_device_t *device,
                                    const void *frame, size_t frame_size) {
     (void)device;
@@ -1709,6 +1774,7 @@ int main(void) {
     test_arp_build();
     test_arp_cache();
     test_arp();
+    test_arp_endpoint();
     test_tcp_build();
     test_tcp();
     test_icmpv4_build();

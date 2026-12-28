@@ -1,0 +1,29 @@
+#ifndef EDITEK_NET_ARP_ENDPOINT_H
+#define EDITEK_NET_ARP_ENDPOINT_H
+#include "net_stack.h"
+#define EDI_NET_ARP_REPLY_FRAME_SIZE 60u
+typedef struct {
+    editek_net_device_t *device;
+    editek_arp_cache_t *cache;
+    uint32_t local_ipv4;
+    uint8_t local_mac[6];
+    uint8_t *frame_buffer;
+    size_t frame_capacity;
+    uint64_t rx_requests;
+    uint64_t rx_replies;
+    uint64_t tx_replies;
+    uint64_t rx_dropped;
+    uint8_t busy;
+} editek_net_arp_endpoint_t;
+int editek_net_arp_endpoint_init(editek_net_arp_endpoint_t *endpoint,
+                                 editek_net_device_t *device,
+                                 editek_arp_cache_t *cache,
+                                 uint32_t local_ipv4,
+                                 const uint8_t local_mac[6],
+                                 void *frame_buffer,
+                                 size_t frame_capacity);
+/* Compatible with editek_net_stack_init's ARP callback slot. */
+int editek_net_arp_endpoint_handle(editek_net_device_t *device,
+                                   const editek_arp_packet_t *packet,
+                                   void *context);
+#endif
