@@ -25,6 +25,36 @@ static int dhcp_client_send(editek_dhcp_client_t *client,
                                 &client->last_frame_size);
 }
 
+
+static uint64_t dhcp_retry_delay(uint8_t retries) {
+    uint64_t delay = 4000u;
+    while (retries-- && delay < 32000u) delay *= 2u;
+    return delay > 32000u ? 32000u : delay;
+}
+
+static uint64_t dhcp_deadline(uint64_t now_ms, uint64_t delay) {
+    return now_ms > UINT64_MAX - delay ? UINT64_MAX : now_ms + delay;
+}
+
+static int dhcp_client_send_current(editek_dhcp_client_t *client) {
+    uint8_t dhcp[280];
+    size_t dhcp_size = 0u;
+    int built = 0;
+    if (client->state == EDI_DHCP_CLIENT_SELECTING) {
+        built = editek_dhcp_build_discover(dhcp, sizeof(dhcp),
+                                           client->transaction_id,
+                                           client->client_mac, &dhcp_size);
+    } else if (client->state == EDI_DHCP_CLIENT_REQUESTING) {
+        built = editek_dhcp_build_request(dhcp, sizeof(dhcp),
+                                          client->transaction_id,
+                                          client->client_mac,
+                                          client->offered_address,
+                                          client->server_identifier,
+                                          &dhcp_size);
+    }
+    return built && dhcp_client_send(client, dhcp, dhcp_size);
+}
+
 int editek_dhcp_client_init(editek_dhcp_client_t *client,
                             editek_net_device_t *device,
                             const editek_net_route_table_t *routes,
@@ -70,6 +100,8 @@ int editek_dhcp_client_start(editek_dhcp_client_t *client) {
         client->state = EDI_DHCP_CLIENT_FAILED;
         return 0;
     }
+    client->retry_count = 0u;
+    client->retry_deadline_ms = dhcp_deadline(client->now_ms, 4000u);
     return 1;
 }
 
@@ -104,6 +136,8 @@ int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
             client->state = EDI_DHCP_CLIENT_FAILED;
             return 0;
         }
+        client->retry_count = 0u;
+        client->retry_deadline_ms = dhcp_deadline(client->now_ms, 4000u);
         return 1;
     }
 
@@ -128,5 +162,32 @@ int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
     *client->configuration = configuration;
     client->lease_seconds = reply.lease_seconds;
     client->state = EDI_DHCP_CLIENT_BOUND;
+    client->retry_deadline_ms = 0u;
+    client->retry_count = 0u;
     return 1;
 }
+
+int editek_dhcp_client_tick(editek_dhcp_client_t *client, uint64_t now_ms) {
+    if (!client) return 0;
+    client->now_ms = now_ms;
+    if (client->state == EDI_DHCP_CLIENT_BOUND) return 1;
+    if (client->state != EDI_DHCP_CLIENT_SELECTING &&
+        client->state != EDI_DHCP_CLIENT_REQUESTING)
+        return 0;
+    if (now_ms < client->retry_deadline_ms) return 1;
+    if (client->retry_count >= 4u) {
+        client->state = EDI_DHCP_CLIENT_FAILED;
+        client->retry_deadline_ms = 0u;
+        return 0;
+    }
+    if (!dhcp_client_send_current(client)) {
+        client->state = EDI_DHCP_CLIENT_FAILED;
+        client->retry_deadline_ms = 0u;
+        return 0;
+    }
+    ++client->retry_count;
+    client->retry_deadline_ms =
+        dhcp_deadline(now_ms, dhcp_retry_delay(client->retry_count));
+    return 1;
+}
+

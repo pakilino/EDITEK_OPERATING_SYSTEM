@@ -29,7 +29,7 @@ typedef struct {
     size_t last_frame_size;
 } editek_dhcp_client_t;
 
-/* Initializes a caller-owned client; timers and lease renewal are not included. */
+/* Initializes a caller-owned client; lease renewal is not included. */
 int editek_dhcp_client_init(editek_dhcp_client_t *client,
                             editek_net_device_t *device,
                             const editek_net_route_table_t *routes,
@@ -41,6 +41,9 @@ int editek_dhcp_client_init(editek_dhcp_client_t *client,
 
 /* Sends DHCPDISCOVER and moves the client to SELECTING. */
 int editek_dhcp_client_start(editek_dhcp_client_t *client);
+
+/* Retransmits DISCOVER/REQUEST on bounded exponential backoff; caller supplies monotonic ms. */
+int editek_dhcp_client_tick(editek_dhcp_client_t *client, uint64_t now_ms);
 
 /* Processes a parsed UDP datagram; sends REQUEST on OFFER and applies ACK. */
 int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
