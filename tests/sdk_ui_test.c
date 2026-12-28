@@ -331,7 +331,12 @@ static void test_radio_group(void) {
     assert(group.selected == 1u);
     group.enabled = 0u;
     assert(!editek_ui_radio_group_handle_key(&group, &key, 1));
+    key.key = 0x47u;
+    assert(!editek_ui_radio_group_handle_key(&group, &key, 1));
+    key.key = 0x4Fu;
+    assert(!editek_ui_radio_group_handle_key(&group, &key, 1));
     group.enabled = 1u;
+    assert(!editek_ui_radio_group_handle_key(&group, &key, 0));
     group.selected = 0u;
 
     edi_window_event_t down = mouse_event(20, 45, EDI_UI_MOUSE_LEFT_BUTTON);
@@ -433,7 +438,12 @@ static void test_slider(void) {
     slider.enabled = 0u;
     key.key = 0x4Du;
     assert(!editek_ui_slider_handle_key(&slider, &key, 1));
+    key.key = 0x47u;
+    assert(!editek_ui_slider_handle_key(&slider, &key, 1));
+    key.key = 0x4Fu;
+    assert(!editek_ui_slider_handle_key(&slider, &key, 1));
     slider.enabled = 1u;
+    assert(!editek_ui_slider_handle_key(&slider, &key, 0));
 
     edi_window_event_t down = mouse_event(35, 20, EDI_UI_MOUSE_LEFT_BUTTON);
     edi_window_event_t held = mouse_event(100, 20, EDI_UI_MOUSE_LEFT_BUTTON);
