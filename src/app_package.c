@@ -6,7 +6,7 @@
 
 #define PACKAGE_MAGIC "EDITEKP1"
 
-_Static_assert(sizeof(editek_package_header_t) == 56u,
+_Static_assert(sizeof(editek_package_header_t) == 64u,
                "EDITEK package header layout changed");
 _Static_assert(sizeof(editek_package_manifest_t) == 136u,
                "EDITEK package manifest layout changed");
