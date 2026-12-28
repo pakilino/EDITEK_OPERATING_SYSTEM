@@ -23,7 +23,7 @@ editek_user_test_start:
     jne .Luser_fail
 
     cmpb $0,editek_user_test_file_test_enabled(%rip)
-    je .Luser_file_test_done
+    je .Luser_create_test
     leaq .Luser_path(%rip),%rdi
     movq $3,%rsi
     movq $3,%rax
@@ -58,6 +58,7 @@ editek_user_test_start:
     jne .Luser_fail
     addq $128,%rsp
 
+.Luser_create_test:
     cmpb $0,editek_user_test_create_test_enabled(%rip)
     je .Luser_file_test_done
     leaq .Luser_create_path(%rip),%rdi
