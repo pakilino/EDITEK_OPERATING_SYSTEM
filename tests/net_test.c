@@ -74,7 +74,11 @@ static void test_netdev(void) {
     assert(!editek_netdev_deliver(&device, frame, EDI_ETHERNET_HEADER_SIZE));
 
     editek_net_device_t duplicate = {0};
+    editek_net_device_t duplicate_mac = {0};
     assert(editek_netdev_init(&duplicate, "eth0", mac, 1500u,
+                              (void *)(uintptr_t)0x1234u,
+                              test_netdev_transmit, test_netdev_receive));
+    assert(editek_netdev_init(&duplicate_mac, "eth1", mac, 1500u,
                               (void *)(uintptr_t)0x1234u,
                               test_netdev_transmit, test_netdev_receive));
     editek_netdev_registry_init();
@@ -86,6 +90,7 @@ static void test_netdev(void) {
     assert(editek_netdev_at(1u) == 0);
     assert(!editek_netdev_register(&device));
     assert(!editek_netdev_register(&duplicate));
+    assert(!editek_netdev_register(&duplicate_mac));
     assert(editek_netdev_unregister(&device));
     assert(editek_netdev_count() == 0u);
     assert(!editek_netdev_find("eth0"));
