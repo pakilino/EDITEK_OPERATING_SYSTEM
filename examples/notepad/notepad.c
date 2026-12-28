@@ -37,7 +37,7 @@ static void redraw(int handle, uint32_t width, uint32_t height) {
 }
 
 static void load_note(void) {
-    int descriptor = editek_open("/NOTES.TXT", EDI_OPEN_READ);
+    int descriptor = editek_open("/USER/APPDATA/notepad/NOTES.TXT", EDI_OPEN_READ);
     if (descriptor < 0) {
         note_length = 0;
         note[0] = 0;
@@ -52,11 +52,11 @@ static void load_note(void) {
     }
     note_length = (size_t)count;
     note[note_length] = 0;
-    status_text = "Opened /NOTES.TXT";
+    status_text = "Opened app note";
 }
 
 static void save_note(void) {
-    int descriptor = editek_open("/NOTES.TXT",
+    int descriptor = editek_open("/USER/APPDATA/notepad/NOTES.TXT",
                                  EDI_OPEN_READ_WRITE | EDI_OPEN_CREATE);
     if (descriptor < 0) {
         status_text = "Save failed";
@@ -67,7 +67,7 @@ static void save_note(void) {
         editek_write_file(descriptor, note, note_length);
     (void)editek_close(descriptor);
     status_text = written == (int64_t)note_length
-        ? "Saved /NOTES.TXT" : "Save failed";
+        ? "Saved app note" : "Save failed";
 }
 
 static void copy_note(void) {

@@ -97,9 +97,12 @@ OPEN supports READ and WRITE access. CREATE may be combined with WRITE to
 create a missing file in an existing parent directory; an existing file is
 left unchanged and is not truncated. DIRECTORY opens an existing directory
 for enumeration and cannot be combined with other flags.
-Paths are absolute and relative to the EDITEKFS root. For example:
+Paths are absolute and confined to the installed application's private
+`/USER/APPDATA/<app-id>` root. The root is provisioned when the package is
+installed. For example:
 
-    int fd = editek_open("/DOCUMENTS/NOTES.TXT",
+    editek_mkdir("/USER/APPDATA/<app-id>/PROJECTS");
+    int fd = editek_open("/USER/APPDATA/<app-id>/PROJECTS/NOTES.TXT",
                          EDI_OPEN_READ_WRITE | EDI_OPEN_CREATE);
     char data[128];
     int64_t count = editek_read(fd, data, sizeof(data));
@@ -110,20 +113,20 @@ Paths are absolute and relative to the EDITEKFS root. For example:
     }
     editek_close(fd);
 
-    int directory = editek_opendir("/SYSTEM");
+    int directory = editek_opendir("/USER/APPDATA/<app-id>");
     editek_dirent_t entry;
     while (editek_readdir(directory, &entry) == 1) {
         /* entry.type and entry.name[0..entry.name_length) describe one child. */
     }
     editek_close(directory);
 
-    editek_mkdir("/SYSTEM/PROJECTS");
-    editek_remove("/SYSTEM/PROJECTS/NOTES.TXT");
-    editek_rename("/SYSTEM/PROJECTS/NOTES.TXT",
-                  "/SYSTEM/ARCHIVE/NOTES.TXT");
-    editek_copy_file("/SYSTEM/ARCHIVE/NOTES.TXT",
-                     "/SYSTEM/ARCHIVE/NOTES-COPY.TXT");
-    editek_remove("/SYSTEM/PROJECTS"); /* only if the directory is empty */
+    editek_mkdir("/USER/APPDATA/<app-id>/ARCHIVE");
+    editek_rename("/USER/APPDATA/<app-id>/PROJECTS/NOTES.TXT",
+                  "/USER/APPDATA/<app-id>/ARCHIVE/NOTES.TXT");
+    editek_copy_file("/USER/APPDATA/<app-id>/ARCHIVE/NOTES.TXT",
+                     "/USER/APPDATA/<app-id>/ARCHIVE/NOTES-COPY.TXT");
+    editek_remove("/USER/APPDATA/<app-id>/ARCHIVE/NOTES-COPY.TXT");
+    editek_remove("/USER/APPDATA/<app-id>/PROJECTS"); /* now empty */
 
 RENAME moves or renames a file or directory atomically when the destination
 parent exists. It rejects name collisions and directory cycles. COPY_FILE
@@ -225,7 +228,7 @@ process. This voluntarily gives the scheduler an opportunity to run another
 thread instead of busy-spinning.
 
 The repository includes an installable `EDITEK Notepad` sample package. It
-creates a native window, accepts text events, saves and loads `/NOTES.TXT`,
+creates a native window, accepts text events, saves and loads `/USER/APPDATA/notepad/NOTES.TXT`,
 and uses Ctrl+C/Ctrl+V with the shared clipboard. Ctrl+S saves, Ctrl+O opens,
 and Alt+F4 or Ctrl+W requests orderly application closure.
 
@@ -272,3 +275,13 @@ management remain available to every application.
 For example, the Notepad sample requests window, file read/write, and clipboard
 read/write access. Unknown permission bits are rejected when validating a
 package.
+
+
+### Per-application data isolation
+
+Every installed package receives a private data directory at
+`/USER/APPDATA/<app-id>`. File open, create, read, write, directory, copy,
+rename, and remove syscalls are confined to that directory. Applications
+cannot use a sibling app's data directory or system paths even when they have
+file-read and file-write capabilities. Uninstalling an application removes
+its executable and manifest but preserves its private data directory.

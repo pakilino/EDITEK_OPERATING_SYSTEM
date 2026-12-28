@@ -29,6 +29,7 @@ int editek_process_manager_init(editek_process_manager_t *m,editek_as_manager_t 
         m->processes[i].user_heap_base=0;
         m->processes[i].user_heap_break=0;
         m->processes[i].user_heap_limit=0;
+        m->processes[i].app_data_root[0]=0;
         m->processes[i].address_space.initialized=0;
         m->processes[i].address_space.manager=0;
         m->processes[i].name[0]=0;
@@ -62,6 +63,7 @@ editek_process_t *editek_process_create(editek_process_manager_t *m,uint32_t par
     p->exit_code=0; p->kernel_stack_physical=stack;
     p->capabilities=0;
     p->user_heap_base=0; p->user_heap_break=0; p->user_heap_limit=0;
+    p->app_data_root[0]=0;
     p->kernel_stack_virtual=(void *)(bytes+EDI_PROCESS_KERNEL_STACK_SIZE);
     copy_name(p->name,name);
     reset_file_descriptors(p);
@@ -100,12 +102,24 @@ int editek_process_reap(editek_process_manager_t *m,uint32_t pid) {
     p->exit_code=0; p->name[0]=0; p->state=EDI_PROCESS_UNUSED;
     p->capabilities=0;
     p->user_heap_base=0; p->user_heap_break=0; p->user_heap_limit=0;
+    p->app_data_root[0]=0;
     reset_file_descriptors(p);
     if(m->live_count) --m->live_count;
     return 1;
 }
 uint32_t editek_process_count(const editek_process_manager_t *m) {
     return m&&m->initialized?m->live_count:0;
+}
+
+int editek_process_path_allowed(const editek_process_t *process,
+                                const char *path) {
+    if (!process || !path || !path[0]) return 0;
+    if (!process->app_data_root[0]) return 1;
+    size_t length = 0;
+    while (process->app_data_root[length]) ++length;
+    for (size_t i = 0; i < length; ++i)
+        if (!path[i] || path[i] != process->app_data_root[i]) return 0;
+    return path[length] == 0 || path[length] == '/';
 }
 
 int editek_process_has_capability(const editek_process_t *process,

@@ -29,7 +29,7 @@ int main(void) {
     editek_process_t *p=editek_process_create(&manager,0,"init");
     assert(p&&p->pid==1&&p->state==EDI_PROCESS_CREATED);
     assert(p->kernel_stack_virtual&&p->kernel_stack_physical);
-    assert(p->capabilities == 0);
+    assert(p->capabilities == 0 && p->app_data_root[0] == 0);
     assert(!editek_process_has_capability(p, EDI_PROCESS_CAP_WINDOW));
     p->capabilities = EDI_PROCESS_CAP_WINDOW | EDI_PROCESS_CAP_FILE_READ;
     assert(editek_process_has_capability(p, EDI_PROCESS_CAP_WINDOW));
@@ -37,6 +37,13 @@ int main(void) {
     assert(!editek_process_has_capability(p, EDI_PROCESS_CAP_FILE_WRITE));
     assert(!editek_process_has_capability(p,
         EDI_PROCESS_CAP_FILE_READ | EDI_PROCESS_CAP_FILE_WRITE));
+    strcpy(p->app_data_root, "/USER/APPDATA/notepad");
+    assert(editek_process_path_allowed(p, "/USER/APPDATA/notepad"));
+    assert(editek_process_path_allowed(p,
+        "/USER/APPDATA/notepad/NOTES.TXT"));
+    assert(!editek_process_path_allowed(p,
+        "/USER/APPDATA/notepad-other/NOTES.TXT"));
+    assert(!editek_process_path_allowed(p, "/SYSTEM/CONFIG.TXT"));
     for (size_t i = 0; i < EDI_PROCESS_FD_MAX; ++i)
         assert(p->file_descriptors[i].node == -1);
     assert(editek_process_count(&manager)==1);
@@ -53,7 +60,7 @@ int main(void) {
     uint32_t pid=p->pid;
     assert(editek_process_reap(&manager,pid));
     assert(!editek_process_find(&manager,pid));
-    assert(p->capabilities == 0);
+    assert(p->capabilities == 0 && p->app_data_root[0] == 0);
     assert(editek_process_count(&manager)==0);
     p = editek_process_create(&manager, 0, "next");
     assert(p && p->capabilities == 0 &&
