@@ -84,14 +84,32 @@ static void test_dhcp(void) {
                                     client_mac, &reply));
     packet[251] = 255u; packet[252] = 255u;
     packet[253] = 255u; packet[254] = 0u;
+    packet[251] = 0u; packet[252] = 0u;
+    packet[253] = 0u; packet[254] = 0u;
+    assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                    client_mac, &reply));
+    packet[251] = 255u; packet[252] = 255u;
+    packet[253] = 255u; packet[254] = 0u;
     packet[257] = 224u;
     assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
                                     client_mac, &reply));
     packet[257] = 192u;
+    packet[258] = 0u; packet[259] = 3u; packet[260] = 1u;
+    assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                    client_mac, &reply));
+    packet[258] = 0u; packet[259] = 2u; packet[260] = 1u;
     packet[263] = 224u;
     assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
                                     client_mac, &reply));
     packet[263] = 1u;
+    packet[19] = 0u;
+    assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                    client_mac, &reply));
+    packet[19] = 10u;
+    packet[19] = 255u;
+    assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                    client_mac, &reply));
+    packet[19] = 10u;
     packet[250] = 255u;
     assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
                                     client_mac, &reply));
