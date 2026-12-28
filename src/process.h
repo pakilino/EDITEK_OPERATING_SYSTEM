@@ -63,4 +63,5 @@ int editek_process_set_blocked(editek_process_t *);
 int editek_process_exit(editek_process_t *, int32_t);
 int editek_process_reap(editek_process_manager_t *, uint32_t);
 uint32_t editek_process_count(const editek_process_manager_t *);
+int editek_process_has_capability(const editek_process_t *, uint32_t);
 #endif
