@@ -101,7 +101,8 @@ Paths are absolute and confined to the installed application's private
 `/USER/APPDATA/<app-id>` root. The root is provisioned when the package is
 installed. For example:
 
-    int fd = editek_open("/USER/APPDATA/<app-id>/NOTES.TXT",
+    editek_mkdir("/USER/APPDATA/<app-id>/PROJECTS");
+    int fd = editek_open("/USER/APPDATA/<app-id>/PROJECTS/NOTES.TXT",
                          EDI_OPEN_READ_WRITE | EDI_OPEN_CREATE);
     char data[128];
     int64_t count = editek_read(fd, data, sizeof(data));
@@ -119,13 +120,13 @@ installed. For example:
     }
     editek_close(directory);
 
-    editek_mkdir("/USER/APPDATA/<app-id>/PROJECTS");
-    editek_remove("/USER/APPDATA/<app-id>/PROJECTS/NOTES.TXT");
+    editek_mkdir("/USER/APPDATA/<app-id>/ARCHIVE");
     editek_rename("/USER/APPDATA/<app-id>/PROJECTS/NOTES.TXT",
                   "/USER/APPDATA/<app-id>/ARCHIVE/NOTES.TXT");
     editek_copy_file("/USER/APPDATA/<app-id>/ARCHIVE/NOTES.TXT",
                      "/USER/APPDATA/<app-id>/ARCHIVE/NOTES-COPY.TXT");
-    editek_remove("/USER/APPDATA/<app-id>/PROJECTS"); /* only if the directory is empty */
+    editek_remove("/USER/APPDATA/<app-id>/ARCHIVE/NOTES-COPY.TXT");
+    editek_remove("/USER/APPDATA/<app-id>/PROJECTS"); /* now empty */
 
 RENAME moves or renames a file or directory atomically when the destination
 parent exists. It rejects name collisions and directory cycles. COPY_FILE
