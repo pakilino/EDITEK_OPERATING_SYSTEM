@@ -154,10 +154,16 @@ static int create_file_for_path(const char *path) {
 static int64_t syscall_open(editek_process_t *process,
                             uint64_t path_address, uint64_t flags) {
     uint64_t access_flags = flags & (EDITEK_OPEN_READ | EDITEK_OPEN_WRITE);
-    if (!access_flags ||
+    if (!process || !access_flags ||
         (flags & ~(EDITEK_OPEN_READ | EDITEK_OPEN_WRITE | EDITEK_OPEN_CREATE)) ||
         ((flags & EDITEK_OPEN_CREATE) && !(access_flags & EDITEK_OPEN_WRITE)))
         return -1;
+
+    size_t slot = 0;
+    while (slot < EDI_PROCESS_FD_MAX &&
+           process->file_descriptors[slot].node >= 0) ++slot;
+    if (slot == EDI_PROCESS_FD_MAX) return -24; /* EMFILE */
+
     char path[EDITEK_USER_PATH_MAX];
     if (!copy_user_string(process, path_address, path, sizeof(path)))
         return -1;
@@ -168,16 +174,13 @@ static int64_t syscall_open(editek_process_t *process,
     }
     const vfs_node_t *entry = vfs_get(node);
     if (!entry || entry->type != VFS_FILE) return -1;
-    for (size_t i = 0; i < EDI_PROCESS_FD_MAX; ++i) {
-        editek_file_descriptor_t *file = &process->file_descriptors[i];
-        if (file->node >= 0) continue;
-        file->node = node;
-        file->flags = (uint32_t)access_flags;
-        file->offset = 0;
-        test_open_seen = 1;
-        return (int64_t)(EDI_PROCESS_FD_BASE + i);
-    }
-    return -24; /* EMFILE */
+
+    editek_file_descriptor_t *file = &process->file_descriptors[slot];
+    file->node = node;
+    file->flags = (uint32_t)access_flags;
+    file->offset = 0;
+    test_open_seen = 1;
+    return (int64_t)(EDI_PROCESS_FD_BASE + slot);
 }
 
 static int64_t syscall_read(editek_process_t *process, uint64_t descriptor,
