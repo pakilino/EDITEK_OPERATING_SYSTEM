@@ -30,6 +30,61 @@ int editek_ethernet_parse(const void *frame, size_t frame_size,
 }
 
 
+
+static uint32_t checksum_add_bytes(uint32_t sum, const uint8_t *bytes,
+                                   size_t length) {
+    size_t i = 0;
+    while (i + 1u < length) {
+        sum += read_be16(bytes + i);
+        i += 2u;
+    }
+    if (i < length) sum += (uint16_t)((uint16_t)bytes[i] << 8);
+    return sum;
+}
+
+static uint32_t udp_checksum_sum(uint32_t source, uint32_t destination,
+                                 const uint8_t *datagram, size_t length) {
+    uint32_t sum = (source >> 16) + (source & 0xFFFFu) +
+                   (destination >> 16) + (destination & 0xFFFFu) +
+                   17u + (uint32_t)length;
+    return checksum_add_bytes(sum, datagram, length);
+}
+
+static uint16_t checksum_finish(uint32_t sum) {
+    while (sum >> 16) sum = (sum & 0xFFFFu) + (sum >> 16);
+    return (uint16_t)~sum;
+}
+
+uint16_t editek_udp_checksum_ipv4(uint32_t source, uint32_t destination,
+                                  const void *datagram, size_t length) {
+    if (!datagram || length < 8u || length > 0xFFFFu) return 0u;
+    uint16_t checksum = checksum_finish(udp_checksum_sum(
+        source, destination, (const uint8_t *)datagram, length));
+    return checksum ? checksum : 0xFFFFu;
+}
+
+int editek_udp_parse_ipv4(uint32_t source, uint32_t destination,
+                          const void *datagram, size_t datagram_size,
+                          editek_udp_datagram_t *out) {
+    if (!datagram || !out || datagram_size < 8u) return 0;
+    const uint8_t *bytes = (const uint8_t *)datagram;
+    uint16_t length = read_be16(bytes + 4);
+    if (length < 8u || length > datagram_size) return 0;
+    uint16_t checksum = read_be16(bytes + 6);
+    if (checksum) {
+        uint32_t sum = udp_checksum_sum(source, destination, bytes, length);
+        while (sum >> 16) sum = (sum & 0xFFFFu) + (sum >> 16);
+        if (sum != 0xFFFFu) return 0;
+    }
+    out->source_port = read_be16(bytes);
+    out->destination_port = read_be16(bytes + 2);
+    out->length = length;
+    out->checksum = checksum;
+    out->payload = bytes + 8u;
+    out->payload_size = (size_t)length - 8u;
+    return 1;
+}
+
 int editek_arp_parse(const void *packet, size_t packet_size,
                      editek_arp_packet_t *out) {
     if (!packet || !out || packet_size < 28u) return 0;

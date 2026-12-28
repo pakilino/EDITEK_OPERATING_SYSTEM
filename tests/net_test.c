@@ -56,6 +56,59 @@ static void test_arp(void) {
     assert(!editek_arp_parse(packet, sizeof(packet), &parsed));
 }
 
+static void test_udp(void) {
+    const uint32_t source = 0xC0000201u;
+    const uint32_t destination = 0xC6336402u;
+    uint8_t datagram[12] = {
+        0x04,0xD2, 0x00,0x35, 0x00,0x0C, 0,0,
+        0xDE,0xAD,0xBE,0xEF
+    };
+    write_be16(datagram + 6,
+               editek_udp_checksum_ipv4(source, destination,
+                                        datagram, sizeof(datagram)));
+    editek_udp_datagram_t parsed;
+    assert(editek_udp_parse_ipv4(source, destination, datagram,
+                                 sizeof(datagram), &parsed));
+    assert(parsed.source_port == 1234u);
+    assert(parsed.destination_port == 53u);
+    assert(parsed.length == 12u);
+    assert(parsed.checksum != 0u);
+    assert(parsed.payload_size == 4u);
+    assert(parsed.payload[0] == 0xDEu);
+
+    datagram[7] ^= 0x01u;
+    assert(!editek_udp_parse_ipv4(source, destination, datagram,
+                                  sizeof(datagram), &parsed));
+    datagram[7] ^= 0x01u;
+    datagram[6] = 0u;
+    datagram[7] = 0u;
+    assert(editek_udp_parse_ipv4(source, destination, datagram,
+                                 sizeof(datagram), &parsed));
+
+    write_be16(datagram + 4, 7u);
+    assert(!editek_udp_parse_ipv4(source, destination, datagram,
+                                  sizeof(datagram), &parsed));
+    write_be16(datagram + 4, 13u);
+    assert(!editek_udp_parse_ipv4(source, destination, datagram,
+                                  sizeof(datagram), &parsed));
+    assert(!editek_udp_parse_ipv4(source, destination, datagram, 7u,
+                                  &parsed));
+    assert(!editek_udp_parse_ipv4(source, destination, datagram,
+                                  sizeof(datagram), 0));
+
+    uint8_t odd_datagram[9] = {
+        0x00,0x35, 0x13,0x88, 0x00,0x09, 0,0, 0xA5
+    };
+    write_be16(odd_datagram + 6,
+               editek_udp_checksum_ipv4(source, destination,
+                                        odd_datagram, sizeof(odd_datagram)));
+    assert(editek_udp_parse_ipv4(source, destination, odd_datagram,
+                                 sizeof(odd_datagram), &parsed));
+    assert(parsed.payload_size == 1u);
+    assert(parsed.payload[0] == 0xA5u);
+    assert(editek_udp_checksum_ipv4(source, destination, 0, 8u) == 0u);
+}
+
 static void test_ipv4(void) {
     uint8_t packet[24] = {
         0x45,0x00,0x00,0x18, 0x12,0x34,0x40,0x00,
@@ -115,6 +168,7 @@ static void test_ipv4(void) {
 int main(void) {
     test_ethernet();
     test_arp();
+    test_udp();
     test_ipv4();
     puts("EDITEK Ethernet/IPv4 parsing tests: PASS");
     return 0;

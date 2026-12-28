@@ -9,7 +9,7 @@ with public declarations in `src/net.h`.
   destination MAC addresses, reads the EtherType in network byte order, and
   exposes the bounded payload view. IEEE 802.3 length-field frames are not
   interpreted as Ethernet II.
-- ARP parsing accepts only Ethernet/IPv4 request and reply layouts with validated hardware/protocol types and address lengths.\n- IPv4 parsing validates the version, Internet Header Length, total packet
+- ARP parsing accepts only Ethernet/IPv4 request and reply layouts with validated hardware/protocol types and address lengths.\n- UDP parsing validates ports, length bounds, and a nonzero IPv4 pseudo-header checksum while accepting the IPv4-defined zero-checksum case.\n- IPv4 parsing validates the version, Internet Header Length, total packet
   length, and one's-complement header checksum. It exposes the validated
   header fields and a payload view limited to the IPv4 total length.
 - Host-side regression tests cover short frames, unsupported length-field
