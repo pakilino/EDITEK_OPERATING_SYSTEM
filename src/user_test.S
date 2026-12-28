@@ -22,6 +22,32 @@ editek_user_test_start:
     cmpq $(.Luser_message_end-.Luser_message),%rax
     jne .Luser_fail
 
+    leaq .Luser_path(%rip),%rdi
+    movq $1,%rsi
+    movq $3,%rax
+    int $0x80
+    cmpq $3,%rax
+    jl .Luser_fail
+    movq %rax,%r12
+    subq $128,%rsp
+    movq %r12,%rdi
+    movq %rsp,%rsi
+    movq $64,%rdx
+    movq $4,%rax
+    int $0x80
+    testq %rax,%rax
+    jle .Luser_fail
+    movq %rax,%rsi
+    movq %rsp,%rdi
+    movq $1,%rax
+    int $0x80
+    movq %r12,%rdi
+    movq $5,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    addq $128,%rsp
+
     xorq %rdi,%rdi
     movq $2,%rax
     int $0x80
@@ -37,6 +63,8 @@ editek_user_test_start:
 .Luser_message:
     .ascii "EDITEK USER MODE: SYSTEM CALLS PASS\r\n"
 .Luser_message_end:
+.Luser_path:
+    .asciz "/SYSTEM/SYSREAD.TMP"
 editek_user_test_end:
 
 .section .note.GNU-stack,"",@progbits
