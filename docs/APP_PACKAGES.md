@@ -1,0 +1,90 @@
+# EDITEK Application Packages
+
+EDITEK uses the .edp package container to install applications into the
+/APPLICATIONS/<app-id>/ directory on an EDITEKFS volume.
+
+## Current package contents
+
+Version 1 packages contain:
+
+- A fixed 64-byte header with package version, target architecture, manifest
+  location, executable location, lengths, and checksum.
+- A fixed 136-byte manifest with application ID, display name, version, and
+  .EDX executable filename.
+- One x86-64 executable image.
+
+The current .EDX executable payload is a validated little-endian ELF64
+executable using the EDITEK x86-64 process loader. A later executable-format
+revision can replace this payload format without changing the user-facing
+.EDP installer workflow.
+
+The package uses an FNV-1a 64-bit checksum to detect accidental corruption.
+It is not a cryptographic publisher signature and does not prove who created
+the package. Signed packages and publisher trust are future work.
+
+## Build the package tool
+
+Build the host-side package creator:
+
+    make edipack
+
+Create a package from an EDITEK-compatible .EDX executable:
+
+    build/edipack --id calculator --name "EDITEK Calculator" --version 1.0.0 --executable build/calculator.EDX --output build/calculator.EDP
+
+The executable filename inside the package defaults to the uppercased
+application ID plus .EDX. Supply --executable-name NAME.EDX to override it.
+
+The tool validates the ELF64 header, program-header table, loadable segments,
+user address ranges, entry point, and W^X permissions before packaging.
+
+## Install on EDITEK OS
+
+The Applications window provides the package browser with F7. It scans
+detected FAT32 partition root directories for .EDP files. Select a package
+and press Enter to install it. Installed applications then appear in the
+Applications list opened with F6 and can be launched from there.
+
+Current import limitations:
+
+- FAT32 is read-only.
+- Only root-directory 8.3 filenames are enumerated.
+- Nested directories and long filenames are not supported.
+- Package discovery uses the existing ATA storage driver; USB mass storage is
+  not yet implemented.
+
+The installer writes the executable and manifest to EDITEKFS. The executable
+is stored using the filesystem's multi-sector file extents and loaded into an
+isolated process address space when launched.
+
+## Tests
+
+Run the package creator tests with:
+
+    make test-edipack
+
+The kernel-side package validation, FAT32 import, installation, process-load,
+and scheduler tests are also included in the GitHub Actions workflow.
+
+
+## EDITEK application SDK starter
+
+A minimal freestanding C application SDK is provided under sdk/:
+
+- sdk/include/editek/syscall.h exposes GETPID, WRITE, and EXIT.
+- sdk/runtime/start.S provides the application entry point.
+- sdk/linker.ld creates a static x86-64 ELF image with separate executable and
+  writable load segments.
+
+Build the Hello application and its .EDP package:
+
+    make example-hello-package
+
+Run the SDK/package integration test:
+
+    make test-sdk
+
+The current user ABI uses interrupt vector 0x80. WRITE accepts up to 128 bytes
+per call; the SDK wrapper splits longer messages into bounded calls. The
+current syscall surface is intentionally small and will grow as the kernel
+adds validated file, memory, window, and input services.
