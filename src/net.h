@@ -91,6 +91,16 @@ int editek_ethernet_parse(const void *frame, size_t frame_size,
 uint16_t editek_tcp_checksum_ipv4(uint32_t source, uint32_t destination,
                                   const void *segment, size_t length);
 
+/* Builds a 20-byte-header TCP segment with an IPv4 pseudo-header checksum. */
+int editek_tcp_build_ipv4(void *buffer, size_t capacity,
+                          uint32_t source, uint32_t destination,
+                          uint16_t source_port, uint16_t destination_port,
+                          uint32_t sequence, uint32_t acknowledgement,
+                          uint16_t flags, uint16_t window,
+                          uint16_t urgent_pointer,
+                          const void *payload, size_t payload_size,
+                          size_t *segment_size_out);
+
 /* Validates TCP header bounds and its mandatory IPv4 pseudo-header checksum. */
 int editek_tcp_parse_ipv4(uint32_t source, uint32_t destination,
                           const void *segment, size_t segment_size,

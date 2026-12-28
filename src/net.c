@@ -57,6 +57,47 @@ uint16_t editek_tcp_checksum_ipv4(uint32_t source, uint32_t destination,
         source, destination, (const uint8_t *)segment, length));
 }
 
+
+int editek_tcp_build_ipv4(void *buffer, size_t capacity,
+                          uint32_t source, uint32_t destination,
+                          uint16_t source_port, uint16_t destination_port,
+                          uint32_t sequence, uint32_t acknowledgement,
+                          uint16_t flags, uint16_t window,
+                          uint16_t urgent_pointer,
+                          const void *payload, size_t payload_size,
+                          size_t *segment_size_out) {
+    if (!buffer || !segment_size_out || (flags & ~0x01FFu) ||
+        (payload_size && !payload) || payload_size > 65515u ||
+        capacity < 20u + payload_size)
+        return 0;
+    uint8_t *bytes = (uint8_t *)buffer;
+    write_be16(bytes, source_port);
+    write_be16(bytes + 2, destination_port);
+    bytes[4] = (uint8_t)(sequence >> 24);
+    bytes[5] = (uint8_t)(sequence >> 16);
+    bytes[6] = (uint8_t)(sequence >> 8);
+    bytes[7] = (uint8_t)sequence;
+    bytes[8] = (uint8_t)(acknowledgement >> 24);
+    bytes[9] = (uint8_t)(acknowledgement >> 16);
+    bytes[10] = (uint8_t)(acknowledgement >> 8);
+    bytes[11] = (uint8_t)acknowledgement;
+    bytes[12] = (uint8_t)(0x50u | ((flags >> 8) & 1u));
+    bytes[13] = (uint8_t)flags;
+    write_be16(bytes + 14, window);
+    bytes[16] = 0u;
+    bytes[17] = 0u;
+    write_be16(bytes + 18, urgent_pointer);
+    if (payload_size) {
+        const uint8_t *source_bytes = (const uint8_t *)payload;
+        for (size_t i = 0; i < payload_size; ++i)
+            bytes[20u + i] = source_bytes[i];
+    }
+    write_be16(bytes + 16, editek_tcp_checksum_ipv4(
+        source, destination, bytes, 20u + payload_size));
+    *segment_size_out = 20u + payload_size;
+    return 1;
+}
+
 int editek_tcp_parse_ipv4(uint32_t source, uint32_t destination,
                           const void *segment, size_t segment_size,
                           editek_tcp_segment_t *out) {
