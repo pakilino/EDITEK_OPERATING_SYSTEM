@@ -171,7 +171,8 @@ if (window > 0) {
 ```
 
 Window events currently include focus, blur, key, mouse, close-request, and
-resize. Mouse coordinates are relative to the application surface. The desktop
+resize. If the event output buffer is invalid, polling returns an error and
+leaves the pending event queued so the application can retry with a valid buffer. Mouse coordinates are relative to the application surface. The desktop
 supports moving windows by dragging the title bar and resizing them from the
 bottom-right grip. A resize preserves the existing overlapping pixels,
 initializes newly exposed pixels, and sends a resize event to the owning
