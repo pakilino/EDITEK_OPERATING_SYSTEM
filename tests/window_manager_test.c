@@ -47,8 +47,8 @@ int main(void) {
     assert(first > 0 && second > 0 && first != second);
     editek_window_close_process(7);
     assert(!editek_window_get_snapshot(0, &snapshot));
-    assert(!editek_window_take_redraw_request() ||
-           editek_window_take_redraw_request());
+    assert(editek_window_take_redraw_request());
+    assert(!editek_window_take_redraw_request());
 
     editek_window_manager_init();
     assert(!editek_window_get_snapshot(0, &snapshot));
