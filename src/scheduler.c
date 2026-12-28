@@ -177,6 +177,9 @@ uint32_t scheduler_current_tid(void) {
 editek_process_t *scheduler_current_process(void) {
     return managed_current ? managed_current->owner : 0;
 }
+editek_process_manager_t *scheduler_process_manager(void) {
+    return managed_threads ? managed_threads->processes : 0;
+}
 int scheduler_exit_current(int32_t code) {
     if(!managed_current || !managed_threads) return 0;
     editek_thread_t *exiting=managed_current;

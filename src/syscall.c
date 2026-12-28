@@ -34,6 +34,8 @@ static volatile uint32_t test_readdir_seen;
 static volatile uint32_t test_directory_required;
 static volatile uint32_t test_mkdir_seen;
 static volatile uint32_t test_mkdir_required;
+static volatile uint32_t test_remove_seen;
+static volatile uint32_t test_remove_required;
 static volatile uint32_t test_file_required;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
@@ -266,6 +268,32 @@ static int64_t syscall_mkdir(editek_process_t *process,
     return 0;
 }
 
+static int64_t syscall_remove(editek_process_t *process,
+                             uint64_t path_address) {
+    char path[EDITEK_USER_PATH_MAX];
+    if (!process ||
+        !copy_user_string(process, path_address, path, sizeof(path)))
+        return -1;
+    int node = vfs_find_path(path);
+    if (node <= 0) return -1;
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || (entry->type != VFS_FILE &&
+                   entry->type != VFS_DIRECTORY)) return -1;
+
+    editek_process_manager_t *manager = scheduler_process_manager();
+    if (!manager || !manager->initialized) return -1;
+    for (size_t i = 0; i < EDI_PROCESS_MAX; ++i) {
+        const editek_process_t *candidate = &manager->processes[i];
+        if (candidate->state == EDI_PROCESS_UNUSED) continue;
+        for (size_t j = 0; j < EDI_PROCESS_FD_MAX; ++j)
+            if (candidate->file_descriptors[j].node == node)
+                return -16; /* EBUSY: a process still has this node open */
+    }
+    if (!vfs_delete(node)) return -1;
+    test_remove_seen = 1;
+    return 0;
+}
+
 static int64_t syscall_readdir(editek_process_t *process,
                               uint64_t descriptor,
                               uint64_t user_entry) {
@@ -363,6 +391,10 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         frame->rax=(uint64_t)syscall_mkdir(process,frame->rdi);
         return;
     }
+    if(number==EDITEK_SYS_REMOVE) {
+        frame->rax=(uint64_t)syscall_remove(process,frame->rdi);
+        return;
+    }
     if(number==EDITEK_SYS_WRITE_FILE) {
         frame->rax=(uint64_t)syscall_write_file(process,frame->rdi,
                                                 frame->rsi,frame->rdx);
@@ -403,6 +435,7 @@ void editek_syscall_test_reset(void) {
     test_file_required=0; test_create_required=0;
     test_readdir_seen=0; test_directory_required=0;
     test_mkdir_seen=0; test_mkdir_required=0;
+    test_remove_seen=0; test_remove_required=0;
 }
 void editek_syscall_test_require_file(int required) {
     test_file_required = required != 0;
@@ -416,6 +449,9 @@ void editek_syscall_test_require_directory(int required) {
 void editek_syscall_test_require_mkdir(int required) {
     test_mkdir_required = required != 0;
 }
+void editek_syscall_test_require_remove(int required) {
+    test_remove_required = required != 0;
+}
 int editek_syscall_test_passed(void) {
     return test_pid_seen && test_write_seen && test_exit_seen &&
            (!test_file_required ||
@@ -423,5 +459,6 @@ int editek_syscall_test_passed(void) {
              test_close_seen)) &&
            (!test_create_required || test_create_seen) &&
            (!test_directory_required || test_readdir_seen) &&
-           (!test_mkdir_required || test_mkdir_seen);
+           (!test_mkdir_required || test_mkdir_seen) &&
+           (!test_remove_required || test_remove_seen);
 }

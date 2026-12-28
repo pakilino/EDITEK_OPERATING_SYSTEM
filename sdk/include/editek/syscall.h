@@ -13,6 +13,7 @@
 #define EDI_SYS_WRITE_FILE 6u
 #define EDI_SYS_READDIR 7u
 #define EDI_SYS_MKDIR 8u
+#define EDI_SYS_REMOVE 9u
 #define EDI_OPEN_READ  1u
 #define EDI_OPEN_WRITE 2u
 #define EDI_OPEN_CREATE 4u
@@ -64,6 +65,12 @@ static inline int editek_readdir(int descriptor, editek_dirent_t *entry) {
 static inline int editek_mkdir(const char *absolute_path) {
     if (!absolute_path) return -1;
     return (int)editek_syscall3(EDI_SYS_MKDIR,
+        (uint64_t)(uintptr_t)absolute_path, 0, 0);
+}
+
+static inline int editek_remove(const char *absolute_path) {
+    if (!absolute_path) return -1;
+    return (int)editek_syscall3(EDI_SYS_REMOVE,
         (uint64_t)(uintptr_t)absolute_path, 0, 0);
 }
 
