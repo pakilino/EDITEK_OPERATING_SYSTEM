@@ -356,15 +356,13 @@ int main(void) {
 
     editekfs_node_t node;
     assert(editekfs_read_node((unsigned)installed.executable_node, &node));
-    assert(node.type == 2 && node.file_size == 4112u);
+    assert(node.type == 2 && node.file_size == info.executable_size);
     assert(strcmp(node.name, "CALC.EDX") == 0);
-    uint8_t recovered[4112];
+    uint8_t recovered[256];
+    assert(info.executable_size <= sizeof(recovered));
     assert(editekfs_file_read((unsigned)installed.executable_node, 0,
-                              recovered, sizeof(recovered)));
-    assert(memcmp(recovered,
-                  package + sizeof(editek_package_header_t) +
-                      sizeof(editek_package_manifest_t),
-                  sizeof(recovered)) == 0);
+                              recovered, info.executable_size));
+    assert(memcmp(recovered, info.executable, info.executable_size) == 0);
 
     assert(editekfs_read_node((unsigned)installed.manifest_node, &node));
     assert(node.file_size == sizeof(editek_package_manifest_t));
