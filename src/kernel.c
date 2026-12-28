@@ -760,6 +760,7 @@ static int apps_selected = 0;
 static int apps_scroll_offset = 0;
 static const char *apps_status = "SELECT AN APPLICATION AND PRESS ENTER";
 static int apps_uninstall_confirm;
+static editek_process_t *apps_last_started_process;
 
 static int app_text_equal(const char *a, const char *b) {
     size_t i = 0;
@@ -911,6 +912,7 @@ static void applications_move_selection(int direction) {
 }
 static void applications_launch_selected(void) {
     apps_uninstall_confirm = 0;
+    apps_last_started_process = 0;
     if (apps_import_mode) {
         applications_install_selected();
         return;
@@ -923,10 +925,12 @@ static void applications_launch_selected(void) {
     }
     editek_process_t *process = 0;
     if (editek_package_start(entry->name, &kernel_process_manager,
-                             &kernel_thread_manager, &process))
+                             &kernel_thread_manager, &process)) {
+        apps_last_started_process = process;
         apps_status = "APPLICATION STARTED";
-    else
+    } else {
         apps_status = "APPLICATION COULD NOT START";
+    }
 }
 
 static void applications_uninstall_selected(void) {
