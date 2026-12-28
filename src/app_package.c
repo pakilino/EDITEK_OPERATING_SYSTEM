@@ -401,6 +401,13 @@ static int find_installed_executable(const char *app_id,
     return 1;
 }
 
+int editek_package_get_manifest(const char *app_id,
+                                editek_package_manifest_t *manifest_out) {
+    if (!app_id || !manifest_out) return 0;
+    int executable_node = -1;
+    return find_installed_executable(app_id, &executable_node, manifest_out);
+}
+
 int editek_package_load(const char *app_id,
                         editek_process_manager_t *processes,
                         editek_process_t **process_out,
