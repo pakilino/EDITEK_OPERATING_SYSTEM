@@ -162,7 +162,7 @@ static int validate_executable(const uint8_t *image, size_t image_size) {
             segment->memory_size >
                 EDIPACK_USER_TOP - segment->virtual_address ||
             (segment->flags & ~7u) ||
-            ((segment->flags & 6u) == 6u) ||
+            ((segment->flags & 3u) == 3u) ||
             segment->alignment != EDI_EXECUTABLE_PAGE_SIZE)
             return 0;
         uint64_t end = segment->virtual_address + segment->memory_size;
