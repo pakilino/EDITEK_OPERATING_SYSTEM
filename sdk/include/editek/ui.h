@@ -884,4 +884,14 @@ static inline int editek_ui_focus_group_advance(
     return start != UINT32_MAX;
 }
 
+/* Handles Tab key-down; reverse is supplied by the app's Shift-key state. */
+static inline int editek_ui_focus_group_handle_key(
+    editek_ui_focus_group_t *group, const edi_window_event_t *event,
+    int reverse) {
+    if (!group || !event || event->type != EDI_WINDOW_EVENT_KEY ||
+        event->key != 0x0Fu || event->buttons != EDI_KEY_STATE_DOWN)
+        return 0;
+    return editek_ui_focus_group_advance(group, reverse);
+}
+
 #endif
