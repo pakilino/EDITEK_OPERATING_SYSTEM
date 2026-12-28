@@ -1,4 +1,5 @@
 #include "app_package.h"
+#include "executable_format.h"
 #include <ctype.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -8,24 +9,10 @@
 #define EDIPACK_MAX_EXECUTABLE (64u * 1024u * 1024u)
 #define EDIPACK_USER_TOP 0x0000800000000000ULL
 
-typedef struct __attribute__((packed)) {
-    uint8_t ident[16];
-    uint16_t type, machine;
-    uint32_t version;
-    uint64_t entry, phoff, shoff;
-    uint32_t flags;
-    uint16_t ehsize, phentsize, phnum, shentsize, shnum, shstrndx;
-} edipack_elf_header_t;
-
-typedef struct __attribute__((packed)) {
-    uint32_t type, flags;
-    uint64_t offset, vaddr, paddr, filesz, memsz, align;
-} edipack_program_header_t;
-
 _Static_assert(sizeof(editek_package_header_t) == 64u, "package header ABI");
 _Static_assert(sizeof(editek_package_manifest_t) == 136u, "package manifest ABI");
-_Static_assert(sizeof(edipack_elf_header_t) == 64u, "ELF64 header ABI");
-_Static_assert(sizeof(edipack_program_header_t) == 56u, "ELF64 program header ABI");
+_Static_assert(sizeof(editek_executable_header_t) == 64u, "EDX header ABI");
+_Static_assert(sizeof(editek_executable_segment_t) == 40u, "EDX segment ABI");
 
 static void usage(const char *program) {
     fprintf(stderr,
@@ -119,49 +106,93 @@ static uint64_t payload_hash(const uint8_t *manifest, size_t manifest_size,
     return hash;
 }
 
-static int validate_elf(const uint8_t *image, size_t image_size) {
-    if (!image || image_size < sizeof(edipack_elf_header_t)) return 0;
-    const edipack_elf_header_t *header =
-        (const edipack_elf_header_t *)image;
-    if (header->ident[0] != 0x7Fu || header->ident[1] != 'E' ||
-        header->ident[2] != 'L' || header->ident[3] != 'F' ||
-        header->ident[4] != 2u || header->ident[5] != 1u ||
-        header->ident[6] != 1u || header->type != 2u ||
-        header->machine != 62u || header->version != 1u ||
-        header->ehsize != sizeof(*header) ||
-        header->phentsize != sizeof(edipack_program_header_t) ||
-        !header->phnum || header->phnum > 32u ||
-        header->phoff > image_size ||
-        (uint64_t)header->phnum * header->phentsize >
-            image_size - header->phoff ||
-        header->entry < 0x10000u || header->entry >= EDIPACK_USER_TOP)
+static int range_valid(uint64_t offset, uint64_t length, size_t size) {
+    return offset <= size && length <= (uint64_t)size - offset;
+}
+
+static uint64_t executable_checksum(const uint8_t *image, size_t size) {
+    uint64_t hash = 14695981039346656037ULL;
+    for (size_t i = sizeof(editek_executable_header_t); i < size; ++i) {
+        hash ^= image[i];
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+static int validate_executable(const uint8_t *image, size_t image_size) {
+    if (!image || image_size < sizeof(editek_executable_header_t) ||
+        image_size > EDIPACK_MAX_EXECUTABLE)
+        return 0;
+    const editek_executable_header_t *header =
+        (const editek_executable_header_t *)image;
+    if (memcmp(header->magic, EDI_EXECUTABLE_MAGIC, 8) != 0 ||
+        header->version != EDI_EXECUTABLE_VERSION ||
+        header->architecture != EDI_EXECUTABLE_ARCH_X86_64 ||
+        header->header_size != sizeof(*header) ||
+        header->image_size != image_size ||
+        !header->segment_count ||
+        header->segment_count > EDI_EXECUTABLE_MAX_SEGMENTS ||
+        header->segment_table_offset != sizeof(*header) ||
+        (header->payload_offset & 15u) ||
+        header->payload_offset > image_size ||
+        !range_valid(header->segment_table_offset,
+            (uint64_t)header->segment_count *
+                sizeof(editek_executable_segment_t), image_size) ||
+        header->segment_table_offset +
+            (uint64_t)header->segment_count *
+                sizeof(editek_executable_segment_t) > header->payload_offset ||
+        header->entry < 0x10000u || header->entry >= EDIPACK_USER_TOP ||
+        header->checksum != executable_checksum(image, image_size))
         return 0;
 
+    const editek_executable_segment_t *segments =
+        (const editek_executable_segment_t *)(image +
+            header->segment_table_offset);
     int entry_executable = 0;
-    unsigned load_segments = 0;
-    for (uint16_t i = 0; i < header->phnum; ++i) {
-        const edipack_program_header_t *program =
-            (const edipack_program_header_t *)(image + header->phoff +
-                (uint64_t)i * header->phentsize);
-        if (program->type != 1u) continue;
-        if (!program->memsz || program->filesz > program->memsz ||
-            program->offset > image_size ||
-            program->filesz > image_size - program->offset ||
-            program->vaddr < 0x10000u ||
-            program->vaddr >= EDIPACK_USER_TOP ||
-            program->memsz > EDIPACK_USER_TOP - program->vaddr ||
-            ((program->flags & 3u) == 3u) ||
-            (program->align > 1u &&
-             ((program->align & (program->align - 1u)) ||
-              program->vaddr % program->align !=
-                  program->offset % program->align)))
+    for (uint32_t i = 0; i < header->segment_count; ++i) {
+        const editek_executable_segment_t *segment = &segments[i];
+        if (!segment->memory_size ||
+            segment->file_size > segment->memory_size ||
+            segment->file_offset < header->payload_offset ||
+            !range_valid(segment->file_offset, segment->file_size,
+                         image_size) ||
+            segment->virtual_address < 0x10000u ||
+            segment->virtual_address >= EDIPACK_USER_TOP ||
+            (segment->virtual_address & (EDI_EXECUTABLE_PAGE_SIZE - 1u)) ||
+            segment->memory_size >
+                EDIPACK_USER_TOP - segment->virtual_address ||
+            (segment->flags & ~7u) ||
+            ((segment->flags & 6u) == 6u) ||
+            segment->alignment != EDI_EXECUTABLE_PAGE_SIZE)
             return 0;
-        if ((program->flags & 1u) && header->entry >= program->vaddr &&
-            header->entry - program->vaddr < program->memsz)
+        uint64_t end = segment->virtual_address + segment->memory_size;
+        uint64_t rounded = (end + EDI_EXECUTABLE_PAGE_SIZE - 1u) &
+                           ~(uint64_t)(EDI_EXECUTABLE_PAGE_SIZE - 1u);
+        if (rounded < end || rounded > EDIPACK_USER_TOP) return 0;
+        if ((segment->flags & EDI_EXECUTABLE_FLAG_EXEC) &&
+            header->entry >= segment->virtual_address &&
+            header->entry < end)
             entry_executable = 1;
-        ++load_segments;
+
+        for (uint32_t j = 0; j < i; ++j) {
+            const editek_executable_segment_t *previous = &segments[j];
+            uint64_t previous_end =
+                previous->virtual_address + previous->memory_size;
+            uint64_t previous_rounded =
+                (previous_end + EDI_EXECUTABLE_PAGE_SIZE - 1u) &
+                ~(uint64_t)(EDI_EXECUTABLE_PAGE_SIZE - 1u);
+            if (segment->virtual_address < previous_rounded &&
+                rounded > previous->virtual_address)
+                return 0;
+            if (segment->file_size && previous->file_size &&
+                segment->file_offset < previous->file_offset +
+                    previous->file_size &&
+                segment->file_offset + segment->file_size >
+                    previous->file_offset)
+                return 0;
+        }
     }
-    return load_segments && entry_executable;
+    return entry_executable;
 }
 
 static uint8_t *read_file(const char *path, size_t *size) {
@@ -246,8 +277,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Could not read executable or file exceeds 64 MiB.\n");
         return 1;
     }
-    if (!validate_elf(executable, executable_size)) {
-        fprintf(stderr, "Executable is not a valid supported EDITEK x86-64 ELF image.\n");
+    if (!validate_executable(executable, executable_size)) {
+        fprintf(stderr, "Executable is not a valid native EDITEK x86-64 image.\n");
         free(executable);
         return 1;
     }
