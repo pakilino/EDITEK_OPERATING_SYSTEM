@@ -506,6 +506,12 @@ static void files_paste_clipboard(void) {
 }
 
 #ifdef EDITEK_QEMU_STORAGE_TEST
+static int qemu_string_equal(const char *left, const char *right) {
+    if (!left || !right) return 0;
+    while (*left && *left == *right) { ++left; ++right; }
+    return *left == *right;
+}
+
 extern const uint8_t editek_qemu_notepad_package_start[];
 extern const uint8_t editek_qemu_notepad_package_end[];
 
@@ -2167,7 +2173,7 @@ static int qemu_package_launch_selftest(void) {
         editek_window_snapshot_t snapshot;
         if (editek_window_get_snapshot(wi, &snapshot) &&
             snapshot.owner_pid == notepad_pid &&
-            strcmp(snapshot.title, "EDITEK Notepad") == 0)
+            qemu_string_equal(snapshot.title, "EDITEK Notepad"))
             notepad_title_found = 1;
     }
     if (!notepad_title_found) {
