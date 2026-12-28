@@ -257,6 +257,12 @@ editek_user_test_start:
     movq %rax,%r15
     subq $32,%rsp
     movq %r15,%rdi
+    movabsq $0x400000000000,%rsi
+    movq $19,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+    movq %r15,%rdi
     movq %rsp,%rsi
     movq $19,%rax
     int $0x80
