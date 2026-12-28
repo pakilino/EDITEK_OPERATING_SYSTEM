@@ -384,7 +384,13 @@ static int find_installed_executable(const char *app_id,
         !manifest_valid(&manifest) ||
         !names_equal(manifest.app_id, app_id))
         return 0;
-    if (manifest_out) *manifest_out = manifest;
+    if (manifest_out) {
+        volatile uint8_t *destination = (volatile uint8_t *)manifest_out;
+        const volatile uint8_t *source =
+            (const volatile uint8_t *)&manifest;
+        for (size_t i = 0; i < sizeof(manifest); ++i)
+            destination[i] = source[i];
+    }
 
     int found = -1;
     for (unsigned i = 1; i < EDITEKFS_MAX_NODES; ++i) {
@@ -399,6 +405,13 @@ static int find_installed_executable(const char *app_id,
     if (found < 0) return 0;
     *executable_node = found;
     return 1;
+}
+
+int editek_package_get_manifest(const char *app_id,
+                                editek_package_manifest_t *manifest_out) {
+    if (!app_id || !manifest_out) return 0;
+    int executable_node = -1;
+    return find_installed_executable(app_id, &executable_node, manifest_out);
 }
 
 int editek_package_load(const char *app_id,

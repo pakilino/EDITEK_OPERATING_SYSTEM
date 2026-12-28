@@ -36,6 +36,9 @@ The native application path now has:
   common string and memory functions, covered by host-side regression tests.
 - Per-application capability manifests and syscall enforcement for file,
   window, and clipboard access, with least-privilege defaults.
+- The desktop Applications manager now displays manifest names and versions,
+  launches installed packages, and supports confirmed uninstall while
+  preserving private application data.
 - Native user-mode windows with process-owned pixel surfaces, rectangle/text
   drawing, presentation, focus/key/mouse/close/resize events, title-bar
   dragging, bottom-right pointer resizing, and focus-aware z-order.

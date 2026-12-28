@@ -62,6 +62,8 @@ int editek_package_install_from_fat32(fat32_fs_t *source,
                                       editek_package_install_result_t *out);
 /* Removes the application's files and directory from /APPLICATIONS. */
 int editek_package_uninstall(const char *app_id);
+int editek_package_get_manifest(const char *app_id,
+                                editek_package_manifest_t *manifest_out);
 /* Loads an installed executable into a new isolated process address space. */
 int editek_package_start(const char *app_id,
                          editek_process_manager_t *processes,

@@ -646,6 +646,7 @@ static void files_move_selection(int direction) {
 static int apps_selected = 0;
 static int apps_scroll_offset = 0;
 static const char *apps_status = "SELECT AN APPLICATION AND PRESS ENTER";
+static int apps_uninstall_confirm;
 
 static int app_text_equal(const char *a, const char *b) {
     size_t i = 0;
@@ -733,6 +734,7 @@ static void applications_install_selected(void) {
     apps_selected = 0;
     apps_scroll_offset = 0;
     apps_import_mode = 0;
+    apps_uninstall_confirm = 0;
     apps_status = "PACKAGE INSTALLED SUCCESSFULLY";
 }
 
@@ -760,6 +762,7 @@ static int applications_selected_node(void) {
     return vfs_child_at(directory, (size_t)apps_selected);
 }
 static void applications_move_selection(int direction) {
+    apps_uninstall_confirm = 0;
     if (apps_import_mode) {
         if (!external_package_count) {
             apps_selected = 0;
@@ -794,6 +797,7 @@ static void applications_move_selection(int direction) {
         apps_scroll_offset = apps_selected - 4;
 }
 static void applications_launch_selected(void) {
+    apps_uninstall_confirm = 0;
     if (apps_import_mode) {
         applications_install_selected();
         return;
@@ -810,6 +814,76 @@ static void applications_launch_selected(void) {
         apps_status = "APPLICATION STARTED";
     else
         apps_status = "APPLICATION COULD NOT START";
+}
+
+static void applications_uninstall_selected(void) {
+    int node = applications_selected_node();
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || entry->type != VFS_DIRECTORY) {
+        apps_status = "SELECT AN INSTALLED APPLICATION";
+        apps_uninstall_confirm = 0;
+        return;
+    }
+    char app_id[VFS_NAME_MAX + 1u];
+    size_t length = 0;
+    while (length < VFS_NAME_MAX && entry->name[length]) {
+        app_id[length] = entry->name[length];
+        ++length;
+    }
+    app_id[length] = 0;
+    if (!editek_package_uninstall(app_id)) {
+        apps_status = "APPLICATION UNINSTALL FAILED";
+        apps_uninstall_confirm = 0;
+        return;
+    }
+    apps_uninstall_confirm = 0;
+    apps_status = "APPLICATION REMOVED; PRIVATE DATA PRESERVED";
+    int directory = applications_vfs_directory();
+    size_t count = directory >= 0 ? vfs_child_count(directory) : 0;
+    if (!count) {
+        apps_selected = 0;
+        apps_scroll_offset = 0;
+    } else {
+        if ((size_t)apps_selected >= count) apps_selected = (int)count - 1;
+        if (apps_scroll_offset > apps_selected)
+            apps_scroll_offset = apps_selected;
+    }
+}
+
+static void applications_manifest_labels(const vfs_node_t *entry,
+                                         char *label, size_t label_size,
+                                         char *version, size_t version_size) {
+    if (!label || !label_size || !version || !version_size) return;
+    const char *fallback = entry ? entry->name : "UNKNOWN";
+    size_t n = 0;
+    while (fallback[n] && n + 1u < label_size) {
+        label[n] = fallback[n];
+        ++n;
+    }
+    label[n] = 0;
+    version[0] = 0;
+    if (!entry || entry->type != VFS_DIRECTORY) return;
+
+    editek_package_manifest_t manifest;
+    if (!editek_package_get_manifest(entry->name, &manifest)) {
+        const char *kind = "APP";
+        for (n = 0; kind[n] && n + 1u < version_size; ++n)
+            version[n] = kind[n];
+        version[n] = 0;
+        return;
+    }
+    n = 0;
+    while (manifest.display_name[n] && n + 1u < label_size) {
+        label[n] = manifest.display_name[n];
+        ++n;
+    }
+    label[n] = 0;
+    n = 0;
+    while (manifest.version[n] && n + 1u < version_size) {
+        version[n] = manifest.version[n];
+        ++n;
+    }
+    version[n] = 0;
 }
 
 
@@ -958,13 +1032,21 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     int row_y = y+96+(int)row*30;
                     if (index == apps_selected)
                         rect(p,pitch,w,h,x+18,row_y-3,ww-36,26,pale);
-                    draw_text(fb,x+30,row_y,entry ? entry->name : "UNKNOWN",
+                    char label[EDI_PACKAGE_DISPLAY_NAME_MAX + 1u];
+                    char version[EDI_PACKAGE_VERSION_TEXT_MAX + 1u];
+                    applications_manifest_labels(entry, label, sizeof(label),
+                                                 version, sizeof(version));
+                    draw_text(fb,x+30,row_y,label,
                               index == apps_selected ? white : muted,1);
-                    if (entry && entry->type == VFS_DIRECTORY)
-                        draw_text(fb,x+(int)ww-92,row_y,"APP",muted,1);
+                    draw_text(fb,x+(int)ww-92,row_y,version,muted,1);
                 }
             }
-            draw_text(fb,x+20,y+(int)wh-48,"UP DOWN SELECT  ENTER LAUNCH  F7 IMPORT",muted,1);
+            if (apps_uninstall_confirm) {
+                draw_text(fb,x+20,y+(int)wh-70,"REMOVE APPLICATION? DATA WILL BE KEPT",white,1);
+                draw_text(fb,x+20,y+(int)wh-48,"ENTER CONFIRM  ESC CANCEL",muted,1);
+            } else {
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN ENTER LAUNCH  D REMOVE  F7 IMPORT",muted,1);
+            }
         }
         draw_text(fb,x+20,y+(int)wh-28,apps_status,muted,1);
     } else if(app==5) {
@@ -2565,6 +2647,9 @@ void kmain(void) {
             else if (active_app==5 && installer_confirm) {
                 installer_confirm=0;
                 installer_status="INSTALLATION CANCELLED";
+            } else if (active_app==6 && apps_uninstall_confirm) {
+                apps_uninstall_confirm=0;
+                apps_status="UNINSTALL CANCELLED";
             } else if(menu_open) menu_open=0;
             else if(active_app) active_app=0;
         }
@@ -2610,7 +2695,19 @@ void kmain(void) {
         if(active_app==6) {
             if (key==0x48) applications_move_selection(-1);
             if (key==0x50) applications_move_selection(1);
-            if (key==0x1C) applications_launch_selected();
+            if (!apps_import_mode && key==0x20 && !apps_uninstall_confirm) {
+                int selected = applications_selected_node();
+                const vfs_node_t *entry = vfs_get(selected);
+                if (entry && entry->type == VFS_DIRECTORY) {
+                    apps_uninstall_confirm=1;
+                    apps_status="PRESS ENTER TO CONFIRM UNINSTALL";
+                } else {
+                    apps_status="NO APPLICATION SELECTED";
+                }
+            } else if (key==0x1C) {
+                if (apps_uninstall_confirm) applications_uninstall_selected();
+                else applications_launch_selected();
+            }
         }
         if(active_app==1) {
             if (files_mode) {
@@ -2654,8 +2751,8 @@ void kmain(void) {
         if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
         if(key==0x3E) { active_app=4; menu_open=0; } /* F4 opens Diagnostics */
         if(key==0x3F) { active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
-        if(key==0x40) { active_app=6; apps_import_mode=0; menu_open=0; } /* F6 opens Applications */
-        if(key==0x41) { active_app=6; apps_import_mode=1; menu_open=0; scan_external_packages(); } /* F7 imports .edp */
+        if(key==0x40) { active_app=6; apps_import_mode=0; apps_uninstall_confirm=0; menu_open=0; } /* F6 opens Applications */
+        if(key==0x41) { active_app=6; apps_import_mode=1; apps_uninstall_confirm=0; menu_open=0; scan_external_packages(); } /* F7 imports .edp */
         }
         int window_redraw = editek_window_take_redraw_request();
         if(key>=0 || window_redraw)
