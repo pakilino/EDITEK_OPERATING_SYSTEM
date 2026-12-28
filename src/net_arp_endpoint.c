@@ -41,6 +41,7 @@ int editek_net_arp_endpoint_init(editek_net_arp_endpoint_t *endpoint,
     endpoint->tx_replies = 0u;
     endpoint->rx_dropped = 0u;
     endpoint->busy = 0u;
+    endpoint->now_ms = 0u;
     return 1;
 }
 
@@ -68,8 +69,8 @@ int editek_net_arp_endpoint_handle(editek_net_device_t *device,
             return 0;
         }
         /* A full cache must not prevent answering a request for our address. */
-        (void)editek_arp_cache_update(endpoint->cache, packet->sender_ipv4,
-                                      packet->sender_mac);
+        (void)editek_arp_cache_update_at(endpoint->cache, packet->sender_ipv4,
+                                         packet->sender_mac, endpoint->now_ms);
     }
 
     if (packet->operation != 1u ||
@@ -109,4 +110,11 @@ int editek_net_arp_endpoint_handle(editek_net_device_t *device,
     if (!sent) return 0;
     ++endpoint->tx_replies;
     return 1;
+}
+
+size_t editek_net_arp_endpoint_tick(editek_net_arp_endpoint_t *endpoint,
+                                    uint64_t now_ms, uint64_t max_age_ms) {
+    if (!endpoint || !endpoint->cache) return 0u;
+    endpoint->now_ms = now_ms;
+    return editek_arp_cache_expire(endpoint->cache, now_ms, max_age_ms);
 }

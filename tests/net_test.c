@@ -543,6 +543,8 @@ static void test_arp_endpoint(void) {
     assert(reply.operation == 2u);
     assert(reply.sender_ipv4 == 0xC0000201u);
     assert(reply.target_ipv4 == 0xC000020Au);
+    assert(editek_net_arp_endpoint_tick(&endpoint, 1000u, 100u) == 1u);
+    assert(!editek_arp_cache_lookup(&cache, 0xC000020Au, found));
 
     /* Requests for other addresses are learned but do not trigger a reply. */
     assert(editek_arp_build_packet(frame + EDI_ETHERNET_HEADER_SIZE,
@@ -1397,6 +1399,13 @@ static void test_arp_cache(void) {
     assert(!editek_arp_cache_remove(&cache, 0xC0000201u));
     assert(editek_arp_cache_update(&cache, 0xC0000400u, mac1));
     assert(cache.count == EDI_ARP_CACHE_CAPACITY);
+
+    editek_arp_cache_init(&cache);
+    assert(editek_arp_cache_update_at(&cache, 0xC0000201u, mac1, 100u));
+    assert(editek_arp_cache_lookup_at(&cache, 0xC0000201u, found, 200u, 100u));
+    assert(!editek_arp_cache_lookup_at(&cache, 0xC0000201u, found, 201u, 100u));
+    assert(editek_arp_cache_expire(&cache, 201u, 100u) == 1u);
+    assert(cache.count == 0u);
 }
 
 static void test_arp(void) {

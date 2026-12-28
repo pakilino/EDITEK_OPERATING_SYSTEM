@@ -56,6 +56,7 @@ typedef struct {
     uint32_t ipv4;
     uint8_t mac[6];
     uint8_t valid;
+    uint64_t last_seen_ms;
 } editek_arp_cache_entry_t;
 
 typedef struct {

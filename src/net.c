@@ -321,8 +321,8 @@ void editek_arp_cache_init(editek_arp_cache_t *cache) {
     }
 }
 
-int editek_arp_cache_update(editek_arp_cache_t *cache, uint32_t ipv4,
-                            const uint8_t mac[6]) {
+int editek_arp_cache_update_at(editek_arp_cache_t *cache, uint32_t ipv4,
+                                const uint8_t mac[6], uint64_t now_ms) {
     if (!cache || !arp_cache_address_valid(ipv4, mac)) return 0;
     size_t free_slot = EDI_ARP_CACHE_CAPACITY;
     for (size_t i = 0; i < EDI_ARP_CACHE_CAPACITY; ++i) {
@@ -333,6 +333,7 @@ int editek_arp_cache_update(editek_arp_cache_t *cache, uint32_t ipv4,
         }
         if (entry->ipv4 == ipv4) {
             for (size_t j = 0; j < 6u; ++j) entry->mac[j] = mac[j];
+            entry->last_seen_ms = now_ms;
             return 1;
         }
     }
@@ -341,20 +342,54 @@ int editek_arp_cache_update(editek_arp_cache_t *cache, uint32_t ipv4,
     entry->ipv4 = ipv4;
     for (size_t j = 0; j < 6u; ++j) entry->mac[j] = mac[j];
     entry->valid = 1u;
+    entry->last_seen_ms = now_ms;
     ++cache->count;
     return 1;
 }
 
-int editek_arp_cache_lookup(const editek_arp_cache_t *cache, uint32_t ipv4,
-                            uint8_t mac_out[6]) {
+int editek_arp_cache_update(editek_arp_cache_t *cache, uint32_t ipv4,
+                            const uint8_t mac[6]) {
+    return editek_arp_cache_update_at(cache, ipv4, mac, 0u);
+}
+
+int editek_arp_cache_lookup_at(const editek_arp_cache_t *cache, uint32_t ipv4,
+                               uint8_t mac_out[6], uint64_t now_ms,
+                               uint64_t max_age_ms) {
     if (!cache || !ipv4 || !mac_out) return 0;
     for (size_t i = 0; i < EDI_ARP_CACHE_CAPACITY; ++i) {
         const editek_arp_cache_entry_t *entry = &cache->entries[i];
         if (!entry->valid || entry->ipv4 != ipv4) continue;
+        if (now_ms >= entry->last_seen_ms &&
+            now_ms - entry->last_seen_ms > max_age_ms)
+            return 0;
         for (size_t j = 0; j < 6u; ++j) mac_out[j] = entry->mac[j];
         return 1;
     }
     return 0;
+}
+
+int editek_arp_cache_lookup(const editek_arp_cache_t *cache, uint32_t ipv4,
+                            uint8_t mac_out[6]) {
+    return editek_arp_cache_lookup_at(cache, ipv4, mac_out, 0u, UINT64_MAX);
+}
+
+size_t editek_arp_cache_expire(editek_arp_cache_t *cache, uint64_t now_ms,
+                               uint64_t max_age_ms) {
+    if (!cache) return 0u;
+    size_t expired = 0u;
+    for (size_t i = 0; i < EDI_ARP_CACHE_CAPACITY; ++i) {
+        editek_arp_cache_entry_t *entry = &cache->entries[i];
+        if (!entry->valid || now_ms < entry->last_seen_ms ||
+            now_ms - entry->last_seen_ms <= max_age_ms)
+            continue;
+        entry->valid = 0u;
+        entry->ipv4 = 0u;
+        entry->last_seen_ms = 0u;
+        for (size_t j = 0; j < 6u; ++j) entry->mac[j] = 0u;
+        if (cache->count) --cache->count;
+        ++expired;
+    }
+    return expired;
 }
 
 int editek_arp_cache_remove(editek_arp_cache_t *cache, uint32_t ipv4) {
@@ -364,6 +399,7 @@ int editek_arp_cache_remove(editek_arp_cache_t *cache, uint32_t ipv4) {
         if (!entry->valid || entry->ipv4 != ipv4) continue;
         entry->valid = 0u;
         entry->ipv4 = 0u;
+        entry->last_seen_ms = 0u;
         for (size_t j = 0; j < 6u; ++j) entry->mac[j] = 0u;
         if (cache->count) --cache->count;
         return 1;

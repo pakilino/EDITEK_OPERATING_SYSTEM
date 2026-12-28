@@ -14,6 +14,7 @@ typedef struct {
     uint64_t tx_replies;
     uint64_t rx_dropped;
     uint8_t busy;
+    uint64_t now_ms;
 } editek_net_arp_endpoint_t;
 int editek_net_arp_endpoint_init(editek_net_arp_endpoint_t *endpoint,
                                  editek_net_device_t *device,
@@ -26,4 +27,6 @@ int editek_net_arp_endpoint_init(editek_net_arp_endpoint_t *endpoint,
 int editek_net_arp_endpoint_handle(editek_net_device_t *device,
                                    const editek_arp_packet_t *packet,
                                    void *context);
+size_t editek_net_arp_endpoint_tick(editek_net_arp_endpoint_t *endpoint,
+                                    uint64_t now_ms, uint64_t max_age_ms);
 #endif
