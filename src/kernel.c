@@ -2110,7 +2110,6 @@ static int qemu_package_launch_selftest(void) {
     int completed = process->state == EDI_PROCESS_UNUSED ||
         (process->state == EDI_PROCESS_EXITED && process->exit_code == 0);
     scheduler_reap_exited_processes();
-    int uninstall_ok = editek_package_uninstall("qemu-smoke");
     if (!completed) {
         boot_diag("EDITEK PACKAGE SMOKE: PROCESS EXIT FAIL\r\n");
         return 0;
@@ -2146,6 +2145,7 @@ static int qemu_package_launch_selftest(void) {
     }
     boot_diag("EDITEK COOPERATIVE EXIT TEST: PASS\r\n");
 
+    int uninstall_ok = editek_package_uninstall("qemu-smoke");
     if (!uninstall_ok) {
         boot_diag("EDITEK PACKAGE SMOKE: UNINSTALL FAIL\r\n");
         return 0;
