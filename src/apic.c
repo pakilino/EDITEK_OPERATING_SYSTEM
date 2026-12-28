@@ -31,6 +31,7 @@ static uint32_t ioapic_gsi_count[EDI_ACPI_MAX_IOAPICS];
 static uint32_t ioapic_gsi_base[EDI_ACPI_MAX_IOAPICS];
 static edi_acpi_irq_override_t route_overrides[EDI_ACPI_MAX_OVERRIDES];
 static size_t route_override_count;
+static size_t active_ioapic_count;
 
 static uint64_t rdmsr(uint32_t msr) {
     uint32_t lo, hi;
@@ -102,12 +103,22 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space, uint64
     /* x2APIC uses MSR-based register access; never treat it as MMIO. */
     if (base_msr & APIC_BASE_X2) return 0;
 
+    for (size_t i = 0; i < EDI_ACPI_MAX_IOAPICS; ++i) {
+        ioapic_bases[i] = 0;
+        ioapic_gsi_base[i] = 0;
+        ioapic_gsi_count[i] = 0;
+    }
+    lapic = 0;
+    route_override_count = 0;
+    active_ioapic_count = info->ioapic_count;
+
     /* Limine base revision 4 does not promise HHDM mappings for arbitrary
        device MMIO. Install explicit uncached mappings in a reserved VA slot. */
     volatile uint32_t *new_lapic =
         map_mmio_page(kernel_space, info->local_apic_address, 0);
     if (!new_lapic) return 0;
     for (size_t i = 0; i < info->ioapic_count; ++i) {
+        ioapic_gsi_base[i] = info->ioapics[i].gsi_base;
         ioapic_bases[i] = map_mmio_page(kernel_space,
                                          info->ioapics[i].address, i + 1);
         if (!ioapic_bases[i]) return 0;
@@ -144,6 +155,12 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space, uint64
             return 0;
         }
     }
+    if (!edi_apic_gsi_ranges_valid(ioapic_gsi_base, ioapic_gsi_count,
+                                   info->ioapic_count)) {
+        lapic_write(LAPIC_SVR, APIC_SPURIOUS_VECTOR);
+        lapic = 0;
+        return 0;
+    }
     return 1;
 }
 uint32_t edi_apic_id(void) { return lapic ? lapic_id_value : 0; }
@@ -168,18 +185,12 @@ int edi_apic_route_isa_irq(uint8_t irq, uint8_t vector) {
     if (!polarity) polarity = 1u; /* ISA conforming default: active high. */
     if (!trigger) trigger = 1u;   /* ISA conforming default: edge triggered. */
 
-    size_t controller = EDI_ACPI_MAX_IOAPICS;
+    size_t controller = 0;
     uint32_t pin = 0;
-    for (size_t i = 0; i < EDI_ACPI_MAX_IOAPICS; ++i) {
-        if (!ioapic_bases[i] || !ioapic_gsi_count[i]) continue;
-        if (gsi >= ioapic_gsi_base[i] &&
-            (uint64_t)gsi < (uint64_t)ioapic_gsi_base[i] + ioapic_gsi_count[i]) {
-            if (controller != EDI_ACPI_MAX_IOAPICS) return 0;
-            controller = i;
-            pin = gsi - ioapic_gsi_base[i];
-        }
-    }
-    if (controller == EDI_ACPI_MAX_IOAPICS) return 0;
+    if (!edi_apic_find_gsi_controller(ioapic_gsi_base, ioapic_gsi_count,
+                                      active_ioapic_count, gsi,
+                                      &controller, &pin) ||
+        !ioapic_bases[controller]) return 0;
 
     uint64_t rflags;
     __asm__ volatile ("pushfq; popq %0; cli" : "=r"(rflags) :: "memory");
