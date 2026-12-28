@@ -263,6 +263,16 @@ static void test_dhcp_client_state_machine(void) {
     reply_size = build_dhcp_server_reply(reply_bytes, sizeof(reply_bytes),
                                          0x12345678u, mac, 5u);
     assert(reply_size);
+    /* T1 must precede T2, and both must precede lease expiry. */
+    reply_bytes[279] = 0u; reply_bytes[280] = 0u;
+    reply_bytes[281] = 12u; reply_bytes[282] = 128u; /* 3200 seconds */
+    reply_bytes[285] = 0u; reply_bytes[286] = 0u;
+    reply_bytes[287] = 11u; reply_bytes[288] = 184u; /* 3000 seconds */
+    editek_dhcp_reply_t invalid_timers;
+    assert(!editek_dhcp_parse_reply(reply_bytes, reply_size,
+                                    0x12345678u, mac, &invalid_timers));
+    reply_size = build_dhcp_server_reply(reply_bytes, sizeof(reply_bytes),
+                                         0x12345678u, mac, 5u);
     reply_bytes[19] = 45u;
     assert(editek_udp_build_ipv4(udp_bytes, sizeof(udp_bytes),
                                  0xC0000201u, 0xFFFFFFFFu,
@@ -373,6 +383,66 @@ static void test_dhcp_client_state_machine(void) {
     assert(client.state == EDI_DHCP_CLIENT_FAILED);
     assert(client.lease_phase == EDI_DHCP_LEASE_PHASE_EXPIRED);
     assert(!config.dhcp_enabled && config.address == 0u);
+}
+
+static void test_dhcp_lease_timer_defaults(void) {
+    const uint8_t mac[6] = {0x02,0x10,0x20,0x30,0x40,0x52};
+    editek_net_device_t device = {0};
+    assert(editek_netdev_init(&device, "dhcplease0", mac, 1500u, 0,
+                              capture_netdev_transmit, 0));
+    editek_net_route_table_t routes;
+    editek_net_route_table_init(&routes);
+    editek_arp_cache_t cache;
+    editek_arp_cache_init(&cache);
+    editek_net_config_t config = {0};
+    uint8_t frame[512] = {0};
+    editek_dhcp_client_t client;
+    assert(editek_dhcp_client_init(&client, &device, &routes, &cache,
+                                   &config, 0x10203040u, mac,
+                                   frame, sizeof(frame)));
+    assert(editek_dhcp_client_start(&client));
+    assert(editek_dhcp_client_tick(&client, 500u));
+
+    uint8_t reply_bytes[300] = {0};
+    size_t reply_size = build_dhcp_server_reply(reply_bytes,
+                                                sizeof(reply_bytes),
+                                                0x10203040u, mac, 2u);
+    assert(reply_size);
+    reply_bytes[277] = 255u; /* Omit optional T1/T2 from the OFFER. */
+    reply_size = 278u;
+    uint8_t udp_bytes[300] = {0};
+    size_t udp_size = 0u;
+    assert(editek_udp_build_ipv4(udp_bytes, sizeof(udp_bytes),
+                                 0xC0000201u, 0xFFFFFFFFu, 67u, 68u,
+                                 reply_bytes, reply_size, &udp_size));
+    editek_udp_datagram_t udp;
+    assert(editek_udp_parse_ipv4(0xC0000201u, 0xFFFFFFFFu,
+                                 udp_bytes, udp_size, &udp));
+    editek_ipv4_packet_t ipv4 = {
+        .source = 0xC0000201u,
+        .destination = 0xFFFFFFFFu,
+        .protocol = 17u
+    };
+    assert(editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
+    assert(client.state == EDI_DHCP_CLIENT_REQUESTING);
+
+    reply_size = build_dhcp_server_reply(reply_bytes, sizeof(reply_bytes),
+                                         0x10203040u, mac, 5u);
+    assert(reply_size);
+    reply_bytes[277] = 255u; /* Omit optional T1/T2 from the ACK. */
+    reply_size = 278u;
+    assert(editek_udp_build_ipv4(udp_bytes, sizeof(udp_bytes),
+                                 0xC0000201u, 0xFFFFFFFFu, 67u, 68u,
+                                 reply_bytes, reply_size, &udp_size));
+    assert(editek_udp_parse_ipv4(0xC0000201u, 0xFFFFFFFFu,
+                                 udp_bytes, udp_size, &udp));
+    assert(editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
+    assert(client.state == EDI_DHCP_CLIENT_BOUND);
+    assert(client.renewal_seconds == 1800u);
+    assert(client.rebinding_seconds == 3150u);
+    assert(client.renewal_deadline_ms == 1800500u);
+    assert(client.rebinding_deadline_ms == 3150500u);
+    assert(client.lease_deadline_ms == 3600500u);
 }
 
 static void test_dhcp_build(void) {
@@ -2014,6 +2084,7 @@ int main(void) {
     test_dns();
     test_dhcp_client_retries();
     test_dhcp_client_state_machine();
+    test_dhcp_lease_timer_defaults();
     test_dhcp_build();
     test_dhcp();
     test_udp_sockets();
