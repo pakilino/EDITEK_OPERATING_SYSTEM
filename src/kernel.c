@@ -506,6 +506,9 @@ static void files_paste_clipboard(void) {
 }
 
 #ifdef EDITEK_QEMU_STORAGE_TEST
+extern const uint8_t editek_qemu_notepad_package_start[];
+extern const uint8_t editek_qemu_notepad_package_end[];
+
 static int file_manager_clipboard_selftest(void) {
     static const char expected[] = "FILE MANAGER CLIPBOARD TEST";
     int system = vfs_find_path("/SYSTEM");
@@ -2125,6 +2128,69 @@ static int qemu_package_launch_selftest(void) {
         return 0;
     }
     boot_diag("EDITEK PACKAGE SMOKE: UNINSTALLED\r\n");
+    if (vfs_find_path("/APPLICATIONS/notepad") >= 0 &&
+        !editek_package_uninstall("notepad")) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: OLD PACKAGE CLEANUP FAIL\r\n");
+        return 0;
+    }
+    size_t notepad_package_size =
+        (size_t)(editek_qemu_notepad_package_end -
+                 editek_qemu_notepad_package_start);
+    editek_package_install_result_t notepad_install;
+    if (!notepad_package_size ||
+        !editek_package_install(editek_qemu_notepad_package_start,
+                                notepad_package_size, &notepad_install)) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: PACKAGE INSTALL FAIL\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK NOTEPAD RUNTIME: PACKAGE INSTALLED\r\n");
+
+    editek_process_t *notepad_process = 0;
+    if (!editek_package_start("notepad", &kernel_process_manager,
+                              &kernel_thread_manager, &notepad_process) ||
+        !notepad_process) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: LAUNCH FAIL\r\n");
+        return 0;
+    }
+    uint32_t notepad_pid = notepad_process->pid;
+    start_ticks = editek_timer_ticks();
+    while (!editek_window_count_for_process(notepad_pid) &&
+           notepad_process->state != EDI_PROCESS_EXITED &&
+           editek_timer_ticks() - start_ticks < 500u)
+        __asm__ volatile("pause");
+    if (!editek_window_count_for_process(notepad_pid)) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: WINDOW CREATE FAIL\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK NOTEPAD RUNTIME: WINDOW CREATED\r\n");
+
+    if (!editek_process_request_exit(notepad_process, -9)) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: EXIT REQUEST FAIL\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK NOTEPAD RUNTIME: EXIT REQUESTED\r\n");
+    start_ticks = editek_timer_ticks();
+    while (notepad_process->state != EDI_PROCESS_EXITED &&
+           notepad_process->state != EDI_PROCESS_UNUSED &&
+           editek_timer_ticks() - start_ticks < 500u)
+        __asm__ volatile("pause");
+    int notepad_exited =
+        notepad_process->state == EDI_PROCESS_EXITED &&
+        notepad_process->exit_code == -9;
+    size_t remaining_windows =
+        editek_window_count_for_process(notepad_pid);
+    scheduler_reap_exited_processes();
+    if (!notepad_exited || notepad_process->state != EDI_PROCESS_UNUSED ||
+        remaining_windows != 0u) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: CLEAN EXIT FAIL\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK NOTEPAD RUNTIME TEST: PASS\r\n");
+    if (!editek_package_uninstall("notepad")) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: UNINSTALL FAIL\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK NOTEPAD RUNTIME: UNINSTALLED\r\n");
     boot_diag("EDITEK INSTALLED PACKAGE TEST: PASS\r\n");
     return 1;
 }
