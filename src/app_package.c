@@ -153,6 +153,52 @@ static int names_equal(const char *a, const char *b) {
     return a[i] == b[i];
 }
 
+static int ensure_directory(int parent, const char *path,
+                            const char *name, int *node_out,
+                            int *created_out) {
+    if (!path || !name || !node_out || !created_out) return 0;
+    *created_out = 0;
+    int node = vfs_find_path(path);
+    if (node >= 0) {
+        const vfs_node_t *entry = vfs_get(node);
+        if (!entry || entry->type != VFS_DIRECTORY) return 0;
+        *node_out = node;
+        return 1;
+    }
+    node = vfs_create_directory(parent, name);
+    if (node < 0) return 0;
+    *node_out = node;
+    *created_out = 1;
+    return 1;
+}
+
+static int ensure_app_data_directory(const char *app_id) {
+    int user = -1, appdata = -1, data = -1;
+    int created_user = 0, created_appdata = 0, created_data = 0;
+    if (!ensure_directory(0, "/USER", "USER", &user, &created_user))
+        return 0;
+    if (!ensure_directory(user, "/USER/APPDATA", "APPDATA",
+                          &appdata, &created_appdata))
+        goto rollback;
+    char path[EDI_PROCESS_DATA_ROOT_MAX + 1u];
+    const char prefix[] = "/USER/APPDATA/";
+    size_t offset = sizeof(prefix) - 1u;
+    size_t id_length = bounded_length(app_id, EDI_PACKAGE_APP_ID_MAX + 1u);
+    if (offset + id_length > sizeof(path) - 1u) goto rollback;
+    for (size_t i = 0; i < offset; ++i) path[i] = prefix[i];
+    for (size_t i = 0; i < id_length; ++i) path[offset + i] = app_id[i];
+    path[offset + id_length] = 0;
+    if (!ensure_directory(appdata, path, app_id, &data, &created_data))
+        goto rollback;
+    return 1;
+
+rollback:
+    if (created_data && data >= 0) (void)vfs_delete(data);
+    if (created_appdata && appdata >= 0) (void)vfs_delete(appdata);
+    if (created_user && user >= 0) (void)vfs_delete(user);
+    return 0;
+}
+
 static int find_applications_directory(int *directory) {
     if (!directory) return 0;
     int node = vfs_find_path("/APPLICATIONS");
@@ -209,6 +255,8 @@ int editek_package_install(const void *package, size_t package_size,
     if (vfs_write_binary_file(manifest_node, 0, info.manifest,
                               sizeof(*info.manifest)) !=
         sizeof(*info.manifest))
+        goto rollback_application;
+    if (!ensure_app_data_directory(info.manifest->app_id))
         goto rollback_application;
 
     if (out) {
@@ -402,6 +450,31 @@ int editek_package_load(const char *app_id,
         (void)editek_process_reap(processes, pid);
         return 0;
     }
+    char data_root[EDI_PROCESS_DATA_ROOT_MAX + 1u];
+    const char data_prefix[] = "/USER/APPDATA/";
+    size_t prefix_length = sizeof(data_prefix) - 1u;
+    size_t app_id_length = bounded_length(app_id,
+                                          EDI_PACKAGE_APP_ID_MAX + 1u);
+    if (prefix_length + app_id_length > EDI_PROCESS_DATA_ROOT_MAX) {
+        uint32_t pid = process->pid;
+        (void)editek_process_exit(process, -1);
+        (void)editek_process_reap(processes, pid);
+        return 0;
+    }
+    for (size_t i = 0; i < prefix_length; ++i) data_root[i] = data_prefix[i];
+    for (size_t i = 0; i < app_id_length; ++i)
+        data_root[prefix_length + i] = app_id[i];
+    data_root[prefix_length + app_id_length] = 0;
+    int data_node = vfs_find_path(data_root);
+    const vfs_node_t *data_entry = vfs_get(data_node);
+    if (!data_entry || data_entry->type != VFS_DIRECTORY) {
+        uint32_t pid = process->pid;
+        (void)editek_process_exit(process, -1);
+        (void)editek_process_reap(processes, pid);
+        return 0;
+    }
+    for (size_t i = 0; i <= prefix_length + app_id_length; ++i)
+        process->app_data_root[i] = data_root[i];
     process->capabilities = manifest.flags;
 
     *process_out = process;
