@@ -218,11 +218,17 @@ static void test_net_config(void) {
     assert(!editek_net_config_valid(&config));
     config.dns_primary = 0x01010101u;
     config.dhcp_enabled = 1u;
-    assert(!editek_net_config_valid(&config));
+    assert(editek_net_config_valid(&config));
     config.address = 0u;
     config.netmask = 0u;
     config.gateway = 0u;
     assert(editek_net_config_valid(&config));
+    config.address = 0xC000020Au;
+    config.netmask = 0xFFFFFF00u;
+    config.gateway = 0xC0000201u;
+    assert(editek_net_config_valid(&config));
+    config.gateway = 0xC0000301u;
+    assert(!editek_net_config_valid(&config));
     config.dhcp_enabled = 2u;
     assert(!editek_net_config_valid(&config));
 }
