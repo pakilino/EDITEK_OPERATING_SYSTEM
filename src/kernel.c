@@ -891,6 +891,7 @@ static void applications_manifest_labels(const vfs_node_t *entry,
 
 static int task_selected = 0;
 static int task_scroll_offset = 0;
+static int task_exit_confirm;
 
 static size_t task_process_count(void) {
     size_t count = 0;
@@ -942,7 +943,6 @@ static const char *task_state_name(const editek_process_t *process) {
 }
 
 static const char *task_status = "UP DOWN SELECT  E REQUEST EXIT";
-static int task_exit_confirm;
 static void task_request_exit_selected(void) {
     editek_process_t *process =
         task_process_count() ? task_process_at((size_t)task_selected) : 0;
