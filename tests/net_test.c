@@ -450,10 +450,12 @@ static int dhcp_loopback_socket_receive(uint32_t source_address,
     (void)context;
     assert(source_address == 0u);
     assert(source_port == 68u);
-    assert(payload_size == 249u);
+    assert(payload_size == 249u || payload_size == 261u);
     assert(payload[0] == 1u && payload[1] == 1u && payload[2] == 6u);
     assert(payload[236] == 99u && payload[239] == 99u);
-    assert(payload[240] == 53u && payload[242] == 1u);
+    assert(payload[240] == 53u);
+    assert((payload_size == 249u && payload[242] == 1u) ||
+           (payload_size == 261u && payload[242] == 3u));
     ++dhcp_loopback_delivered;
     return 1;
 }
@@ -508,8 +510,21 @@ static void test_dhcp_discover_loopback(void) {
                                 ip, ip_size, frame, sizeof(frame),
                                 &frame_size));
     assert(dhcp_loopback_delivered == 1u);
-    assert(device.tx_packets == 1u && device.rx_packets == 1u);
-    assert(dhcp_loopback_stack.rx_udp == 1u);
+
+    assert(editek_dhcp_build_request(dhcp, sizeof(dhcp), 0x12345678u,
+                                     mac, 0xC000020Au, 0xC0000201u,
+                                     &dhcp_size));
+    assert(editek_udp_build_ipv4(udp, sizeof(udp), 0u, 0xFFFFFFFFu,
+                                 68u, 67u, dhcp, dhcp_size, &udp_size));
+    assert(editek_ipv4_build_packet(ip, sizeof(ip), 0u, 0xFFFFFFFFu,
+                                    17u, 128u, 10u, 0u, udp, udp_size,
+                                    &ip_size));
+    assert(editek_net_send_ipv4(&device, &routes, &cache, 0xFFFFFFFFu,
+                                ip, ip_size, frame, sizeof(frame),
+                                &frame_size));
+    assert(dhcp_loopback_delivered == 2u);
+    assert(device.tx_packets == 2u && device.rx_packets == 2u);
+    assert(dhcp_loopback_stack.rx_udp == 2u);
     assert(dhcp_loopback_stack.rx_dropped == 0u);
 }
 
