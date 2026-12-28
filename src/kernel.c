@@ -2704,7 +2704,11 @@ void kmain(void) {
                             int ww=app_window_width, wh=app_window_height;
                             int wx=app_window_x, wy=app_window_y;
                             if(mouse_x>=wx+ww-34 && mouse_x<=wx+ww-10 &&
-                               mouse_y>=wy+5 && mouse_y<=wy+30) { active_app=0; window_dragging=0; }
+                               mouse_y>=wy+5 && mouse_y<=wy+30) {
+                                if (active_app==7) task_exit_confirm=0;
+                                active_app=0;
+                                window_dragging=0;
+                            }
                             else if(mouse_x>=wx+ww-18 && mouse_x<=wx+ww-2 &&
                                     mouse_y>=wy+wh-18 && mouse_y<=wy+wh-2) {
                                 window_dragging=2;
@@ -2800,7 +2804,7 @@ void kmain(void) {
                 task_exit_confirm=0;
                 task_status="EXIT REQUEST CANCELLED";
             } else if(menu_open) menu_open=0;
-            else if(active_app) active_app=0;
+            else if(active_app) { if(active_app==7) task_exit_confirm=0; active_app=0; }
         }
         if (active_app==5 && !disk_vfs_ready && storage_partition_count) {
             if (key==0x48 && !installer_confirm) {
