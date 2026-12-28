@@ -11,10 +11,19 @@
 #define EDITEK_SYS_READ   4u
 #define EDITEK_SYS_CLOSE  5u
 #define EDITEK_SYS_WRITE_FILE 6u
+#define EDITEK_SYS_READDIR 7u
 #define EDITEK_OPEN_READ  1u
 #define EDITEK_OPEN_WRITE 2u
 #define EDITEK_OPEN_CREATE 4u
+#define EDITEK_OPEN_DIRECTORY 8u
 #define EDITEK_OPEN_READ_WRITE (EDITEK_OPEN_READ | EDITEK_OPEN_WRITE)
+
+typedef struct {
+    uint32_t type;
+    uint8_t name_length;
+    char name[24];
+    uint8_t reserved[3];
+} editek_dirent_t;
 
 typedef struct {
     uint64_t r15,r14,r13,r12,r11,r10,r9,r8;
@@ -30,6 +39,7 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
 void editek_syscall_test_reset(void);
 void editek_syscall_test_require_file(int required);
 void editek_syscall_test_require_create(int required);
+void editek_syscall_test_require_directory(int required);
 int editek_syscall_test_passed(void);
 
 #endif
