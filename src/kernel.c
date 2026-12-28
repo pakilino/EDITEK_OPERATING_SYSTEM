@@ -16,6 +16,7 @@
 #include "sync.h"
 #include "syscall.h"
 #include "elf_loader.h"
+#include "app_package.h"
 #include "acpi.h"
 #include "apic.h"
 
@@ -49,6 +50,11 @@ static volatile struct limine_tsc_frequency_request tsc_frequency_request = {
 };
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
+
+static vmm_space_t kernel_address_space;
+static editek_as_manager_t kernel_address_spaces;
+static editek_process_manager_t kernel_process_manager;
+static editek_thread_manager_t kernel_thread_manager;
 
 static const void *acpi_phys_map(void *ctx, uint64_t pa, size_t length) {
     uint64_t offset = (uint64_t)(uintptr_t)ctx;
@@ -285,17 +291,18 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     uint64_t pitch=fb->pitch/4, w=fb->width, h=fb->height;
     uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
     uint32_t white=rgb(fb,245,248,252), muted=rgb(fb,155,177,204);
-    uint64_t mw=w<360?w-16:340, mh=h<330?h-70:280;
+    uint64_t mw=w<360?w-16:340, mh=h<360?h-50:320;
     int x=8, y=(int)h-(int)mh-52;
     rect(p,pitch,w,h,x,y,mw,mh,edge);
     rect(p,pitch,w,h,x+2,y+2,mw-4,mh-4,panel);
     draw_text(fb,x+18,y+18,"EDITEK OS",white,2);
     draw_text(fb,x+18,y+55,"START MENU",muted,1);
-    draw_text(fb,x+18,y+92,"FILES",white,2);
-    draw_text(fb,x+18,y+130,"SETTINGS",white,2);
-    draw_text(fb,x+18,y+168,"ABOUT",white,2);
-    draw_text(fb,x+18,y+202,"INSTALL",white,2);
-    draw_text(fb,x+18,y+236,"DIAGNOSTICS",white,1);
+    draw_text(fb,x+18,y+84,"FILES",white,2);
+    draw_text(fb,x+18,y+118,"SETTINGS",white,2);
+    draw_text(fb,x+18,y+152,"ABOUT",white,2);
+    draw_text(fb,x+18,y+186,"APPLICATIONS",white,1);
+    draw_text(fb,x+18,y+220,"INSTALL",white,2);
+    draw_text(fb,x+18,y+254,"DIAGNOSTICS",white,1);
     draw_text(fb,x+18,y+(int)mh-18,"SPACE CLOSES MENU",muted,1);
 }
 
@@ -424,6 +431,69 @@ static void files_move_selection(int direction) {
     }
 }
 
+static int apps_selected = 0;
+static int apps_scroll_offset = 0;
+static const char *apps_status = "SELECT AN APPLICATION AND PRESS ENTER";
+
+static int app_text_equal(const char *a, const char *b) {
+    size_t i = 0;
+    while (a[i] && b[i] && a[i] == b[i]) ++i;
+    return a[i] == b[i];
+}
+static int applications_vfs_directory(void) {
+    size_t count = vfs_child_count(0);
+    for (size_t i = 0; i < count; ++i) {
+        int node = vfs_child_at(0, i);
+        const vfs_node_t *entry = vfs_get(node);
+        if (entry && entry->type == VFS_DIRECTORY &&
+            app_text_equal(entry->name, "APPLICATIONS"))
+            return node;
+    }
+    return -1;
+}
+static int applications_selected_node(void) {
+    int directory = applications_vfs_directory();
+    if (directory < 0) return -1;
+    size_t count = vfs_child_count(directory);
+    if (!count) return -1;
+    if (apps_selected < 0) apps_selected = 0;
+    if ((size_t)apps_selected >= count) apps_selected = (int)count - 1;
+    if (apps_selected < apps_scroll_offset) apps_scroll_offset = apps_selected;
+    if (apps_selected >= apps_scroll_offset + 5)
+        apps_scroll_offset = apps_selected - 4;
+    return vfs_child_at(directory, (size_t)apps_selected);
+}
+static void applications_move_selection(int direction) {
+    int directory = applications_vfs_directory();
+    if (directory < 0) { apps_selected = 0; apps_scroll_offset = 0; return; }
+    size_t count = vfs_child_count(directory);
+    if (!count) { apps_selected = 0; apps_scroll_offset = 0; return; }
+    if (direction < 0) {
+        if (apps_selected > 0) --apps_selected;
+        else apps_selected = (int)count - 1;
+    } else {
+        apps_selected = (apps_selected + 1) % (int)count;
+    }
+    if (apps_selected < apps_scroll_offset) apps_scroll_offset = apps_selected;
+    if (apps_selected >= apps_scroll_offset + 5)
+        apps_scroll_offset = apps_selected - 4;
+}
+static void applications_launch_selected(void) {
+    int node = applications_selected_node();
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || entry->type != VFS_DIRECTORY) {
+        apps_status = "SELECT AN INSTALLED APPLICATION FOLDER";
+        return;
+    }
+    editek_process_t *process = 0;
+    if (editek_package_start(entry->name, &kernel_process_manager,
+                             &kernel_thread_manager, &process))
+        apps_status = "APPLICATION STARTED";
+    else
+        apps_status = "APPLICATION COULD NOT START";
+}
+
+
 static int app_window_x = -1;
 static int app_window_y = -1;
 static int app_window_width = -1;
@@ -459,7 +529,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     rect(p,pitch,w,h,x,y,ww,wh,edge);
     rect(p,pitch,w,h,x+2,y+2,ww-4,wh-4,panel);
     rect(p,pitch,w,h,x+2,y+2,ww-4,32,blue);
-    draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":(app==3?"ABOUT":(app==4?"DIAGNOSTICS":"INSTALLER"))),white,1);
+    draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":(app==3?"ABOUT":(app==4?"DIAGNOSTICS":(app==5?"INSTALLER":"APPLICATIONS")))),white,1);
     rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
     rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
     rect(p,pitch,w,h,x+(int)ww-12,y+(int)wh-12,8,8,muted);
@@ -520,6 +590,37 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+20,y+104,"INDEPENDENT X86-64 OS PROJECT",muted,1);
         draw_text(fb,x+20,y+140,"GRAPHICAL SHELL PROTOTYPE",muted,1);
         draw_text(fb,x+20,y+176,"VERSION 0.1 DEVELOPMENT BUILD",muted,1);
+    } else if(app==6) {
+        draw_text(fb,x+20,y+52,"INSTALLED APPLICATIONS",white,1);
+        int directory = applications_vfs_directory();
+        if (directory < 0) {
+            draw_text(fb,x+20,y+92,"APPLICATIONS FOLDER NOT FOUND",muted,1);
+        } else {
+            size_t count = vfs_child_count(directory);
+            if (!count) draw_text(fb,x+20,y+100,"NO INSTALLED APPLICATIONS",muted,1);
+            if (apps_selected < 0) apps_selected = 0;
+            if ((size_t)apps_selected >= count && count)
+                apps_selected = (int)count - 1;
+            if (apps_selected < apps_scroll_offset)
+                apps_scroll_offset = apps_selected;
+            if (apps_selected >= apps_scroll_offset + 5)
+                apps_scroll_offset = apps_selected - 4;
+            for (size_t row = 0; row < 5 &&
+                 (size_t)(apps_scroll_offset + (int)row) < count; ++row) {
+                int index = apps_scroll_offset + (int)row;
+                int node = vfs_child_at(directory, (size_t)index);
+                const vfs_node_t *entry = vfs_get(node);
+                int row_y = y+96+(int)row*30;
+                if (index == apps_selected)
+                    rect(p,pitch,w,h,x+18,row_y-3,ww-36,26,pale);
+                draw_text(fb,x+30,row_y,entry ? entry->name : "UNKNOWN",
+                          index == apps_selected ? white : muted,1);
+                if (entry && entry->type == VFS_DIRECTORY)
+                    draw_text(fb,x+(int)ww-92,row_y,"APP",muted,1);
+            }
+        }
+        draw_text(fb,x+20,y+(int)wh-48,"UP DOWN SELECT  ENTER LAUNCH",muted,1);
+        draw_text(fb,x+20,y+(int)wh-28,apps_status,muted,1);
     } else if(app==5) {
         draw_text(fb,x+20,y+52,"EDITEK OS INSTALLER",white,1);
         if (disk_vfs_ready) {
@@ -785,14 +886,19 @@ static int preemptive_scheduler_selftest(void) {
     return preempt_test_a>0 && preempt_test_b==1 && !preempt_test_failed &&
            scheduler_all_done();
 }
-static editek_process_manager_t kernel_process_manager;
-static editek_thread_manager_t kernel_thread_manager;
 static volatile uint32_t managed_preempt_test_a;
 static volatile uint32_t managed_preempt_test_b;
 static volatile uint32_t managed_preempt_test_failed;
 static volatile uint32_t managed_preempt_waiter_done;
 static volatile uint64_t managed_preempt_tick_target;
+static volatile uint32_t managed_quantum_count;
 static editek_semaphore_t managed_preempt_sem;
+static void managed_quantum_worker(void *argument) {
+    (void)argument;
+    ++managed_quantum_count;
+    (void)scheduler_on_timer(0);
+    ++managed_quantum_count;
+}
 static void managed_preempt_worker_a(void *argument) {
     (void)argument;
     while(!managed_preempt_test_b) ++managed_preempt_test_a;
@@ -835,6 +941,14 @@ static int managed_preemptive_scheduler_selftest(void) {
     else if(!scheduler_start_preemptive()) ok=0;
     if(managed_preempt_waiter_done!=1 || managed_preempt_test_failed ||
        editek_thread_count(&kernel_thread_manager)!=0) ok=0;
+    managed_quantum_count = 0;
+    if (!scheduler_create_thread(process->pid, "managed-quantum",
+                                 managed_quantum_worker, 0) ||
+        !scheduler_start_preemptive())
+        ok = 0;
+    if (managed_quantum_count != 2u ||
+        editek_thread_count(&kernel_thread_manager) != 0)
+        ok = 0;
     if(process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
     if(!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
     return ok;
@@ -909,12 +1023,6 @@ static int scheduler_selftest(void) {
            scheduler_task_count() == 2;
 }
 
-
-
-static vmm_space_t kernel_address_space;
-static editek_as_manager_t kernel_address_spaces;
-static editek_process_manager_t kernel_process_manager;
-static editek_thread_manager_t kernel_thread_manager;
 
 /* The address-space manager uses this only when a process address space is
    explicitly activated. The kernel root remains active during boot. */
@@ -1377,16 +1485,29 @@ void kmain(void) {
                                       mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
                                       mouse_y>=wy+75 && mouse_y<wy+140) {
                                 files_preview=-1;
+                            } else if(active_app==6 &&
+                                      mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
+                                      mouse_y>=wy+92 && mouse_y<wy+245) {
+                                int row=(mouse_y-(wy+96))/30;
+                                int directory=applications_vfs_directory();
+                                if(directory>=0 && row>=0 && row<5) {
+                                    int index=apps_scroll_offset+row;
+                                    if((size_t)index<vfs_child_count(directory)) {
+                                        apps_selected=index;
+                                        applications_launch_selected();
+                                    }
+                                }
                             }
                         } else if(menu_open) {
-                            uint64_t mh=fb->height<330?fb->height-70:280;
+                            uint64_t mh=fb->height<360?fb->height-50:320;
                             int my0=(int)fb->height-(int)mh-52;
                             if(mouse_x>=8 && mouse_x<=348) {
-                                if(mouse_y>=my0+82 && mouse_y<=my0+116) active_app=1;
-                                else if(mouse_y>=my0+120 && mouse_y<=my0+154) active_app=2;
-                                else if(mouse_y>=my0+158 && mouse_y<=my0+192) active_app=3;
-                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) active_app=5;
-                                else if(mouse_y>=my0+228 && mouse_y<=my0+258) active_app=4;
+                                if(mouse_y>=my0+80 && mouse_y<=my0+110) active_app=1;
+                                else if(mouse_y>=my0+114 && mouse_y<=my0+144) active_app=2;
+                                else if(mouse_y>=my0+148 && mouse_y<=my0+178) active_app=3;
+                                else if(mouse_y>=my0+182 && mouse_y<=my0+212) active_app=6;
+                                else if(mouse_y>=my0+216 && mouse_y<=my0+246) active_app=5;
+                                else if(mouse_y>=my0+250 && mouse_y<=my0+280) active_app=4;
                                 if(active_app) menu_open=0;
                             }
                         } else {
@@ -1455,6 +1576,11 @@ void kmain(void) {
                 }
             }
         }
+        if(active_app==6) {
+            if (key==0x48) applications_move_selection(-1);
+            if (key==0x50) applications_move_selection(1);
+            if (key==0x1C) applications_launch_selected();
+        }
         if(active_app==1) {
             if (files_mode) {
                 if (key==0x1C) files_finish_input(1);
@@ -1489,6 +1615,7 @@ void kmain(void) {
         if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
         if(key==0x3E) { active_app=4; menu_open=0; } /* F4 opens Diagnostics */
         if(key==0x3F) { active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
+        if(key==0x40) { active_app=6; menu_open=0; } /* F6 opens Applications */
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
         scheduler_yield();
         (void)scheduler_reap_exited_processes();
