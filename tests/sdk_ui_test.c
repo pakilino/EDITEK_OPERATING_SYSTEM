@@ -240,10 +240,82 @@ static void test_text_input(void) {
     assert(!editek_ui_text_input_valid(&input));
 }
 
+
+static void test_radio_group(void) {
+    const char *labels[] = {"Automatic", "Light", "Dark"};
+    editek_ui_radio_group_t group;
+    editek_ui_radio_group_init(&group, 15u, 20u, 140u, 20u,
+                               labels, 3u, 0u);
+    assert(editek_ui_radio_group_valid(&group));
+    assert(group.selected == 0u);
+    uint32_t index = UINT32_MAX;
+    assert(editek_ui_radio_group_contains(&group, 15, 20, &index));
+    assert(index == 0u);
+    assert(editek_ui_radio_group_contains(&group, 154, 79, &index));
+    assert(index == 2u);
+    assert(!editek_ui_radio_group_contains(&group, 155, 20, &index));
+    assert(!editek_ui_radio_group_contains(&group, 15, 80, &index));
+    assert(!editek_ui_radio_group_contains(&group, -1, 25, &index));
+    assert(!editek_ui_radio_group_contains(&group, 20, -1, &index));
+
+    edi_window_event_t down = mouse_event(20, 45, EDI_UI_MOUSE_LEFT_BUTTON);
+    edi_window_event_t up = mouse_event(20, 45, 0u);
+    assert(!editek_ui_radio_group_handle_event(&group, &down));
+    assert(editek_ui_radio_group_handle_event(&group, &up));
+    assert(group.selected == 1u);
+
+    down = mouse_event(20, 45, EDI_UI_MOUSE_LEFT_BUTTON);
+    up = mouse_event(20, 45, 0u);
+    assert(!editek_ui_radio_group_handle_event(&group, &down));
+    assert(!editek_ui_radio_group_handle_event(&group, &up));
+    assert(group.selected == 1u);
+
+    down = mouse_event(20, 65, EDI_UI_MOUSE_LEFT_BUTTON);
+    up = mouse_event(20, 45, 0u);
+    assert(!editek_ui_radio_group_handle_event(&group, &down));
+    assert(!editek_ui_radio_group_handle_event(&group, &up));
+    assert(group.selected == 1u);
+
+    down = mouse_event(200, 200, EDI_UI_MOUSE_LEFT_BUTTON);
+    up = mouse_event(20, 65, 0u);
+    assert(!editek_ui_radio_group_handle_event(&group, &down));
+    assert(!editek_ui_radio_group_handle_event(&group, &up));
+    assert(group.selected == 1u);
+
+    group.enabled = 0u;
+    down = mouse_event(20, 65, EDI_UI_MOUSE_LEFT_BUTTON);
+    up = mouse_event(20, 65, 0u);
+    assert(!editek_ui_radio_group_handle_event(&group, &down));
+    assert(!editek_ui_radio_group_handle_event(&group, &up));
+    assert(group.selected == 1u);
+    assert(!group.mouse_down);
+    assert(group.armed_index == UINT32_MAX);
+
+    editek_ui_radio_group_init(&group, 0u, 0u, 17u, 20u,
+                               labels, 3u, 0u);
+    assert(!editek_ui_radio_group_valid(&group));
+    assert(!editek_ui_radio_group_contains(&group, 0, 0, &index));
+    assert(editek_ui_radio_group_draw(1, &group) == -1);
+    assert(editek_ui_radio_group_draw(0, &group) == -1);
+
+    editek_ui_radio_group_init(&group, UINT32_MAX - 10u, 0u, 18u, 20u,
+                               labels, 3u, 0u);
+    assert(!editek_ui_radio_group_valid(&group));
+
+    editek_ui_radio_group_init(&group, 0u, UINT32_MAX - 10u,
+                               80u, 20u, labels, 3u, 0u);
+    assert(!editek_ui_radio_group_valid(&group));
+
+    editek_ui_radio_group_init(&group, 0u, 0u, 80u, 20u,
+                               labels, UINT32_MAX, 0u);
+    assert(!editek_ui_radio_group_valid(&group));
+}
+
 int main(void) {
     test_button();
     test_checkbox();
     test_text_input();
+    test_radio_group();
     puts("EDITEK SDK UI control tests: PASS");
     return 0;
 }
