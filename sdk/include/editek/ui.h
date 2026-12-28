@@ -195,7 +195,9 @@ static inline int editek_ui_checkbox_handle_event(
 static inline int editek_ui_checkbox_draw(
     int handle, const editek_ui_checkbox_t *checkbox) {
     if (handle <= 0 || !checkbox || !checkbox->label ||
-        checkbox->width < 22u || checkbox->x > UINT32_MAX - 22u ||
+        checkbox->width < 22u ||
+        checkbox->x > UINT32_MAX - checkbox->width ||
+        checkbox->x > UINT32_MAX - 22u ||
         checkbox->y > UINT32_MAX - 16u)
         return -1;
 

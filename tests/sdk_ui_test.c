@@ -117,6 +117,11 @@ static void test_checkbox(void) {
     assert(!editek_ui_checkbox_contains(&checkbox, 0, 0));
     assert(editek_ui_checkbox_draw(1, &checkbox) == -1);
     assert(editek_ui_checkbox_draw(0, &checkbox) == -1);
+
+    editek_ui_checkbox_init(&checkbox, UINT32_MAX - 10u, 0u,
+                            22u, "Overflow", 0u);
+    assert(!editek_ui_checkbox_contains(&checkbox, -1, 0));
+    assert(editek_ui_checkbox_draw(1, &checkbox) == -1);
 }
 
 int main(void) {

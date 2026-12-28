@@ -271,6 +271,12 @@ jobs:
           grep -q "EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVED" build/qemu-storage-second.log
           grep -q "EDITEK INSTALLED PACKAGE TEST: PASS" build/qemu-storage-second.log
 
+      - name: Verify preserved release ISO before upload
+        run: |
+          test -s editek-os-x86_64-release.iso
+          file editek-os-x86_64-release.iso
+          stat -c 'Preserved release ISO: %n (%s bytes)' editek-os-x86_64-release.iso
+
       - name: Publish tested EDITEK OS ISO and Notepad package
         uses: actions/upload-artifact@v4
         with:
