@@ -54,7 +54,7 @@ the application; they do not own the window or event loop.
   buttons also activate with Enter or Space.
 - Checkboxes support checked and unchecked values. A value toggles only when
   a left-button press begins and ends inside the checkbox hit target, or when
-  a focused checkbox receives Enter or Space.
+  a focused checkbox receives Enter or Space and releases the key; blur cancels a pending activation.
 - Text inputs edit a caller-owned, bounded, NUL-terminated buffer. They support
   mouse focus, blur, printable ASCII text events, backspace, delete, and
   left/right/home/end cursor navigation. Rendering scrolls horizontally to
