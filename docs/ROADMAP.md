@@ -50,10 +50,12 @@ The native application path now has:
   applications from EDITEKFS.
 - QEMU tests for managed timer preemption, ring-3 file/directory syscalls,
   window creation/drawing/event delivery, resize surface preservation,
-  rename/move, binary-safe copy, and end-to-end installation, launch, clean
-  exit, and removal of a native package across two persistent-storage boots.
-  Workflow run 52231174508 passed the kernel/QEMU suite and generated a
-  BIOS/UEFI ISO; run 52231185208 passed the two-boot persistence check.
+  rename/move, binary-safe copy, and end-to-end native package installation,
+  launch, save/load, clipboard, window-close, clean exit, and removal across
+  two persistent-storage boots. Workflow run 52287937840 passed the integrated
+  QEMU suite and generated a BIOS/UEFI ISO plus the native Notepad `.EDP`
+  package. The test imports the package from a separate FAT32 virtual disk via
+  the Applications manager and verifies the user's note survives reboot.
 
 This is meaningful kernel, storage, and application-runtime progress, not a
 complete desktop OS. The desktop and window manager remain limited: native
