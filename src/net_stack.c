@@ -12,13 +12,14 @@ int editek_net_send_ipv4(editek_net_device_t *device,
                          const void *ip_packet, size_t ip_packet_size,
                          void *frame_buffer, size_t frame_capacity,
                          size_t *frame_size_out) {
+    if (!device || !device->initialized || !routes || !arp_cache ||
+        !ip_packet || !frame_buffer || !frame_size_out ||
+        ip_packet_size > device->mtu)
+        return 0;
     size_t raw_frame_size = EDI_ETHERNET_HEADER_SIZE + ip_packet_size;
     size_t frame_size = raw_frame_size < EDI_ETHERNET_MIN_FRAME_SIZE
         ? EDI_ETHERNET_MIN_FRAME_SIZE : raw_frame_size;
-    if (!device || !device->initialized || !routes || !arp_cache ||
-        !ip_packet || !frame_buffer || !frame_size_out ||
-        ip_packet_size > device->mtu || frame_capacity < frame_size)
-        return 0;
+    if (frame_capacity < frame_size) return 0;
 
     editek_ipv4_packet_t parsed;
     if (!editek_ipv4_parse(ip_packet, ip_packet_size, &parsed) ||
