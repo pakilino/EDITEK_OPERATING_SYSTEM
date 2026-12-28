@@ -1158,7 +1158,7 @@ static int user_mode_syscall_selftest(void) {
             test_file = vfs_create_file(system_directory, "SYSREAD.TMP", "");
             created_test_file = test_file >= 0;
         }
-        if (test_file >= 0 &&
+        if (created_test_file && test_file >= 0 &&
             vfs_write_file(test_file, "EDITEK USER FILE SYSCALL PASS\r\n"))
             file_test_enabled = 1;
         create_test_enabled =
@@ -1201,6 +1201,21 @@ static int user_mode_syscall_selftest(void) {
     }
     ok = editek_syscall_test_passed() &&
          editek_thread_count(&kernel_thread_manager) == 0;
+    if (file_test_enabled) {
+        static const char expected[] = "EDITEK USER TRUNCATE SYSCALL PASS\r\n";
+        uint8_t actual[sizeof(expected)];
+        uint64_t actual_size = 0;
+        int file = vfs_find_path("/SYSTEM/SYSREAD.TMP");
+        if (file < 0 || !vfs_file_size(file, &actual_size) ||
+            actual_size != sizeof(expected) - 1u ||
+            vfs_read_binary_file(file, 0, actual, sizeof(actual)) !=
+                sizeof(expected) - 1u) {
+            ok = 0;
+        } else {
+            for (size_t i = 0; i < sizeof(expected) - 1u; ++i)
+                if (actual[i] != (uint8_t)expected[i]) ok = 0;
+        }
+    }
     if (mkdir_test_enabled && !remove_test_enabled) {
         int created_directory = vfs_find_path("/SYSTEM/USERDIR.TMP");
         const vfs_node_t *directory = vfs_get(created_directory);
@@ -1248,6 +1263,8 @@ cleanup:
         boot_diag(file_test_enabled
             ? "EDITEK USER FILE SYSCALL TEST: PASS\r\n"
             : "EDITEK USER FILE SYSCALL TEST: SKIPPED\r\n");
+        if (file_test_enabled)
+            boot_diag("EDITEK USER FILE TRUNCATE TEST: PASS\r\n");
         if (create_test_enabled)
             boot_diag("EDITEK USER FILE CREATE TEST: PASS\r\n");
         if (directory_test_enabled)

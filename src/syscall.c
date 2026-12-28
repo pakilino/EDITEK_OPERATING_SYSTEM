@@ -36,6 +36,8 @@ static volatile uint32_t test_mkdir_seen;
 static volatile uint32_t test_mkdir_required;
 static volatile uint32_t test_remove_seen;
 static volatile uint32_t test_remove_required;
+static volatile uint32_t test_seek_seen;
+static volatile uint32_t test_truncate_seen;
 static volatile uint32_t test_file_required;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
@@ -323,6 +325,31 @@ static int64_t syscall_readdir(editek_process_t *process,
     return 1;
 }
 
+static int64_t syscall_seek(editek_process_t *process,
+                           uint64_t descriptor, uint64_t offset) {
+    editek_file_descriptor_t *file =
+        find_file_descriptor(process, descriptor);
+    if (!file || file->flags == EDI_FD_DIRECTORY ||
+        !(file->flags & (EDI_FD_READ | EDI_FD_WRITE))) return -1;
+    uint64_t size = 0;
+    if (!vfs_file_size(file->node, &size) || offset > size) return -1;
+    file->offset = offset;
+    test_seek_seen = 1;
+    return (int64_t)offset;
+}
+
+static int64_t syscall_truncate(editek_process_t *process,
+                                uint64_t descriptor, uint64_t new_size) {
+    editek_file_descriptor_t *file =
+        find_file_descriptor(process, descriptor);
+    if (!file || file->flags == EDI_FD_DIRECTORY ||
+        !(file->flags & EDI_FD_WRITE)) return -1;
+    if (!vfs_truncate_file(file->node, new_size)) return -1;
+    if (file->offset > new_size) file->offset = new_size;
+    test_truncate_seen = 1;
+    return 0;
+}
+
 static int64_t syscall_close(editek_process_t *process,
                              uint64_t descriptor) {
     editek_file_descriptor_t *file =
@@ -395,6 +422,14 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         frame->rax=(uint64_t)syscall_remove(process,frame->rdi);
         return;
     }
+    if(number==EDITEK_SYS_SEEK) {
+        frame->rax=(uint64_t)syscall_seek(process,frame->rdi,frame->rsi);
+        return;
+    }
+    if(number==EDITEK_SYS_TRUNCATE) {
+        frame->rax=(uint64_t)syscall_truncate(process,frame->rdi,frame->rsi);
+        return;
+    }
     if(number==EDITEK_SYS_WRITE_FILE) {
         frame->rax=(uint64_t)syscall_write_file(process,frame->rdi,
                                                 frame->rsi,frame->rdx);
@@ -436,6 +471,7 @@ void editek_syscall_test_reset(void) {
     test_readdir_seen=0; test_directory_required=0;
     test_mkdir_seen=0; test_mkdir_required=0;
     test_remove_seen=0; test_remove_required=0;
+    test_seek_seen=0; test_truncate_seen=0;
 }
 void editek_syscall_test_require_file(int required) {
     test_file_required = required != 0;
@@ -456,7 +492,7 @@ int editek_syscall_test_passed(void) {
     return test_pid_seen && test_write_seen && test_exit_seen &&
            (!test_file_required ||
             (test_open_seen && test_read_seen && test_write_file_seen &&
-             test_close_seen)) &&
+             test_close_seen && test_seek_seen && test_truncate_seen)) &&
            (!test_create_required || test_create_seen) &&
            (!test_directory_required || test_readdir_seen) &&
            (!test_mkdir_required || test_mkdir_seen) &&

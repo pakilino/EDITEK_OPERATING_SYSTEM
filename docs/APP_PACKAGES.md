@@ -91,8 +91,7 @@ current syscall surface is intentionally small and will grow as the kernel
 adds validated file, memory, window, and input services.
 
 
-The SDK exposes filesystem access through OPEN, READ, WRITE_FILE, READDIR,
-MKDIR, REMOVE, and CLOSE.
+The SDK exposes filesystem access through OPEN, READ, WRITE_FILE, READDIR, MKDIR, REMOVE, SEEK, TRUNCATE, and CLOSE.
 
 OPEN supports READ and WRITE access. CREATE may be combined with WRITE to
 create a missing file in an existing parent directory; an existing file is
@@ -104,8 +103,11 @@ Paths are absolute and relative to the EDITEKFS root. For example:
                          EDI_OPEN_READ_WRITE | EDI_OPEN_CREATE);
     char data[128];
     int64_t count = editek_read(fd, data, sizeof(data));
-    if (count > 0)
+    if (count > 0) {
+        editek_seek(fd, 0);       /* SEEK_SET, within the current file size */
+        editek_truncate(fd, 0);   /* shrink to empty before rewriting */
         editek_write_file(fd, data, (size_t)count);
+    }
     editek_close(fd);
 
     int directory = editek_opendir("/SYSTEM");
@@ -126,7 +128,9 @@ Directory reads return one fixed 32-byte entry at a time. The entry type is
 1 for directory and 2 for file; name_length gives the number of name bytes.
 
 Reads and writes are chunked to the kernel's bounded 512-byte syscall buffer.
-Writes update files at the descriptor's current offset. CREATE only creates
+SEEK sets an absolute descriptor offset no greater than the current file size.
+TRUNCATE changes the file size and zero-fills any extension. Writes update
+files at the descriptor's current offset. CREATE only creates
 files in an existing directory; MKDIR creates one directory inside an existing
-parent. Parent-directory creation in one operation, truncate/seek, copy/move, permissions, and asynchronous file I/O are not
+parent. Parent-directory creation in one operation, copy/move, permissions, and asynchronous file I/O are not
 exposed to applications yet.
