@@ -1,4 +1,5 @@
 #include "elf_loader.h"
+#include "executable_format.h"
 #include "paging.h"
 #include "heap.h"
 #include <stddef.h>
@@ -113,15 +114,112 @@ int editek_elf_validate(const void *image, size_t size,
     return out->segment_count && entry_is_executable;
 }
 
-int editek_elf_load(editek_process_t *process, const void *image,
-                    size_t size, uint64_t stack_top,
-                    editek_elf_loaded_image_t *out) {
-    editek_elf_image_info_t info;
-    if (!process || !process->address_space.initialized || !out ||
+uint64_t editek_executable_checksum(const void *image, size_t size) {
+    if (!image || size < sizeof(editek_executable_header_t)) return 0;
+    const uint8_t *bytes = image;
+    uint64_t hash = 14695981039346656037ULL;
+    for (size_t i = sizeof(editek_executable_header_t); i < size; ++i) {
+        hash ^= bytes[i];
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+int editek_executable_validate(const void *image, size_t size,
+                               editek_elf_image_info_t *out) {
+    if (!image || !out || size < sizeof(editek_executable_header_t) ||
+        size > MAX_IMAGE)
+        return 0;
+    const uint8_t *bytes = image;
+    const editek_executable_header_t *header =
+        (const editek_executable_header_t *)bytes;
+    if (header->magic[0] != 'E' || header->magic[1] != 'D' ||
+        header->magic[2] != 'I' || header->magic[3] != 'T' ||
+        header->magic[4] != 'E' || header->magic[5] != 'K' ||
+        header->magic[6] != 'X' || header->magic[7] != '1')
+        return editek_elf_validate(image, size, out);
+
+    if (header->version != EDI_EXECUTABLE_VERSION ||
+        header->architecture != EDI_EXECUTABLE_ARCH_X86_64 ||
+        header->header_size != sizeof(*header) ||
+        header->image_size != size ||
+        header->segment_count == 0 ||
+        header->segment_count > EDI_EXECUTABLE_MAX_SEGMENTS ||
+        header->segment_table_offset != sizeof(*header) ||
+        (header->payload_offset & 15u) ||
+        header->payload_offset > size ||
+        !range_ok(header->segment_table_offset,
+                  (uint64_t)header->segment_count *
+                    sizeof(editek_executable_segment_t), size) ||
+        header->segment_table_offset +
+            (uint64_t)header->segment_count *
+                sizeof(editek_executable_segment_t) > header->payload_offset ||
+        header->checksum != editek_executable_checksum(image, size) ||
+        header->entry < USER_MIN || header->entry >= USER_TOP)
+        return 0;
+
+    const editek_executable_segment_t *segments =
+        (const editek_executable_segment_t *)(bytes +
+            header->segment_table_offset);
+    out->entry = header->entry;
+    out->segment_count = 0;
+    int entry_is_executable = 0;
+
+    for (uint32_t i = 0; i < header->segment_count; ++i) {
+        const editek_executable_segment_t *source = &segments[i];
+        uint64_t end = 0;
+        if (!source->memory_size ||
+            source->file_size > source->memory_size ||
+            source->file_offset < header->payload_offset ||
+            !range_ok(source->file_offset, source->file_size, size) ||
+            (source->virtual_address & PAGE_MASK) ||
+            source->virtual_address < USER_MIN ||
+            source->virtual_address >= USER_TOP ||
+            !add_ok(source->virtual_address, source->memory_size, &end) ||
+            end > USER_TOP ||
+            (source->flags & ~7u) ||
+            ((source->flags & 6u) == 6u) ||
+            source->alignment != EDI_EXECUTABLE_PAGE_SIZE)
+            return 0;
+
+        uint64_t rounded = (end + PAGE_MASK) & ~PAGE_MASK;
+        if (rounded < end || rounded > USER_TOP) return 0;
+        if ((source->flags & EDI_EXECUTABLE_FLAG_EXEC) &&
+            header->entry >= source->virtual_address &&
+            header->entry < end)
+            entry_is_executable = 1;
+
+        for (uint32_t j = 0; j < out->segment_count; ++j) {
+            const editek_elf_segment_t *previous = &out->segments[j];
+            uint64_t previous_end =
+                previous->virtual_address + previous->memory_size;
+            uint64_t previous_rounded =
+                (previous_end + PAGE_MASK) & ~PAGE_MASK;
+            if (source->virtual_address < previous_rounded &&
+                rounded > previous->virtual_address)
+                return 0;
+        }
+
+        editek_elf_segment_t *destination =
+            &out->segments[out->segment_count++];
+        destination->offset = source->file_offset;
+        destination->virtual_address = source->virtual_address;
+        destination->file_size = source->file_size;
+        destination->memory_size = source->memory_size;
+        destination->flags = source->flags;
+    }
+    return out->segment_count && entry_is_executable;
+}
+
+static int load_validated_image(editek_process_t *process,
+                                const void *image, size_t size,
+                                const editek_elf_image_info_t *info,
+                                uint64_t stack_top,
+                                editek_elf_loaded_image_t *out) {
+    if (!process || !process->address_space.initialized || !out || !info ||
         (stack_top & PAGE_MASK) ||
         stack_top < USER_MIN + EDI_ELF_STACK_PAGES * VMM_PAGE_SIZE ||
-        stack_top >= USER_TOP ||
-        !editek_elf_validate(image, size, &info))
+        stack_top >= USER_TOP)
         return 0;
 
     uint64_t stack_base =
@@ -129,8 +227,8 @@ int editek_elf_load(editek_process_t *process, const void *image,
     uint64_t page_capacity = EDI_ELF_STACK_PAGES;
     uint64_t heap_base = USER_MIN;
 
-    for (uint32_t i = 0; i < info.segment_count; ++i) {
-        const editek_elf_segment_t *segment = &info.segments[i];
+    for (uint32_t i = 0; i < info->segment_count; ++i) {
+        const editek_elf_segment_t *segment = &info->segments[i];
         uint64_t end = segment->virtual_address + segment->memory_size;
         uint64_t rounded = (end + PAGE_MASK) & ~PAGE_MASK;
         if (segment->virtual_address < stack_top && rounded > stack_base)
@@ -157,13 +255,15 @@ int editek_elf_load(editek_process_t *process, const void *image,
     size_t mapped_count = 0;
     const uint8_t *bytes = image;
 
-    for (uint32_t i = 0; i < info.segment_count; ++i) {
-        const editek_elf_segment_t *segment = &info.segments[i];
+    for (uint32_t i = 0; i < info->segment_count; ++i) {
+        const editek_elf_segment_t *segment = &info->segments[i];
         uint64_t end = segment->virtual_address + segment->memory_size;
         uint64_t rounded = (end + PAGE_MASK) & ~PAGE_MASK;
         uint64_t flags = VMM_PAGE_USER;
-        if (segment->flags & 2u) flags |= VMM_PAGE_WRITABLE;
-        if (!(segment->flags & 1u)) flags |= VMM_PAGE_NO_EXEC;
+        if (segment->flags & EDI_EXECUTABLE_FLAG_WRITE)
+            flags |= VMM_PAGE_WRITABLE;
+        if (!(segment->flags & EDI_EXECUTABLE_FLAG_EXEC))
+            flags |= VMM_PAGE_NO_EXEC;
 
         for (uint64_t va = segment->virtual_address; va < rounded;
              va += VMM_PAGE_SIZE) {
@@ -210,9 +310,9 @@ int editek_elf_load(editek_process_t *process, const void *image,
     process->user_heap_base = heap_base;
     process->user_heap_break = heap_base;
     process->user_heap_limit = heap_limit;
-    out->entry = info.entry;
+    out->entry = info->entry;
     out->stack_top = stack_top;
-    out->segment_count = info.segment_count;
+    out->segment_count = info->segment_count;
     kfree(mapped);
     return 1;
 
@@ -222,4 +322,20 @@ fail:
                                     mapped[--mapped_count]);
     kfree(mapped);
     return 0;
+}
+
+int editek_elf_load(editek_process_t *process, const void *image,
+                    size_t size, uint64_t stack_top,
+                    editek_elf_loaded_image_t *out) {
+    editek_elf_image_info_t info;
+    if (!editek_elf_validate(image, size, &info)) return 0;
+    return load_validated_image(process, image, size, &info, stack_top, out);
+}
+
+int editek_executable_load(editek_process_t *process, const void *image,
+                           size_t size, uint64_t stack_top,
+                           editek_elf_loaded_image_t *out) {
+    editek_elf_image_info_t info;
+    if (!editek_executable_validate(image, size, &info)) return 0;
+    return load_validated_image(process, image, size, &info, stack_top, out);
 }
