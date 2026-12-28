@@ -276,7 +276,7 @@ rollback:
 }
 
 int editek_package_uninstall(const char *app_id) {
-    if (!editekfs_is_mounted() ||
+    if (!app_id || !editekfs_is_mounted() ||
         !valid_component(app_id, EDI_PACKAGE_APP_ID_MAX + 1u,
                          EDI_PACKAGE_APP_ID_MAX, 1))
         return 0;
