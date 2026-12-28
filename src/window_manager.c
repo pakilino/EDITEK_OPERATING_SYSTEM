@@ -301,6 +301,16 @@ int editek_window_focus(int handle) {
     return 1;
 }
 
+void editek_window_clear_focus(void) {
+    window_entry_t *old = find_handle(focused_handle);
+    if (old) {
+        editek_window_event_t blur = {EDITEK_WINDOW_EVENT_BLUR, 0, 0, 0, 0};
+        (void)push_event(old, &blur);
+    }
+    focused_handle = 0;
+    redraw_requested = 1;
+}
+
 int editek_window_focused_handle(void) {
     return focused_handle;
 }
