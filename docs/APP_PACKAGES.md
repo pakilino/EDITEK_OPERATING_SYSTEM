@@ -181,12 +181,16 @@ applications. Its button control supports:
 - Drawing through the native window rectangle and text syscalls.
 
 A typical application initializes a button, forwards mouse events from
-`editek_window_poll_event` to `editek_ui_button_handle_event`, redraws the
-control when its state changes, and calls `editek_window_present` after
-drawing. The helper does not own the event loop or window; applications remain
-in control of layout, focus, accessibility, and presentation.
+`editek_window_poll_event` to `editek_ui_button_handle_event`, forwards
+focused key events to `editek_ui_button_handle_key`, redraws the control when
+its state changes, and calls `editek_window_present` after drawing. Buttons
+and checkboxes support Enter/Space, radio groups support arrow-key selection,
+and sliders support arrow-key value adjustment. The focus-group helper
+provides wrapping traversal over caller-owned enabled controls. Applications
+remain responsible for connecting the focused index to each control, layout,
+accessibility, and presentation.
 
-Run the host-side hit-testing and event-state tests with:
+Run the host-side hit-testing, keyboard, focus, and event-state tests with:
 
     make test-sdk-ui
 
