@@ -25,15 +25,16 @@ The native application path now has:
   directory enumeration, single-level mkdir, and removal of files/empty directories.
 - Per-process file descriptor tables and VFS absolute-path lookup.
 - FAT32 read-only package discovery, a graphical Applications package browser,
-  package installation into EDITEKFS, and launching installed applications.
-- A QEMU boot smoke test that exercises managed timer preemption and ring-3
-  file/directory syscalls, including create, enumerate, mkdir, remove, seek,
-  and truncate. Workflow run 52222955571 passed those checks and generated a
-  BIOS/UEFI bootable development ISO.
+  VFS-synchronized package install/uninstall, and launching installed
+  applications from EDITEKFS.
+- QEMU tests for managed timer preemption, ring-3 file/directory syscalls,
+  rename/move, binary-safe copy, and end-to-end installation, launch, clean
+  exit, and removal of a native package across two persistent-storage boots.
+  Workflow run 52225628565 passed both boots and generated a BIOS/UEFI ISO.
 
 This is meaningful kernel, storage, and application-runtime progress, not a
 complete desktop OS. The desktop and window manager remain limited; user apps
-do not yet have graphical window/input APIs, copy/move, or file permissions. FAT32 import
+do not yet have graphical window/input APIs or file permissions. FAT32 import
 currently scans root directories and 8.3 names only. USB mass storage,
 networking, audio, account/permission enforcement, dynamic linking, signed
 packages, dependency management, system updates, and recovery remain

@@ -1,4 +1,5 @@
 #include "app_package.h"
+#include "vfs.h"
 #include "editekfs.h"
 #include "elf_loader.h"
 #include "scheduler.h"
@@ -51,6 +52,7 @@ void editek_enter_user_mode(uint64_t entry, uint64_t stack_top) {
     abort();
 }
 
+void boot_diag(const char *message) { (void)message; }
 void *kmalloc(size_t size) { return malloc(size); }
 void kfree(void *pointer) { free(pointer); }
 
@@ -304,6 +306,8 @@ int main(void) {
     root.type = 1; root.parent = -1;
     strcpy(root.name, "EDITEK");
     assert(editekfs_write_node(0, &root));
+    vfs_init();
+    assert(vfs_attach_storage(&device));
 
     size_t package_size = 0;
     uint8_t *package = make_package(&package_size);
@@ -328,6 +332,10 @@ int main(void) {
     assert(installed.application_directory > 0);
     assert(installed.executable_node > 0);
     assert(installed.manifest_node > 0);
+    assert(vfs_find_path("/APPLICATIONS/calculator") ==
+           installed.application_directory);
+    assert(vfs_find_path("/APPLICATIONS/calculator/CALC.EDX") ==
+           installed.executable_node);
 
     editekfs_node_t node;
     assert(editekfs_read_node((unsigned)installed.executable_node, &node));
@@ -350,9 +358,10 @@ int main(void) {
 
     assert(!editek_package_install(package, package_size, 0));
     test_load_installed_application();
-    assert(editekfs_mount(&device));
+    assert(vfs_attach_storage(&device));
     assert(editek_package_uninstall("calculator"));
     assert(!editek_package_uninstall("calculator"));
+    assert(vfs_find_path("/APPLICATIONS/calculator") < 0);
     assert(editekfs_read_node((unsigned)installed.application_directory, &node));
     assert(node.type == 0);
     assert(editekfs_read_node((unsigned)installed.executable_node, &node));
