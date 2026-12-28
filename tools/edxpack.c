@@ -176,7 +176,7 @@ int main(int argc, char **argv) {
         }
         output_size += sources[i].program->filesz;
     }
-    if (output_size > MAX_INPUT_SIZE || output_size > SIZE_MAX) {
+    if (output_size > MAX_INPUT_SIZE) {
         free(input);
         fprintf(stderr, "Executable image exceeds the 64 MiB limit.\n");
         return 1;
