@@ -119,15 +119,16 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 $(BUILD)/qemu_notepad_package.S: $(BUILD)/notepad.EDP | $(BUILD)
-	printf '%s\n' \
-	  '.section .rodata' \
-	  '.balign 16' \
-	  '.global editek_qemu_notepad_package_start' \
-	  'editek_qemu_notepad_package_start:' \
-	  '.incbin "build/notepad.EDP"' \
-	  '.global editek_qemu_notepad_package_end' \
-	  'editek_qemu_notepad_package_end:' \
-	  '.section .note.GNU-stack,"",@progbits' > $@
+	{ \
+	  echo '.section .rodata'; \
+	  echo '.balign 16'; \
+	  echo '.global editek_qemu_notepad_package_start'; \
+	  echo 'editek_qemu_notepad_package_start:'; \
+	  echo '.incbin "build/notepad.EDP"'; \
+	  echo '.global editek_qemu_notepad_package_end'; \
+	  echo 'editek_qemu_notepad_package_end:'; \
+	  echo '.section .note.GNU-stack,"",@progbits'; \
+	} > $@
 
 $(BUILD)/qemu_notepad_package.o: $(BUILD)/qemu_notepad_package.S
 	$(CC) --target=x86_64-unknown-none-elf -c $< -o $@
