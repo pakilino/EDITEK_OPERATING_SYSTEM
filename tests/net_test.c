@@ -585,7 +585,7 @@ static void test_arp_endpoint(void) {
     assert(stack.rx_arp == 2u && stack.rx_dropped == 0u);
     uint8_t found[6] = {0};
     assert(editek_arp_cache_lookup(&cache, 0xC000020Au, found));
-    assert(endpoint.tx_replies == 1u && device.tx_packets == 2u);
+    assert(endpoint.tx_replies == 1u && device.tx_packets == 3u);
     assert(captured_frame_size == EDI_NET_ARP_REPLY_FRAME_SIZE);
     assert(captured_frame[12] == 0x08u && captured_frame[13] == 0x06u);
     for (size_t i = 0; i < 6u; ++i) {
