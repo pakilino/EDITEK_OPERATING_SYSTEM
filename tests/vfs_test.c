@@ -56,6 +56,15 @@ int main(void) {
     assert(vfs_read_binary_file(welcome, 0u, binary_contents,
                                 sizeof(ram_binary)) == sizeof(ram_binary));
     assert(memcmp(binary_contents, ram_binary, sizeof(ram_binary)) == 0);
+    int binary_copy = vfs_copy_file(welcome, docs, "BINARY_COPY.BIN");
+    assert(binary_copy >= 0);
+    assert(vfs_file_size(binary_copy, &file_size) &&
+           file_size == sizeof(ram_binary));
+    memset(binary_contents, 0xFF, sizeof(binary_contents));
+    assert(vfs_read_binary_file(binary_copy, 0u, binary_contents,
+                                sizeof(ram_binary)) == sizeof(ram_binary));
+    assert(memcmp(binary_contents, ram_binary, sizeof(ram_binary)) == 0);
+    assert(vfs_delete(binary_copy));
 
     assert(vfs_write_file(welcome, "PERSISTENCE TEST CONTENT"));
     memset(contents, 0, sizeof(contents));
