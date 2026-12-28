@@ -49,6 +49,8 @@ typedef struct {
     uint32_t height;
     char title[EDITEK_WINDOW_TITLE_MAX];
     const uint32_t *pixels;
+    int minimized;
+    int maximized;
 } editek_window_snapshot_t;
 
 void editek_window_manager_init(void);
@@ -74,6 +76,11 @@ void editek_window_clear_focus(void);
 int editek_window_hit_test(int x, int y, int *part,
                            int *window_x, int *window_y);
 int editek_window_move(int handle, int x, int y);
+int editek_window_minimize(int handle);
+int editek_window_restore(int handle);
+int editek_window_taskbar_hit_test(int x, int y,
+                                   uint32_t screen_width,
+                                   uint32_t screen_height);
 int editek_window_resize(int handle, uint32_t width, uint32_t height);
 int editek_window_toggle_maximize(int handle, uint32_t screen_width,
                                   uint32_t screen_height);

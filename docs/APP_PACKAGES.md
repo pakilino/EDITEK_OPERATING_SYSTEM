@@ -179,10 +179,11 @@ initializes newly exposed pixels, and sends a resize event to the owning
 process. Applications should redraw after receiving that event if their layout
 depends on the surface dimensions.
 
-The current window system is an early single-desktop implementation: it has a
-bounded number of surfaces and does not yet provide minimize/maximize,
-application-controlled decorations, clipboard integration, or a complete
-widget toolkit.
+The current window system is an early single-desktop implementation with a
+bounded number of surfaces. It supports minimize, maximize/restore, title-bar
+movement, bottom-right resizing, and taskbar restoration while preserving the
+application process and surface. Application-controlled decorations,
+clipboard integration, and a complete widget toolkit remain future work.
 
 The desktop title bar also provides a maximize/restore control. Maximizing
 resizes the application surface to the available framebuffer area within the
