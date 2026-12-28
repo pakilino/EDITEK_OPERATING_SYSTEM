@@ -58,6 +58,28 @@ editek_user_test_start:
     jne .Luser_fail
     addq $128,%rsp
 
+    cmpb $0,editek_user_test_create_test_enabled(%rip)
+    je .Luser_file_test_done
+    leaq .Luser_create_path(%rip),%rdi
+    movq $6,%rsi
+    movq $3,%rax
+    int $0x80
+    cmpq $3,%rax
+    jl .Luser_fail
+    movq %rax,%r12
+    leaq .Luser_create_data(%rip),%rsi
+    movq $(.Luser_create_data_end-.Luser_create_data),%rdx
+    movq %r12,%rdi
+    movq $6,%rax
+    int $0x80
+    cmpq $(.Luser_create_data_end-.Luser_create_data),%rax
+    jne .Luser_fail
+    movq %r12,%rdi
+    movq $5,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+
 .Luser_file_test_done:
     xorq %rdi,%rdi
     movq $2,%rax
@@ -76,8 +98,16 @@ editek_user_test_start:
 .Luser_message_end:
 .Luser_path:
     .asciz "/SYSTEM/SYSREAD.TMP"
+.Luser_create_path:
+    .asciz "/SYSTEM/SYSCREATE.TMP"
+.Luser_create_data:
+    .ascii "EDITEK USER CREATE SYSCALL PASS\r\n"
+.Luser_create_data_end:
 .global editek_user_test_file_test_enabled
 editek_user_test_file_test_enabled:
+    .byte 1
+.global editek_user_test_create_test_enabled
+editek_user_test_create_test_enabled:
     .byte 1
 editek_user_test_end:
 
