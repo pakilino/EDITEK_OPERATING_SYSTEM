@@ -96,6 +96,9 @@ jobs:
       - name: Run SDK string and memory library tests
         run: make test-sdk-string
 
+      - name: Run native SDK UI control tests
+        run: make test-sdk-ui
+
       - name: Run partition table and bounds tests
         run: make test-partition
 
