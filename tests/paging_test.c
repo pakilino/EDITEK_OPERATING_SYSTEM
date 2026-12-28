@@ -69,8 +69,9 @@ static void test_allocation_failure_rolls_back(void) {
     assert(vmm_space_init(&space, memory.physical[0], &memory,
                           allocate_page, free_page,
                           physical_to_virtual, invalidate));
+    unsigned baseline_pages = used_pages(&memory);
     assert(!vmm_map_page(&space, 0xffff900012345000ULL, 0x23456000ULL, 0));
-    assert(used_pages(&memory) == 4);
+    assert(used_pages(&memory) == baseline_pages);
     assert(!memory.invalidations);
 }
 
