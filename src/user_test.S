@@ -13,6 +13,27 @@ editek_user_test_start:
     testq %rax,%rax
     jne .Luser_fail
 
+    xorq %rdi,%rdi
+    movq $23,%rax
+    int $0x80
+    testq %rax,%rax
+    jle .Luser_fail
+    movq %rax,%rbx
+    leaq 8192(%rbx),%rdi
+    movq $23,%rax
+    int $0x80
+    leaq 8192(%rbx),%rcx
+    cmpq %rcx,%rax
+    jne .Luser_fail
+    movb $0x5A,(%rbx)
+    cmpb $0x5A,(%rbx)
+    jne .Luser_fail
+    movq %rbx,%rdi
+    movq $23,%rax
+    int $0x80
+    cmpq %rbx,%rax
+    jne .Luser_fail
+
     movq $0x500000,%rdi
     movq $4,%rsi
     movq $1,%rax
