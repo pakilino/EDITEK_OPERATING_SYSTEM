@@ -74,6 +74,29 @@ static void test_dhcp(void) {
     assert(reply.has_subnet_mask && reply.has_router &&
            reply.has_dns && reply.has_lease);
 
+    packet[242] = 5u;
+    assert(editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                   client_mac, &reply));
+    packet[242] = 2u;
+    packet[251] = 255u; packet[252] = 0u;
+    packet[253] = 255u; packet[254] = 0u;
+    assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                    client_mac, &reply));
+    packet[251] = 255u; packet[252] = 255u;
+    packet[253] = 255u; packet[254] = 0u;
+    packet[257] = 224u;
+    assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                    client_mac, &reply));
+    packet[257] = 192u;
+    packet[263] = 224u;
+    assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                    client_mac, &reply));
+    packet[263] = 1u;
+    packet[250] = 255u;
+    assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                    client_mac, &reply));
+    packet[250] = 4u;
+
     assert(!editek_dhcp_parse_reply(packet, p, 0x12345679u,
                                     client_mac, &reply));
     const uint8_t other_mac[6] = {0x02,0,0,0,0,1};
