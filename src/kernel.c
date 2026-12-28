@@ -2181,6 +2181,10 @@ void kmain(void) {
     }
     boot_diag("EDITEK USER MODE SYSCALL TEST: PASS\r\n");
 #ifdef EDITEK_QEMU_STORAGE_TEST
+    if (!file_manager_clipboard_selftest()) {
+        boot_diag("EDITEK FILE MANAGER CLIPBOARD TEST: FAILED\\r\\n");
+        halt_forever();
+    }
     if (!qemu_package_launch_selftest()) {
         boot_diag("EDITEK INSTALLED PACKAGE TEST: FAIL\r\n");
         halt_forever();
