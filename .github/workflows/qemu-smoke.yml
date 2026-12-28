@@ -43,7 +43,8 @@ jobs:
           printf 'label: dos\nunit: sectors\n\nstart=2048, size=129024, type=c\n' | sfdisk build/package-test.img
           dd if=build/package-test.img of=build/package-partition.img bs=512 skip=2048 count=129024 status=none
           mkfs.vfat -F 32 -s 1 -n EDITEKPKG build/package-partition.img
-          mcopy -i build/package-partition.img build/notepad.EDP ::"NOTEPAD INSTALLER.EDP"
+          mmd -i build/package-partition.img ::APPS
+          mcopy -i build/package-partition.img build/notepad.EDP "::APPS/NOTEPAD INSTALLER.EDP"
           dd if=build/package-partition.img of=build/package-test.img bs=512 seek=2048 conv=notrunc status=none
           mdir -i build/package-partition.img ::
 
