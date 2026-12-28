@@ -248,3 +248,11 @@ The SDK provides `editek_malloc`, `editek_free`, `editek_calloc`, and
 heap, reuses freed blocks, splits large free blocks, and coalesces adjacent
 free blocks. Its allocator metadata is process-local; the underlying heap is
 bounded by the per-process limit and allocation failure returns `NULL`.
+
+
+### Standard C runtime subset
+
+The SDK also supplies `<stdlib.h>` allocation wrappers and a freestanding
+`<string.h>` implementation covering memory copy/move/set/compare and common
+string operations. The current standard-library surface is intentionally
+small; it does not yet include formatted I/O, locale, or the full ISO C library.
