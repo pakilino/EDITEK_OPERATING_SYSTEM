@@ -1,17 +1,250 @@
 #include "paging.h"
-#define MASK 0x000ffffffffff000ULL
-#define HUGE (1ULL<<7)
-#define NX VMM_PAGE_NO_EXEC
-#define ALLOWED (VMM_PAGE_WRITABLE|VMM_PAGE_USER|VMM_PAGE_WRITE_THROUGH|VMM_PAGE_CACHE_DISABLE|VMM_PAGE_NO_EXEC)
+
+#define ADDRESS_MASK 0x000ffffffffff000ULL
+#define ENTRY_HUGE (1ULL << 7)
+#define ENTRY_REQUIRED (VMM_PAGE_WRITABLE | VMM_PAGE_USER)
+#define ALLOWED_FLAGS (VMM_PAGE_WRITABLE | VMM_PAGE_USER | \
+                       VMM_PAGE_WRITE_THROUGH | VMM_PAGE_CACHE_DISABLE | \
+                       VMM_PAGE_NO_EXEC)
+
 static int nx_active;
-void vmm_set_nx_enabled(int enabled){nx_active=enabled!=0;}
-int vmm_nx_enabled(void){return nx_active;}
-static int canon(uint64_t a){uint64_t u=a>>48;return ((a&(1ULL<<47))==0)?u==0:u==0xffff;}
-static uint64_t*tab(vmm_space_t*s,uint64_t p){return (uint64_t*)s->phys_to_virt(s->context,p);}
-static uint64_t*child(vmm_space_t*s,uint64_t*t,unsigned i,uint64_t f){
- uint64_t e=t[i];if(!(e&VMM_PAGE_PRESENT)){uint64_t p=s->alloc_page(s->context);if(!p||(p&4095)||(p&~MASK)){if(p)s->free_page(s->context,p);return 0;}uint64_t*n=tab(s,p);if(!n){s->free_page(s->context,p);return 0;}for(unsigned j=0;j<512;j++)n[j]=0;t[i]=(p&MASK)|3|(f&VMM_PAGE_USER);return n;}
- if(e&HUGE)return 0;uint64_t required=f&(VMM_PAGE_WRITABLE|VMM_PAGE_USER);uint64_t missing=required&~e;if(missing){t[i]=e|missing;e|=missing;}return tab(s,e&MASK);}
-int vmm_space_init(vmm_space_t*s,uint64_t r,void*c,vmm_alloc_page_fn a,vmm_free_page_fn f,vmm_phys_to_virt_fn v,vmm_invalidate_fn inv){if(!s||!r||(r&4095)||(r&~MASK)||!a||!f||!v||!v(c,r))return 0;s->root_physical=r;s->context=c;s->alloc_page=a;s->free_page=f;s->phys_to_virt=v;s->invalidate=inv;return 1;}
-int vmm_map_page(vmm_space_t*s,uint64_t va,uint64_t pa,uint64_t f){if(!s||!canon(va)||(va&4095)||(pa&4095)||(pa&~MASK)||(f&~ALLOWED)||((f&NX)&&!nx_active))return 0;uint64_t*t=tab(s,s->root_physical);if(!t)return 0;unsigned a=(va>>39)&511,b=(va>>30)&511,c=(va>>21)&511,d=(va>>12)&511;t=child(s,t,a,f);if(!t)return 0;t=child(s,t,b,f);if(!t)return 0;t=child(s,t,c,f);if(!t||(t[d]&1))return 0;t[d]=(pa&MASK)|1|f;if(s->invalidate)s->invalidate(s->context,va);return 1;}
-int vmm_unmap_page(vmm_space_t*s,uint64_t va){if(!s||!canon(va)||(va&4095))return 0;uint64_t*t=tab(s,s->root_physical);if(!t)return 0;unsigned x[4]={(va>>39)&511,(va>>30)&511,(va>>21)&511,(va>>12)&511};for(unsigned l=0;l<3;l++){uint64_t e=t[x[l]];if(!(e&1)||(e&HUGE))return 0;t=tab(s,e&MASK);if(!t)return 0;}if(!(t[x[3]]&1))return 0;t[x[3]]=0;if(s->invalidate)s->invalidate(s->context,va);return 1;}
-int vmm_translate(vmm_space_t*s,uint64_t va,uint64_t*pa,uint64_t*f){if(!s||!canon(va))return 0;uint64_t*t=tab(s,s->root_physical);if(!t)return 0;unsigned x[4]={(va>>39)&511,(va>>30)&511,(va>>21)&511,(va>>12)&511};uint64_t eff=6;int no_exec=0;for(unsigned l=0;l<4;l++){uint64_t e=t[x[l]];if(!(e&1))return 0;eff&=e|~6ULL;if(e&NX)no_exec=1;if(l<3){if(e&HUGE)return 0;t=tab(s,e&MASK);if(!t)return 0;}else{if(pa)*pa=(e&MASK)|(va&4095);if(f)*f=(eff&6)|(t[x[3]]&(VMM_PAGE_WRITE_THROUGH|VMM_PAGE_CACHE_DISABLE))|(no_exec?NX:0);return 1;}}return 0;}
+
+typedef struct {
+    uint64_t *table;
+    unsigned index;
+    uint64_t original;
+    uint64_t allocated_physical;
+} map_change_t;
+
+void vmm_set_nx_enabled(int enabled) {
+    nx_active = enabled != 0;
+}
+
+int vmm_nx_enabled(void) {
+    return nx_active;
+}
+
+static int is_canonical(uint64_t address) {
+    uint64_t upper = address >> 48;
+    return (address & (1ULL << 47)) ? upper == 0xffff : upper == 0;
+}
+
+static uint64_t *table_from_physical(vmm_space_t *space, uint64_t physical) {
+    if (!space || !space->phys_to_virt ||
+        (physical & (VMM_PAGE_SIZE - 1)) ||
+        (physical & ~ADDRESS_MASK))
+        return 0;
+    return (uint64_t *)space->phys_to_virt(space->context, physical);
+}
+
+static void rollback_map(vmm_space_t *space, map_change_t changes[3],
+                         unsigned change_count) {
+    while (change_count) {
+        map_change_t *change = &changes[--change_count];
+        change->table[change->index] = change->original;
+        if (change->allocated_physical)
+            space->free_page(space->context, change->allocated_physical);
+    }
+}
+
+int vmm_space_init(vmm_space_t *space, uint64_t root_physical,
+                   void *context, vmm_alloc_page_fn alloc_page,
+                   vmm_free_page_fn free_page,
+                   vmm_phys_to_virt_fn phys_to_virt,
+                   vmm_invalidate_fn invalidate) {
+    if (!space || !root_physical ||
+        (root_physical & (VMM_PAGE_SIZE - 1)) ||
+        (root_physical & ~ADDRESS_MASK) ||
+        !alloc_page || !free_page || !phys_to_virt ||
+        !phys_to_virt(context, root_physical))
+        return 0;
+
+    space->root_physical = root_physical;
+    space->context = context;
+    space->alloc_page = alloc_page;
+    space->free_page = free_page;
+    space->phys_to_virt = phys_to_virt;
+    space->invalidate = invalidate;
+    return 1;
+}
+
+int vmm_map_page(vmm_space_t *space, uint64_t virtual_address,
+                 uint64_t physical_address, uint64_t flags) {
+    if (!space || !is_canonical(virtual_address) ||
+        (virtual_address & (VMM_PAGE_SIZE - 1)) ||
+        (physical_address & (VMM_PAGE_SIZE - 1)) ||
+        (physical_address & ~ADDRESS_MASK) ||
+        (flags & ~ALLOWED_FLAGS) ||
+        ((flags & VMM_PAGE_NO_EXEC) && !nx_active))
+        return 0;
+
+    uint64_t *table = table_from_physical(space, space->root_physical);
+    if (!table)
+        return 0;
+
+    const unsigned indices[3] = {
+        (unsigned)((virtual_address >> 39) & 0x1ff),
+        (unsigned)((virtual_address >> 30) & 0x1ff),
+        (unsigned)((virtual_address >> 21) & 0x1ff)
+    };
+    const uint64_t required = flags & ENTRY_REQUIRED;
+    map_change_t changes[3] = {{0}};
+    unsigned change_count = 0;
+
+    for (unsigned level = 0; level < 3; ++level) {
+        unsigned index = indices[level];
+        uint64_t entry = table[index];
+
+        if (entry & VMM_PAGE_PRESENT) {
+            if (entry & ENTRY_HUGE) {
+                rollback_map(space, changes, change_count);
+                return 0;
+            }
+
+            uint64_t *next = table_from_physical(space,
+                                                  entry & ADDRESS_MASK);
+            if (!next) {
+                rollback_map(space, changes, change_count);
+                return 0;
+            }
+
+            if ((entry & required) != required) {
+                changes[change_count++] = (map_change_t) {
+                    .table = table,
+                    .index = index,
+                    .original = entry,
+                    .allocated_physical = 0
+                };
+                table[index] = entry | required;
+            }
+            table = next;
+            continue;
+        }
+
+        uint64_t new_physical = space->alloc_page(space->context);
+        if (!new_physical ||
+            (new_physical & (VMM_PAGE_SIZE - 1)) ||
+            (new_physical & ~ADDRESS_MASK)) {
+            if (new_physical)
+                space->free_page(space->context, new_physical);
+            rollback_map(space, changes, change_count);
+            return 0;
+        }
+
+        uint64_t *next = table_from_physical(space, new_physical);
+        if (!next) {
+            space->free_page(space->context, new_physical);
+            rollback_map(space, changes, change_count);
+            return 0;
+        }
+        for (unsigned i = 0; i < 512; ++i)
+            next[i] = 0;
+
+        changes[change_count++] = (map_change_t) {
+            .table = table,
+            .index = index,
+            .original = entry,
+            .allocated_physical = new_physical
+        };
+        table[index] = (new_physical & ADDRESS_MASK) |
+                       VMM_PAGE_PRESENT | required;
+        table = next;
+    }
+
+    unsigned leaf_index = (unsigned)((virtual_address >> 12) & 0x1ff);
+    if (table[leaf_index] & VMM_PAGE_PRESENT) {
+        rollback_map(space, changes, change_count);
+        return 0;
+    }
+
+    table[leaf_index] = (physical_address & ADDRESS_MASK) |
+                        VMM_PAGE_PRESENT | flags;
+    if (space->invalidate)
+        space->invalidate(space->context, virtual_address);
+    return 1;
+}
+
+int vmm_unmap_page(vmm_space_t *space, uint64_t virtual_address) {
+    if (!space || !is_canonical(virtual_address) ||
+        (virtual_address & (VMM_PAGE_SIZE - 1)))
+        return 0;
+
+    uint64_t *table = table_from_physical(space, space->root_physical);
+    if (!table)
+        return 0;
+
+    const unsigned indices[4] = {
+        (unsigned)((virtual_address >> 39) & 0x1ff),
+        (unsigned)((virtual_address >> 30) & 0x1ff),
+        (unsigned)((virtual_address >> 21) & 0x1ff),
+        (unsigned)((virtual_address >> 12) & 0x1ff)
+    };
+
+    for (unsigned level = 0; level < 3; ++level) {
+        uint64_t entry = table[indices[level]];
+        if (!(entry & VMM_PAGE_PRESENT) || (entry & ENTRY_HUGE))
+            return 0;
+        table = table_from_physical(space, entry & ADDRESS_MASK);
+        if (!table)
+            return 0;
+    }
+
+    if (!(table[indices[3]] & VMM_PAGE_PRESENT))
+        return 0;
+
+    table[indices[3]] = 0;
+    if (space->invalidate)
+        space->invalidate(space->context, virtual_address);
+    return 1;
+}
+
+int vmm_translate(vmm_space_t *space, uint64_t virtual_address,
+                  uint64_t *physical_address, uint64_t *flags) {
+    if (!space || !is_canonical(virtual_address))
+        return 0;
+
+    uint64_t *table = table_from_physical(space, space->root_physical);
+    if (!table)
+        return 0;
+
+    const unsigned indices[4] = {
+        (unsigned)((virtual_address >> 39) & 0x1ff),
+        (unsigned)((virtual_address >> 30) & 0x1ff),
+        (unsigned)((virtual_address >> 21) & 0x1ff),
+        (unsigned)((virtual_address >> 12) & 0x1ff)
+    };
+    uint64_t effective = ENTRY_REQUIRED;
+    int no_execute = 0;
+
+    for (unsigned level = 0; level < 4; ++level) {
+        uint64_t entry = table[indices[level]];
+        if (!(entry & VMM_PAGE_PRESENT))
+            return 0;
+
+        effective &= entry | ~ENTRY_REQUIRED;
+        if (entry & VMM_PAGE_NO_EXEC)
+            no_execute = 1;
+
+        if (level != 3) {
+            if (entry & ENTRY_HUGE)
+                return 0;
+            table = table_from_physical(space, entry & ADDRESS_MASK);
+            if (!table)
+                return 0;
+            continue;
+        }
+
+        if (physical_address)
+            *physical_address = (entry & ADDRESS_MASK) |
+                                (virtual_address & (VMM_PAGE_SIZE - 1));
+        if (flags) {
+            *flags = effective |
+                     (entry & (VMM_PAGE_WRITE_THROUGH |
+                               VMM_PAGE_CACHE_DISABLE)) |
+                     (no_execute ? VMM_PAGE_NO_EXEC : 0);
+        }
+        return 1;
+    }
+
+    return 0;
+}
