@@ -63,6 +63,9 @@ int editek_package_update(const void *package, size_t package_size,
 int editek_package_install_from_fat32(fat32_fs_t *source,
                                       const fat32_dirent_t *file,
                                       editek_package_install_result_t *out);
+int editek_package_update_from_fat32(fat32_fs_t *source,
+                                      const fat32_dirent_t *file,
+                                      editek_package_install_result_t *out);
 /* Removes the application's files and directory from /APPLICATIONS. */
 int editek_package_uninstall(const char *app_id);
 int editek_package_get_manifest(const char *app_id,

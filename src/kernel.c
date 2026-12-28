@@ -889,9 +889,12 @@ static void applications_install_selected(void) {
         return;
     }
     editek_package_install_result_t installed;
-    if (!editek_package_install_from_fat32(&filesystem, &package->file,
+    int updated = editek_package_update_from_fat32(
+        &filesystem, &package->file, &installed);
+    if (!updated &&
+        !editek_package_install_from_fat32(&filesystem, &package->file,
                                            &installed)) {
-        apps_status = "PACKAGE INSTALL FAILED";
+        apps_status = "PACKAGE INSTALL OR UPDATE FAILED";
         return;
     }
     block_device_t *target = editekfs_get_device();
@@ -917,7 +920,8 @@ static void applications_install_selected(void) {
     apps_scroll_offset = 0;
     apps_import_mode = 0;
     apps_uninstall_confirm = 0;
-    apps_status = "PACKAGE INSTALLED SUCCESSFULLY";
+    apps_status = updated ? "PACKAGE UPDATED SUCCESSFULLY"
+                             : "PACKAGE INSTALLED SUCCESSFULLY";
 }
 
 static int applications_vfs_directory(void) {

@@ -276,6 +276,35 @@ rollback_applications:
     return 0;
 }
 
+int editek_package_update_from_fat32(fat32_fs_t *source,
+                                      const fat32_dirent_t *file,
+                                      editek_package_install_result_t *out) {
+    if (!source || !source->mounted || !file ||
+        (file->attributes & 0x10u) || !file->size ||
+        file->size > EDITEKFS_MAX_FILE_SIZE +
+                     sizeof(editek_package_header_t) +
+                     sizeof(editek_package_manifest_t))
+        return 0;
+    size_t name_length = bounded_length(file->name, sizeof(file->name));
+    if (name_length < 4u) return 0;
+    char e = file->name[name_length - 3u];
+    char d = file->name[name_length - 2u];
+    char p = file->name[name_length - 1u];
+    if (file->name[name_length - 4u] != '.' ||
+        (e != 'E' && e != 'e') || (d != 'D' && d != 'd') ||
+        (p != 'P' && p != 'p'))
+        return 0;
+
+    size_t package_size = file->size;
+    void *package = kmalloc(package_size);
+    if (!package) return 0;
+    int read_ok = fat32_read_file(source, file, 0, package, package_size);
+    int updated = read_ok &&
+        editek_package_update(package, package_size, out);
+    kfree(package);
+    return updated;
+}
+
 int editek_package_install_from_fat32(fat32_fs_t *source,
                                       const fat32_dirent_t *file,
                                       editek_package_install_result_t *out) {

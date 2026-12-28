@@ -50,8 +50,10 @@ user address ranges, entry point, checksum, and W^X permissions before packaging
 
 The Applications window provides the package browser with F7. It scans
 detected FAT32 partition root directories for .EDP files. Select a package
-and press Enter to install it. Installed applications then appear in the
-Applications list opened with F6 and can be launched from there.
+and press Enter to install it. If the package ID is already installed, Enter
+replaces its executable and manifest through the staged update path while
+preserving the application's private data. Installed applications then appear
+in the Applications list opened with F6 and can be launched from there.
 
 The package manager can replace an installed application's executable and
 manifest from a newly validated .EDP package. The replacement is staged in the
