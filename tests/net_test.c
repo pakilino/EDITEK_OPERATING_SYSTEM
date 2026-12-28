@@ -67,6 +67,21 @@ static void test_ipv4(void) {
     packet[10] ^= 0x01u;
     assert(!editek_ipv4_parse(packet, sizeof(packet), &parsed));
     assert(editek_ipv4_checksum(0, 0u) == 0xFFFFu);
+
+    const uint8_t odd_bytes[] = {0x01u, 0x02u, 0x03u};
+    assert(editek_ipv4_checksum(odd_bytes, sizeof(odd_bytes)) == 0xFBFDu);
+
+    uint8_t options_packet[26] = {
+        0x46,0x00,0x00,0x1A, 0x00,0x01,0x00,0x00,
+        32,6,0,0, 203,0,113,1, 203,0,113,2,
+        1,1,1,1, 0xDE,0xAD
+    };
+    write_be16(options_packet + 10,
+               editek_ipv4_checksum(options_packet, 24u));
+    assert(editek_ipv4_parse(options_packet, sizeof(options_packet), &parsed));
+    assert(parsed.header_length == 24u);
+    assert(parsed.payload_size == 2u);
+    assert(parsed.payload[0] == 0xDEu);
 }
 
 int main(void) {
