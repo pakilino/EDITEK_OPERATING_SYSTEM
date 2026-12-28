@@ -973,7 +973,7 @@ static int qemu_install_notepad_from_external_fat32(void) {
         applications_install_selected();
         if (qemu_string_equal(apps_status,
                               "PACKAGE INSTALLED SUCCESSFULLY")) {
-            boot_diag("EDITEK APPLICATION MANAGER: PACKAGE IMPORT PASS\\r\\n");
+            boot_diag("EDITEK APPLICATION MANAGER: PACKAGE IMPORT PASS\r\n");
             return 1;
         }
         return 0;
@@ -2294,7 +2294,7 @@ static int qemu_package_launch_selftest(void) {
         return 0;
     }
     if (!qemu_install_notepad_from_external_fat32()) {
-        boot_diag("EDITEK APPLICATION MANAGER: PACKAGE IMPORT FAIL\\r\\n");
+        boot_diag("EDITEK APPLICATION MANAGER: PACKAGE IMPORT FAIL\r\n");
         return 0;
     }
     boot_diag("EDITEK NOTEPAD RUNTIME: PACKAGE INSTALLED\r\n");
