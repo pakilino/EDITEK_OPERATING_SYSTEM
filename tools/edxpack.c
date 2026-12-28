@@ -97,13 +97,6 @@ static int validate_elf(const uint8_t *bytes, size_t size,
     int entry_executable = 0;
     for (uint16_t i = 0; i < header->phnum; ++i) {
         const elf_program_header_t *program = &programs[i];
-        if (program->type == 1u)
-            fprintf(stderr, "PT_LOAD %u: off=%llx vaddr=%llx filesz=%llx memsz=%llx flags=%x align=%llx\\n",
-                    i, (unsigned long long)program->offset,
-                    (unsigned long long)program->vaddr,
-                    (unsigned long long)program->filesz,
-                    (unsigned long long)program->memsz, program->flags,
-                    (unsigned long long)program->align);
         if (program->type != 1u) {
             if (program->type == 2u || program->type == 3u ||
                 program->type == 7u)
@@ -121,8 +114,10 @@ static int validate_elf(const uint8_t *bytes, size_t size,
             ((program->flags & 3u) == 3u) ||
             program->vaddr < USER_MIN || program->vaddr >= USER_TOP ||
             !add_ok(program->vaddr, program->memsz, &end) ||
-            end > USER_TOP)
+            end > USER_TOP) {
+            fprintf(stderr, "PT_LOAD %u has unsupported range, permissions, or alignment.\n", i);
             return 0;
+        }
 
         uint64_t rounded = (end + EDI_EXECUTABLE_PAGE_SIZE - 1u) &
                            ~(uint64_t)(EDI_EXECUTABLE_PAGE_SIZE - 1u);
@@ -143,7 +138,10 @@ static int validate_elf(const uint8_t *bytes, size_t size,
         }
         segments[count++].program = program;
     }
-    if (!count || !entry_executable) return 0;
+    if (!count || !entry_executable) {
+        fprintf(stderr, "ELF entry is not in an executable PT_LOAD segment.\n");
+        return 0;
+    }
     *header_out = header;
     *count_out = count;
     return 1;
