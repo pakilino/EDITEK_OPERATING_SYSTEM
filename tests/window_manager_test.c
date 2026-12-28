@@ -52,6 +52,9 @@ int main(void) {
     assert(!editek_window_resize(handle, 40, 40));
     assert(!editek_window_resize(handle, 641, 90));
     assert(editek_window_resize(handle, 100, 70));
+    assert(editek_window_poll_event(1, handle, &event) == 1);
+    assert(event.type == EDITEK_WINDOW_EVENT_RESIZE);
+    assert(event.x == 100 && event.y == 70);
     assert(editek_window_get_snapshot(0, &snapshot));
     assert(snapshot.width == 100 && snapshot.height == 70);
     assert(snapshot.pixels[4u * snapshot.width + 4u] == 0x00FFFFFFu);
