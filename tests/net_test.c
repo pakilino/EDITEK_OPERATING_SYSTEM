@@ -407,6 +407,86 @@ static void test_udp_sockets(void) {
     assert(!editek_udp_socket_bind(&table, 2000u, udp_socket_receive, 0));
 }
 
+static editek_net_stack_t dns_loopback_stack;
+static editek_udp_socket_table_t dns_loopback_sockets;
+static size_t dns_loopback_delivered;
+
+static int dns_loopback_socket_receive(uint32_t source_address,
+                                       uint16_t source_port,
+                                       const uint8_t *payload,
+                                       size_t payload_size, void *context) {
+    (void)context;
+    assert(source_address == 0xC000020Au);
+    assert(source_port == 40000u);
+    assert(payload_size >= 17u);
+    assert(payload[0] == 0xBEu && payload[1] == 0xEFu);
+    assert(payload[2] == 0x01u && payload[3] == 0x00u);
+    ++dns_loopback_delivered;
+    return 1;
+}
+
+static int dns_loopback_udp_handler(editek_net_device_t *device,
+                                    const editek_ipv4_packet_t *ipv4,
+                                    const editek_udp_datagram_t *udp,
+                                    void *context) {
+    (void)device; (void)context;
+    return editek_udp_socket_dispatch(&dns_loopback_sockets, ipv4, udp);
+}
+
+static void dns_loopback_receive(editek_net_device_t *device,
+                                 const void *frame, size_t frame_size) {
+    assert(editek_net_stack_receive(&dns_loopback_stack, device,
+                                    frame, frame_size));
+}
+
+static void test_dns_over_udp_loopback(void) {
+    const uint8_t mac[6] = {0x02,0,0,0,0,2};
+    const uint32_t local_ip = 0xC000020Au;
+    const uint32_t dns_ip = 0xC0000235u;
+    editek_net_device_t device = {0};
+    assert(editek_netdev_loopback_init(&device, "dnslo0", mac, 1500u,
+                                       dns_loopback_receive));
+    editek_net_stack_init(&dns_loopback_stack, 0, 0, 0);
+    editek_net_stack_set_transport_handlers(&dns_loopback_stack, 0, 0,
+                                            dns_loopback_udp_handler);
+    editek_udp_socket_table_init(&dns_loopback_sockets);
+    assert(editek_udp_socket_bind(&dns_loopback_sockets, 53u,
+                                  dns_loopback_socket_receive, 0));
+    dns_loopback_delivered = 0u;
+
+    editek_net_route_table_t routes;
+    editek_net_route_table_init(&routes);
+    assert(editek_net_route_add(&routes, 0xC0000200u, 24u, 0u, 1u,
+                                &device));
+    editek_arp_cache_t cache;
+    editek_arp_cache_init(&cache);
+    assert(editek_arp_cache_update(&cache, dns_ip, mac));
+
+    uint8_t dns_query[64] = {0};
+    size_t dns_size = 0u;
+    assert(editek_dns_build_a_query(dns_query, sizeof(dns_query), 0xBEEFu,
+                                    "editek.test", &dns_size));
+    uint8_t udp[96] = {0};
+    size_t udp_size = 0u;
+    assert(editek_udp_build_ipv4(udp, sizeof(udp), local_ip, dns_ip,
+                                 40000u, 53u, dns_query, dns_size, &udp_size));
+    uint8_t ip[128] = {0};
+    size_t ip_size = 0u;
+    assert(editek_ipv4_build_packet(ip, sizeof(ip), local_ip, dns_ip,
+                                    17u, 64u, 7u, 0u, udp, udp_size,
+                                    &ip_size));
+    uint8_t frame[1600] = {0};
+    size_t frame_size = 0u;
+    assert(editek_net_send_ipv4(&device, &routes, &cache, dns_ip,
+                                ip, ip_size, frame, sizeof(frame),
+                                &frame_size));
+    assert(dns_loopback_delivered == 1u);
+    assert(device.tx_packets == 1u && device.rx_packets == 1u);
+    assert(dns_loopback_stack.rx_udp == 1u);
+    assert(dns_loopback_stack.rx_ipv4 == 1u);
+    assert(dns_loopback_stack.rx_dropped == 0u);
+}
+
 static void test_net_transport_dispatch(void) {
     const uint8_t mac[6] = {0x02,0,0,0,0,1};
     editek_net_device_t device = {0};
@@ -1276,6 +1356,7 @@ int main(void) {
     test_dhcp_build();
     test_dhcp();
     test_udp_sockets();
+    test_dns_over_udp_loopback();
     test_net_transport_dispatch();
     test_net_loopback_integration();
     test_net_receive_dispatch();
