@@ -228,6 +228,22 @@ editek_user_test_start:
     testq %rax,%rax
     jns .Luser_fail
 
+.Luser_copy_test:
+    cmpb $0,editek_user_test_copy_test_enabled(%rip)
+    je .Luser_remove_test
+    leaq .Luser_rename_new_path(%rip),%rdi
+    leaq .Luser_copy_path(%rip),%rsi
+    movq $13,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    leaq .Luser_rename_new_path(%rip),%rdi
+    leaq .Luser_copy_path(%rip),%rsi
+    movq $13,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+
 .Luser_remove_test:
     cmpb $0,editek_user_test_remove_test_enabled(%rip)
     je .Luser_file_test_done
@@ -308,6 +324,8 @@ editek_user_test_start:
     .asciz "/SYSTEM/USERDIR.TMP/OLD.TXT"
 .Luser_rename_new_path:
     .asciz "/SYSTEM/RENAMED.TMP"
+.Luser_copy_path:
+    .asciz "/SYSTEM/COPIED.TMP"
 .Luser_rename_cycle_path:
     .asciz "/SYSTEM/USERDIR.TMP/CHILD"
 .Luser_rename_collision_path:
@@ -341,6 +359,9 @@ editek_user_test_remove_test_enabled:
     .byte 1
 .global editek_user_test_rename_test_enabled
 editek_user_test_rename_test_enabled:
+    .byte 1
+.global editek_user_test_copy_test_enabled
+editek_user_test_copy_test_enabled:
     .byte 1
 editek_user_test_end:
 
