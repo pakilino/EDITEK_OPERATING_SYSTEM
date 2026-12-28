@@ -5,9 +5,9 @@
 extern void boot_diag(const char *s);
 
 /*
- * Fixed-capacity RAM filesystem. No heap is required in this early kernel.
- * Names and file contents live in owned buffers so they can be edited.
- * Storage is volatile and resets on reboot.
+ * Fixed-capacity VFS metadata with a RAM fallback and EDITEKFS persistence.
+ * Names and text previews live in owned buffers; persistent binary updates
+ * use a bounded copy-on-write buffer from the kernel heap.
  */
 static void vfs_zero_bytes(uint8_t *destination, size_t length) {
     for (size_t i = 0; i < length; ++i) destination[i] = 0;
