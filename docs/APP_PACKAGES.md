@@ -285,3 +285,12 @@ rename, and remove syscalls are confined to that directory. Applications
 cannot use a sibling app's data directory or system paths even when they have
 file-read and file-write capabilities. Uninstalling an application removes
 its executable and manifest but preserves its private data directory.
+
+
+### Applications manager
+
+The desktop Applications view lists installed packages by their manifest display
+name and version. Press Enter to launch the selected application. Press D and
+then Enter to confirm uninstall; Escape cancels. Uninstall removes the package
+executable and manifest while preserving the application's private data folder.
+F7 opens the external-package import view.
