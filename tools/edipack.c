@@ -246,8 +246,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Could not create output package.\n");
         free(package); free(executable); return 1;
     }
-    int success = fwrite(package, 1, package_size, output) == package_size &&
-                  fclose(output) == 0;
+    size_t written = fwrite(package, 1, package_size, output);
+    int close_status = fclose(output);
+    int success = written == package_size && close_status == 0;
     if (!success) {
         fprintf(stderr, "Failed while writing package.\n");
         free(package); free(executable); return 1;
