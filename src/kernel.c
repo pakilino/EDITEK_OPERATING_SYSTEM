@@ -1548,7 +1548,18 @@ static int user_mode_syscall_selftest(void) {
         (void)editek_process_reap(&kernel_process_manager, process->pid);
         goto cleanup;
     }
-    ok = editek_syscall_test_passed() &&
+    uint32_t syscall_status = editek_syscall_test_status();
+    if (syscall_status & 0x1000u)
+        boot_diag("EDITEK SELFTEST: WINDOW PRESENT MISSING\r\n");
+    if (syscall_status & 0x2000u)
+        boot_diag("EDITEK SELFTEST: WINDOW COPY-FAULT CHECK MISSING\r\n");
+    if (syscall_status & 0x4000u)
+        boot_diag("EDITEK SELFTEST: WINDOW EVENT MISSING\r\n");
+    if (syscall_status & 0x8000u)
+        boot_diag("EDITEK SELFTEST: CLIPBOARD SET MISSING\r\n");
+    if (syscall_status & 0x10000u)
+        boot_diag("EDITEK SELFTEST: CLIPBOARD GET MISSING\r\n");
+    ok = syscall_status == 0 &&
          editek_thread_count(&kernel_thread_manager) == 0;
     if (file_test_enabled) {
         static const char expected[] = "EDITEK USER TRUNCATE SYSCALL PASS\r\n";
