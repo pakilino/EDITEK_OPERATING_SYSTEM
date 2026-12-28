@@ -1112,18 +1112,51 @@ static int build_user_test_elf(editek_process_t *process){
  user_test_elf_entry=loaded.entry;user_test_elf_stack=loaded.stack_top;return 1;
 }
 static int user_mode_syscall_selftest(void) {
-    if(!scheduler_init()) return 0;
+    int system_directory = vfs_find_path("/SYSTEM");
+    int created_system_directory = 0;
+    int test_file = -1;
+    int ok = 0;
+    if (system_directory < 0) {
+        system_directory = vfs_create_directory(0, "SYSTEM");
+        created_system_directory = system_directory >= 0;
+    }
+    if (system_directory < 0) goto cleanup;
+    int stale_test_file = vfs_find_path("/SYSTEM/SYSREAD.TMP");
+    if (stale_test_file >= 0 && !vfs_delete(stale_test_file))
+        goto cleanup;
+    test_file = vfs_create_file(system_directory, "SYSREAD.TMP",
+                                "EDITEK USER FILE SYSCALL PASS");
+    if (test_file < 0) goto cleanup;
+
+    if (!scheduler_init()) goto cleanup;
     editek_syscall_test_reset();
-    editek_process_t *process=editek_process_create(&kernel_process_manager,0,"user-syscall-test");
-    if(!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
-    if(!build_user_test_elf(process) ||
-       !scheduler_create_thread(process->pid,"user-mode-test",user_mode_test_entry,0))
-        return 0;
-    if(!scheduler_start_preemptive()) return 0;
-    int ok=editek_syscall_test_passed() &&
-           editek_thread_count(&kernel_thread_manager)==0;
-    if(process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
-    if(!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
+    editek_process_t *process = editek_process_create(
+        &kernel_process_manager, 0, "user-syscall-test");
+    if (!process || !scheduler_bind_thread_manager(&kernel_thread_manager))
+        goto cleanup;
+    if (!build_user_test_elf(process) ||
+        !scheduler_create_thread(process->pid, "user-mode-test",
+                                 user_mode_test_entry, 0)) {
+        if (process->state != EDI_PROCESS_EXITED)
+            (void)editek_process_exit(process, 1);
+        (void)editek_process_reap(&kernel_process_manager, process->pid);
+        goto cleanup;
+    }
+    if (!scheduler_start_preemptive()) {
+        if (process->state != EDI_PROCESS_EXITED)
+            (void)editek_process_exit(process, 1);
+        (void)editek_process_reap(&kernel_process_manager, process->pid);
+        goto cleanup;
+    }
+    ok = editek_syscall_test_passed() &&
+         editek_thread_count(&kernel_thread_manager) == 0;
+    if (process->state != EDI_PROCESS_EXITED &&
+        !editek_process_exit(process, 0)) ok = 0;
+    if (!editek_process_reap(&kernel_process_manager, process->pid)) ok = 0;
+
+cleanup:
+    if (test_file >= 0) (void)vfs_delete(test_file);
+    if (created_system_directory) (void)vfs_delete(system_directory);
     return ok;
 }
 
