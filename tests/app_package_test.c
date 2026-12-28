@@ -332,6 +332,10 @@ int main(void) {
     assert(installed.application_directory > 0);
     assert(installed.executable_node > 0);
     assert(installed.manifest_node > 0);
+    assert(vfs_find_path("/APPLICATIONS/calculator") ==
+           installed.application_directory);
+    assert(vfs_find_path("/APPLICATIONS/calculator/CALC.EDX") ==
+           installed.executable_node);
 
     editekfs_node_t node;
     assert(editekfs_read_node((unsigned)installed.executable_node, &node));
@@ -357,6 +361,7 @@ int main(void) {
     assert(vfs_attach_storage(&device));
     assert(editek_package_uninstall("calculator"));
     assert(!editek_package_uninstall("calculator"));
+    assert(vfs_find_path("/APPLICATIONS/calculator") < 0);
     assert(editekfs_read_node((unsigned)installed.application_directory, &node));
     assert(node.type == 0);
     assert(editekfs_read_node((unsigned)installed.executable_node, &node));
