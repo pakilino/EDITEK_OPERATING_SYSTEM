@@ -1,0 +1,30 @@
+#include <string.h>
+#include <assert.h>
+#include <stddef.h>
+
+int main(void) {
+    char text[32];
+    assert(strcpy(text, "EDITEK") == text);
+    assert(strlen(text) == 6u);
+    assert(strcmp(text, "EDITEK") == 0);
+    assert(strncmp(text, "EDIX", 3u) == 0);
+    assert(strcat(text, " OS") == text);
+    assert(strcmp(text, "EDITEK OS") == 0);
+    assert(strchr(text, 'O') == &text[7]);
+    assert(strrchr(text, 'E') == &text[5]);
+
+    char overlap[16] = "123456";
+    memmove(overlap + 2, overlap, 6u);
+    assert(memcmp(overlap, "12123456", 8u) == 0);
+    memmove(overlap, overlap + 2, 6u);
+    assert(memcmp(overlap, "123456", 6u) == 0);
+
+    char padded[8];
+    memset(padded, 0x5A, sizeof(padded));
+    assert(padded[0] == 0x5A && padded[7] == 0x5A);
+    strncpy(padded, "OS", sizeof(padded));
+    assert(padded[0] == 'O' && padded[1] == 'S' && padded[2] == 0);
+    assert(memcmp(padded, "OS", 3u) == 0);
+    assert(strchr("EDITEK", 0) == "EDITEK" + 6);
+    return 0;
+}
