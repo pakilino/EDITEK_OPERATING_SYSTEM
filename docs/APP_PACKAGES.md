@@ -65,3 +65,26 @@ Run the package creator tests with:
 
 The kernel-side package validation, FAT32 import, installation, process-load,
 and scheduler tests are also included in the GitHub Actions workflow.
+
+
+## EDITEK application SDK starter
+
+A minimal freestanding C application SDK is provided under sdk/:
+
+- sdk/include/editek/syscall.h exposes GETPID, WRITE, and EXIT.
+- sdk/runtime/start.S provides the application entry point.
+- sdk/linker.ld creates a static x86-64 ELF image with separate executable and
+  writable load segments.
+
+Build the Hello application and its .EDP package:
+
+    make example-hello-package
+
+Run the SDK/package integration test:
+
+    make test-sdk
+
+The current user ABI uses interrupt vector 0x80. WRITE accepts up to 128 bytes
+per call; the SDK wrapper splits longer messages into bounded calls. The
+current syscall surface is intentionally small and will grow as the kernel
+adds validated file, memory, window, and input services.
