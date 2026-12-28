@@ -114,6 +114,7 @@ jobs:
           grep -F "EDITEK_KERNEL_READY" build/qemu-first-boot.log
           grep -F "EDITEK STORAGE TEST: PASS" build/qemu-first-boot.log
           grep -F "EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN" build/qemu-first-boot.log
+          grep -F "EDITEK FILE MANAGER CLIPBOARD TEST: PASS" build/qemu-first-boot.log
           grep -F "EDITEK INSTALLED PACKAGE EXECUTION: PASS" build/qemu-first-boot.log
           grep -F "EDITEK INSTALLED PACKAGE TEST: PASS" build/qemu-first-boot.log
           grep -F "EDITEK APIC TIMER: 100 HZ ENABLED" build/qemu-first-boot.log
@@ -146,6 +147,7 @@ jobs:
           grep -F "EDITEK PARTITION: GPT FOUND" build/qemu-second-boot.log
           grep -F "EDITEK VFS: DISK FILESYSTEM MOUNTED" build/qemu-second-boot.log
           grep -F "EDITEK PERSISTENCE TEST: SECOND BOOT PASS" build/qemu-second-boot.log
+          grep -F "EDITEK FILE MANAGER CLIPBOARD TEST: PASS" build/qemu-second-boot.log
           grep -F "EDITEK INSTALLED PACKAGE EXECUTION: PASS" build/qemu-second-boot.log
           grep -F "EDITEK INSTALLED PACKAGE TEST: PASS" build/qemu-second-boot.log
           grep -F "EDITEK APIC TIMER: 100 HZ ENABLED" build/qemu-second-boot.log
