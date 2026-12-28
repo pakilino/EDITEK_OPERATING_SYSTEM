@@ -438,7 +438,7 @@ static inline int editek_ui_text_input_draw(
         ? input->placeholder : input->buffer + first;
     uint32_t text_length = shown;
     if (show_placeholder) {
-        text_length = editek_ui_text_input_length(source, 103u);
+        text_length = editek_ui_text_input_length(source, columns);
     }
     for (uint32_t i = 0; i < text_length; ++i)
         visible_text[i] = source[i];
