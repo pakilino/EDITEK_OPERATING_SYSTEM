@@ -117,6 +117,11 @@ int editek_arp_cache_lookup(const editek_arp_cache_t *cache, uint32_t ipv4,
                             uint8_t mac_out[6]);
 int editek_arp_cache_remove(editek_arp_cache_t *cache, uint32_t ipv4);
 
+/* Builds a 28-byte Ethernet/IPv4 ARP request or reply payload. */
+int editek_arp_build_packet(void *buffer, size_t capacity, uint16_t operation,
+                            const uint8_t sender_mac[6], uint32_t sender_ipv4,
+                            const uint8_t target_mac[6], uint32_t target_ipv4);
+
 /* Parses Ethernet/IPv4 ARP requests and replies with validated field sizes. */
 int editek_arp_parse(const void *packet, size_t packet_size,
                      editek_arp_packet_t *out);

@@ -165,6 +165,49 @@ int editek_udp_parse_ipv4(uint32_t source, uint32_t destination,
 }
 
 
+
+int editek_arp_build_packet(void *buffer, size_t capacity, uint16_t operation,
+                            const uint8_t sender_mac[6], uint32_t sender_ipv4,
+                            const uint8_t target_mac[6], uint32_t target_ipv4) {
+    if (!buffer || capacity < 28u ||
+        (operation != 1u && operation != 2u) ||
+        !sender_mac || !target_mac ||
+        !sender_ipv4 || sender_ipv4 == 0xFFFFFFFFu ||
+        (sender_ipv4 >> 28) >= 0xEu ||
+        !target_ipv4 || target_ipv4 == 0xFFFFFFFFu ||
+        (target_ipv4 >> 28) >= 0xEu ||
+        (sender_mac[0] & 1u))
+        return 0;
+    uint8_t sender_any = 0u, target_any = 0u;
+    for (size_t i = 0; i < 6u; ++i) {
+        sender_any |= sender_mac[i];
+        target_any |= target_mac[i];
+    }
+    if (!sender_any || (operation == 2u &&
+        (!target_any || (target_mac[0] & 1u))))
+        return 0;
+
+    uint8_t *bytes = (uint8_t *)buffer;
+    write_be16(bytes, 1u);
+    write_be16(bytes + 2, EDI_ETHERTYPE_IPV4);
+    bytes[4] = 6u;
+    bytes[5] = 4u;
+    write_be16(bytes + 6, operation);
+    for (size_t i = 0; i < 6u; ++i) {
+        bytes[8u + i] = sender_mac[i];
+        bytes[18u + i] = target_mac[i];
+    }
+    bytes[14] = (uint8_t)(sender_ipv4 >> 24);
+    bytes[15] = (uint8_t)(sender_ipv4 >> 16);
+    bytes[16] = (uint8_t)(sender_ipv4 >> 8);
+    bytes[17] = (uint8_t)sender_ipv4;
+    bytes[24] = (uint8_t)(target_ipv4 >> 24);
+    bytes[25] = (uint8_t)(target_ipv4 >> 16);
+    bytes[26] = (uint8_t)(target_ipv4 >> 8);
+    bytes[27] = (uint8_t)target_ipv4;
+    return 1;
+}
+
 static int arp_cache_address_valid(uint32_t ipv4, const uint8_t mac[6]) {
     if (!ipv4 || ipv4 == 0xFFFFFFFFu || !mac || (mac[0] & 1u) ||
         (ipv4 >> 28) >= 0xEu)

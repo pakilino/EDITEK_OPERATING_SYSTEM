@@ -392,6 +392,37 @@ static void test_ethernet(void) {
     assert(!editek_ethernet_parse(frame, sizeof(frame), &parsed));
 }
 
+static void test_arp_build(void) {
+    uint8_t packet[28] = {0};
+    const uint8_t sender_mac[6] = {0x02,0x10,0x20,0x30,0x40,0x50};
+    const uint8_t target_mac[6] = {0x02,0xAA,0xBB,0xCC,0xDD,0xEE};
+    const uint8_t zero_mac[6] = {0,0,0,0,0,0};
+    assert(editek_arp_build_packet(packet, sizeof(packet), 1u,
+                                   sender_mac, 0xC000020Au,
+                                   zero_mac, 0xC0000201u));
+    editek_arp_packet_t parsed;
+    assert(editek_arp_parse(packet, sizeof(packet), &parsed));
+    assert(parsed.operation == 1u);
+    assert(parsed.sender_ipv4 == 0xC000020Au);
+    assert(parsed.target_ipv4 == 0xC0000201u);
+    assert(editek_arp_build_packet(packet, sizeof(packet), 2u,
+                                   sender_mac, 0xC000020Au,
+                                   target_mac, 0xC0000201u));
+    assert(editek_arp_parse(packet, sizeof(packet), &parsed));
+    assert(parsed.operation == 2u);
+    assert(parsed.target_mac[0] == 0x02u);
+    assert(!editek_arp_build_packet(packet, 27u, 1u, sender_mac,
+                                    0xC000020Au, zero_mac, 0xC0000201u));
+    assert(!editek_arp_build_packet(packet, sizeof(packet), 3u, sender_mac,
+                                    0xC000020Au, zero_mac, 0xC0000201u));
+    assert(!editek_arp_build_packet(packet, sizeof(packet), 1u, zero_mac,
+                                    0xC000020Au, zero_mac, 0xC0000201u));
+    assert(!editek_arp_build_packet(packet, sizeof(packet), 2u, sender_mac,
+                                    0xC000020Au, zero_mac, 0xC0000201u));
+    assert(!editek_arp_build_packet(packet, sizeof(packet), 1u, sender_mac,
+                                    0u, zero_mac, 0xC0000201u));
+}
+
 static void test_arp_cache(void) {
     editek_arp_cache_t cache;
     editek_arp_cache_init(&cache);
@@ -697,6 +728,7 @@ int main(void) {
     test_net_routes();
     test_netdev();
     test_ethernet();
+    test_arp_build();
     test_arp_cache();
     test_arp();
     test_tcp();
