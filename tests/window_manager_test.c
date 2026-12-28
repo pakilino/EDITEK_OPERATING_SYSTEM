@@ -40,6 +40,18 @@ int main(void) {
     assert(snapshot.pixels[0] == 0x00112233u);
     assert(snapshot.pixels[4u * snapshot.width + 4u] == 0x00FFFFFFu);
     assert(snapshot.pixels[79u * snapshot.width + 119u] == 0x00AA5500u);
+    assert(editek_window_resize(handle, 140, 90));
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(snapshot.width == 140 && snapshot.height == 90);
+    assert(snapshot.pixels[4u * snapshot.width + 4u] == 0x00FFFFFFu);
+    assert(snapshot.pixels[79u * snapshot.width + 119u] == 0x00AA5500u);
+    assert(snapshot.pixels[89u * snapshot.width + 139u] == 0x00182438u);
+    assert(!editek_window_resize(handle, 40, 40));
+    assert(!editek_window_resize(handle, 641, 90));
+    assert(editek_window_resize(handle, 100, 70));
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(snapshot.width == 100 && snapshot.height == 70);
+    assert(snapshot.pixels[4u * snapshot.width + 4u] == 0x00FFFFFFu);
 
     assert(!editek_window_close(2, handle));
     assert(editek_window_close(1, handle));
