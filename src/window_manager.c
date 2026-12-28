@@ -397,6 +397,10 @@ int editek_window_resize(int handle, uint32_t width, uint32_t height) {
     window->pixels = pixels;
     window->width = width;
     window->height = height;
+    editek_window_event_t event = {
+        EDITEK_WINDOW_EVENT_RESIZE, (int32_t)width, (int32_t)height, 0, 0
+    };
+    (void)push_event(window, &event);
     redraw_requested = 1;
     return 1;
 }
