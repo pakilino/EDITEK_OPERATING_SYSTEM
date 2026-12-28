@@ -74,6 +74,36 @@ int main(void) {
     assert(strcmp(text, "UPDATED ON DISK") == 0);
     assert(vfs_get(2) == 0);
 
+    /* VFS metadata edits must preserve a large binary file's disk extent. */
+    memset(disk, 0, sizeof(disk));
+    seed(&device);
+    editekfs_node_t app = {0};
+    app.type = VFS_FILE; app.parent = 1;
+    strcpy(app.name, "APP.EDX");
+    assert(editekfs_write_node(3, &app));
+    uint8_t binary[700], binary_out[700];
+    for (size_t i = 0; i < sizeof(binary); ++i)
+        binary[i] = (uint8_t)(i ^ 0xD3u);
+    assert(editekfs_file_write(3, binary, sizeof(binary)));
+    editekfs_node_t disk_app;
+    assert(editekfs_read_node(3, &disk_app));
+    uint64_t app_extent = disk_app.data_lba;
+    assert(disk_app.file_size == sizeof(binary) && app_extent >= 66u);
+
+    vfs_init();
+    assert(vfs_attach_storage(&device));
+    assert(vfs_rename(3, "APP_RENAMED.EDX"));
+    assert(editekfs_read_node(3, &disk_app));
+    assert(disk_app.data_lba == app_extent);
+    assert(editekfs_file_read(3, 0, binary_out, sizeof(binary_out)));
+    assert(memcmp(binary, binary_out, sizeof(binary)) == 0);
+    assert(vfs_write_file(3, "SHORT"));
+    assert(editekfs_read_node(3, &disk_app));
+    assert(disk_app.file_size == 5u && disk_app.data_lba == 0u);
+    char short_text[16];
+    assert(editekfs_file_read(3, 0, short_text, 5u));
+    assert(memcmp(short_text, "SHORT", 5u) == 0);
+
     /* A corrupt pair of directories must not create an endless parent chain. */
     memset(disk, 0, sizeof(disk));
     assert(editekfs_format(&device));
