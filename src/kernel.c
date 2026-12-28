@@ -984,6 +984,12 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
             return 0;
         }
         boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT PASS\r\n");
+        vfs_init();
+        if (!vfs_attach_storage(&view->device)) {
+            boot_diag("EDITEK PERSISTENCE TEST: VFS REMOUNT FAIL\r\n");
+            return 0;
+        }
+        disk_vfs_ready = 1;
         return 1;
     }
     if (!editekfs_install(&view->device)) {
@@ -998,6 +1004,12 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
         node.content[i] = "DATA SURVIVES REBOOT"[i];
     if (!editekfs_write_node(7, &node)) return 0;
     boot_diag("EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN\r\n");
+    vfs_init();
+    if (!vfs_attach_storage(&view->device)) {
+        boot_diag("EDITEK PERSISTENCE TEST: VFS MOUNT FAIL\r\n");
+        return 0;
+    }
+    disk_vfs_ready = 1;
     return 1;
 }
 #endif
