@@ -30,7 +30,7 @@ editek_thread_t *editek_thread_create(editek_thread_manager_t *m,uint32_t pid,
                                       const char *name,void (*entry)(void *),void *arg) {
     if (!m || !m->initialized || !name || !name[0] || !entry || !m->next_tid) return 0;
     editek_process_t *p=editek_process_find(m->processes,pid);
-    if (!p || p->state==EDI_PROCESS_EXITED) return 0;
+    if (!p || p->state==EDI_PROCESS_EXITED || p->termination_requested) return 0;
     size_t slot;
     for (slot=0;slot<EDI_THREAD_MAX;slot++)
         if (m->threads[slot].state==EDI_THREAD_UNUSED) break;
