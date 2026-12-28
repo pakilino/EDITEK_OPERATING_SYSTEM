@@ -3,11 +3,14 @@
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdlib.h>
 
 #define TEST_SECTORS 128u
 static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 
 void boot_diag(const char *message) { (void)message; }
+void *kmalloc(size_t size) { return malloc(size); }
+void kfree(void *pointer) { free(pointer); }
 
 static int read_sector(block_device_t *device, uint64_t lba, uint32_t count, void *out) {
     (void)device;
@@ -65,6 +68,17 @@ int main(void) {
     assert(vfs_read_binary_file(created, 0, created_data,
                                 sizeof(created_data)) == 16u);
     assert(memcmp(created_data, "SURVIVES RESTART", 16u) == 0);
+    assert(vfs_write_binary_file(created, 16u, " + APPEND", 9u) == 9u);
+    const uint8_t binary_suffix[3] = {0u, 0xFFu, 0x42u};
+    assert(vfs_write_binary_file(created, 25u, binary_suffix,
+                                 sizeof(binary_suffix)) ==
+           sizeof(binary_suffix));
+    uint8_t full_contents[32] = {0};
+    assert(vfs_read_binary_file(created, 0, full_contents,
+                                sizeof(full_contents)) == 28u);
+    assert(memcmp(full_contents, "SURVIVES RESTART + APPEND", 25u) == 0);
+    assert(memcmp(full_contents + 25u, binary_suffix,
+                  sizeof(binary_suffix)) == 0);
     assert(vfs_rename(created, "RENAMED.TXT"));
     assert(vfs_write_file(created, "UPDATED ON DISK"));
     assert(vfs_delete(start));
