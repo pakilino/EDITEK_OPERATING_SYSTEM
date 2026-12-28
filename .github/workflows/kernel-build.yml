@@ -221,6 +221,7 @@ jobs:
           grep -q "EDITEK PACKAGE SMOKE: EXIT REQUESTED" build/qemu-storage-first.log
           grep -q "EDITEK COOPERATIVE EXIT TEST: PASS" build/qemu-storage-first.log
           grep -q "EDITEK NOTEPAD RUNTIME: WINDOW CREATED" build/qemu-storage-first.log
+          grep -q "EDITEK APPLICATION MANAGER: PACKAGE IMPORT PASS" build/qemu-storage-first.log
           grep -q "EDITEK APPLICATION MANAGER: NOTEPAD LAUNCH PASS" build/qemu-storage-first.log
           grep -q "EDITEK NOTEPAD RUNTIME: FILE SAVE PASS" build/qemu-storage-first.log
           grep -q "EDITEK NOTEPAD RUNTIME: FILE LOAD PASS" build/qemu-storage-first.log
@@ -252,6 +253,7 @@ jobs:
           grep -q "EDITEK COOPERATIVE EXIT TEST: PASS" build/qemu-storage-second.log
           grep -q "EDITEK NOTEPAD RUNTIME: WINDOW CREATED" build/qemu-storage-second.log
           grep -q "EDITEK NOTEPAD RUNTIME: REBOOT PERSISTENCE PASS" build/qemu-storage-second.log
+          grep -q "EDITEK APPLICATION MANAGER: PACKAGE IMPORT PASS" build/qemu-storage-second.log
           grep -q "EDITEK APPLICATION MANAGER: NOTEPAD LAUNCH PASS" build/qemu-storage-second.log
           grep -q "EDITEK NOTEPAD RUNTIME: FILE SAVE PASS" build/qemu-storage-second.log
           grep -q "EDITEK NOTEPAD RUNTIME: FILE LOAD PASS" build/qemu-storage-second.log
