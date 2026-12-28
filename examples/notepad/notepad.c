@@ -1,9 +1,10 @@
 #include <editek/syscall.h>
+#include <editek/stdlib.h>
 
-#define NOTE_CAPACITY 256u
+#define NOTE_CAPACITY 4096u
 #define NOTE_VISIBLE 64u
 
-static char note[NOTE_CAPACITY];
+static char *note;
 static size_t note_length;
 static int control_down;
 static const char *status_text = "New note";
@@ -42,7 +43,7 @@ static void load_note(void) {
         status_text = "New note";
         return;
     }
-    int64_t count = editek_read(descriptor, note, sizeof(note) - 1u);
+    int64_t count = editek_read(descriptor, note, NOTE_CAPACITY - 1u);
     (void)editek_close(descriptor);
     if (count < 0) {
         status_text = "Open failed";
@@ -81,7 +82,7 @@ static void paste_note(void) {
         status_text = "Clipboard paste failed";
         return;
     }
-    size_t available = sizeof(note) - 1u - note_length;
+    size_t available = NOTE_CAPACITY - 1u - note_length;
     size_t amount = (size_t)received < available
         ? (size_t)received : available;
     for (size_t i = 0; i < amount; ++i)
@@ -94,8 +95,14 @@ static void paste_note(void) {
 int main(void) {
     uint32_t width = 640u;
     uint32_t height = 360u;
+    note = (char *)editek_malloc(NOTE_CAPACITY);
+    if (!note) return 1;
+    note[0] = 0;
     int handle = editek_window_create("EDITEK Notepad", width, height);
-    if (handle <= 0) return 1;
+    if (handle <= 0) {
+        editek_free(note);
+        return 1;
+    }
 
     load_note();
     redraw(handle, width, height);
@@ -115,6 +122,8 @@ int main(void) {
         }
         if (event.type == EDI_WINDOW_EVENT_CLOSE) {
             (void)editek_window_close(handle);
+            editek_free(note);
+            note = NULL;
             return 0;
         }
         if (event.type == EDI_WINDOW_EVENT_RESIZE) {
@@ -144,11 +153,11 @@ int main(void) {
             if (event.key == 8u) {
                 if (note_length) note[--note_length] = 0;
             } else if (event.key == 10u) {
-                if (note_length < sizeof(note) - 1u)
+                if (note_length < NOTE_CAPACITY - 1u)
                     note[note_length++] = '\n';
                 note[note_length] = 0;
             } else if (event.key >= 32u && event.key <= 126u &&
-                       note_length < sizeof(note) - 1u) {
+                       note_length < NOTE_CAPACITY - 1u) {
                 note[note_length++] = (char)event.key;
                 note[note_length] = 0;
             }
@@ -157,5 +166,7 @@ int main(void) {
     }
 
     (void)editek_window_close(handle);
+    editek_free(note);
+    note = NULL;
     return 1;
 }
