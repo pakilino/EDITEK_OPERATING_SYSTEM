@@ -39,6 +39,7 @@ _Static_assert(offsetof(fs_node_sector_t, checksum) == 192u,
                "EDITEKFS v1 checksum offset must remain stable");
 
 static block_device_t *mounted_device;
+static uint64_t mounted_sector_count;
 
 static void bytes_zero(void *ptr, size_t count) {
     uint8_t *p = (uint8_t *)ptr;
@@ -88,6 +89,7 @@ static uint32_t sectors_for_size(uint64_t size) {
 
 int editekfs_format(block_device_t *device) {
     mounted_device = 0;
+    mounted_sector_count = 0;
     if (!device || device->sector_count <= FS_DATA_LBA ||
         !device->write || !device->flush) return 0;
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
@@ -103,6 +105,7 @@ int editekfs_format(block_device_t *device) {
         if (!blockdev_write(device, FS_NODE_LBA + i, 1, sector)) return 0;
     if (!blockdev_flush(device)) return 0;
     mounted_device = device;
+    mounted_sector_count = device->sector_count;
     return 1;
 }
 
@@ -181,7 +184,7 @@ int editekfs_read_node(unsigned node, editekfs_node_t *out) {
             !sector.data_sectors ||
             sectors_for_size(sector.file_size) > sector.data_sectors ||
             sector.data_lba < FS_DATA_LBA ||
-            sector.data_lba > mounted_device->sector_count ||
+            sector.data_lba > mounted_sector_count ||
             sector.data_sectors > mounted_device->sector_count - sector.data_lba ||
             sector.extent_checksum != extent_checksum(&sector))
             return 0;
@@ -360,6 +363,7 @@ int editekfs_file_read(unsigned node_index, uint64_t offset,
 
 int editekfs_mount(block_device_t *device) {
     mounted_device = 0;
+    mounted_sector_count = 0;
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
     if (!device || device->sector_count <= FS_DATA_LBA ||
         !blockdev_read(device, FS_SUPER_LBA, 1, sector))
@@ -373,10 +377,12 @@ int editekfs_mount(block_device_t *device) {
         return 0;
 
     mounted_device = device;
+    mounted_sector_count = super->device_sectors;
     for (unsigned i = 0; i < EDITEKFS_MAX_NODES; ++i) {
         editekfs_node_t a;
         if (!editekfs_read_node(i, &a)) {
             mounted_device = 0;
+            mounted_sector_count = 0;
             return 0;
         }
         if (!a.data_lba) continue;
