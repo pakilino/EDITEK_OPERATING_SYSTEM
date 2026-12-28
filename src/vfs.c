@@ -1,5 +1,6 @@
 #include "vfs.h"
 #include "editekfs.h"
+#include "heap.h"
 
 extern void boot_diag(const char *s);
 
@@ -289,6 +290,66 @@ static int allocate_node(int parent, const char *name, vfs_type_t type,
         return -1;
     }
     return (int)id;
+}
+
+
+size_t vfs_write_binary_file(int node, uint64_t offset,
+                             const void *buffer, size_t length) {
+    if (!buffer || !length || node <= 0 ||
+        (size_t)node >= node_count || nodes[node].type != VFS_FILE)
+        return 0;
+    if (storage_active) {
+        editekfs_node_t metadata;
+        if (!editekfs_read_node((unsigned)node, &metadata) ||
+            metadata.file_size > EDITEKFS_MAX_FILE_SIZE ||
+            offset > EDITEKFS_MAX_FILE_SIZE ||
+            length > EDITEKFS_MAX_FILE_SIZE - offset)
+            return 0;
+        uint64_t end = offset + length;
+        uint64_t new_size = metadata.file_size > end
+            ? metadata.file_size : end;
+        if (new_size > EDITEKFS_MAX_FILE_SIZE ||
+            new_size > (uint64_t)SIZE_MAX)
+            return 0;
+        uint8_t *contents = (uint8_t *)kmalloc((size_t)new_size);
+        if (!contents) return 0;
+        size_t old_size = (size_t)metadata.file_size;
+        int valid = !old_size ||
+            editekfs_file_read((unsigned)node, 0, contents, old_size);
+        if (valid && offset > metadata.file_size)
+            memset(contents + old_size, 0,
+                   (size_t)(offset - metadata.file_size));
+        if (valid) {
+            memcpy(contents + (size_t)offset, buffer, length);
+            valid = editekfs_file_write((unsigned)node, contents,
+                                        (size_t)new_size);
+        }
+        if (valid) {
+            valid = editekfs_read_node((unsigned)node, &disk_nodes[node]);
+            if (valid) {
+                memset(content_storage[node], 0, VFS_CONTENT_MAX);
+                size_t preview = new_size < VFS_CONTENT_MAX - 1u
+                    ? (size_t)new_size : VFS_CONTENT_MAX - 1u;
+                memcpy(content_storage[node], contents, preview);
+                nodes[node].content = content_storage[node];
+            }
+        }
+        kfree(contents);
+        return valid ? length : 0;
+    }
+
+    size_t old_size = text_length(nodes[node].content);
+    if (offset > VFS_CONTENT_MAX - 1u ||
+        length > (VFS_CONTENT_MAX - 1u) - (size_t)offset)
+        return 0;
+    size_t end = (size_t)offset + length;
+    if ((size_t)offset > old_size)
+        memset(content_storage[node] + old_size, 0,
+               (size_t)offset - old_size);
+    memcpy(content_storage[node] + (size_t)offset, buffer, length);
+    if (end > old_size) content_storage[node][end] = 0;
+    nodes[node].content = content_storage[node];
+    return length;
 }
 
 int vfs_create_directory(int parent, const char *name) {
