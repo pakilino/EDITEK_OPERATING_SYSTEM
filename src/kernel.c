@@ -886,14 +886,19 @@ static int preemptive_scheduler_selftest(void) {
     return preempt_test_a>0 && preempt_test_b==1 && !preempt_test_failed &&
            scheduler_all_done();
 }
-static editek_process_manager_t kernel_process_manager;
-static editek_thread_manager_t kernel_thread_manager;
 static volatile uint32_t managed_preempt_test_a;
 static volatile uint32_t managed_preempt_test_b;
 static volatile uint32_t managed_preempt_test_failed;
 static volatile uint32_t managed_preempt_waiter_done;
 static volatile uint64_t managed_preempt_tick_target;
+static volatile uint32_t managed_quantum_count;
 static editek_semaphore_t managed_preempt_sem;
+static void managed_quantum_worker(void *argument) {
+    (void)argument;
+    ++managed_quantum_count;
+    (void)scheduler_on_timer(0);
+    ++managed_quantum_count;
+}
 static void managed_preempt_worker_a(void *argument) {
     (void)argument;
     while(!managed_preempt_test_b) ++managed_preempt_test_a;
@@ -936,6 +941,14 @@ static int managed_preemptive_scheduler_selftest(void) {
     else if(!scheduler_start_preemptive()) ok=0;
     if(managed_preempt_waiter_done!=1 || managed_preempt_test_failed ||
        editek_thread_count(&kernel_thread_manager)!=0) ok=0;
+    managed_quantum_count = 0;
+    if (!scheduler_create_thread(process->pid, "managed-quantum",
+                                 managed_quantum_worker, 0) ||
+        !scheduler_start_preemptive())
+        ok = 0;
+    if (managed_quantum_count != 2u ||
+        editek_thread_count(&kernel_thread_manager) != 0)
+        ok = 0;
     if(process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
     if(!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
     return ok;
