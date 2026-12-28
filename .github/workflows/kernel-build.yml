@@ -191,7 +191,7 @@ jobs:
           dd if=/dev/zero of=build/qemu-package.img bs=1M count=64 status=none
           printf 'label: dos\nunit: sectors\n\nstart=2048, size=129024, type=c\n' | sfdisk build/qemu-package.img
           dd if=build/qemu-package.img of=build/qemu-package-partition.img bs=512 skip=2048 count=129024 status=none
-          mkfs.vfat -F 32 -n EDITEKPKG build/qemu-package-partition.img
+          mkfs.vfat -F 32 -s 1 -n EDITEKPKG build/qemu-package-partition.img
           mcopy -i build/qemu-package-partition.img build/notepad.EDP ::NOTEPAD.EDP
           dd if=build/qemu-package-partition.img of=build/qemu-package.img bs=512 seek=2048 conv=notrunc status=none
           mdir -i build/qemu-package-partition.img ::
