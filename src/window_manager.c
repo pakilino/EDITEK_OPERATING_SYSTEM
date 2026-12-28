@@ -271,16 +271,30 @@ int editek_window_get_snapshot(size_t index,
     return 1;
 }
 
-int editek_window_poll_event(uint32_t owner_pid, int handle,
+int editek_window_peek_event(uint32_t owner_pid, int handle,
                              editek_window_event_t *event) {
     window_entry_t *window = find_window(owner_pid, handle);
     if (!window || !event) return -1;
     if (!window->event_count) return 0;
     *event = window->events[window->event_head];
+    return 1;
+}
+
+int editek_window_consume_event(uint32_t owner_pid, int handle) {
+    window_entry_t *window = find_window(owner_pid, handle);
+    if (!window) return 0;
+    if (!window->event_count) return 0;
     window->event_head = (window->event_head + 1u) %
                          EDITEK_WINDOW_EVENT_CAPACITY;
     --window->event_count;
     return 1;
+}
+
+int editek_window_poll_event(uint32_t owner_pid, int handle,
+                             editek_window_event_t *event) {
+    int result = editek_window_peek_event(owner_pid, handle, event);
+    if (result != 1) return result;
+    return editek_window_consume_event(owner_pid, handle) ? 1 : -1;
 }
 
 int editek_window_focus(int handle) {
