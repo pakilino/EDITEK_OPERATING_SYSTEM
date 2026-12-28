@@ -12,7 +12,7 @@
 #define EDI_SYS_CLOSE  5u
 #define EDI_OPEN_READ  1u
 #define EDI_SYS_WRITE_MAX 128u
-#define EDI_SYS_READ_MAX 4096u
+#define EDI_SYS_READ_MAX 512u
 
 static inline int64_t editek_syscall3(uint64_t number,
                                       uint64_t arg1,
