@@ -29,7 +29,7 @@ all: check-tools $(KERNEL)
 $(BUILD)/hello.o: examples/hello/hello.c sdk/include/editek/syscall.h | $(BUILD)
 	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -I sdk/include -c $< -o $@
 
-$(BUILD)/notepad.o: examples/notepad/notepad.c sdk/include/editek/syscall.h sdk/include/stdlib.h sdk/include/string.h | $(BUILD)
+$(BUILD)/notepad.o: examples/notepad/notepad.c examples/notepad/editor.h sdk/include/editek/syscall.h sdk/include/stdlib.h sdk/include/string.h | $(BUILD)
 	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -I sdk/include -c $< -o $@
 
 $(BUILD)/sdk_heap.o: sdk/heap.c sdk/include/editek/stdlib.h | $(BUILD)
