@@ -140,6 +140,7 @@ jobs:
           grep -q "EDITEK USER MKDIR TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER REMOVE TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER RENAME TEST: PASS" build/qemu-serial.log
+          grep -q "EDITEK USER COPY TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK BOOT: RAM FILESYSTEM READY" build/qemu-serial.log
 
       - name: Upload EDITEK OS build artifacts
