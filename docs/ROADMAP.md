@@ -44,9 +44,10 @@ This is meaningful kernel, storage, and application-runtime progress, not a
 complete desktop OS. The desktop and window manager remain limited: native
 windows now support title-bar minimize and maximize/restore, title-bar dragging,
 bottom-right resizing, and taskbar restoration without terminating the owning
-process. A complete widget toolkit is still not implemented. Keyboard events currently expose low-level key
-values rather than a full text-input service, and user file permissions are
-not implemented. FAT32 import currently scans root
+process. A complete widget toolkit is still not implemented. Keyboard input now emits ASCII text events for a basic US layout with Shift
+and Caps Lock, alongside raw scan-code events; Unicode input methods,
+configurable layouts, and a complete text-input service remain future work.
+User file permissions are not implemented. FAT32 import currently scans root
 directories and 8.3 names only. USB mass storage, networking, audio,
 account/permission enforcement, dynamic linking, signed packages, dependency
 management, system updates, and recovery remain incomplete. The file-write path uses bounded copy-on-write updates; OPEN with CREATE can

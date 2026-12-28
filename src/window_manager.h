@@ -15,6 +15,7 @@
 #define EDITEK_WINDOW_EVENT_MOUSE 4u
 #define EDITEK_WINDOW_EVENT_CLOSE 5u
 #define EDITEK_WINDOW_EVENT_RESIZE 6u
+#define EDITEK_WINDOW_EVENT_TEXT 7u
 
 typedef struct {
     uint32_t x;
