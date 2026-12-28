@@ -51,8 +51,13 @@ int editek_cpu_detect(editek_cpu_info_t *info) {
                     ? (ext_model << 4) | base_model : base_model;
     info->has_pae = (uint8_t)bit(d, 6);
     info->has_pat = (uint8_t)bit(d, 16);
+    info->has_fpu = (uint8_t)bit(d, 0);
     info->has_apic = (uint8_t)bit(d, 9);
+    info->has_fxsr = (uint8_t)bit(d, 24);
+    info->has_sse = (uint8_t)bit(d, 25);
     info->has_sse2 = (uint8_t)bit(d, 26);
+    info->has_xsave = (uint8_t)bit(c, 26);
+    info->has_avx = (uint8_t)bit(c, 28);
     info->has_pcid = (uint8_t)bit(c, 17);
     info->has_x2apic = (uint8_t)bit(c, 21);
     info->has_smep = 0;
@@ -116,6 +121,12 @@ void editek_cpu_report(const editek_cpu_info_t *info) {
                            : "EDITEK CPU: NX NOT SUPPORTED\r\n");
     boot_diag(info->has_apic ? "EDITEK CPU: APIC SUPPORTED\r\n"
                              : "EDITEK CPU: APIC NOT REPORTED\r\n");
+    boot_diag(info->has_fpu ? "EDITEK CPU: X87 FPU SUPPORTED\r\n"
+                            : "EDITEK CPU: X87 FPU NOT REPORTED\r\n");
+    boot_diag(info->has_fxsr ? "EDITEK CPU: FXSAVE/FXRSTOR SUPPORTED\r\n"
+                             : "EDITEK CPU: FXSAVE/FXRSTOR NOT REPORTED\r\n");
+    boot_diag(info->has_xsave ? "EDITEK CPU: XSAVE SUPPORTED\r\n"
+                             : "EDITEK CPU: XSAVE NOT REPORTED\r\n");
     boot_diag(info->has_sse2 ? "EDITEK CPU: SSE2 SUPPORTED\r\n"
                              : "EDITEK CPU: SSE2 NOT REPORTED\r\n");
 }

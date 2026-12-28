@@ -12,7 +12,7 @@ EDITEK OS remains an experimental operating-system prototype, not a finished or 
 
 - Limine-based BIOS/UEFI bootable ISO creation.
 - Freestanding x86-64 kernel build and ELF validation.
-- Physical page-frame allocator initialization.
+- Physical page-frame allocator initialization and CPUID discovery for x87, FXSAVE/FXRSTOR, SSE, SSE2, XSAVE, and AVX capabilities.
 - Block-device boundary and error-path tests.
 - EDITEKFS on-disk filesystem unit tests.
 - GPT/partition bounds tests.
