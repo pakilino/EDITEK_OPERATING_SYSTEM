@@ -257,8 +257,11 @@ static void scheduler_yield_managed_internal(int reap_dead) {
         }
         previous->state = EDI_THREAD_RUNNING;
         managed_current = previous;
-        if (previous->owner)
+        if (previous->owner) {
+            if (previous->owner->state == EDI_PROCESS_READY)
+                (void)editek_process_set_running(previous->owner);
             (void)editek_as_activate(&previous->owner->address_space);
+        }
         (void)editek_tss_set_kernel_stack(previous->kernel_stack_top);
         return;
     }
