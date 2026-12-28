@@ -123,15 +123,20 @@ static void test_netdev(void) {
     assert(!editek_netdev_send(&device, frame, 13u));
     assert(!editek_netdev_send(&device, frame,
                                EDI_ETHERNET_HEADER_SIZE + 1501u));
+    assert(device.tx_errors == 2u);
     assert(editek_netdev_send(&device, frame, EDI_ETHERNET_HEADER_SIZE));
     assert(netdev_tx_count == 1u);
+    assert(device.tx_packets == 1u);
     netdev_tx_result = 0;
     assert(!editek_netdev_send(&device, frame, EDI_ETHERNET_HEADER_SIZE));
     assert(netdev_tx_count == 2u);
+    assert(device.tx_errors == 3u);
     assert(editek_netdev_deliver(&device, frame, EDI_ETHERNET_HEADER_SIZE));
     assert(netdev_rx_count == 1u);
+    assert(device.rx_packets == 1u);
     device.receive = 0;
     assert(!editek_netdev_deliver(&device, frame, EDI_ETHERNET_HEADER_SIZE));
+    assert(device.rx_errors == 1u);
 
     editek_net_device_t duplicate = {0};
     editek_net_device_t duplicate_mac = {0};

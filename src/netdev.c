@@ -42,6 +42,10 @@ int editek_netdev_init(editek_net_device_t *device, const char *name,
     for (size_t i = 0; i < 6u; ++i)
         device->mac_address[i] = mac_address[i];
     device->mtu = mtu;
+    device->tx_packets = 0u;
+    device->rx_packets = 0u;
+    device->tx_errors = 0u;
+    device->rx_errors = 0u;
     device->driver_context = driver_context;
     device->transmit = transmit;
     device->receive = receive;
@@ -58,18 +62,30 @@ static int netdev_frame_valid(const editek_net_device_t *device,
 
 int editek_netdev_send(editek_net_device_t *device,
                        const void *frame, size_t frame_size) {
+    if (!device) return 0;
     if (!netdev_frame_valid(device, frame, frame_size) ||
-        !device->transmit)
+        !device->transmit) {
+        if (device->initialized) ++device->tx_errors;
         return 0;
-    return device->transmit(device, frame, frame_size) > 0;
+    }
+    if (device->transmit(device, frame, frame_size) <= 0) {
+        ++device->tx_errors;
+        return 0;
+    }
+    ++device->tx_packets;
+    return 1;
 }
 
 int editek_netdev_deliver(editek_net_device_t *device,
                           const void *frame, size_t frame_size) {
+    if (!device) return 0;
     if (!netdev_frame_valid(device, frame, frame_size) ||
-        !device->receive)
+        !device->receive) {
+        if (device->initialized) ++device->rx_errors;
         return 0;
+    }
     device->receive(device, frame, frame_size);
+    ++device->rx_packets;
     return 1;
 }
 

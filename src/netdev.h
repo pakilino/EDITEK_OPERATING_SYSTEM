@@ -19,6 +19,10 @@ struct editek_net_device {
     uint8_t mac_address[6];
     uint16_t mtu;
     uint8_t initialized;
+    uint64_t tx_packets;
+    uint64_t rx_packets;
+    uint64_t tx_errors;
+    uint64_t rx_errors;
     void *driver_context;
     editek_netdev_transmit_fn transmit;
     editek_netdev_receive_fn receive;
