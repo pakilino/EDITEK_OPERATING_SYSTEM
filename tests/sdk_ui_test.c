@@ -140,6 +140,11 @@ static edi_window_event_t key_event(uint32_t key) {
     return event;
 }
 
+static int send_text(editek_ui_text_input_t *input, uint32_t value) {
+    edi_window_event_t event = text_event(value);
+    return editek_ui_text_input_handle_event(input, &event);
+}
+
 static void test_text_input(void) {
     char buffer[8] = {0};
     editek_ui_text_input_t input;
@@ -162,16 +167,16 @@ static void test_text_input(void) {
     assert(editek_ui_text_input_handle_event(&input, &up));
     assert(input.focused);
 
-    assert(editek_ui_text_input_handle_event(&input, &text_event('c')));
-    assert(editek_ui_text_input_handle_event(&input, &text_event('a')));
-    assert(editek_ui_text_input_handle_event(&input, &text_event('t')));
+    assert(send_text(&input, 'c'));
+    assert(send_text(&input, 'a'));
+    assert(send_text(&input, 't'));
     assert(strcmp(buffer, "cat") == 0);
     assert(input.length == 3u && input.cursor == 3u);
 
     edi_window_event_t key = key_event(0x4Bu);
     assert(editek_ui_text_input_handle_event(&input, &key));
     assert(input.cursor == 2u);
-    assert(editek_ui_text_input_handle_event(&input, &text_event('r')));
+    assert(send_text(&input, 'r'));
     assert(strcmp(buffer, "cart") == 0);
 
     key = key_event(0x53u);
@@ -181,30 +186,30 @@ static void test_text_input(void) {
     key = key_event(0x47u);
     assert(editek_ui_text_input_handle_event(&input, &key));
     assert(input.cursor == 0u);
-    assert(!editek_ui_text_input_handle_event(&input, &text_event(8u)));
+    assert(!send_text(&input, 8u));
     key = key_event(0x4Du);
     assert(editek_ui_text_input_handle_event(&input, &key));
-    assert(editek_ui_text_input_handle_event(&input, &text_event(8u)));
+    assert(send_text(&input, 8u));
     assert(strcmp(buffer, "ar") == 0);
 
     key = key_event(0x4Fu);
     assert(editek_ui_text_input_handle_event(&input, &key));
     assert(input.cursor == input.length);
 
-    assert(editek_ui_text_input_handle_event(&input, &text_event('1')));
-    assert(editek_ui_text_input_handle_event(&input, &text_event('2')));
-    assert(editek_ui_text_input_handle_event(&input, &text_event('3')));
-    assert(editek_ui_text_input_handle_event(&input, &text_event('4')));
-    assert(editek_ui_text_input_handle_event(&input, &text_event('5')));
+    assert(send_text(&input, '1'));
+    assert(send_text(&input, '2'));
+    assert(send_text(&input, '3'));
+    assert(send_text(&input, '4'));
+    assert(send_text(&input, '5'));
     assert(strcmp(buffer, "ar12345") == 0);
     assert(input.length == sizeof(buffer) - 1u);
-    assert(!editek_ui_text_input_handle_event(&input, &text_event('6')));
+    assert(!send_text(&input, '6'));
     assert(input.buffer[input.length] == '\0');
 
     edi_window_event_t blur = {EDI_WINDOW_EVENT_BLUR, 0, 0, 0u, 0u};
     assert(editek_ui_text_input_handle_event(&input, &blur));
     assert(!input.focused);
-    assert(!editek_ui_text_input_handle_event(&input, &text_event('x')));
+    assert(!send_text(&input, 'x'));
 
     down = mouse_event(200, 200, EDI_UI_MOUSE_LEFT_BUTTON);
     up = mouse_event(200, 200, 0u);
@@ -214,7 +219,7 @@ static void test_text_input(void) {
 
     input.enabled = 0u;
     input.focused = 1u;
-    assert(editek_ui_text_input_handle_event(&input, &text_event('x')));
+    assert(send_text(&input, 'x'));
     assert(!input.focused);
     assert(strcmp(buffer, "ar12345") == 0);
 
