@@ -496,6 +496,14 @@ static int64_t syscall_brk(editek_process_t *process, uint64_t requested) {
     } else if (new_end < old_end) {
         for (uint64_t address = new_end; address < old_end;
              address += VMM_PAGE_SIZE) {
+            uint64_t physical = 0, flags = 0;
+            if (!editek_as_translate(&process->address_space, address,
+                                     &physical, &flags) ||
+                !(flags & VMM_PAGE_USER))
+                return -1;
+        }
+        for (uint64_t address = new_end; address < old_end;
+             address += VMM_PAGE_SIZE) {
             if (!editek_as_unmap_owned(&process->address_space, address))
                 return -1;
         }
