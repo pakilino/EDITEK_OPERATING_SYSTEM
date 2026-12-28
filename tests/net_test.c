@@ -74,6 +74,19 @@ static void test_dns(void) {
     packet[34] = 0x21u;
     assert(!editek_dns_parse_a_response(packet, 49u, 0x1234u,
                                         "www.example.com", &response));
+    packet[33] = 0xC0u;
+    packet[34] = 0x0Cu;
+    packet[12] = 64u;
+    assert(!editek_dns_parse_a_response(packet, 49u, 0x1234u,
+                                        "www.example.com", &response));
+    packet[12] = 3u;
+    packet[30] = 2u;
+    assert(!editek_dns_parse_a_response(packet, 49u, 0x1234u,
+                                        "www.example.com", &response));
+    packet[30] = 1u;
+    packet[44] = 5u;
+    assert(!editek_dns_parse_a_response(packet, 49u, 0x1234u,
+                                        "www.example.com", &response));
 }
 
 static void test_dhcp(void) {
