@@ -59,6 +59,7 @@ int main(void) {
     assert(editek_process_request_exit(p, -9));
     assert(p->termination_requested && p->exit_code == -9);
     assert(editek_process_exit(p,23)); assert(p->exit_code==23);
+    assert(!editek_process_request_exit(p, 0));
     assert(!editek_process_set_running(p));
     uint32_t pid=p->pid;
     assert(editek_process_reap(&manager,pid));
