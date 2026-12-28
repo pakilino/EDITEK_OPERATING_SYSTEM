@@ -47,6 +47,15 @@ int main(void) {
     for (size_t i = 0; i < 4u; ++i) assert(binary_contents[i] == 0u);
     assert(vfs_truncate_file(welcome, 0u));
     assert(vfs_file_size(welcome, &file_size) && file_size == 0u);
+    const uint8_t ram_binary[4] = {'A', 0u, 'B', 'C'};
+    assert(vfs_write_binary_file(welcome, 0u, ram_binary,
+                                 sizeof(ram_binary)) == sizeof(ram_binary));
+    assert(vfs_file_size(welcome, &file_size) &&
+           file_size == sizeof(ram_binary));
+    memset(binary_contents, 0xFF, sizeof(binary_contents));
+    assert(vfs_read_binary_file(welcome, 0u, binary_contents,
+                                sizeof(ram_binary)) == sizeof(ram_binary));
+    assert(memcmp(binary_contents, ram_binary, sizeof(ram_binary)) == 0);
 
     assert(vfs_write_file(welcome, "PERSISTENCE TEST CONTENT"));
     memset(contents, 0, sizeof(contents));
