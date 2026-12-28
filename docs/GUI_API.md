@@ -53,9 +53,14 @@ the application; they do not own the window or event loop.
   requires the left-button press to begin and end inside the button.
 - Checkboxes support checked and unchecked values. A value toggles only when
   a left-button press begins and ends inside the checkbox hit target.
-- Both controls draw through the existing window rectangle and text syscalls.
+- Text inputs edit a caller-owned, bounded, NUL-terminated buffer. They support
+  mouse focus, blur, printable ASCII text events, backspace, delete, and
+  left/right/home/end cursor navigation. Rendering scrolls horizontally to
+  keep the caret visible.
+- All controls draw through the existing window rectangle and text syscalls.
   The application must call `editek_window_present` after drawing.
-- Host-side hit-testing and event-state tests run with `make test-sdk-ui`.
+- Host-side hit-testing, editing, bounds, and event-state tests run with
+  `make test-sdk-ui`.
 
 These are foundational controls, not a complete widget toolkit. Multi-line text
 editing, menus, layout, tab-based focus navigation, accessibility, and a standard
