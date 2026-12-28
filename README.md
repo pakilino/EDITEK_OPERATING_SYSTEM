@@ -20,28 +20,36 @@ EDITEK OS remains an experimental operating-system prototype, not a finished or 
 - Two-boot QEMU persistence test: the first boot writes data to a disposable virtual IDE disk; the second boot detects the GPT partition, mounts EDITEKFS, and verifies the data survived restart.
 - VFS host-side regression tests.
 
-The latest successful QEMU run is a storage/filesystem integration test. It does **not** prove general desktop usability or broad hardware compatibility.
+The automated QEMU integration now also creates an EDITEKFS disk, installs a native
+`.EDP` package, launches its `.EDX` executable in user mode, verifies syscall
+output and process exit, exercises cooperative exit requests, uninstalls the
+package, and repeats the checks after a second boot. This validates the tested
+virtual IDE path; it does **not** prove general desktop usability or broad
+hardware compatibility.
 
 ### Implemented prototype functionality
 
-- Limine-based x86-64 boot path.
-- Framebuffer-based graphical desktop prototype.
-- Basic polled keyboard and mouse input.
-- Prototype desktop windows and Start menu.
-- VFS operations and an EDITEKFS-backed persistent filesystem.
-- ATA PIO storage path for the tested QEMU IDE configuration.
-- Serial boot diagnostics.
+- Independent x86-64 kernel written in C and assembly, booted through Limine.
+- Physical and virtual memory management, address spaces, process/thread lifecycle,
+  scheduling, context switching, and a ring-3 syscall ABI.
+- VFS, EDITEKFS, GPT partition handling, and an ATA PIO path tested with QEMU IDE.
+- Native EDITEKX1 `.EDX` executable images and installable `.EDP` application packages.
+- SDK, package creation/conversion tools, application installation and removal.
+- Prototype desktop with windows, Start menu, Files, Settings, Applications manager,
+  Task Manager, and a native multiline Notepad sample.
+- Process-scoped file operations, windows/events, and shared clipboard syscalls.
+- Serial boot diagnostics and automated QEMU selftests.
 
 ### Not yet complete
 
-- Production-quality window manager and fully interactive desktop applications.
-- General process model, user-mode execution, scheduler, context switching, and syscall ABI.
-- Complete USB/HID and broad hardware driver support.
-- Network stack, supported network adapters, and Wi-Fi.
-- User accounts, permissions, and process isolation.
-- Package manager and signed application format.
-- Safe installer, updater, recovery environment, and backup/restore.
-- Comprehensive interactive VirtualBox and physical-hardware validation.
+- Production-hardening of the window manager, desktop applications, and system services.
+- Broader device drivers, including USB/HID, audio, NVMe/AHCI, and tested physical hardware.
+- Network stack, supported Ethernet adapters, and Wi-Fi.
+- Mature user accounts, authentication, granular permissions, application sandboxing,
+  and signed package/update trust.
+- Production installer, secure update/rollback, recovery environment, and backup/restore.
+- Power management, sleep/resume, crash recovery, and comprehensive compatibility testing.
+- Interactive VirtualBox and physical-hardware validation by the project owner.
 
 **Do not install this prototype on a primary computer or use it with important data.** Keep testing on disposable VirtualBox disks. A successful build or QEMU storage test must not be interpreted as completion of the operating system.
 
