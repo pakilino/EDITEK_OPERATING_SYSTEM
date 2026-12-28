@@ -65,7 +65,7 @@ the application; they do not own the window or event loop.
 - Sliders map pointer position to a bounded unsigned range and support dragging;
   focused sliders also respond to arrow keys in one-unit increments.
   drawing shows the filled range and thumb, while invalid ranges are rejected.
-- `editek_ui_focus_group_t` provides enabled-control Tab/Shift+Tab traversal. `editek_ui_focus_group_handle_key` handles Tab key-down; the application supplies whether Shift is held, routes focus using the resulting index, and can update the enabled mask as controls change.
+- `editek_ui_focus_group_t` provides enabled-control Tab/Shift+Tab traversal. `editek_ui_focus_group_handle_key` handles Tab key-down; `editek_ui_focus_group_set` assigns focus to a specific enabled control (for example after a pointer click), and `editek_ui_focus_group_clear` removes focus. The application supplies whether Shift is held and routes the resulting index to its controls.
 - All controls draw through the existing window rectangle and text syscalls.
   The application must call `editek_window_present` after drawing.
 - Host-side hit-testing, editing, bounds, and event-state tests run with

@@ -866,6 +866,26 @@ static inline void editek_ui_focus_group_init(
     if (focused < count && enabled[focused]) group->focused = focused;
 }
 
+/* Sets focus to an enabled control, for example after a mouse click. */
+static inline int editek_ui_focus_group_set(
+    editek_ui_focus_group_t *group, uint32_t index) {
+    if (!group || !group->enabled || index >= group->count ||
+        !group->enabled[index])
+        return 0;
+    int changed = group->focused != index;
+    group->focused = index;
+    return changed;
+}
+
+/* Clears focus when a click or application action leaves the control group. */
+static inline int editek_ui_focus_group_clear(
+    editek_ui_focus_group_t *group) {
+    if (!group) return 0;
+    int changed = group->focused != UINT32_MAX;
+    group->focused = UINT32_MAX;
+    return changed;
+}
+
 /* Advances to the next enabled control; reverse implements Shift+Tab. */
 static inline int editek_ui_focus_group_advance(
     editek_ui_focus_group_t *group, int reverse) {
