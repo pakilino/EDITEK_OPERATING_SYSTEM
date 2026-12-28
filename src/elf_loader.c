@@ -119,7 +119,7 @@ int editek_elf_load(editek_process_t *process, const void *image,
     editek_elf_image_info_t info;
     if (!process || !process->address_space.initialized || !out ||
         (stack_top & PAGE_MASK) ||
-        stack_top < EDI_ELF_STACK_PAGES * VMM_PAGE_SIZE ||
+        stack_top < USER_MIN + EDI_ELF_STACK_PAGES * VMM_PAGE_SIZE ||
         stack_top >= USER_TOP ||
         !editek_elf_validate(image, size, &info))
         return 0;
