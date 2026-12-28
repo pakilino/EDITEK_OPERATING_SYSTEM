@@ -65,6 +65,13 @@ static void test_button(void) {
     assert(!editek_ui_button_contains(&button, 0, 0));
     assert(editek_ui_button_draw(1, &button) == -1);
     assert(editek_ui_button_draw(0, &button) == -1);
+
+    editek_ui_button_init(&button, UINT32_MAX - 5u, 0u,
+                          10u, 20u, "Overflow X");
+    assert(editek_ui_button_draw(1, &button) == -1);
+    editek_ui_button_init(&button, 0u, UINT32_MAX - 5u,
+                          20u, 10u, "Overflow Y");
+    assert(editek_ui_button_draw(1, &button) == -1);
 }
 
 static void test_checkbox(void) {
