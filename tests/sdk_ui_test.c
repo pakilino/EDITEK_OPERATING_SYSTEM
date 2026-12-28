@@ -382,12 +382,44 @@ static void test_slider(void) {
     assert(!editek_ui_slider_valid(&slider));
 }
 
+
+static void test_focus_group(void) {
+    const uint8_t enabled[] = {1u, 0u, 1u, 1u};
+    editek_ui_focus_group_t group;
+    editek_ui_focus_group_init(&group, enabled, 4u, 0u);
+    assert(group.focused == 0u);
+    assert(editek_ui_focus_group_advance(&group, 0));
+    assert(group.focused == 2u);
+    assert(editek_ui_focus_group_advance(&group, 0));
+    assert(group.focused == 3u);
+    assert(editek_ui_focus_group_advance(&group, 0));
+    assert(group.focused == 0u);
+    assert(editek_ui_focus_group_advance(&group, 1));
+    assert(group.focused == 3u);
+    assert(editek_ui_focus_group_advance(&group, 1));
+    assert(group.focused == 2u);
+    assert(!editek_ui_focus_group_advance(&group, 1));
+    assert(group.focused == 2u);
+
+    const uint8_t none[] = {0u, 0u};
+    editek_ui_focus_group_init(&group, none, 2u, 0u);
+    assert(group.focused == UINT32_MAX);
+    assert(!editek_ui_focus_group_advance(&group, 0));
+    editek_ui_focus_group_init(&group, enabled, 4u, UINT32_MAX);
+    assert(editek_ui_focus_group_advance(&group, 0));
+    assert(group.focused == 0u);
+    editek_ui_focus_group_init(&group, enabled, 4u, 0u);
+    assert(editek_ui_focus_group_advance(&group, 1));
+    assert(group.focused == 3u);
+}
+
 int main(void) {
     test_button();
     test_checkbox();
     test_text_input();
     test_radio_group();
     test_slider();
+    test_focus_group();
     puts("EDITEK SDK UI control tests: PASS");
     return 0;
 }
