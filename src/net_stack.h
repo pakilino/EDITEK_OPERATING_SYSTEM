@@ -13,13 +13,30 @@ typedef int (*editek_net_ipv4_handler_fn)(
     editek_net_device_t *device, const editek_ipv4_packet_t *packet,
     void *context);
 
+
+typedef int (*editek_net_icmp_handler_fn)(
+    editek_net_device_t *device, const editek_ipv4_packet_t *ipv4,
+    const editek_icmpv4_message_t *icmp, void *context);
+typedef int (*editek_net_tcp_handler_fn)(
+    editek_net_device_t *device, const editek_ipv4_packet_t *ipv4,
+    const editek_tcp_segment_t *tcp, void *context);
+typedef int (*editek_net_udp_handler_fn)(
+    editek_net_device_t *device, const editek_ipv4_packet_t *ipv4,
+    const editek_udp_datagram_t *udp, void *context);
+
 typedef struct {
     editek_net_arp_handler_fn arp_handler;
     editek_net_ipv4_handler_fn ipv4_handler;
+    editek_net_icmp_handler_fn icmp_handler;
+    editek_net_tcp_handler_fn tcp_handler;
+    editek_net_udp_handler_fn udp_handler;
     void *context;
     uint64_t rx_frames;
     uint64_t rx_arp;
     uint64_t rx_ipv4;
+    uint64_t rx_icmp;
+    uint64_t rx_tcp;
+    uint64_t rx_udp;
     uint64_t rx_dropped;
 } editek_net_stack_t;
 
@@ -27,6 +44,10 @@ void editek_net_stack_init(editek_net_stack_t *stack,
                            editek_net_arp_handler_fn arp_handler,
                            editek_net_ipv4_handler_fn ipv4_handler,
                            void *context);
+void editek_net_stack_set_transport_handlers(
+    editek_net_stack_t *stack, editek_net_icmp_handler_fn icmp_handler,
+    editek_net_tcp_handler_fn tcp_handler,
+    editek_net_udp_handler_fn udp_handler);
 int editek_net_stack_receive(editek_net_stack_t *stack,
                              editek_net_device_t *device,
                              const void *frame, size_t frame_size);

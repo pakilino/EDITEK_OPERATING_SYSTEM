@@ -313,6 +313,96 @@ static void loopback_receive(editek_net_device_t *device,
                                     frame, frame_size));
 }
 
+static size_t transport_icmp_count;
+static size_t transport_tcp_count;
+static size_t transport_udp_count;
+
+static int receive_icmp(editek_net_device_t *device,
+                        const editek_ipv4_packet_t *ipv4,
+                        const editek_icmpv4_message_t *icmp, void *context) {
+    (void)device; (void)context;
+    assert(ipv4->protocol == 1u && icmp->type == 8u);
+    ++transport_icmp_count;
+    return 1;
+}
+static int receive_tcp(editek_net_device_t *device,
+                       const editek_ipv4_packet_t *ipv4,
+                       const editek_tcp_segment_t *tcp, void *context) {
+    (void)device; (void)context;
+    assert(ipv4->protocol == 6u && tcp->destination_port == 443u);
+    ++transport_tcp_count;
+    return 1;
+}
+static int receive_udp(editek_net_device_t *device,
+                       const editek_ipv4_packet_t *ipv4,
+                       const editek_udp_datagram_t *udp, void *context) {
+    (void)device; (void)context;
+    assert(ipv4->protocol == 17u && udp->destination_port == 53u);
+    ++transport_udp_count;
+    return 1;
+}
+
+static void test_net_transport_dispatch(void) {
+    const uint8_t mac[6] = {0x02,0,0,0,0,1};
+    editek_net_device_t device = {0};
+    assert(editek_netdev_init(&device, "transport0", mac, 1500u, 0,
+                              capture_netdev_transmit, 0));
+    editek_net_stack_t stack;
+    editek_net_stack_init(&stack, 0, 0, 0);
+    editek_net_stack_set_transport_handlers(&stack, receive_icmp,
+                                            receive_tcp, receive_udp);
+    transport_icmp_count = transport_tcp_count = transport_udp_count = 0u;
+    uint8_t frame[EDI_ETHERNET_MIN_FRAME_SIZE] = {0};
+    frame[0] = 0x02u;
+    frame[6] = 0x02u;
+    write_be16(frame + 12u, EDI_ETHERTYPE_IPV4);
+    uint8_t ip[64] = {0};
+    uint8_t payload[32] = {0};
+    size_t payload_size = 0u, ip_size = 0u;
+
+    assert(editek_icmpv4_build_echo(payload, sizeof(payload), 8u, 1u, 1u,
+                                    0, 0u, &payload_size));
+    assert(editek_ipv4_build_packet(ip, sizeof(ip), 0xC0000201u,
+                                    0xC000020Au, 1u, 64u, 1u, 0u,
+                                    payload, payload_size, &ip_size));
+    for (size_t i = 0; i < ip_size; ++i) frame[14u+i] = ip[i];
+    assert(editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
+
+    assert(editek_udp_build_ipv4(payload, sizeof(payload), 0xC0000201u,
+                                 0xC000020Au, 1234u, 53u, 0, 0u,
+                                 &payload_size));
+    assert(editek_ipv4_build_packet(ip, sizeof(ip), 0xC0000201u,
+                                    0xC000020Au, 17u, 64u, 2u, 0u,
+                                    payload, payload_size, &ip_size));
+    for (size_t i = 0; i < ip_size; ++i) frame[14u+i] = ip[i];
+    assert(editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
+
+    const uint8_t tcp_payload[] = {0x01u};
+    assert(editek_tcp_build_ipv4(payload, sizeof(payload), 0xC0000201u,
+                                 0xC000020Au, 1234u, 443u, 1u, 0u,
+                                 0x10u, 4096u, 0u, tcp_payload,
+                                 sizeof(tcp_payload), &payload_size));
+    assert(editek_ipv4_build_packet(ip, sizeof(ip), 0xC0000201u,
+                                    0xC000020Au, 6u, 64u, 3u, 0u,
+                                    payload, payload_size, &ip_size));
+    for (size_t i = 0; i < ip_size; ++i) frame[14u+i] = ip[i];
+    assert(editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
+
+    assert(transport_icmp_count == 1u);
+    assert(transport_udp_count == 1u);
+    assert(transport_tcp_count == 1u);
+    assert(stack.rx_ipv4 == 3u && stack.rx_icmp == 1u &&
+           stack.rx_udp == 1u && stack.rx_tcp == 1u);
+
+    payload[6] ^= 0x01u;
+    assert(editek_ipv4_build_packet(ip, sizeof(ip), 0xC0000201u,
+                                    0xC000020Au, 17u, 64u, 4u, 0u,
+                                    payload, payload_size, &ip_size));
+    for (size_t i = 0; i < ip_size; ++i) frame[14u+i] = ip[i];
+    assert(!editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
+    assert(stack.rx_dropped == 1u);
+}
+
 static void test_net_loopback_integration(void) {
     const uint8_t mac[6] = {0x02,0,0,0,0,1};
     const uint8_t payload[] = {0xAA,0xBB};
@@ -1095,6 +1185,7 @@ int main(void) {
     test_dns();
     test_dhcp_build();
     test_dhcp();
+    test_net_transport_dispatch();
     test_net_loopback_integration();
     test_net_receive_dispatch();
     test_net_send_path();

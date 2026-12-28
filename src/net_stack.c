@@ -89,11 +89,27 @@ void editek_net_stack_init(editek_net_stack_t *stack,
     if (!stack) return;
     stack->arp_handler = arp_handler;
     stack->ipv4_handler = ipv4_handler;
+    stack->icmp_handler = 0;
+    stack->tcp_handler = 0;
+    stack->udp_handler = 0;
     stack->context = context;
     stack->rx_frames = 0u;
     stack->rx_arp = 0u;
     stack->rx_ipv4 = 0u;
+    stack->rx_icmp = 0u;
+    stack->rx_tcp = 0u;
+    stack->rx_udp = 0u;
     stack->rx_dropped = 0u;
+}
+
+void editek_net_stack_set_transport_handlers(
+    editek_net_stack_t *stack, editek_net_icmp_handler_fn icmp_handler,
+    editek_net_tcp_handler_fn tcp_handler,
+    editek_net_udp_handler_fn udp_handler) {
+    if (!stack) return;
+    stack->icmp_handler = icmp_handler;
+    stack->tcp_handler = tcp_handler;
+    stack->udp_handler = udp_handler;
 }
 
 int editek_net_stack_receive(editek_net_stack_t *stack,
@@ -124,10 +140,45 @@ int editek_net_stack_receive(editek_net_stack_t *stack,
     }
     if (ethernet.ethertype == EDI_ETHERTYPE_IPV4) {
         editek_ipv4_packet_t ipv4;
-        if (!stack->ipv4_handler ||
-            !editek_ipv4_parse(ethernet.payload, ethernet.payload_size,
-                               &ipv4) ||
-            !stack->ipv4_handler(device, &ipv4, stack->context)) {
+        if (!editek_ipv4_parse(ethernet.payload, ethernet.payload_size,
+                               &ipv4)) {
+            ++stack->rx_dropped;
+            return 0;
+        }
+        int handled = 0;
+        if (ipv4.protocol == 1u && stack->icmp_handler) {
+            editek_icmpv4_message_t icmp;
+            if (!editek_icmpv4_parse(ipv4.payload, ipv4.payload_size, &icmp) ||
+                !stack->icmp_handler(device, &ipv4, &icmp, stack->context)) {
+                ++stack->rx_dropped;
+                return 0;
+            }
+            ++stack->rx_icmp;
+            handled = 1;
+        } else if (ipv4.protocol == 6u && stack->tcp_handler) {
+            editek_tcp_segment_t tcp;
+            if (!editek_tcp_parse_ipv4(ipv4.source, ipv4.destination,
+                                       ipv4.payload, ipv4.payload_size, &tcp) ||
+                !stack->tcp_handler(device, &ipv4, &tcp, stack->context)) {
+                ++stack->rx_dropped;
+                return 0;
+            }
+            ++stack->rx_tcp;
+            handled = 1;
+        } else if (ipv4.protocol == 17u && stack->udp_handler) {
+            editek_udp_datagram_t udp;
+            if (!editek_udp_parse_ipv4(ipv4.source, ipv4.destination,
+                                       ipv4.payload, ipv4.payload_size, &udp) ||
+                !stack->udp_handler(device, &ipv4, &udp, stack->context)) {
+                ++stack->rx_dropped;
+                return 0;
+            }
+            ++stack->rx_udp;
+            handled = 1;
+        }
+        if (!handled &&
+            (!stack->ipv4_handler ||
+             !stack->ipv4_handler(device, &ipv4, stack->context))) {
             ++stack->rx_dropped;
             return 0;
         }
