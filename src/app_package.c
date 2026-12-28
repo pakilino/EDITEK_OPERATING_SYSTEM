@@ -4,6 +4,7 @@
 #include "heap.h"
 #include "scheduler.h"
 #include "syscall.h"
+#include "vfs.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -151,66 +152,6 @@ static int names_equal(const char *a, const char *b) {
     return a[i] == b[i];
 }
 
-static int read_free_slots(int *slots, size_t needed) {
-    size_t found = 0;
-    for (unsigned i = 0; i < EDITEKFS_MAX_NODES && found < needed; ++i) {
-        editekfs_node_t node;
-        if (!editekfs_read_node(i, &node)) return 0;
-        if (!node.type) slots[found++] = (int)i;
-    }
-    return found == needed;
-}
-
-static int find_applications_directory(int *directory) {
-    editekfs_node_t root;
-    if (!editekfs_read_node(0, &root) || root.type != 1u ||
-        root.parent != -1) return 0;
-    *directory = -1;
-    for (unsigned i = 1; i < EDITEKFS_MAX_NODES; ++i) {
-        editekfs_node_t node;
-        if (!editekfs_read_node(i, &node)) return 0;
-        if (node.type && node.parent == 0 &&
-            names_equal(node.name, "APPLICATIONS")) {
-            if (node.type != 1u || *directory >= 0) return 0;
-            *directory = (int)i;
-        }
-    }
-    return 1;
-}
-
-static int write_directory(unsigned id, int parent, const char *name) {
-    editekfs_node_t node = {0};
-    node.type = 1u;
-    node.parent = (int16_t)parent;
-    size_t i = 0;
-    while (name[i] && i < sizeof(node.name) - 1u) {
-        node.name[i] = name[i];
-        ++i;
-    }
-    node.name[i] = 0;
-    if (name[i]) return 0;
-    return editekfs_write_node(id, &node);
-}
-
-static int write_file_node(unsigned id, int parent, const char *name) {
-    editekfs_node_t node = {0};
-    node.type = 2u;
-    node.parent = (int16_t)parent;
-    size_t i = 0;
-    while (name[i] && i < sizeof(node.name) - 1u) {
-        node.name[i] = name[i];
-        ++i;
-    }
-    node.name[i] = 0;
-    if (name[i]) return 0;
-    return editekfs_write_node(id, &node);
-}
-
-static int delete_node(unsigned id) {
-    editekfs_node_t empty = {0};
-    return editekfs_write_node(id, &empty);
-}
-
 int editek_package_install(const void *package, size_t package_size,
                            editek_package_install_result_t *out) {
     editek_package_info_t info;
@@ -220,47 +161,41 @@ int editek_package_install(const void *package, size_t package_size,
 
     int applications = -1;
     if (!find_applications_directory(&applications)) return 0;
-
-    if (applications >= 0) {
-        for (unsigned i = 1; i < EDITEKFS_MAX_NODES; ++i) {
-            editekfs_node_t node;
-            if (!editekfs_read_node(i, &node)) return 0;
-            if (node.type && node.parent == applications &&
-                names_equal(node.name, info.manifest->app_id))
-                return 0;
-        }
-    }
-
-    int slots[4];
-    size_t required = applications < 0 ? 4u : 3u;
-    if (!read_free_slots(slots, required)) return 0;
-
-    size_t slot = 0;
+    int created_applications = 0;
     if (applications < 0) {
-        applications = slots[slot++];
-        if (!write_directory((unsigned)applications, 0, "APPLICATIONS"))
-            return 0;
+        applications = vfs_create_directory(0, "APPLICATIONS");
+        if (applications < 0) return 0;
+        created_applications = 1;
     }
 
-    int app_directory = slots[slot++];
-    int executable_node = slots[slot++];
-    int manifest_node = slots[slot++];
+    size_t existing_count = vfs_child_count(applications);
+    for (size_t i = 0; i < existing_count; ++i) {
+        int child = vfs_child_at(applications, i);
+        const vfs_node_t *entry = vfs_get(child);
+        if (!entry) goto rollback_applications;
+        if (names_equal(entry->name, info.manifest->app_id))
+            goto rollback_applications;
+    }
 
-    if (!write_directory((unsigned)app_directory, applications,
-                         info.manifest->app_id))
-        goto rollback;
-    if (!write_file_node((unsigned)executable_node, app_directory,
-                         info.manifest->executable_name))
-        goto rollback;
-    if (!write_file_node((unsigned)manifest_node, app_directory,
-                         EDI_PACKAGE_MANIFEST_NAME))
-        goto rollback;
-    if (!editekfs_file_write((unsigned)executable_node, info.executable,
-                             info.executable_size))
-        goto rollback;
-    if (!editekfs_file_write((unsigned)manifest_node, info.manifest,
-                             sizeof(*info.manifest)))
-        goto rollback;
+    int app_directory = vfs_create_directory(
+        applications, info.manifest->app_id);
+    int executable_node = -1;
+    int manifest_node = -1;
+    if (app_directory < 0) goto rollback_applications;
+
+    executable_node = vfs_create_file(
+        app_directory, info.manifest->executable_name, "");
+    if (executable_node < 0) goto rollback_application;
+    manifest_node = vfs_create_file(
+        app_directory, EDI_PACKAGE_MANIFEST_NAME, "");
+    if (manifest_node < 0) goto rollback_application;
+    if (vfs_write_binary_file(executable_node, 0, info.executable,
+                              info.executable_size) != info.executable_size)
+        goto rollback_application;
+    if (vfs_write_binary_file(manifest_node, 0, info.manifest,
+                              sizeof(*info.manifest)) !=
+        sizeof(*info.manifest))
+        goto rollback_application;
 
     if (out) {
         out->applications_directory = applications;
@@ -270,14 +205,14 @@ int editek_package_install(const void *package, size_t package_size,
     }
     return 1;
 
-rollback:
-    (void)delete_node((unsigned)manifest_node);
-    (void)delete_node((unsigned)executable_node);
-    (void)delete_node((unsigned)app_directory);
-    if (required == 4u) (void)delete_node((unsigned)applications);
+rollback_application:
+    if (manifest_node >= 0) (void)vfs_delete(manifest_node);
+    if (executable_node >= 0) (void)vfs_delete(executable_node);
+    (void)vfs_delete(app_directory);
+rollback_applications:
+    if (created_applications) (void)vfs_delete(applications);
     return 0;
 }
-
 
 int editek_package_install_from_fat32(fat32_fs_t *source,
                                       const fat32_dirent_t *file,
@@ -318,31 +253,32 @@ int editek_package_uninstall(const char *app_id) {
     if (!find_applications_directory(&applications) || applications < 0)
         return 0;
 
-    int app_directory = -1;
-    for (unsigned i = 1; i < EDITEKFS_MAX_NODES; ++i) {
-        editekfs_node_t node;
-        if (!editekfs_read_node(i, &node)) return 0;
-        if (node.type && node.parent == applications &&
-            names_equal(node.name, app_id)) {
-            if (node.type != 1u || app_directory >= 0) return 0;
-            app_directory = (int)i;
-        }
-    }
-    if (app_directory < 0) return 0;
+    char path[sizeof("/APPLICATIONS/") + EDI_PACKAGE_APP_ID_MAX];
+    size_t offset = 0;
+    const char prefix[] = "/APPLICATIONS/";
+    for (size_t i = 0; i < sizeof(prefix) - 1u; ++i)
+        path[offset++] = prefix[i];
+    size_t app_length = bounded_length(app_id, EDI_PACKAGE_APP_ID_MAX + 1u);
+    for (size_t i = 0; i < app_length; ++i)
+        path[offset++] = app_id[i];
+    path[offset] = 0;
+
+    int app_directory = vfs_find_path(path);
+    const vfs_node_t *directory = vfs_get(app_directory);
+    if (!directory || directory->type != VFS_DIRECTORY) return 0;
 
     int children[EDITEKFS_MAX_NODES];
-    size_t child_count = 0;
-    for (unsigned i = 1; i < EDITEKFS_MAX_NODES; ++i) {
-        editekfs_node_t node;
-        if (!editekfs_read_node(i, &node)) return 0;
-        if (node.type && node.parent == app_directory) {
-            if (node.type != 2u) return 0;
-            children[child_count++] = (int)i;
-        }
+    size_t child_count = vfs_child_count(app_directory);
+    if (child_count > EDITEKFS_MAX_NODES) return 0;
+    for (size_t i = 0; i < child_count; ++i) {
+        int child = vfs_child_at(app_directory, i);
+        const vfs_node_t *entry = vfs_get(child);
+        if (!entry || entry->type != VFS_FILE) return 0;
+        children[i] = child;
     }
     for (size_t i = 0; i < child_count; ++i)
-        if (!delete_node((unsigned)children[i])) return 0;
-    return delete_node((unsigned)app_directory);
+        if (!vfs_delete(children[i])) return 0;
+    return vfs_delete(app_directory);
 }
 
 static int find_installed_executable(const char *app_id,
