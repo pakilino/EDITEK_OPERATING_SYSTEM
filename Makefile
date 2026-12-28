@@ -4,7 +4,7 @@ HOSTCC ?= cc
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/thread.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/editekfs.c src/fat32.c src/partition.c src/sync.c src/pci.c src/syscall.c src/elf_loader.c src/app_package.c src/acpi.c src/apic.c src/apic_routes.c
+C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/thread.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/editekfs.c src/fat32.c src/partition.c src/sync.c src/pci.c src/syscall.c src/window_manager.c src/elf_loader.c src/app_package.c src/acpi.c src/apic.c src/apic_routes.c
 ASM_SOURCES := src/interrupt_stubs.S src/context_switch.S src/gdt_load.S src/syscall_entry.S src/user_test.S
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(C_SOURCES)) \
            $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edipack test-edipack example-hello example-hello-package test-sdk test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean edipack test-edipack example-hello example-hello-package test-sdk test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -172,6 +172,11 @@ test-app-package:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/fat32.c src/vfs.c src/paging.c src/address_space.c src/process.c src/thread.c src/elf_loader.c src/app_package.c tests/app_package_test.c -o /tmp/editek-app-package-test
 	/tmp/editek-app-package-test
 	rm -f /tmp/editek-app-package-test
+
+test-window-manager:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/window_manager.c tests/window_manager_test.c -o /tmp/editek-window-manager-test
+	/tmp/editek-window-manager-test
+	rm -f /tmp/editek-window-manager-test
 
 test-acpi:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/acpi.c tests/acpi_test.c -o /tmp/editek-acpi-test
