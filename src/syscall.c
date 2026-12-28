@@ -797,19 +797,33 @@ void editek_syscall_test_require_copy(int required) {
 void editek_syscall_test_require_window(int required) {
     test_window_required = required != 0;
 }
+uint32_t editek_syscall_test_status(void) {
+    uint32_t status = 0;
+    if (!test_pid_seen) status |= 0x0001u;
+    if (!test_yield_seen) status |= 0x0002u;
+    if (!test_user_heap_seen) status |= 0x0004u;
+    if (!test_write_seen) status |= 0x0008u;
+    if (!test_exit_seen) status |= 0x0010u;
+    if (test_file_required &&
+        !(test_open_seen && test_read_seen && test_write_file_seen &&
+          test_close_seen && test_seek_seen && test_truncate_seen))
+        status |= 0x0020u;
+    if (test_create_required && !test_create_seen) status |= 0x0040u;
+    if (test_directory_required && !test_readdir_seen) status |= 0x0080u;
+    if (test_mkdir_required && !test_mkdir_seen) status |= 0x0100u;
+    if (test_remove_required && !test_remove_seen) status |= 0x0200u;
+    if (test_rename_required && !test_rename_seen) status |= 0x0400u;
+    if (test_copy_required && !test_copy_seen) status |= 0x0800u;
+    if (test_window_required) {
+        if (!test_window_seen) status |= 0x1000u;
+        if (!test_window_event_copy_failure_seen) status |= 0x2000u;
+        if (!test_window_event_seen) status |= 0x4000u;
+        if (!test_clipboard_set_seen) status |= 0x8000u;
+        if (!test_clipboard_get_seen) status |= 0x10000u;
+    }
+    return status;
+}
+
 int editek_syscall_test_passed(void) {
-    return test_pid_seen && test_yield_seen && test_user_heap_seen && test_write_seen && test_exit_seen &&
-           (!test_file_required ||
-            (test_open_seen && test_read_seen && test_write_file_seen &&
-             test_close_seen && test_seek_seen && test_truncate_seen)) &&
-           (!test_create_required || test_create_seen) &&
-           (!test_directory_required || test_readdir_seen) &&
-           (!test_mkdir_required || test_mkdir_seen) &&
-           (!test_remove_required || test_remove_seen) &&
-           (!test_rename_required || test_rename_seen) &&
-           (!test_copy_required || test_copy_seen) &&
-           (!test_window_required ||
-             (test_window_seen && test_window_event_copy_failure_seen &&
-              test_window_event_seen && test_clipboard_set_seen &&
-              test_clipboard_get_seen));
+    return editek_syscall_test_status() == 0;
 }
