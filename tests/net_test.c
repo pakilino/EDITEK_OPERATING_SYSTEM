@@ -6,6 +6,7 @@
 #include "net_dns.h"
 #include "net_stack.h"
 #include "net_loopback.h"
+#include "net_udp.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -340,6 +341,70 @@ static int receive_udp(editek_net_device_t *device,
     assert(ipv4->protocol == 17u && udp->destination_port == 53u);
     ++transport_udp_count;
     return 1;
+}
+
+static size_t udp_socket_received;
+static uint8_t udp_socket_payload[8];
+static size_t udp_socket_payload_size;
+
+static int udp_socket_receive(uint32_t source_address, uint16_t source_port,
+                              const uint8_t *payload, size_t payload_size,
+                              void *context) {
+    assert(source_address == 0xC0000201u);
+    assert(source_port == 1234u);
+    assert(context == (void *)(uintptr_t)0x77u);
+    assert(payload_size <= sizeof(udp_socket_payload));
+    for (size_t i = 0; i < payload_size; ++i)
+        udp_socket_payload[i] = payload[i];
+    udp_socket_payload_size = payload_size;
+    ++udp_socket_received;
+    return 1;
+}
+
+static void test_udp_sockets(void) {
+    editek_udp_socket_table_t table;
+    editek_udp_socket_table_init(&table);
+    assert(table.count == 0u);
+    assert(editek_udp_socket_bind(&table, 53u, udp_socket_receive,
+                                  (void *)(uintptr_t)0x77u));
+    assert(table.count == 1u);
+    assert(!editek_udp_socket_bind(&table, 53u, udp_socket_receive, 0));
+    assert(!editek_udp_socket_bind(&table, 0u, udp_socket_receive, 0));
+    assert(!editek_udp_socket_bind(&table, 54u, 0, 0));
+
+    const uint8_t payload[] = {0xAA,0xBB,0xCC};
+    uint8_t bytes[16] = {0};
+    size_t length = 0u;
+    assert(editek_udp_build_ipv4(bytes, sizeof(bytes), 0xC0000201u,
+                                 0xC000020Au, 1234u, 53u,
+                                 payload, sizeof(payload), &length));
+    editek_udp_datagram_t udp;
+    assert(editek_udp_parse_ipv4(0xC0000201u, 0xC000020Au,
+                                 bytes, length, &udp));
+    editek_ipv4_packet_t ipv4 = {
+        .source = 0xC0000201u,
+        .destination = 0xC000020Au,
+        .protocol = 17u
+    };
+    udp_socket_received = 0u;
+    assert(editek_udp_socket_dispatch(&table, &ipv4, &udp));
+    assert(udp_socket_received == 1u);
+    assert(udp_socket_payload_size == sizeof(payload));
+    assert(memcmp(udp_socket_payload, payload, sizeof(payload)) == 0);
+    udp.destination_port = 54u;
+    assert(!editek_udp_socket_dispatch(&table, &ipv4, &udp));
+    udp.destination_port = 53u;
+    ipv4.protocol = 6u;
+    assert(!editek_udp_socket_dispatch(&table, &ipv4, &udp));
+    ipv4.protocol = 17u;
+    assert(editek_udp_socket_unbind(&table, 53u));
+    assert(table.count == 0u);
+    assert(!editek_udp_socket_dispatch(&table, &ipv4, &udp));
+
+    for (uint16_t port = 1000u; port < 1000u + EDI_UDP_SOCKET_MAX; ++port)
+        assert(editek_udp_socket_bind(&table, port, udp_socket_receive, 0));
+    assert(table.count == EDI_UDP_SOCKET_MAX);
+    assert(!editek_udp_socket_bind(&table, 2000u, udp_socket_receive, 0));
 }
 
 static void test_net_transport_dispatch(void) {
@@ -1210,6 +1275,7 @@ int main(void) {
     test_dns();
     test_dhcp_build();
     test_dhcp();
+    test_udp_sockets();
     test_net_transport_dispatch();
     test_net_loopback_integration();
     test_net_receive_dispatch();
