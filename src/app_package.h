@@ -6,6 +6,7 @@
 #include "process.h"
 #include "thread.h"
 #include "elf_loader.h"
+#include "fat32.h"
 
 #define EDI_PACKAGE_VERSION 1u
 #define EDI_PACKAGE_ARCH_X86_64 0x8664u
@@ -56,6 +57,9 @@ int editek_package_validate(const void *package, size_t package_size,
 /* Installs an application into /APPLICATIONS without formatting the volume. */
 int editek_package_install(const void *package, size_t package_size,
                            editek_package_install_result_t *out);
+int editek_package_install_from_fat32(fat32_fs_t *source,
+                                      const fat32_dirent_t *file,
+                                      editek_package_install_result_t *out);
 /* Removes the application's files and directory from /APPLICATIONS. */
 int editek_package_uninstall(const char *app_id);
 /* Loads an installed executable into a new isolated process address space. */

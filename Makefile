@@ -3,7 +3,7 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/thread.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/editekfs.c src/partition.c src/sync.c src/pci.c src/syscall.c src/elf_loader.c src/app_package.c src/acpi.c src/apic.c src/apic_routes.c
+C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/thread.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/editekfs.c src/fat32.c src/partition.c src/sync.c src/pci.c src/syscall.c src/elf_loader.c src/app_package.c src/acpi.c src/apic.c src/apic_routes.c
 ASM_SOURCES := src/interrupt_stubs.S src/context_switch.S src/gdt_load.S src/syscall_entry.S src/user_test.S
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(C_SOURCES)) \
            $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
@@ -21,7 +21,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean test-app-package test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -135,8 +135,13 @@ test-elf-loader:
 	/tmp/editek-elf-loader-test
 	rm -f /tmp/editek-elf-loader-test
 
+test-fat32:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/fat32.c tests/fat32_test.c -o /tmp/editek-fat32-test
+	/tmp/editek-fat32-test
+	rm -f /tmp/editek-fat32-test
+
 test-app-package:
-	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/paging.c src/address_space.c src/process.c src/thread.c src/elf_loader.c src/app_package.c tests/app_package_test.c -o /tmp/editek-app-package-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/fat32.c src/paging.c src/address_space.c src/process.c src/thread.c src/elf_loader.c src/app_package.c tests/app_package_test.c -o /tmp/editek-app-package-test
 	/tmp/editek-app-package-test
 	rm -f /tmp/editek-app-package-test
 

@@ -13,6 +13,7 @@
 #define TEST_SECTORS 4096u
 #define TEST_MEMORY_PAGES 64u
 #define TEST_PHYSICAL_BASE 0x200000ULL
+#define FAT_TEST_SECTORS 128u
 
 typedef struct __attribute__((packed)) {
     uint8_t ident[16];
@@ -29,6 +30,7 @@ typedef struct __attribute__((packed)) {
 } test_program_header_t;
 
 static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
+static uint8_t fat_disk[FAT_TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint8_t test_pages[TEST_MEMORY_PAGES][4096];
 static uint8_t test_page_used[TEST_MEMORY_PAGES];
 
@@ -143,6 +145,86 @@ static void test_load_installed_application(void) {
     assert(test_used_pages() == 1u);
 }
 
+
+static int fat_disk_read(block_device_t *device, uint64_t lba,
+                         uint32_t count, void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= FAT_TEST_SECTORS ||
+        count > FAT_TEST_SECTORS - lba) return 0;
+    memcpy(buffer, &fat_disk[lba][0],
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int fat_disk_write(block_device_t *device, uint64_t lba,
+                          uint32_t count, const void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= FAT_TEST_SECTORS ||
+        count > FAT_TEST_SECTORS - lba) return 0;
+    memcpy(&fat_disk[lba][0], buffer,
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int fat_disk_flush(block_device_t *device) { (void)device; return 1; }
+static void fat_put16(uint8_t *p, uint16_t value) {
+    p[0] = (uint8_t)value; p[1] = (uint8_t)(value >> 8);
+}
+static void fat_put32(uint8_t *p, uint32_t value) {
+    p[0] = (uint8_t)value; p[1] = (uint8_t)(value >> 8);
+    p[2] = (uint8_t)(value >> 16); p[3] = (uint8_t)(value >> 24);
+}
+static void make_fat32_package_source(const uint8_t *package,
+                                      size_t package_size,
+                                      block_device_t *source_device,
+                                      fat32_fs_t *source_fs,
+                                      fat32_dirent_t *package_file) {
+    assert(package && package_size && package_size <= 9u * 512u);
+    memset(fat_disk, 0, sizeof(fat_disk));
+    uint8_t *boot = fat_disk[0];
+    fat_put16(boot + 11, 512u);
+    boot[13] = 1u;
+    fat_put16(boot + 14, 1u);
+    boot[16] = 1u;
+    fat_put32(boot + 32, FAT_TEST_SECTORS);
+    fat_put32(boot + 36, 1u);
+    fat_put32(boot + 44, 2u);
+    boot[510] = 0x55u; boot[511] = 0xAAu;
+
+    fat_put32(&fat_disk[1][2u * 4u], 0x0FFFFFFFu);
+    uint32_t clusters = (uint32_t)(package_size / 512u +
+                                   (package_size % 512u != 0));
+    for (uint32_t i = 0; i < clusters; ++i) {
+        uint32_t current = 3u + i;
+        uint32_t next = i + 1u == clusters ? 0x0FFFFFFFu : current + 1u;
+        fat_put32(&fat_disk[1][current * 4u], next);
+    }
+
+    uint8_t *directory_entry = fat_disk[2];
+    memcpy(directory_entry, "APP     EDP", 11u);
+    directory_entry[11] = 0x20u;
+    fat_put16(directory_entry + 20, 0u);
+    fat_put16(directory_entry + 26, 3u);
+    fat_put32(directory_entry + 28, (uint32_t)package_size);
+
+    size_t copied = 0;
+    for (uint32_t i = 0; i < clusters; ++i) {
+        size_t chunk = package_size - copied;
+        if (chunk > 512u) chunk = 512u;
+        memcpy(fat_disk[3u + i], package + copied, chunk);
+        copied += chunk;
+    }
+
+    *source_device = (block_device_t){
+        "fat-package-source", FAT_TEST_SECTORS,
+        fat_disk_read, fat_disk_write, fat_disk_flush, 0
+    };
+    assert(fat32_mount(source_fs, source_device));
+    fat32_dirent_t entries[4];
+    size_t count = 0;
+    assert(fat32_list_root(source_fs, entries, 4u, &count));
+    assert(count == 1u && strcmp(entries[0].name, "APP.EDP") == 0);
+    *package_file = entries[0];
+}
+
 static uint64_t payload_hash(const uint8_t *manifest, size_t manifest_size,
                              const uint8_t *executable,
                              size_t executable_size) {
@@ -229,8 +311,19 @@ int main(void) {
     assert(editek_package_validate(package, package_size, &info));
     assert(strcmp(info.manifest->app_id, "calculator") == 0);
 
+    block_device_t source_device;
+    fat32_fs_t source_fs = {0};
+    fat32_dirent_t package_file;
+    make_fat32_package_source(package, package_size, &source_device,
+                             &source_fs, &package_file);
+    fat32_dirent_t wrong_extension = package_file;
+    strcpy(wrong_extension.name, "APP.TXT");
+    assert(!editek_package_install_from_fat32(&source_fs,
+                                               &wrong_extension, 0));
+
     editek_package_install_result_t installed;
-    assert(editek_package_install(package, package_size, &installed));
+    assert(editek_package_install_from_fat32(&source_fs, &package_file,
+                                             &installed));
     assert(installed.applications_directory > 0);
     assert(installed.application_directory > 0);
     assert(installed.executable_node > 0);
