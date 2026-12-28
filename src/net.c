@@ -85,6 +85,33 @@ int editek_tcp_parse_ipv4(uint32_t source, uint32_t destination,
     return 1;
 }
 
+
+int editek_icmpv4_build_echo(void *buffer, size_t capacity, uint8_t type,
+                             uint16_t identifier, uint16_t sequence,
+                             const void *payload, size_t payload_size,
+                             size_t *message_size_out) {
+    if (!buffer || !message_size_out ||
+        (type != 0u && type != 8u) ||
+        (payload_size && !payload) || payload_size > 65527u ||
+        capacity < 8u + payload_size)
+        return 0;
+    uint8_t *bytes = (uint8_t *)buffer;
+    bytes[0] = type;
+    bytes[1] = 0u;
+    bytes[2] = 0u;
+    bytes[3] = 0u;
+    write_be16(bytes + 4, identifier);
+    write_be16(bytes + 6, sequence);
+    if (payload_size) {
+        const uint8_t *source = (const uint8_t *)payload;
+        for (size_t i = 0; i < payload_size; ++i)
+            bytes[8u + i] = source[i];
+    }
+    write_be16(bytes + 2, editek_ipv4_checksum(bytes, 8u + payload_size));
+    *message_size_out = 8u + payload_size;
+    return 1;
+}
+
 int editek_icmpv4_parse(const void *message, size_t message_size,
                         editek_icmpv4_message_t *out) {
     if (!message || !out || message_size < 4u) return 0;

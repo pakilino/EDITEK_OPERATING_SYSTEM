@@ -545,6 +545,35 @@ static void test_tcp(void) {
     assert(parsed.payload_size == 0u);
 }
 
+static void test_icmpv4_build(void) {
+    uint8_t message[16] = {0};
+    const uint8_t payload[] = {0x45,0x44,0x49,0x54,0x45,0x4B,0x21};
+    size_t message_size = 0u;
+    assert(editek_icmpv4_build_echo(message, sizeof(message), 8u,
+                                    0x1234u, 7u, payload, sizeof(payload),
+                                    &message_size));
+    assert(message_size == 15u);
+    editek_icmpv4_message_t parsed;
+    assert(editek_icmpv4_parse(message, message_size, &parsed));
+    assert(parsed.type == 8u && parsed.identifier == 0x1234u);
+    assert(parsed.sequence == 7u && parsed.payload_size == sizeof(payload));
+    assert(memcmp(parsed.payload, payload, sizeof(payload)) == 0);
+    assert(editek_icmpv4_build_echo(message, sizeof(message), 0u,
+                                    0x1234u, 7u, payload, sizeof(payload),
+                                    &message_size));
+    assert(editek_icmpv4_parse(message, message_size, &parsed));
+    assert(parsed.type == 0u);
+    size_t unchanged = message_size;
+    assert(!editek_icmpv4_build_echo(message, 7u, 8u, 1u, 1u,
+                                     payload, sizeof(payload), &message_size));
+    assert(message_size == unchanged);
+    assert(!editek_icmpv4_build_echo(message, sizeof(message), 3u,
+                                     1u, 1u, payload, sizeof(payload),
+                                     &message_size));
+    assert(!editek_icmpv4_build_echo(message, sizeof(message), 8u,
+                                     1u, 1u, 0, 1u, &message_size));
+}
+
 static void test_icmpv4(void) {
     uint8_t echo[9] = {
         8u,0u,0u,0u, 0x12,0x34, 0x00,0x07, 0xA5
@@ -735,6 +764,7 @@ int main(void) {
     test_arp_cache();
     test_arp();
     test_tcp();
+    test_icmpv4_build();
     test_icmpv4();
     test_udp();
     test_ipv4_build();

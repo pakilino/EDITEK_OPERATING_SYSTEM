@@ -96,6 +96,12 @@ int editek_tcp_parse_ipv4(uint32_t source, uint32_t destination,
                           const void *segment, size_t segment_size,
                           editek_tcp_segment_t *out);
 
+/* Builds an ICMPv4 echo request (type 8) or reply (type 0). */
+int editek_icmpv4_build_echo(void *buffer, size_t capacity, uint8_t type,
+                             uint16_t identifier, uint16_t sequence,
+                             const void *payload, size_t payload_size,
+                             size_t *message_size_out);
+
 /* Validates the ICMPv4 message checksum and parses echo identifiers. */
 int editek_icmpv4_parse(const void *message, size_t message_size,
                         editek_icmpv4_message_t *out);
