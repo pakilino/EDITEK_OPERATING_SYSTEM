@@ -14,6 +14,8 @@
 #define EDI_SYS_READDIR 7u
 #define EDI_SYS_MKDIR 8u
 #define EDI_SYS_REMOVE 9u
+#define EDI_SYS_SEEK 10u
+#define EDI_SYS_TRUNCATE 11u
 #define EDI_OPEN_READ  1u
 #define EDI_OPEN_WRITE 2u
 #define EDI_OPEN_CREATE 4u
@@ -72,6 +74,16 @@ static inline int editek_remove(const char *absolute_path) {
     if (!absolute_path) return -1;
     return (int)editek_syscall3(EDI_SYS_REMOVE,
         (uint64_t)(uintptr_t)absolute_path, 0, 0);
+}
+
+static inline int64_t editek_seek(int descriptor, uint64_t offset) {
+    return editek_syscall3(EDI_SYS_SEEK,
+        (uint64_t)(uint32_t)descriptor, offset, 0);
+}
+
+static inline int editek_truncate(int descriptor, uint64_t size) {
+    return (int)editek_syscall3(EDI_SYS_TRUNCATE,
+        (uint64_t)(uint32_t)descriptor, size, 0);
 }
 
 static inline int64_t editek_read(int descriptor, void *buffer, size_t length) {
