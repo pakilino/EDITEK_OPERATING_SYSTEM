@@ -778,27 +778,55 @@ static void scan_external_packages(void) {
     external_package_count = 0;
     apps_selected = 0;
     apps_scroll_offset = 0;
+#ifdef EDITEK_QEMU_STORAGE_TEST
+    boot_diag("EDITEK APP SCAN: START\r\n");
+    if (!storage_partition_count)
+        boot_diag("EDITEK APP SCAN: NO PARTITIONS\r\n");
+#endif
     for (size_t partition = 0;
          partition < storage_partition_count &&
          external_package_count < EDITEK_MAX_EXTERNAL_PACKAGES;
          ++partition) {
         fat32_fs_t filesystem = {0};
-        if (!fat32_mount(&filesystem, &storage_partitions[partition].device))
+        if (!fat32_mount(&filesystem, &storage_partitions[partition].device)) {
+#ifdef EDITEK_QEMU_STORAGE_TEST
+            boot_diag("EDITEK APP SCAN: FAT32 MOUNT FAIL\r\n");
+#endif
             continue;
+        }
+#ifdef EDITEK_QEMU_STORAGE_TEST
+        boot_diag("EDITEK APP SCAN: FAT32 MOUNT PASS\r\n");
+#endif
         fat32_dirent_t entries[64];
         size_t count = 0;
-        if (!fat32_list_root(&filesystem, entries, 64u, &count)) continue;
+        if (!fat32_list_root(&filesystem, entries, 64u, &count)) {
+#ifdef EDITEK_QEMU_STORAGE_TEST
+            boot_diag("EDITEK APP SCAN: ROOT LIST FAIL\r\n");
+#endif
+            continue;
+        }
+#ifdef EDITEK_QEMU_STORAGE_TEST
+        boot_diag("EDITEK APP SCAN: ROOT LIST PASS\r\n");
+#endif
         for (size_t i = 0; i < count &&
              external_package_count < EDITEK_MAX_EXTERNAL_PACKAGES; ++i) {
             if ((entries[i].attributes & 0x10u) ||
                 !package_extension_edp(entries[i].name))
                 continue;
+#ifdef EDITEK_QEMU_STORAGE_TEST
+            boot_diag("EDITEK APP SCAN: EDP FILE FOUND\r\n");
+#endif
             external_packages[external_package_count].partition_index =
                 partition;
             external_packages[external_package_count].file = entries[i];
             ++external_package_count;
         }
     }
+#ifdef EDITEK_QEMU_STORAGE_TEST
+    boot_diag(external_package_count
+                  ? "EDITEK APP SCAN: PACKAGES DISCOVERED\r\n"
+                  : "EDITEK APP SCAN: NO EDP FILES\r\n");
+#endif
     apps_status = external_package_count
         ? "SELECT A PACKAGE AND PRESS ENTER TO INSTALL"
         : "NO .EDP PACKAGES FOUND ON FAT32 ROOT DIRECTORIES";
