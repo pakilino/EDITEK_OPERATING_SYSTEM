@@ -38,6 +38,8 @@ static volatile uint32_t test_remove_seen;
 static volatile uint32_t test_remove_required;
 static volatile uint32_t test_seek_seen;
 static volatile uint32_t test_truncate_seen;
+static volatile uint32_t test_rename_seen;
+static volatile uint32_t test_rename_required;
 static volatile uint32_t test_file_required;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
@@ -333,6 +335,26 @@ static int64_t syscall_readdir(editek_process_t *process,
     return 1;
 }
 
+static int64_t syscall_rename(editek_process_t *process,
+                             uint64_t old_path_address,
+                             uint64_t new_path_address) {
+    char old_path[EDITEK_USER_PATH_MAX];
+    char new_path[EDITEK_USER_PATH_MAX];
+    if (!process ||
+        !copy_user_string(process, old_path_address, old_path,
+                          sizeof(old_path)) ||
+        !copy_user_string(process, new_path_address, new_path,
+                          sizeof(new_path))) return -1;
+    int node = vfs_find_path(old_path);
+    if (node <= 0) return -1;
+    int new_parent = -1;
+    char new_name[VFS_NAME_MAX + 1u];
+    if (!resolve_parent_and_name(new_path, &new_parent, new_name) ||
+        !vfs_move_rename(node, new_parent, new_name)) return -1;
+    test_rename_seen = 1;
+    return 0;
+}
+
 static int64_t syscall_seek(editek_process_t *process,
                            uint64_t descriptor, uint64_t offset) {
     editek_file_descriptor_t *file =
@@ -438,6 +460,10 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         frame->rax=(uint64_t)syscall_truncate(process,frame->rdi,frame->rsi);
         return;
     }
+    if(number==EDITEK_SYS_RENAME) {
+        frame->rax=(uint64_t)syscall_rename(process,frame->rdi,frame->rsi);
+        return;
+    }
     if(number==EDITEK_SYS_WRITE_FILE) {
         frame->rax=(uint64_t)syscall_write_file(process,frame->rdi,
                                                 frame->rsi,frame->rdx);
@@ -480,6 +506,7 @@ void editek_syscall_test_reset(void) {
     test_mkdir_seen=0; test_mkdir_required=0;
     test_remove_seen=0; test_remove_required=0;
     test_seek_seen=0; test_truncate_seen=0;
+    test_rename_seen=0; test_rename_required=0;
 }
 void editek_syscall_test_require_file(int required) {
     test_file_required = required != 0;
@@ -496,6 +523,9 @@ void editek_syscall_test_require_mkdir(int required) {
 void editek_syscall_test_require_remove(int required) {
     test_remove_required = required != 0;
 }
+void editek_syscall_test_require_rename(int required) {
+    test_rename_required = required != 0;
+}
 int editek_syscall_test_passed(void) {
     return test_pid_seen && test_write_seen && test_exit_seen &&
            (!test_file_required ||
@@ -504,5 +534,6 @@ int editek_syscall_test_passed(void) {
            (!test_create_required || test_create_seen) &&
            (!test_directory_required || test_readdir_seen) &&
            (!test_mkdir_required || test_mkdir_seen) &&
-           (!test_remove_required || test_remove_seen);
+           (!test_remove_required || test_remove_seen) &&
+           (!test_rename_required || test_rename_seen);
 }
