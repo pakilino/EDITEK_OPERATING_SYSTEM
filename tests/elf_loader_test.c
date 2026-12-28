@@ -121,6 +121,7 @@ static void test_validation(void) {
 }
 
 static void test_large_image_load(void) {
+    vmm_set_nx_enabled(1);
     memset(test_used, 0, sizeof(test_used));
     uint64_t kernel_root = allocate_page(0);
     assert(kernel_root);
