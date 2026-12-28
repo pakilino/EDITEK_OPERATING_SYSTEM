@@ -101,6 +101,11 @@ int editek_net_stack_receive(editek_net_stack_t *stack,
                              const void *frame, size_t frame_size) {
     if (!stack || !device || !device->initialized || !frame) return 0;
     ++stack->rx_frames;
+    if (frame_size < EDI_ETHERNET_HEADER_SIZE ||
+        frame_size > (size_t)device->mtu + EDI_ETHERNET_HEADER_SIZE) {
+        ++stack->rx_dropped;
+        return 0;
+    }
     editek_ethernet_frame_t ethernet;
     if (!editek_ethernet_parse(frame, frame_size, &ethernet)) {
         ++stack->rx_dropped;
