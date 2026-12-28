@@ -28,7 +28,7 @@ static uint32_t fat32_next_cluster(fat32_fs_t *fs, uint32_t cluster) {
     uint64_t byte_offset = (uint64_t)cluster * 4u;
     uint64_t fat_sector = fs->reserved_sectors +
                           byte_offset / FAT32_SECTOR_SIZE;
-    uint32_t fat_bytes = fs->sectors_per_fat * FAT32_SECTOR_SIZE;
+    uint64_t fat_bytes = (uint64_t)fs->sectors_per_fat * FAT32_SECTOR_SIZE;
     if (byte_offset + 4u > fat_bytes) return 0;
 
     uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
@@ -41,6 +41,37 @@ static uint32_t fat32_next_cluster(fat32_fs_t *fs, uint32_t cluster) {
         return 0;
     return next;
 }
+
+/* Returns 1 for a next cluster, 0 for EOC, and -1 for corruption/cycles. */
+static int advance_chain(fat32_fs_t *fs, uint32_t *current,
+                         uint32_t *slow, uint32_t *fast) {
+    uint32_t next = fat32_next_cluster(fs, *current);
+    if (next == 0xFFFFFFFFu) return 0;
+    if (!next) return -1;
+    *current = next;
+
+    if (*slow != 0xFFFFFFFFu) {
+        uint32_t value = fat32_next_cluster(fs, *slow);
+        if (!value) return -1;
+        *slow = value;
+    }
+    if (*fast != 0xFFFFFFFFu) {
+        uint32_t first = fat32_next_cluster(fs, *fast);
+        if (!first) return -1;
+        if (first == 0xFFFFFFFFu) {
+            *fast = first;
+        } else {
+            uint32_t second = fat32_next_cluster(fs, first);
+            if (!second) return -1;
+            *fast = second;
+        }
+    }
+    if (*slow != 0xFFFFFFFFu && *fast != 0xFFFFFFFFu &&
+        *slow == *fast)
+        return -1;
+    return 1;
+}
+
 static int cluster_lba(fat32_fs_t *fs, uint32_t cluster, uint64_t *lba) {
     if (!fs || !fs->mounted || !lba || cluster < 2u ||
         cluster > fs->max_cluster)
@@ -75,12 +106,14 @@ int fat32_mount(fat32_fs_t *fs, block_device_t *device) {
     uint32_t total32 = read_le32(boot + 32);
     uint32_t fat_size32 = read_le32(boot + 36);
     uint32_t root_cluster = read_le32(boot + 44) & 0x0FFFFFFFu;
+    uint32_t ext_flags = read_le16(boot + 40);
     uint32_t total = total32 ? total32 : total16;
 
     if (bytes_per_sector != FAT32_SECTOR_SIZE ||
         !power_of_two(sectors_per_cluster) || sectors_per_cluster > 128u ||
         !reserved || (fats != 1u && fats != 2u) ||
         root_entries != 0u || fat_size16 != 0u || !fat_size32 ||
+        (ext_flags & 0x0080u && (ext_flags & 0x000Fu) != 0u) ||
         !total || total > device->sector_count || root_cluster < 2u)
         return 0;
 
@@ -170,10 +203,10 @@ int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
                 ++*count;
             }
         }
-        uint32_t next = fat32_next_cluster(fs, cluster);
-        if (next == 0xFFFFFFFFu) return 1;
-        if (!next) return 0;
-        cluster = next;
+        uint32_t slow = cluster, fast = cluster;
+        int chain_status = advance_chain(fs, &cluster, &slow, &fast);
+        if (chain_status == 0) return 1;
+        if (chain_status < 0) return 0;
     }
     return 0;
 }
@@ -194,10 +227,11 @@ int fat32_read_file(fat32_fs_t *fs, const fat32_dirent_t *file,
     size_t offset_in_cluster = (size_t)(offset % cluster_bytes);
     uint32_t cluster = file->first_cluster;
 
+    if (clusters_to_skip >= fs->cluster_count) return 0;
+    uint32_t slow = cluster, fast = cluster;
     for (uint64_t i = 0; i < clusters_to_skip; ++i) {
-        uint32_t next = fat32_next_cluster(fs, cluster);
-        if (!next || next == 0xFFFFFFFFu) return 0;
-        cluster = next;
+        int chain_status = advance_chain(fs, &cluster, &slow, &fast);
+        if (chain_status != 1) return 0;
     }
 
     uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
@@ -223,9 +257,8 @@ int fat32_read_file(fat32_fs_t *fs, const fat32_dirent_t *file,
         }
         offset_in_cluster = 0;
         if (copied == length) return 1;
-        uint32_t next = fat32_next_cluster(fs, cluster);
-        if (!next || next == 0xFFFFFFFFu) return 0;
-        cluster = next;
+        int chain_status = advance_chain(fs, &cluster, &slow, &fast);
+        if (chain_status != 1) return 0;
     }
     return 0;
 }
