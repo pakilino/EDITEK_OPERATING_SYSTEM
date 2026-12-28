@@ -24,6 +24,9 @@
 #define EDI_SYS_WINDOW_PRESENT 17u
 #define EDI_SYS_WINDOW_CLOSE 18u
 #define EDI_SYS_WINDOW_POLL_EVENT 19u
+#define EDI_SYS_CLIPBOARD_SET 20u
+#define EDI_SYS_CLIPBOARD_GET 21u
+#define EDI_CLIPBOARD_MAX 512u
 
 #define EDI_WINDOW_EVENT_FOCUS 1u
 #define EDI_WINDOW_EVENT_BLUR 2u
@@ -185,6 +188,20 @@ static inline int editek_window_poll_event(int handle,
     if (handle <= 0 || !event) return -1;
     return (int)editek_syscall3(EDI_SYS_WINDOW_POLL_EVENT,
         (uint64_t)(uint32_t)handle, (uint64_t)(uintptr_t)event, 0);
+}
+
+/* Clipboard data is a shared, bounded byte buffer; it is not NUL-terminated. */
+static inline int64_t editek_clipboard_set(const void *data, size_t length) {
+    if ((!data && length) || length > EDI_CLIPBOARD_MAX) return -1;
+    return editek_syscall3(EDI_SYS_CLIPBOARD_SET,
+        (uint64_t)(uintptr_t)data, length, 0);
+}
+
+static inline int64_t editek_clipboard_get(void *buffer, size_t capacity) {
+    if (!buffer && capacity) return -1;
+    if (capacity > EDI_CLIPBOARD_MAX) capacity = EDI_CLIPBOARD_MAX;
+    return editek_syscall3(EDI_SYS_CLIPBOARD_GET,
+        (uint64_t)(uintptr_t)buffer, capacity, 0);
 }
 
 
