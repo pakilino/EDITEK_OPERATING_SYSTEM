@@ -22,14 +22,14 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edipack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-sdk test-sdk-heap test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager qemu-storage-test
+.PHONY: all clean edipack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-sdk test-sdk-heap test-sdk-string test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager qemu-storage-test
 
 all: check-tools $(KERNEL)
 
 $(BUILD)/hello.o: examples/hello/hello.c sdk/include/editek/syscall.h | $(BUILD)
 	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -I sdk/include -c $< -o $@
 
-$(BUILD)/notepad.o: examples/notepad/notepad.c sdk/include/editek/syscall.h sdk/include/editek/stdlib.h | $(BUILD)
+$(BUILD)/notepad.o: examples/notepad/notepad.c sdk/include/editek/syscall.h sdk/include/stdlib.h sdk/include/string.h | $(BUILD)
 	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -I sdk/include -c $< -o $@
 
 $(BUILD)/sdk_heap.o: sdk/heap.c sdk/include/editek/stdlib.h | $(BUILD)
@@ -38,7 +38,13 @@ $(BUILD)/sdk_heap.o: sdk/heap.c sdk/include/editek/stdlib.h | $(BUILD)
 $(BUILD)/sdk_heap_brk.o: sdk/heap_brk.c sdk/include/editek/syscall.h | $(BUILD)
 	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -I sdk/include -c $< -o $@
 
-$(BUILD)/notepad.EDX: $(BUILD)/start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o sdk/linker.ld
+$(BUILD)/sdk_string.o: sdk/string.c sdk/include/string.h | $(BUILD)
+	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -fno-builtin -I sdk/include -c $< -o $@
+
+$(BUILD)/sdk_stdlib.o: sdk/stdlib.c sdk/include/stdlib.h sdk/include/editek/stdlib.h | $(BUILD)
+	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -fno-builtin -I sdk/include -c $< -o $@
+
+$(BUILD)/notepad.EDX: $(BUILD)/start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o sdk/linker.ld
 	$(CC) --target=x86_64-elf -nostdlib -static -no-pie -fuse-ld=lld -Wl,-T,sdk/linker.ld -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack -o $@ $(BUILD)/start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o
 
 example-notepad: $(BUILD)/notepad.EDX
@@ -54,7 +60,7 @@ test-notepad-package: $(BUILD)/notepad.EDP
 $(BUILD)/start.o: sdk/runtime/start.S | $(BUILD)
 	$(CC) --target=x86_64-elf -c $< -o $@
 
-$(BUILD)/hello.EDX: $(BUILD)/start.o $(BUILD)/hello.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o sdk/linker.ld
+$(BUILD)/hello.EDX: $(BUILD)/start.o $(BUILD)/hello.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o sdk/linker.ld
 	$(CC) --target=x86_64-elf -nostdlib -static -no-pie -fuse-ld=lld -Wl,-T,sdk/linker.ld -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack -o $@ $(BUILD)/start.o $(BUILD)/hello.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o
 
 example-hello: $(BUILD)/hello.EDX
@@ -70,6 +76,10 @@ test-sdk: example-hello-package
 test-sdk-heap: | $(BUILD)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I sdk/include tests/sdk_heap_test.c sdk/heap.c -o $(BUILD)/sdk-heap-test
 	$(BUILD)/sdk-heap-test
+
+test-sdk-string: | $(BUILD)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -fno-builtin -I sdk/include tests/sdk_string_test.c sdk/string.c -o $(BUILD)/sdk-string-test
+	$(BUILD)/sdk-string-test
 
 $(BUILD)/edipack: tools/edipack.c src/app_package.h | $(BUILD)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src tools/edipack.c -o $@
