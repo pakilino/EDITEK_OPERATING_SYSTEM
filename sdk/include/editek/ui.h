@@ -605,4 +605,140 @@ static inline int editek_ui_radio_group_draw(
     return 0;
 }
 
+
+typedef struct {
+    uint32_t x;
+    uint32_t y;
+    uint32_t width;
+    uint32_t height;
+    uint32_t minimum;
+    uint32_t maximum;
+    uint32_t value;
+    uint32_t enabled;
+    uint32_t dragging;
+    uint32_t track_color;
+    uint32_t fill_color;
+    uint32_t thumb_color;
+    uint32_t disabled_color;
+} editek_ui_slider_t;
+
+static inline void editek_ui_slider_init(
+    editek_ui_slider_t *slider, uint32_t x, uint32_t y,
+    uint32_t width, uint32_t height, uint32_t minimum,
+    uint32_t maximum, uint32_t value) {
+    if (!slider) return;
+    slider->x = x;
+    slider->y = y;
+    slider->width = width;
+    slider->height = height;
+    slider->minimum = minimum;
+    slider->maximum = maximum;
+    slider->value = value < minimum ? minimum :
+        (value > maximum ? maximum : value);
+    slider->enabled = 1u;
+    slider->dragging = 0u;
+    slider->track_color = 0x00434D57u;
+    slider->fill_color = 0x004C9BE8u;
+    slider->thumb_color = 0x00E8EEF4u;
+    slider->disabled_color = 0x00515B65u;
+}
+
+static inline int editek_ui_slider_valid(const editek_ui_slider_t *slider) {
+    return slider && slider->maximum > slider->minimum &&
+        slider->width >= 16u && slider->height >= 12u &&
+        slider->x <= UINT32_MAX - slider->width &&
+        slider->y <= UINT32_MAX - slider->height &&
+        slider->value >= slider->minimum &&
+        slider->value <= slider->maximum;
+}
+
+static inline int editek_ui_slider_contains(
+    const editek_ui_slider_t *slider, int32_t x, int32_t y) {
+    if (!editek_ui_slider_valid(slider) || x < 0 || y < 0)
+        return 0;
+    return (uint32_t)x >= slider->x && (uint32_t)y >= slider->y &&
+        (uint32_t)x - slider->x < slider->width &&
+        (uint32_t)y - slider->y < slider->height;
+}
+
+static inline uint32_t editek_ui_slider_value_at(
+    const editek_ui_slider_t *slider, int32_t x) {
+    if (!editek_ui_slider_valid(slider) || slider->width <= 1u)
+        return slider ? slider->minimum : 0u;
+    uint32_t position;
+    if (x < 0 || (uint32_t)x <= slider->x) position = 0u;
+    else if ((uint32_t)x - slider->x >= slider->width - 1u)
+        position = slider->width - 1u;
+    else position = (uint32_t)x - slider->x;
+    uint64_t range = (uint64_t)slider->maximum - slider->minimum;
+    uint64_t offset = ((uint64_t)position * range) /
+        (slider->width - 1u);
+    return slider->minimum + (uint32_t)offset;
+}
+
+/* Returns 1 when the slider value changes, otherwise 0. */
+static inline int editek_ui_slider_handle_event(
+    editek_ui_slider_t *slider, const edi_window_event_t *event) {
+    if (!slider || !event) return 0;
+    if (!slider->enabled) {
+        slider->dragging = 0u;
+        return 0;
+    }
+    if (!editek_ui_slider_valid(slider) ||
+        event->type != EDI_WINDOW_EVENT_MOUSE)
+        return 0;
+
+    int left_down = (event->buttons & EDI_UI_MOUSE_LEFT_BUTTON) != 0;
+    int inside = editek_ui_slider_contains(slider, event->x, event->y);
+    if (left_down) {
+        if (!slider->dragging && !inside) return 0;
+        slider->dragging = 1u;
+    } else if (!slider->dragging) {
+        return 0;
+    }
+
+    uint32_t next = editek_ui_slider_value_at(slider, event->x);
+    int changed = next != slider->value;
+    slider->value = next;
+    if (!left_down) slider->dragging = 0u;
+    return changed;
+}
+
+/* Draws a track, filled range, and draggable thumb into an existing window. */
+static inline int editek_ui_slider_draw(
+    int handle, const editek_ui_slider_t *slider) {
+    if (handle <= 0 || !editek_ui_slider_valid(slider)) return -1;
+    uint64_t range = (uint64_t)slider->maximum - slider->minimum;
+    uint64_t offset = (uint64_t)slider->value - slider->minimum;
+    uint32_t position = (uint32_t)(
+        offset * (slider->width - 1u) / range);
+    uint32_t track_y = slider->y + slider->height / 2u - 2u;
+    uint32_t track_color = slider->enabled
+        ? slider->track_color : slider->disabled_color;
+    uint32_t fill_color = slider->enabled
+        ? slider->fill_color : slider->disabled_color;
+    uint32_t thumb_color = slider->enabled
+        ? slider->thumb_color : slider->disabled_color;
+
+    edi_window_rect_t track = {
+        slider->x, track_y, slider->width, 4u, track_color
+    };
+    edi_window_rect_t fill = {
+        slider->x, track_y, position + 1u, 4u, fill_color
+    };
+    if (editek_window_fill_rect(handle, &track) < 0 ||
+        editek_window_fill_rect(handle, &fill) < 0)
+        return -1;
+
+    uint32_t thumb_x = slider->x + position;
+    if (thumb_x < slider->x + 4u) thumb_x = slider->x;
+    else thumb_x -= 4u;
+    if (thumb_x > slider->x + slider->width - 8u)
+        thumb_x = slider->x + slider->width - 8u;
+    edi_window_rect_t thumb = {
+        thumb_x, slider->y, 8u, slider->height, thumb_color
+    };
+    return editek_window_fill_rect(handle, &thumb);
+}
+
 #endif
