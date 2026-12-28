@@ -16,13 +16,8 @@ typedef struct {
     uint64_t allocated_physical;
 } map_change_t;
 
-void vmm_set_nx_enabled(int enabled) {
-    nx_active = enabled != 0;
-}
-
-int vmm_nx_enabled(void) {
-    return nx_active;
-}
+void vmm_set_nx_enabled(int enabled) { nx_active = enabled != 0; }
+int vmm_nx_enabled(void) { return nx_active; }
 
 static int is_canonical(uint64_t address) {
     uint64_t upper = address >> 48;
@@ -31,8 +26,7 @@ static int is_canonical(uint64_t address) {
 
 static uint64_t *table_from_physical(vmm_space_t *space, uint64_t physical) {
     if (!space || !space->phys_to_virt ||
-        (physical & (VMM_PAGE_SIZE - 1)) ||
-        (physical & ~ADDRESS_MASK))
+        (physical & (VMM_PAGE_SIZE - 1)) || (physical & ~ADDRESS_MASK))
         return 0;
     return (uint64_t *)space->phys_to_virt(space->context, physical);
 }
@@ -47,6 +41,13 @@ static void rollback_map(vmm_space_t *space, map_change_t changes[3],
     }
 }
 
+static int table_is_empty(const uint64_t *table) {
+    if (!table) return 0;
+    for (unsigned i = 0; i < 512; ++i)
+        if (table[i] & VMM_PAGE_PRESENT) return 0;
+    return 1;
+}
+
 int vmm_space_init(vmm_space_t *space, uint64_t root_physical,
                    void *context, vmm_alloc_page_fn alloc_page,
                    vmm_free_page_fn free_page,
@@ -58,7 +59,6 @@ int vmm_space_init(vmm_space_t *space, uint64_t root_physical,
         !alloc_page || !free_page || !phys_to_virt ||
         !phys_to_virt(context, root_physical))
         return 0;
-
     space->root_physical = root_physical;
     space->context = context;
     space->alloc_page = alloc_page;
@@ -79,9 +79,7 @@ int vmm_map_page(vmm_space_t *space, uint64_t virtual_address,
         return 0;
 
     uint64_t *table = table_from_physical(space, space->root_physical);
-    if (!table)
-        return 0;
-
+    if (!table) return 0;
     const unsigned indices[3] = {
         (unsigned)((virtual_address >> 39) & 0x1ff),
         (unsigned)((virtual_address >> 30) & 0x1ff),
@@ -94,25 +92,19 @@ int vmm_map_page(vmm_space_t *space, uint64_t virtual_address,
     for (unsigned level = 0; level < 3; ++level) {
         unsigned index = indices[level];
         uint64_t entry = table[index];
-
         if (entry & VMM_PAGE_PRESENT) {
             if (entry & ENTRY_HUGE) {
                 rollback_map(space, changes, change_count);
                 return 0;
             }
-
-            uint64_t *next = table_from_physical(space,
-                                                  entry & ADDRESS_MASK);
+            uint64_t *next = table_from_physical(space, entry & ADDRESS_MASK);
             if (!next) {
                 rollback_map(space, changes, change_count);
                 return 0;
             }
-
             if ((entry & required) != required) {
                 changes[change_count++] = (map_change_t) {
-                    .table = table,
-                    .index = index,
-                    .original = entry,
+                    .table = table, .index = index, .original = entry,
                     .allocated_physical = 0
                 };
                 table[index] = entry | required;
@@ -122,28 +114,21 @@ int vmm_map_page(vmm_space_t *space, uint64_t virtual_address,
         }
 
         uint64_t new_physical = space->alloc_page(space->context);
-        if (!new_physical ||
-            (new_physical & (VMM_PAGE_SIZE - 1)) ||
+        if (!new_physical || (new_physical & (VMM_PAGE_SIZE - 1)) ||
             (new_physical & ~ADDRESS_MASK)) {
-            if (new_physical)
-                space->free_page(space->context, new_physical);
+            if (new_physical) space->free_page(space->context, new_physical);
             rollback_map(space, changes, change_count);
             return 0;
         }
-
         uint64_t *next = table_from_physical(space, new_physical);
         if (!next) {
             space->free_page(space->context, new_physical);
             rollback_map(space, changes, change_count);
             return 0;
         }
-        for (unsigned i = 0; i < 512; ++i)
-            next[i] = 0;
-
+        for (unsigned i = 0; i < 512; ++i) next[i] = 0;
         changes[change_count++] = (map_change_t) {
-            .table = table,
-            .index = index,
-            .original = entry,
+            .table = table, .index = index, .original = entry,
             .allocated_physical = new_physical
         };
         table[index] = (new_physical & ADDRESS_MASK) |
@@ -156,11 +141,9 @@ int vmm_map_page(vmm_space_t *space, uint64_t virtual_address,
         rollback_map(space, changes, change_count);
         return 0;
     }
-
     table[leaf_index] = (physical_address & ADDRESS_MASK) |
                         VMM_PAGE_PRESENT | flags;
-    if (space->invalidate)
-        space->invalidate(space->context, virtual_address);
+    if (space->invalidate) space->invalidate(space->context, virtual_address);
     return 1;
 }
 
@@ -169,44 +152,48 @@ int vmm_unmap_page(vmm_space_t *space, uint64_t virtual_address) {
         (virtual_address & (VMM_PAGE_SIZE - 1)))
         return 0;
 
-    uint64_t *table = table_from_physical(space, space->root_physical);
-    if (!table)
-        return 0;
-
+    uint64_t *tables[4] = {0};
+    uint64_t physical[4] = {0};
     const unsigned indices[4] = {
         (unsigned)((virtual_address >> 39) & 0x1ff),
         (unsigned)((virtual_address >> 30) & 0x1ff),
         (unsigned)((virtual_address >> 21) & 0x1ff),
         (unsigned)((virtual_address >> 12) & 0x1ff)
     };
+    physical[0] = space->root_physical;
+    tables[0] = table_from_physical(space, physical[0]);
+    if (!tables[0]) return 0;
 
     for (unsigned level = 0; level < 3; ++level) {
-        uint64_t entry = table[indices[level]];
-        if (!(entry & VMM_PAGE_PRESENT) || (entry & ENTRY_HUGE))
-            return 0;
-        table = table_from_physical(space, entry & ADDRESS_MASK);
-        if (!table)
-            return 0;
+        uint64_t entry = tables[level][indices[level]];
+        if (!(entry & VMM_PAGE_PRESENT) || (entry & ENTRY_HUGE)) return 0;
+        physical[level + 1] = entry & ADDRESS_MASK;
+        tables[level + 1] = table_from_physical(space, physical[level + 1]);
+        if (!tables[level + 1]) return 0;
+    }
+    if (!(tables[3][indices[3]] & VMM_PAGE_PRESENT)) return 0;
+
+    tables[3][indices[3]] = 0;
+
+    /* Lower-half tables belong to this address space. Upper-half kernel
+       tables may be shared by every process, so never reclaim them here. */
+    if (indices[0] < 256) {
+        for (unsigned level = 3; level > 0; --level) {
+            if (!table_is_empty(tables[level])) break;
+            tables[level - 1][indices[level - 1]] = 0;
+            space->free_page(space->context, physical[level]);
+        }
     }
 
-    if (!(table[indices[3]] & VMM_PAGE_PRESENT))
-        return 0;
-
-    table[indices[3]] = 0;
-    if (space->invalidate)
-        space->invalidate(space->context, virtual_address);
+    if (space->invalidate) space->invalidate(space->context, virtual_address);
     return 1;
 }
 
 int vmm_translate(vmm_space_t *space, uint64_t virtual_address,
                   uint64_t *physical_address, uint64_t *flags) {
-    if (!space || !is_canonical(virtual_address))
-        return 0;
-
+    if (!space || !is_canonical(virtual_address)) return 0;
     uint64_t *table = table_from_physical(space, space->root_physical);
-    if (!table)
-        return 0;
-
+    if (!table) return 0;
     const unsigned indices[4] = {
         (unsigned)((virtual_address >> 39) & 0x1ff),
         (unsigned)((virtual_address >> 30) & 0x1ff),
@@ -215,36 +202,25 @@ int vmm_translate(vmm_space_t *space, uint64_t virtual_address,
     };
     uint64_t effective = ENTRY_REQUIRED;
     int no_execute = 0;
-
     for (unsigned level = 0; level < 4; ++level) {
         uint64_t entry = table[indices[level]];
-        if (!(entry & VMM_PAGE_PRESENT))
-            return 0;
-
+        if (!(entry & VMM_PAGE_PRESENT)) return 0;
         effective &= entry | ~ENTRY_REQUIRED;
-        if (entry & VMM_PAGE_NO_EXEC)
-            no_execute = 1;
-
+        if (entry & VMM_PAGE_NO_EXEC) no_execute = 1;
         if (level != 3) {
-            if (entry & ENTRY_HUGE)
-                return 0;
+            if (entry & ENTRY_HUGE) return 0;
             table = table_from_physical(space, entry & ADDRESS_MASK);
-            if (!table)
-                return 0;
+            if (!table) return 0;
             continue;
         }
-
         if (physical_address)
             *physical_address = (entry & ADDRESS_MASK) |
                                 (virtual_address & (VMM_PAGE_SIZE - 1));
-        if (flags) {
+        if (flags)
             *flags = effective |
-                     (entry & (VMM_PAGE_WRITE_THROUGH |
-                               VMM_PAGE_CACHE_DISABLE)) |
+                     (entry & (VMM_PAGE_WRITE_THROUGH | VMM_PAGE_CACHE_DISABLE)) |
                      (no_execute ? VMM_PAGE_NO_EXEC : 0);
-        }
         return 1;
     }
-
     return 0;
 }
