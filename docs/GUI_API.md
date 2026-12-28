@@ -45,7 +45,7 @@ int main(void) {
 
 ## Initial SDK controls
 
-The SDK's `editek/ui.h` provides reusable button and checkbox primitives.
+The SDK's `editek/ui.h` provides reusable button, checkbox, and single-line text-input primitives.
 Controls use window-local mouse coordinates and are driven by events polled by
 the application; they do not own the window or event loop.
 
@@ -57,9 +57,9 @@ the application; they do not own the window or event loop.
   The application must call `editek_window_present` after drawing.
 - Host-side hit-testing and event-state tests run with `make test-sdk-ui`.
 
-These are foundational controls, not a complete widget toolkit. Text fields,
-menus, layout, keyboard focus navigation, accessibility, and a standard theme
-system remain future work.
+These are foundational controls, not a complete widget toolkit. Multi-line text
+editing, menus, layout, tab-based focus navigation, accessibility, and a standard
+theme system remain future work.
 
 Resizing, blocking event waits, and shared-memory surfaces also remain future
 milestones. The current API is a native drawing and input foundation, not yet
