@@ -892,6 +892,7 @@ static void applications_manifest_labels(const vfs_node_t *entry,
 static int task_selected = 0;
 static int task_scroll_offset = 0;
 static int task_exit_confirm;
+static const char *task_status = "UP DOWN SELECT  E REQUEST EXIT";
 
 static size_t task_process_count(void) {
     size_t count = 0;
@@ -913,6 +914,7 @@ static editek_process_t *task_process_at(size_t index) {
 
 static void task_move_selection(int direction) {
     task_exit_confirm = 0;
+    task_status = "UP DOWN SELECT  E REQUEST EXIT";
     size_t count = task_process_count();
     if (!count) {
         task_selected = 0;
@@ -942,7 +944,6 @@ static const char *task_state_name(const editek_process_t *process) {
     }
 }
 
-static const char *task_status = "UP DOWN SELECT  E REQUEST EXIT";
 static void task_request_exit_selected(void) {
     editek_process_t *process =
         task_process_count() ? task_process_at((size_t)task_selected) : 0;
@@ -2705,7 +2706,7 @@ void kmain(void) {
                             int wx=app_window_x, wy=app_window_y;
                             if(mouse_x>=wx+ww-34 && mouse_x<=wx+ww-10 &&
                                mouse_y>=wy+5 && mouse_y<=wy+30) {
-                                if (active_app==7) task_exit_confirm=0;
+                                if (active_app==7) { task_exit_confirm=0; task_status="UP DOWN SELECT  E REQUEST EXIT"; }
                                 active_app=0;
                                 window_dragging=0;
                             }
@@ -2804,7 +2805,7 @@ void kmain(void) {
                 task_exit_confirm=0;
                 task_status="EXIT REQUEST CANCELLED";
             } else if(menu_open) menu_open=0;
-            else if(active_app) { if(active_app==7) task_exit_confirm=0; active_app=0; }
+            else if(active_app) { if(active_app==7) { task_exit_confirm=0; task_status="UP DOWN SELECT  E REQUEST EXIT"; } active_app=0; }
         }
         if (active_app==5 && !disk_vfs_ready && storage_partition_count) {
             if (key==0x48 && !installer_confirm) {
