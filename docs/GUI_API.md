@@ -43,15 +43,24 @@ int main(void) {
 - Focused windows receive queued keyboard and mouse events through
   `editek_window_poll_event`.
 
-## Window events
+## Initial SDK controls
 
-`editek_window_poll_event(handle, &event)` returns 1 when it supplies an event,
-0 when the queue is empty, and -1 for an invalid handle or buffer. Event types
-are `EDI_WINDOW_EVENT_FOCUS`, `BLUR`, `KEY`, `MOUSE`, and `CLOSE`.
-Mouse coordinates are relative to the window's content surface. The key field
-contains the keyboard driver's key value; the buttons field is a bitmask.
+The SDK's `editek/ui.h` provides reusable button and checkbox primitives.
+Controls use window-local mouse coordinates and are driven by events polled by
+the application; they do not own the window or event loop.
 
-Resizing, blocking event waits, shared-memory surfaces, and a complete widget
-toolkit remain future milestones. Applications should poll events as part of
-their own event loop. The current API is a native drawing and input foundation,
-not yet a full desktop application framework.
+- Buttons support normal, hover, pressed, and disabled states. Activation
+  requires the left-button press to begin and end inside the button.
+- Checkboxes support checked and unchecked values. A value toggles only when
+  a left-button press begins and ends inside the checkbox hit target.
+- Both controls draw through the existing window rectangle and text syscalls.
+  The application must call `editek_window_present` after drawing.
+- Host-side hit-testing and event-state tests run with `make test-sdk-ui`.
+
+These are foundational controls, not a complete widget toolkit. Text fields,
+menus, layout, keyboard focus navigation, accessibility, and a standard theme
+system remain future work.
+
+Resizing, blocking event waits, and shared-memory surfaces also remain future
+milestones. The current API is a native drawing and input foundation, not yet
+a full desktop application framework.

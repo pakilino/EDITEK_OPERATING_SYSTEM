@@ -118,4 +118,112 @@ static inline int editek_ui_button_draw(int handle,
                                    button->label, button->text_color);
 }
 
+typedef struct {
+    uint32_t x;
+    uint32_t y;
+    uint32_t width;
+    const char *label;
+    uint32_t checked;
+    uint32_t enabled;
+    uint32_t mouse_down;
+    uint32_t armed;
+    uint32_t box_color;
+    uint32_t check_color;
+    uint32_t text_color;
+} editek_ui_checkbox_t;
+
+static inline void editek_ui_checkbox_init(editek_ui_checkbox_t *checkbox,
+                                            uint32_t x, uint32_t y,
+                                            uint32_t width,
+                                            const char *label,
+                                            uint32_t checked) {
+    if (!checkbox) return;
+    checkbox->x = x;
+    checkbox->y = y;
+    checkbox->width = width;
+    checkbox->label = label;
+    checkbox->checked = checked ? 1u : 0u;
+    checkbox->enabled = 1u;
+    checkbox->mouse_down = 0u;
+    checkbox->armed = 0u;
+    checkbox->box_color = 0x007C91A8u;
+    checkbox->check_color = 0x00FFFFFFu;
+    checkbox->text_color = 0x00E8EEF4u;
+}
+
+/* The hit target includes the 14-pixel box and the caller-sized label area. */
+static inline int editek_ui_checkbox_contains(
+    const editek_ui_checkbox_t *checkbox, int32_t x, int32_t y) {
+    if (!checkbox || checkbox->width < 22u || x < 0 || y < 0 ||
+        checkbox->x > UINT32_MAX - checkbox->width ||
+        checkbox->y > UINT32_MAX - 16u)
+        return 0;
+    return (uint32_t)x >= checkbox->x &&
+           (uint32_t)y >= checkbox->y &&
+           (uint32_t)x - checkbox->x < checkbox->width &&
+           (uint32_t)y - checkbox->y < 16u;
+}
+
+/* Returns 1 when the checkbox value changes, otherwise 0. */
+static inline int editek_ui_checkbox_handle_event(
+    editek_ui_checkbox_t *checkbox, const edi_window_event_t *event) {
+    if (!checkbox || !event || event->type != EDI_WINDOW_EVENT_MOUSE)
+        return 0;
+    if (!checkbox->enabled) {
+        checkbox->mouse_down = 0u;
+        checkbox->armed = 0u;
+        return 0;
+    }
+
+    int inside = editek_ui_checkbox_contains(checkbox, event->x, event->y);
+    int left_down = (event->buttons & EDI_UI_MOUSE_LEFT_BUTTON) != 0;
+    if (left_down) {
+        if (!checkbox->mouse_down)
+            checkbox->armed = inside ? 1u : 0u;
+        checkbox->mouse_down = 1u;
+        return 0;
+    }
+
+    int toggled = checkbox->mouse_down && checkbox->armed && inside;
+    checkbox->mouse_down = 0u;
+    checkbox->armed = 0u;
+    if (toggled) checkbox->checked = checkbox->checked ? 0u : 1u;
+    return toggled;
+}
+
+/* Draws into an existing window surface; the caller presents the window. */
+static inline int editek_ui_checkbox_draw(
+    int handle, const editek_ui_checkbox_t *checkbox) {
+    if (handle <= 0 || !checkbox || !checkbox->label ||
+        checkbox->width < 22u || checkbox->x > UINT32_MAX - 22u ||
+        checkbox->y > UINT32_MAX - 16u)
+        return -1;
+
+    uint32_t box_color = checkbox->enabled
+        ? checkbox->box_color : 0x00434D57u;
+    edi_window_rect_t box = {
+        checkbox->x, checkbox->y, 14u, 14u, box_color
+    };
+    if (editek_window_fill_rect(handle, &box) < 0) return -1;
+
+    if (checkbox->checked) {
+        edi_window_rect_t mark_a = {
+            checkbox->x + 3u, checkbox->y + 7u, 3u, 3u,
+            checkbox->check_color
+        };
+        edi_window_rect_t mark_b = {
+            checkbox->x + 6u, checkbox->y + 5u, 5u, 3u,
+            checkbox->check_color
+        };
+        if (editek_window_fill_rect(handle, &mark_a) < 0 ||
+            editek_window_fill_rect(handle, &mark_b) < 0)
+            return -1;
+    }
+
+    uint32_t text_color = checkbox->enabled
+        ? checkbox->text_color : 0x00818B95u;
+    return editek_window_draw_text(handle, checkbox->x + 22u,
+        checkbox->y + 3u, checkbox->label, text_color);
+}
+
 #endif
