@@ -6,11 +6,20 @@
 #define EDI_PROCESS_MAX 32u
 #define EDI_PROCESS_NAME_MAX 31u
 #define EDI_PROCESS_KERNEL_STACK_SIZE 4096u
+#define EDI_PROCESS_FD_MAX 16u
+#define EDI_PROCESS_FD_BASE 3u
+#define EDI_FD_READ 0x01u
 
 typedef enum {
     EDI_PROCESS_UNUSED=0, EDI_PROCESS_CREATED, EDI_PROCESS_READY,
     EDI_PROCESS_RUNNING, EDI_PROCESS_BLOCKED, EDI_PROCESS_EXITED
 } editek_process_state_t;
+
+typedef struct {
+    int32_t node;
+    uint32_t flags;
+    uint64_t offset;
+} editek_file_descriptor_t;
 
 typedef struct {
     uint32_t pid, parent_pid;
@@ -20,6 +29,7 @@ typedef struct {
     void *kernel_stack_virtual;
     editek_address_space_t address_space;
     char name[EDI_PROCESS_NAME_MAX+1u];
+    editek_file_descriptor_t file_descriptors[EDI_PROCESS_FD_MAX];
 } editek_process_t;
 
 typedef struct {
