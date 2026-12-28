@@ -426,6 +426,7 @@ static inline int editek_ui_text_input_draw(
         return -1;
 
     uint32_t columns = (input->width - 18u) / 6u;
+    if (columns > 103u) columns = 103u;
     uint32_t first = input->cursor > columns
         ? input->cursor - columns : 0u;
     char visible_text[104];
