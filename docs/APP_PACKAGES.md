@@ -53,6 +53,13 @@ detected FAT32 partition root directories for .EDP files. Select a package
 and press Enter to install it. Installed applications then appear in the
 Applications list opened with F6 and can be launched from there.
 
+The package manager can replace an installed application's executable and
+manifest from a newly validated .EDP package. The replacement is staged in the
+application directory and renamed into place with rollback attempts if a rename
+fails. The application's `/USER/APPDATA/<app-id>` directory is preserved.
+The package format checksum detects accidental corruption but does not
+authenticate the publisher.
+
 Uninstall removes the installed application package but deliberately keeps
 `/USER/APPDATA/<app-id>` so personal documents are not deleted with the app.
 The QEMU Notepad integration checks that its saved note remains readable after

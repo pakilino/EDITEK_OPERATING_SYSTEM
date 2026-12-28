@@ -302,6 +302,25 @@ static uint8_t *make_package(size_t *package_size) {
     return package;
 }
 
+static uint8_t *make_update_package(size_t *package_size) {
+    uint8_t *package = make_package(package_size);
+    editek_package_header_t *header = (editek_package_header_t *)package;
+    editek_package_manifest_t *manifest =
+        (editek_package_manifest_t *)(package + header->manifest_offset);
+    strcpy(manifest->version, "1.1.0");
+    uint8_t *executable = package + header->executable_offset;
+    editek_executable_header_t *executable_header =
+        (editek_executable_header_t *)executable;
+    executable[executable_header->payload_offset] ^= 0x5Au;
+    executable_header->checksum =
+        editek_executable_checksum(executable,
+                                   (size_t)header->executable_size);
+    header->checksum = payload_hash((const uint8_t *)manifest,
+                                    sizeof(*manifest), executable,
+                                    (size_t)header->executable_size);
+    return package;
+}
+
 int main(void) {
     block_device_t device = {
         "package-test", TEST_SECTORS, disk_read, disk_write, disk_flush, 0
@@ -371,6 +390,33 @@ int main(void) {
                               manifest_copy, sizeof(manifest_copy)));
     assert(memcmp(manifest_copy, info.manifest, sizeof(manifest_copy)) == 0);
 
+    /* Replace the installed executable/manifest without touching app data. */
+    size_t update_size = 0u;
+    uint8_t *update_package = make_update_package(&update_size);
+    editek_package_install_result_t updated;
+    assert(editek_package_update(update_package, update_size, &updated));
+    assert(updated.application_directory == installed.application_directory);
+    assert(updated.executable_node != installed.executable_node);
+    assert(vfs_get(installed.executable_node) == 0);
+    assert(editek_package_get_manifest("calculator", &installed_manifest));
+    assert(strcmp(installed_manifest.version, "1.1.0") == 0);
+    assert(vfs_find_path("/USER/APPDATA/calculator/NOTE.TXT") == app_data_file);
+    editek_package_header_t *update_header =
+        (editek_package_header_t *)update_package;
+    uint8_t update_bytes[256];
+    assert(update_header->executable_size <= sizeof(update_bytes));
+    assert(vfs_read_binary_file(updated.executable_node, 0, update_bytes,
+                                (size_t)update_header->executable_size) ==
+           update_header->executable_size);
+    assert(memcmp(update_bytes,
+                  update_package + update_header->executable_offset,
+                  (size_t)update_header->executable_size) == 0);
+    update_package[update_size - 1u] ^= 1u;
+    assert(!editek_package_update(update_package, update_size, 0));
+    update_package[update_size - 1u] ^= 1u;
+    assert(editek_package_get_manifest("calculator", &installed_manifest));
+    assert(strcmp(installed_manifest.version, "1.1.0") == 0);
+
     assert(!editek_package_install(package, package_size, 0));
     test_load_installed_application();
     assert(vfs_attach_storage(&device));
@@ -420,6 +466,7 @@ int main(void) {
                                     (size_t)header->executable_size);
     assert(!editek_package_validate(package, package_size, &info));
 
+    free(update_package);
     free(package);
     puts("EDITEK APPLICATION PACKAGE TEST: PASS");
     return 0;

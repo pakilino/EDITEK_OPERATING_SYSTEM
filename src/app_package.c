@@ -407,6 +407,117 @@ static int find_installed_executable(const char *app_id,
     return 1;
 }
 
+static int find_installed_manifest_node(int app_directory) {
+    size_t count = vfs_child_count(app_directory);
+    for (size_t i = 0; i < count; ++i) {
+        int node = vfs_child_at(app_directory, i);
+        const vfs_node_t *entry = vfs_get(node);
+        if (entry && entry->type == VFS_FILE &&
+            names_equal(entry->name, EDI_PACKAGE_MANIFEST_NAME))
+            return node;
+    }
+    return -1;
+}
+
+int editek_package_update(const void *package, size_t package_size,
+                          editek_package_install_result_t *out) {
+    editek_package_info_t info;
+    if (!editekfs_is_mounted() ||
+        !editek_package_validate(package, package_size, &info))
+        return 0;
+
+    const char *app_id = info.manifest->app_id;
+    int applications = -1;
+    if (!find_applications_directory(&applications) || applications < 0)
+        return 0;
+
+    int app_directory = -1;
+    size_t count = vfs_child_count(applications);
+    for (size_t i = 0; i < count; ++i) {
+        int node = vfs_child_at(applications, i);
+        const vfs_node_t *entry = vfs_get(node);
+        if (entry && entry->type == VFS_DIRECTORY &&
+            names_equal(entry->name, app_id)) {
+            app_directory = node;
+            break;
+        }
+    }
+    if (app_directory < 0) return 0;
+
+    int old_executable = -1;
+    editek_package_manifest_t old_manifest;
+    if (!find_installed_executable(app_id, &old_executable, &old_manifest))
+        return 0;
+    int old_manifest_node = find_installed_manifest_node(app_directory);
+    if (old_manifest_node < 0 || !ensure_app_data_directory(app_id))
+        return 0;
+
+    static const char new_executable_name[] = ".EDITEK-NEW-EXE";
+    static const char new_manifest_name[] = ".EDITEK-NEW-MAN";
+    static const char old_executable_name[] = ".EDITEK-OLD-EXE";
+    static const char old_manifest_name[] = ".EDITEK-OLD-MAN";
+
+    int staged_executable = vfs_create_file(app_directory,
+                                             new_executable_name, "");
+    if (staged_executable < 0) return 0;
+    int staged_manifest = vfs_create_file(app_directory,
+                                           new_manifest_name, "");
+    if (staged_manifest < 0) {
+        (void)vfs_delete(staged_executable);
+        return 0;
+    }
+    if (vfs_write_binary_file(staged_executable, 0, info.executable,
+                              info.executable_size) != info.executable_size ||
+        vfs_write_binary_file(staged_manifest, 0, info.manifest,
+                              sizeof(*info.manifest)) !=
+            sizeof(*info.manifest)) {
+        (void)vfs_delete(staged_manifest);
+        (void)vfs_delete(staged_executable);
+        return 0;
+    }
+
+    int old_executable_moved = 0;
+    int old_manifest_moved = 0;
+    int new_executable_promoted = 0;
+    int new_manifest_promoted = 0;
+
+    if (!vfs_rename(old_executable, old_executable_name)) goto rollback;
+    old_executable_moved = 1;
+    if (!vfs_rename(old_manifest_node, old_manifest_name)) goto rollback;
+    old_manifest_moved = 1;
+    if (!vfs_rename(staged_executable, info.manifest->executable_name))
+        goto rollback;
+    new_executable_promoted = 1;
+    if (!vfs_rename(staged_manifest, EDI_PACKAGE_MANIFEST_NAME))
+        goto rollback;
+    new_manifest_promoted = 1;
+
+    /* The replacement is active; stale backup cleanup is best-effort. */
+    (void)vfs_delete(old_manifest_node);
+    (void)vfs_delete(old_executable);
+    if (out) {
+        out->applications_directory = applications;
+        out->application_directory = app_directory;
+        out->executable_node = staged_executable;
+        out->manifest_node = staged_manifest;
+    }
+    return 1;
+
+rollback:
+    if (new_manifest_promoted)
+        (void)vfs_rename(staged_manifest, new_manifest_name);
+    if (new_executable_promoted)
+        (void)vfs_rename(staged_executable, new_executable_name);
+    if (old_manifest_moved)
+        (void)vfs_rename(old_manifest_node, EDI_PACKAGE_MANIFEST_NAME);
+    if (old_executable_moved)
+        (void)vfs_rename(old_executable,
+                         old_manifest.executable_name);
+    (void)vfs_delete(staged_manifest);
+    (void)vfs_delete(staged_executable);
+    return 0;
+}
+
 int editek_package_get_manifest(const char *app_id,
                                 editek_package_manifest_t *manifest_out) {
     if (!app_id || !manifest_out) return 0;
