@@ -88,6 +88,8 @@ jobs:
         run: make test-notepad-package
       - name: Run SDK heap allocator tests
         run: make test-sdk-heap
+      - name: Run SDK string and memory library tests
+        run: make test-sdk-string
 
       - name: Run partition table and bounds tests
         run: make test-partition
