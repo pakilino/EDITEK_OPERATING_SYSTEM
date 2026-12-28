@@ -21,6 +21,10 @@ static void write_be16(uint8_t *p, uint16_t value) {
 static size_t netdev_tx_count;
 static size_t netdev_rx_count;
 static int netdev_tx_result = 1;
+static uint8_t captured_frame[1600];
+static size_t captured_frame_size;
+static int capture_netdev_transmit(editek_net_device_t *device,
+                                   const void *frame, size_t frame_size);
 
 static int test_netdev_transmit(editek_net_device_t *device,
                                 const void *frame, size_t frame_size) {
@@ -378,9 +382,6 @@ static void test_dhcp(void) {
     assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
                                     client_mac, &reply));
 }
-
-static uint8_t captured_frame[1600];
-static size_t captured_frame_size;
 
 static int capture_netdev_transmit(editek_net_device_t *device,
                                    const void *frame, size_t frame_size) {
