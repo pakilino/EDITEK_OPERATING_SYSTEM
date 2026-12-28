@@ -185,7 +185,7 @@ int editekfs_read_node(unsigned node, editekfs_node_t *out) {
             sectors_for_size(sector.file_size) > sector.data_sectors ||
             sector.data_lba < FS_DATA_LBA ||
             sector.data_lba > mounted_sector_count ||
-            sector.data_sectors > mounted_device->sector_count - sector.data_lba ||
+            sector.data_sectors > mounted_sector_count - sector.data_lba ||
             sector.extent_checksum != extent_checksum(&sector))
             return 0;
     }
@@ -231,8 +231,8 @@ int editekfs_write_node(unsigned node, const editekfs_node_t *value) {
                 !value->data_sectors ||
                 sectors_for_size(value->file_size) > value->data_sectors ||
                 value->data_lba < FS_DATA_LBA ||
-                value->data_lba > mounted_device->sector_count ||
-                value->data_sectors > mounted_device->sector_count - value->data_lba)
+                value->data_lba > mounted_sector_count ||
+                value->data_sectors > mounted_sector_count - value->data_lba)
                 return 0;
             sector.file_size = value->file_size;
             sector.data_lba = value->data_lba;
@@ -256,8 +256,8 @@ int editekfs_write_node(unsigned node, const editekfs_node_t *value) {
 static int find_free_extent(uint32_t needed, uint64_t *start_out) {
     if (!mounted_device || !needed || !start_out) return 0;
     uint64_t candidate = FS_DATA_LBA;
-    while (candidate <= mounted_device->sector_count &&
-           needed <= mounted_device->sector_count - candidate) {
+    while (candidate <= mounted_sector_count &&
+           needed <= mounted_sector_count - candidate) {
         uint64_t next_candidate = candidate;
         int conflict = 0;
         for (unsigned i = 0; i < EDITEKFS_MAX_NODES; ++i) {
@@ -391,12 +391,14 @@ int editekfs_mount(block_device_t *device) {
             editekfs_node_t b;
             if (!editekfs_read_node(j, &b)) {
                 mounted_device = 0;
+                mounted_sector_count = 0;
                 return 0;
             }
             if (!b.data_lba) continue;
             uint64_t b_end = b.data_lba + b.data_sectors;
             if (a.data_lba < b_end && b.data_lba < a_end) {
                 mounted_device = 0;
+                mounted_sector_count = 0;
                 return 0;
             }
         }
