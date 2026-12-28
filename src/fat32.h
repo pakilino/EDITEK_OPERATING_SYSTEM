@@ -30,6 +30,9 @@ typedef struct {
 
 /* Read-only FAT32 access. ASCII long filenames and 8.3 aliases are supported. */
 int fat32_mount(fat32_fs_t *fs, block_device_t *device);
+int fat32_list_directory(fat32_fs_t *fs, uint32_t directory_cluster,
+                         fat32_dirent_t *entries, size_t capacity,
+                         size_t *count);
 int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
                     size_t capacity, size_t *count);
 int fat32_read_file(fat32_fs_t *fs, const fat32_dirent_t *file,
