@@ -519,7 +519,6 @@ static void test_arp_endpoint(void) {
     }
     frame[12] = 0x08u;
     frame[13] = 0x06u;
-    size_t arp_size = 28u;
     assert(editek_arp_build_packet(frame + EDI_ETHERNET_HEADER_SIZE,
                                    sizeof(frame) - EDI_ETHERNET_HEADER_SIZE,
                                    1u, remote_mac, 0xC000020Au,
