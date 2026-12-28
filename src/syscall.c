@@ -223,6 +223,8 @@ static int64_t syscall_open(editek_process_t *process,
          !process_has_capability(process, EDI_PROCESS_CAP_FILE_READ)) ||
         ((access_flags & EDITEK_OPEN_WRITE) &&
          !process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE)) ||
+        ((flags & EDITEK_OPEN_CREATE) &&
+         !process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE)) ||
         (flags & ~(EDITEK_OPEN_READ | EDITEK_OPEN_WRITE | EDITEK_OPEN_CREATE)) ||
         ((flags & EDITEK_OPEN_CREATE) && !(access_flags & EDITEK_OPEN_WRITE)))
         return -1;
