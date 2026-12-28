@@ -54,6 +54,10 @@ int main(void) {
     char text[VFS_CONTENT_MAX];
     assert(vfs_read_file(start, text, sizeof(text)) == 9);
     assert(strcmp(text, "FROM DISK") == 0);
+    assert(vfs_find_path("/DOCUMENTS/START.TXT") == start);
+    char disk_bytes[16] = {0};
+    assert(vfs_read_binary_file(start, 0, disk_bytes, sizeof(disk_bytes)) == 9u);
+    assert(memcmp(disk_bytes, "FROM DISK", 9u) == 0);
 
     int created = vfs_create_file(docs, "SAVED.TXT", "SURVIVES RESTART");
     assert(created >= 0);
@@ -92,6 +96,14 @@ int main(void) {
 
     vfs_init();
     assert(vfs_attach_storage(&device));
+    assert(vfs_find_path("/DOCUMENTS/APP.EDX") == 3);
+    memset(binary_out, 0, sizeof(binary_out));
+    assert(vfs_read_binary_file(3, 0, binary_out, sizeof(binary_out)) ==
+           sizeof(binary_out));
+    assert(memcmp(binary, binary_out, sizeof(binary)) == 0);
+    memset(binary_out, 0, sizeof(binary_out));
+    assert(vfs_read_binary_file(3, 500u, binary_out, 200u) == 200u);
+    assert(memcmp(binary_out, binary + 500u, 200u) == 0);
     assert(vfs_rename(3, "APP_RENAMED.EDX"));
     assert(editekfs_read_node(3, &disk_app));
     assert(disk_app.data_lba == app_extent);
