@@ -775,6 +775,64 @@ static int package_extension_edp(const char *name) {
     return (e == 'E' || e == 'e') && (d == 'D' || d == 'd') &&
            (p == 'P' || p == 'p');
 }
+#define EDITEK_MAX_FAT32_SCAN_DIRECTORIES 32u
+
+static void scan_fat32_directory_tree(fat32_fs_t *filesystem,
+                                      size_t partition_index) {
+    uint32_t pending[EDITEK_MAX_FAT32_SCAN_DIRECTORIES];
+    uint32_t visited[EDITEK_MAX_FAT32_SCAN_DIRECTORIES];
+    size_t pending_count = 1u, visited_count = 0u;
+    pending[0] = filesystem->root_cluster;
+
+    while (pending_count &&
+           external_package_count < EDITEK_MAX_EXTERNAL_PACKAGES) {
+        uint32_t cluster = pending[--pending_count];
+        int already_visited = 0;
+        for (size_t i = 0; i < visited_count; ++i)
+            if (visited[i] == cluster) {
+                already_visited = 1;
+                break;
+            }
+        if (already_visited) continue;
+        if (visited_count >= EDITEK_MAX_FAT32_SCAN_DIRECTORIES) break;
+        visited[visited_count++] = cluster;
+
+        fat32_dirent_t entries[32];
+        size_t count = 0;
+        if (!fat32_list_directory(filesystem, cluster, entries, 32u,
+                                  &count))
+            continue;
+#ifdef EDITEK_QEMU_STORAGE_TEST
+        boot_diag("EDITEK APP SCAN: DIRECTORY LIST PASS\r\n");
+#endif
+        for (size_t i = 0; i < count &&
+             external_package_count < EDITEK_MAX_EXTERNAL_PACKAGES; ++i) {
+            if (entries[i].attributes & 0x10u) {
+                uint32_t child_cluster = entries[i].first_cluster;
+                if (child_cluster >= 2u &&
+                    child_cluster <= filesystem->max_cluster &&
+                    pending_count < EDITEK_MAX_FAT32_SCAN_DIRECTORIES)
+                    pending[pending_count++] = child_cluster;
+                continue;
+            }
+            if (!package_extension_edp(entries[i].name)) continue;
+#ifdef EDITEK_QEMU_STORAGE_TEST
+            boot_diag("EDITEK APP SCAN: EDP FILE FOUND\r\n");
+#endif
+            external_package_t *package =
+                &external_packages[external_package_count];
+            package->partition_index = partition_index;
+            for (size_t character = 0;
+                 character <= FAT32_NAME_MAX; ++character)
+                package->file.name[character] = entries[i].name[character];
+            package->file.attributes = entries[i].attributes;
+            package->file.first_cluster = entries[i].first_cluster;
+            package->file.size = entries[i].size;
+            ++external_package_count;
+        }
+    }
+}
+
 static void scan_external_packages(void) {
     external_package_count = 0;
     apps_selected = 0;
@@ -798,36 +856,7 @@ static void scan_external_packages(void) {
 #ifdef EDITEK_QEMU_STORAGE_TEST
         boot_diag("EDITEK APP SCAN: FAT32 MOUNT PASS\r\n");
 #endif
-        fat32_dirent_t entries[32];
-        size_t count = 0;
-        if (!fat32_list_root(&filesystem, entries, 32u, &count)) {
-#ifdef EDITEK_QEMU_STORAGE_TEST
-            boot_diag("EDITEK APP SCAN: ROOT LIST FAIL\r\n");
-#endif
-            continue;
-        }
-#ifdef EDITEK_QEMU_STORAGE_TEST
-        boot_diag("EDITEK APP SCAN: ROOT LIST PASS\r\n");
-#endif
-        for (size_t i = 0; i < count &&
-             external_package_count < EDITEK_MAX_EXTERNAL_PACKAGES; ++i) {
-            if ((entries[i].attributes & 0x10u) ||
-                !package_extension_edp(entries[i].name))
-                continue;
-#ifdef EDITEK_QEMU_STORAGE_TEST
-            boot_diag("EDITEK APP SCAN: EDP FILE FOUND\r\n");
-#endif
-            external_package_t *package =
-                &external_packages[external_package_count];
-            package->partition_index = partition;
-            for (size_t character = 0;
-                 character <= FAT32_NAME_MAX; ++character)
-                package->file.name[character] = entries[i].name[character];
-            package->file.attributes = entries[i].attributes;
-            package->file.first_cluster = entries[i].first_cluster;
-            package->file.size = entries[i].size;
-            ++external_package_count;
-        }
+        scan_fat32_directory_tree(&filesystem, partition);
     }
 #ifdef EDITEK_QEMU_STORAGE_TEST
     boot_diag(external_package_count
@@ -836,7 +865,7 @@ static void scan_external_packages(void) {
 #endif
     apps_status = external_package_count
         ? "SELECT A PACKAGE AND PRESS ENTER TO INSTALL"
-        : "NO .EDP PACKAGES FOUND ON FAT32 ROOT DIRECTORIES";
+        : "NO .EDP PACKAGES FOUND ON FAT32 VOLUMES";
 }
 static void applications_install_selected(void) {
     if (apps_selected < 0 ||
