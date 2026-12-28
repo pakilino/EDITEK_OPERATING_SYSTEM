@@ -1938,6 +1938,12 @@ void kmain(void) {
         halt_forever();
     }
     boot_diag("EDITEK USER MODE SYSCALL TEST: PASS\r\n");
+#ifdef EDITEK_QEMU_STORAGE_TEST
+    if (!qemu_package_launch_selftest()) {
+        boot_diag("EDITEK INSTALLED PACKAGE TEST: FAIL\\r\\n");
+        halt_forever();
+    }
+#endif
 
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
