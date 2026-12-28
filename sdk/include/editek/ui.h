@@ -625,7 +625,7 @@ static inline int editek_ui_radio_group_handle_event(
     return 0;
 }
 
-/* Arrow keys move the selected radio option, wrapping at either end. */
+/* Arrow keys wrap; Home/End select the first/last radio option. */
 static inline int editek_ui_radio_group_handle_key(
     editek_ui_radio_group_t *group, const edi_window_event_t *event,
     int focused) {
@@ -634,6 +634,17 @@ static inline int editek_ui_radio_group_handle_key(
         event->type != EDI_WINDOW_EVENT_KEY ||
         event->buttons != EDI_KEY_STATE_DOWN)
         return 0;
+    if (event->key == 0x47u) {
+        int changed = group->selected != 0u;
+        group->selected = 0u;
+        return changed;
+    }
+    if (event->key == 0x4Fu) {
+        uint32_t last = group->count - 1u;
+        int changed = group->selected != last;
+        group->selected = last;
+        return changed;
+    }
     int reverse = event->key == 0x48u || event->key == 0x4Bu;
     int forward = event->key == 0x50u || event->key == 0x4Du;
     if (!reverse && !forward) return 0;

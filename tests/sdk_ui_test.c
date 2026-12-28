@@ -316,6 +316,14 @@ static void test_radio_group(void) {
     assert(group.selected == 2u);
     assert(editek_ui_radio_group_handle_key(&group, &key, 1));
     assert(group.selected == 0u);
+    key.key = 0x4Fu;
+    assert(editek_ui_radio_group_handle_key(&group, &key, 1));
+    assert(group.selected == 2u);
+    assert(!editek_ui_radio_group_handle_key(&group, &key, 1));
+    key.key = 0x47u;
+    assert(editek_ui_radio_group_handle_key(&group, &key, 1));
+    assert(group.selected == 0u);
+    assert(!editek_ui_radio_group_handle_key(&group, &key, 1));
     key.key = 0x48u;
     assert(editek_ui_radio_group_handle_key(&group, &key, 1));
     assert(group.selected == 2u);

@@ -180,7 +180,7 @@ radio groups, sliders, and focus traversal:
 - Mouse press/release tracking, including cancellation when the pointer is
   released outside a control or the press began outside it.
 - Enter/Space keyboard activation for buttons and checkboxes.
-- Arrow-key selection for radio groups and bounded slider adjustment; Home/End jump to slider limits.
+- Arrow-key selection for radio groups and bounded slider adjustment; Home/End jump to the first/last radio option or slider limit.
 - Tab/Shift+Tab traversal across caller-owned enabled controls.
 - Bounded text editing with Backspace, Delete, Left/Right, Home, and End.
 - Drawing through the native window rectangle and text syscalls.

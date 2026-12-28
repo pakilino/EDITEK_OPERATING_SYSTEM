@@ -61,7 +61,7 @@ the application; they do not own the window or event loop.
   keep the caret visible.
 - Radio groups provide one selected option from a caller-owned label array;
   selection changes only when a pointer press and release target the same row,
-  or when a focused group receives an arrow key (with wraparound).
+  or when a focused group receives an arrow key (with wraparound), or Home/End to select the first/last option.
 - Sliders map pointer position to a bounded unsigned range and support dragging;
   focused sliders also respond to arrow keys in one-unit increments and Home/End to jump to the minimum/maximum.
   drawing shows the filled range and thumb, while invalid ranges are rejected.
