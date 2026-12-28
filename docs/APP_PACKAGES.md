@@ -199,3 +199,20 @@ resizes the application surface to the available framebuffer area within the
 window manager's supported surface bounds; restoring returns the original
 position and dimensions. Both transitions preserve overlapping pixels and
 deliver a resize event so the application can update its layout.
+
+### System clipboard
+
+The SDK exposes a shared 512-byte binary clipboard:
+
+```c
+static const char copied[] = "EDITEK";
+char pasted[EDI_CLIPBOARD_MAX];
+int64_t stored = editek_clipboard_set(copied, sizeof(copied) - 1u);
+int64_t received = editek_clipboard_get(pasted, sizeof(pasted));
+```
+
+SET returns the number of bytes stored; GET returns the number of bytes copied,
+which may be shorter than the stored data when the supplied capacity is smaller.
+The data is not NUL-terminated. Passing a zero-length SET clears the clipboard.
+Invalid application-memory buffers are rejected, and a failed operation does
+not consume or alter the existing clipboard contents.
