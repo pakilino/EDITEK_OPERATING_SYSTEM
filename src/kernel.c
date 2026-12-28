@@ -992,10 +992,15 @@ static editek_process_t *qemu_launch_notepad_from_app_manager(void) {
 #ifdef EDITEK_QEMU_STORAGE_TEST
 static int qemu_install_notepad_from_external_fat32(void) {
     scan_external_packages();
+    if (!external_package_count) {
+        boot_diag("EDITEK APP IMPORT: NO EXTERNAL PACKAGES\r\n");
+        return 0;
+    }
     for (size_t i = 0; i < external_package_count; ++i) {
         if (!qemu_string_equal(external_packages[i].file.name,
                                "NOTEPAD.EDP"))
             continue;
+        boot_diag("EDITEK APP IMPORT: NOTEPAD FILE MATCH\r\n");
         apps_selected = (int)i;
         apps_import_mode = 1;
         applications_install_selected();
@@ -1004,8 +1009,12 @@ static int qemu_install_notepad_from_external_fat32(void) {
             boot_diag("EDITEK APPLICATION MANAGER: PACKAGE IMPORT PASS\r\n");
             return 1;
         }
+        boot_diag("EDITEK APP IMPORT: INSTALL STATUS: ");
+        boot_diag(apps_status);
+        boot_diag("\r\n");
         return 0;
     }
+    boot_diag("EDITEK APP IMPORT: NOTEPAD FILE NAME NOT FOUND\r\n");
     return 0;
 }
 #endif
