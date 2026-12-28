@@ -715,6 +715,16 @@ static void test_net_send_path(void) {
                                 ip_packet, ip_size, frame, sizeof(frame),
                                 &frame_size));
 
+    editek_net_route_table_init(&routes);
+    editek_arp_cache_init(&cache);
+    assert(editek_ipv4_build_packet(ip_packet, sizeof(ip_packet),
+                                    0u, 0xFFFFFFFFu, 17u, 64u, 8u, 0u,
+                                    0, 0u, &ip_size));
+    assert(editek_net_send_ipv4(&device, &routes, &cache, 0xFFFFFFFFu,
+                                ip_packet, ip_size, frame, sizeof(frame),
+                                &frame_size));
+    for (size_t i = 0; i < 6u; ++i) assert(frame[i] == 0xFFu);
+
     assert(editek_net_send_arp_request(&device, local_ip, remote_ip,
                                        frame, sizeof(frame), &frame_size));
     assert(frame_size == EDI_ETHERNET_MIN_FRAME_SIZE);
