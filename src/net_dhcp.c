@@ -92,11 +92,22 @@ int editek_dhcp_parse_reply(const void *packet, size_t packet_size,
     if (parsed.has_subnet_mask) {
         uint32_t mask = parsed.subnet_mask;
         int saw_zero = 0;
+        uint8_t prefix = 0u;
         for (unsigned i = 0; i < 32u; ++i) {
             int bit = (int)((mask >> (31u - i)) & 1u);
             if (bit && saw_zero) return 0;
-            if (!bit) saw_zero = 1;
+            if (bit) ++prefix;
+            else saw_zero = 1;
         }
+        if (!prefix) return 0;
+        uint32_t host_mask = ~mask;
+        if (prefix <= 30u) {
+            uint32_t host = parsed.offered_address & host_mask;
+            if (!host || host == host_mask) return 0;
+        }
+        if (parsed.has_router &&
+            (parsed.router & mask) != (parsed.offered_address & mask))
+            return 0;
     }
     if (parsed.has_router && !ipv4_unicast(parsed.router)) return 0;
     if (parsed.has_dns &&
