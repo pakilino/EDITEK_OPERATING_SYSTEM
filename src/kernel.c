@@ -2272,6 +2272,7 @@ void kmain(void) {
         : "EDITEK IOAPIC: MOUSE IRQ ROUTING UNAVAILABLE - POLLING FALLBACK\r\n");
     uint64_t keyboard_irq_reported = 0, mouse_irq_reported = 0;
     int window_dragging=0, drag_offset_x=0, drag_offset_y=0;
+    int user_window_dragging=0, user_drag_offset_x=0, user_drag_offset_y=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
     redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     boot_diag("EDITEK_KERNEL_READY\r\n");
@@ -2300,7 +2301,55 @@ void kmain(void) {
                     if(mouse_x>=(int)fb->width) mouse_x=(int)fb->width-1;
                     if(mouse_y>=(int)fb->height) mouse_y=(int)fb->height-1;
                     uint8_t buttons=packet[0]&7u;
-                    if (window_dragging && (buttons&1u) && active_app) {
+                    int user_window_handled = 0;
+                    if (user_window_dragging && (buttons & 1u)) {
+                        int new_x = mouse_x - user_drag_offset_x;
+                        int new_y = mouse_y - user_drag_offset_y;
+                        for (size_t wi = 0; wi < EDITEK_WINDOW_MAX; ++wi) {
+                            editek_window_snapshot_t window;
+                            if (!editek_window_get_snapshot(wi, &window) ||
+                                window.handle != user_window_dragging) continue;
+                            int max_x = fb->width > (uint64_t)window.width + 16u
+                                ? (int)(fb->width - window.width - 16u) : 0;
+                            int max_y = fb->height > (uint64_t)window.height + 42u
+                                ? (int)(fb->height - window.height - 42u) : 0;
+                            if (new_x < 0) new_x = 0;
+                            if (new_y < 0) new_y = 0;
+                            if (new_x > max_x) new_x = max_x;
+                            if (new_y > max_y) new_y = max_y;
+                            (void)editek_window_move(user_window_dragging,
+                                                     new_x, new_y);
+                            break;
+                        }
+                        user_window_handled = 1;
+                    }
+                    if (!(buttons & 1u)) user_window_dragging = 0;
+                    if ((buttons & 1u) && !(previous_buttons & 1u)) {
+                        int part = 0, window_x = 0, window_y = 0;
+                        int handle = editek_window_hit_test(mouse_x, mouse_y,
+                                                            &part,
+                                                            &window_x,
+                                                            &window_y);
+                        if (handle > 0) {
+                            (void)editek_window_focus(handle);
+                            user_window_handled = 1;
+                            window_dragging = 0;
+                            if (part == 1) {
+                                (void)editek_window_request_close(handle);
+                            } else if (part == 2) {
+                                user_window_dragging = handle;
+                                user_drag_offset_x = mouse_x - window_x;
+                                user_drag_offset_y = mouse_y - window_y;
+                            }
+                        } else {
+                            editek_window_clear_focus();
+                        }
+                    }
+                    if (!user_window_dragging)
+                        (void)editek_window_dispatch_mouse(mouse_x, mouse_y,
+                                                           buttons);
+                    if (!user_window_handled && window_dragging &&
+                        (buttons&1u) && active_app) {
                         if(window_dragging==1) {
                             int max_x=fb->width>(uint64_t)app_window_width?(int)(fb->width-(uint64_t)app_window_width):0;
                             int max_y=fb->height>(uint64_t)app_window_height?(int)(fb->height-(uint64_t)app_window_height):0;
@@ -2323,7 +2372,8 @@ void kmain(void) {
                         }
                     }
                     if (!(buttons&1u)) window_dragging=0;
-                    if((buttons&1u) && !(previous_buttons&1u)) {
+                    if((buttons&1u) && !(previous_buttons&1u) &&
+                       !user_window_handled) {
                         if(active_app) {
                             int ww=app_window_width, wh=app_window_height;
                             int wx=app_window_x, wy=app_window_y;
@@ -2397,6 +2447,10 @@ void kmain(void) {
             }
         }
         int key=keyboard_read();
+        int user_window_focused = editek_window_focused_handle() > 0;
+        if (user_window_focused) {
+            if (key >= 0) (void)editek_window_dispatch_key((uint32_t)key);
+        } else {
         if (key==0x39 && !active_app) menu_open=!menu_open;
         if (key==0x01) {
             if (active_app==1 && files_mode) files_finish_input(0);
@@ -2494,6 +2548,7 @@ void kmain(void) {
         if(key==0x3F) { active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
         if(key==0x40) { active_app=6; apps_import_mode=0; menu_open=0; } /* F6 opens Applications */
         if(key==0x41) { active_app=6; apps_import_mode=1; menu_open=0; scan_external_packages(); } /* F7 imports .edp */
+        }
         int window_redraw = editek_window_take_redraw_request();
         if(key>=0 || window_redraw)
             redraw(fb,menu_open,active_app,mouse_x,mouse_y);
