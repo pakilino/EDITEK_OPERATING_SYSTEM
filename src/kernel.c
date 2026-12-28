@@ -2282,9 +2282,8 @@ static int qemu_package_launch_selftest(void) {
     static const char note_text[] = "hello";
     editek_process_t *notepad_process = 0;
     __asm__ volatile("cli" ::: "memory");
-    int notepad_started = editek_package_start(
-        "notepad", &kernel_process_manager, &kernel_thread_manager,
-        &notepad_process);
+    notepad_process = qemu_launch_notepad_from_app_manager();
+    int notepad_started = notepad_process != 0;
     int old_note_removed = 1;
     if (notepad_started) {
         int old_note = vfs_find_path(notepad_path);
@@ -2349,10 +2348,8 @@ static int qemu_package_launch_selftest(void) {
         return 0;
     }
 
-    notepad_process = 0;
-    if (!editek_package_start("notepad", &kernel_process_manager,
-                              &kernel_thread_manager, &notepad_process) ||
-        !notepad_process) {
+    notepad_process = qemu_launch_notepad_from_app_manager();
+    if (!notepad_process) {
         boot_diag("EDITEK NOTEPAD RUNTIME: RELOAD LAUNCH FAIL\r\n");
         return 0;
     }
