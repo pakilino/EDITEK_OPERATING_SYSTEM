@@ -414,7 +414,8 @@ int editek_package_load(const char *app_id,
 
     int executable_node = -1;
     editek_package_manifest_t manifest;
-    if (!find_installed_executable(app_id, &executable_node, &manifest))
+    if (!find_installed_executable(app_id, &executable_node, &manifest) ||
+        !ensure_app_data_directory(app_id))
         return 0;
 
     editekfs_node_t executable;
