@@ -582,6 +582,29 @@ static void test_icmp_echo_endpoint(void) {
            response_icmp.sequence == 7u);
     assert(response_icmp.payload_size == sizeof(payload));
     assert(memcmp(response_icmp.payload, payload, sizeof(payload)) == 0);
+
+    /* Once the peer is cached, a subsequent echo reply is sent immediately. */
+    assert(editek_icmpv4_build_echo(icmp_request, sizeof(icmp_request),
+                                    8u, 0x1234u, 8u, payload,
+                                    sizeof(payload), &icmp_size));
+    assert(editek_ipv4_build_packet(ipv4_request, sizeof(ipv4_request),
+                                    0xC000020Au, 0xC0000201u, 1u, 64u,
+                                    10u, 0x4000u, icmp_request, icmp_size,
+                                    &ipv4_size));
+    for (size_t i = 0; i < ipv4_size; ++i)
+        request_frame[EDI_ETHERNET_HEADER_SIZE + i] = ipv4_request[i];
+    assert(editek_net_stack_receive(&stack, &device, request_frame,
+                                    sizeof(request_frame)));
+    assert(stack.rx_icmp == 2u && !echo.pending);
+    assert(echo.echo_requests == 2u && echo.echo_replies == 2u);
+    assert(device.tx_packets == 3u);
+    assert(editek_ethernet_parse(captured_frame, captured_frame_size,
+                                 &ethernet));
+    assert(editek_ipv4_parse(ethernet.payload, ethernet.payload_size,
+                             &response_ip));
+    assert(editek_icmpv4_parse(response_ip.payload, response_ip.payload_size,
+                               &response_icmp));
+    assert(response_icmp.type == 0u && response_icmp.sequence == 8u);
 }
 static void test_arp_endpoint(void) {
     const uint8_t local_mac[6] = {0x02,0xAA,0xBB,0xCC,0xDD,0x01};
