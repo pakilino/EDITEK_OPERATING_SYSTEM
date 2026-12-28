@@ -437,6 +437,19 @@ int main(void) {
     assert(editek_package_get_manifest("calculator", &installed_manifest));
     assert(strcmp(installed_manifest.version, "1.1.0") == 0);
 
+    /* The external package browser uses the same replacement path on FAT32. */
+    block_device_t update_source_device;
+    fat32_fs_t update_source_fs = {0};
+    fat32_dirent_t update_file;
+    make_fat32_package_source(update_package, update_size,
+                             &update_source_device, &update_source_fs,
+                             &update_file);
+    assert(editek_package_update_from_fat32(&update_source_fs, &update_file,
+                                            &updated));
+    assert(editek_package_get_manifest("calculator", &installed_manifest));
+    assert(strcmp(installed_manifest.version, "1.1.0") == 0);
+    assert(vfs_find_path("/USER/APPDATA/calculator/NOTE.TXT") == app_data_file);
+
     assert(!editek_package_install(package, package_size, 0));
     test_load_installed_application();
     assert(vfs_attach_storage(&device));
