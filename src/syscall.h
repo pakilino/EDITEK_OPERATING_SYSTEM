@@ -10,6 +10,9 @@
 #define EDITEK_SYS_OPEN   3u
 #define EDITEK_SYS_READ   4u
 #define EDITEK_SYS_CLOSE  5u
+#define EDITEK_SYS_WRITE_FILE 6u
+#define EDITEK_OPEN_WRITE  2u
+#define EDITEK_OPEN_READ_WRITE (EDITEK_OPEN_READ | EDITEK_OPEN_WRITE)
 #define EDITEK_OPEN_READ  1u /* terminate the process when its last thread exits */
 
 typedef struct {

@@ -24,6 +24,7 @@ static volatile uint32_t test_exit_seen;
 static volatile uint32_t test_open_seen;
 static volatile uint32_t test_read_seen;
 static volatile uint32_t test_close_seen;
+static volatile uint32_t test_write_file_seen;
 static volatile uint32_t test_file_required;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
@@ -112,7 +113,8 @@ static editek_file_descriptor_t *find_file_descriptor(
 
 static int64_t syscall_open(editek_process_t *process,
                             uint64_t path_address, uint64_t flags) {
-    if (flags != EDITEK_OPEN_READ) return -1;
+    if (!flags || (flags & ~(EDITEK_OPEN_READ | EDITEK_OPEN_WRITE)))
+        return -1;
     char path[EDITEK_USER_PATH_MAX];
     if (!copy_user_string(process, path_address, path, sizeof(path)))
         return -1;
@@ -123,7 +125,7 @@ static int64_t syscall_open(editek_process_t *process,
         editek_file_descriptor_t *file = &process->file_descriptors[i];
         if (file->node >= 0) continue;
         file->node = node;
-        file->flags = EDI_FD_READ;
+        file->flags = (uint32_t)flags;
         file->offset = 0;
         test_open_seen = 1;
         return (int64_t)(EDI_PROCESS_FD_BASE + i);
@@ -147,6 +149,28 @@ static int64_t syscall_read(editek_process_t *process, uint64_t descriptor,
     file->offset += read;
     if (read) test_read_seen = 1;
     return (int64_t)read;
+}
+
+static int64_t syscall_write_file(editek_process_t *process,
+                                   uint64_t descriptor,
+                                   uint64_t user_buffer,
+                                   uint64_t length) {
+    editek_file_descriptor_t *file =
+        find_file_descriptor(process, descriptor);
+    if (!file || !(file->flags & EDI_FD_WRITE) ||
+        length > EDITEK_USER_IO_MAX)
+        return -1;
+    if (!length) return 0;
+    uint8_t buffer[EDITEK_USER_IO_MAX];
+    if (!copy_user_bytes(process, buffer, user_buffer, (size_t)length))
+        return -1;
+    size_t written = vfs_write_binary_file(file->node, file->offset,
+                                           buffer, (size_t)length);
+    if (written) {
+        file->offset += written;
+        test_write_file_seen = 1;
+    }
+    return (int64_t)written;
 }
 
 static int64_t syscall_close(editek_process_t *process,
@@ -209,6 +233,11 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         frame->rax=(uint64_t)syscall_close(process,frame->rdi);
         return;
     }
+    if(number==EDITEK_SYS_WRITE_FILE) {
+        frame->rax=(uint64_t)syscall_write_file(process,frame->rdi,
+                                                frame->rsi,frame->rdx);
+        return;
+    }
     frame->rax=(uint64_t)(int64_t)-38; /* ENOSYS */
 }
 
@@ -240,7 +269,7 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
 void editek_syscall_test_reset(void) {
     test_pid_seen=0; test_write_seen=0; test_exit_seen=0;
     test_open_seen=0; test_read_seen=0; test_close_seen=0;
-    test_file_required=0;
+    test_write_file_seen=0; test_file_required=0;
 }
 void editek_syscall_test_require_file(int required) {
     test_file_required = required != 0;
@@ -248,5 +277,6 @@ void editek_syscall_test_require_file(int required) {
 int editek_syscall_test_passed(void) {
     return test_pid_seen && test_write_seen && test_exit_seen &&
            (!test_file_required ||
-            (test_open_seen && test_read_seen && test_close_seen));
+            (test_open_seen && test_read_seen && test_write_file_seen &&
+             test_close_seen));
 }

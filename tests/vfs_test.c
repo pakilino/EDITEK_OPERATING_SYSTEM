@@ -1,9 +1,12 @@
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "vfs.h"
 
 void boot_diag(const char *message) { (void)message; }
+void *kmalloc(size_t size) { return malloc(size); }
+void kfree(void *pointer) { free(pointer); }
 
 int main(void) {
     vfs_init();
@@ -28,6 +31,10 @@ int main(void) {
     char binary_contents[32] = {0};
     assert(vfs_read_binary_file(welcome, 0, binary_contents, 8u) == 8u);
     assert(memcmp(binary_contents, "WELCOME ", 8u) == 0);
+    assert(vfs_write_binary_file(welcome, 8u, "APP", 3u) == 3u);
+    memset(binary_contents, 0, sizeof(binary_contents));
+    assert(vfs_read_binary_file(welcome, 8u, binary_contents, 3u) == 3u);
+    assert(memcmp(binary_contents, "APP", 3u) == 0);
 
     assert(vfs_write_file(welcome, "PERSISTENCE TEST CONTENT"));
     memset(contents, 0, sizeof(contents));

@@ -1,13 +1,22 @@
 #include "vfs.h"
 #include "editekfs.h"
+#include "heap.h"
 
 extern void boot_diag(const char *s);
 
 /*
- * Fixed-capacity RAM filesystem. No heap is required in this early kernel.
- * Names and file contents live in owned buffers so they can be edited.
- * Storage is volatile and resets on reboot.
+ * Fixed-capacity VFS metadata with a RAM fallback and EDITEKFS persistence.
+ * Names and text previews live in owned buffers; persistent binary updates
+ * use a bounded copy-on-write buffer from the kernel heap.
  */
+static void vfs_zero_bytes(uint8_t *destination, size_t length) {
+    for (size_t i = 0; i < length; ++i) destination[i] = 0;
+}
+static void vfs_copy_bytes(uint8_t *destination, const uint8_t *source,
+                           size_t length) {
+    for (size_t i = 0; i < length; ++i) destination[i] = source[i];
+}
+
 static vfs_node_t nodes[VFS_MAX_NODES];
 static char name_storage[VFS_MAX_NODES][VFS_NAME_MAX + 1];
 static char content_storage[VFS_MAX_NODES][VFS_CONTENT_MAX];
@@ -289,6 +298,70 @@ static int allocate_node(int parent, const char *name, vfs_type_t type,
         return -1;
     }
     return (int)id;
+}
+
+
+size_t vfs_write_binary_file(int node, uint64_t offset,
+                             const void *buffer, size_t length) {
+    if (!buffer || !length || node <= 0 ||
+        (size_t)node >= node_count || nodes[node].type != VFS_FILE)
+        return 0;
+    if (storage_active) {
+        editekfs_node_t metadata;
+        if (!editekfs_read_node((unsigned)node, &metadata) ||
+            metadata.file_size > EDITEKFS_MAX_FILE_SIZE ||
+            offset > EDITEKFS_MAX_FILE_SIZE ||
+            length > EDITEKFS_MAX_FILE_SIZE - offset)
+            return 0;
+        uint64_t end = offset + length;
+        uint64_t new_size = metadata.file_size > end
+            ? metadata.file_size : end;
+        if (new_size > EDITEKFS_MAX_FILE_SIZE ||
+            new_size > (uint64_t)SIZE_MAX)
+            return 0;
+        uint8_t *contents = (uint8_t *)kmalloc((size_t)new_size);
+        if (!contents) return 0;
+        size_t old_size = (size_t)metadata.file_size;
+        int valid = !old_size ||
+            editekfs_file_read((unsigned)node, 0, contents, old_size);
+        if (valid && offset > metadata.file_size)
+            vfs_zero_bytes(contents + old_size,
+                           (size_t)(offset - metadata.file_size));
+        if (valid) {
+            vfs_copy_bytes(contents + (size_t)offset,
+                           (const uint8_t *)buffer, length);
+            valid = editekfs_file_write((unsigned)node, contents,
+                                        (size_t)new_size);
+        }
+        if (valid) {
+            valid = editekfs_read_node((unsigned)node, &disk_nodes[node]);
+            if (valid) {
+                vfs_zero_bytes((uint8_t *)content_storage[node],
+                               VFS_CONTENT_MAX);
+                size_t preview = new_size < VFS_CONTENT_MAX - 1u
+                    ? (size_t)new_size : VFS_CONTENT_MAX - 1u;
+                vfs_copy_bytes((uint8_t *)content_storage[node],
+                               contents, preview);
+                nodes[node].content = content_storage[node];
+            }
+        }
+        kfree(contents);
+        return valid ? length : 0;
+    }
+
+    size_t old_size = text_length(nodes[node].content);
+    if (offset > VFS_CONTENT_MAX - 1u ||
+        length > (VFS_CONTENT_MAX - 1u) - (size_t)offset)
+        return 0;
+    size_t end = (size_t)offset + length;
+    if ((size_t)offset > old_size)
+        vfs_zero_bytes((uint8_t *)content_storage[node] + old_size,
+                       (size_t)offset - old_size);
+    vfs_copy_bytes((uint8_t *)content_storage[node] + (size_t)offset,
+                   (const uint8_t *)buffer, length);
+    if (end > old_size) content_storage[node][end] = 0;
+    nodes[node].content = content_storage[node];
+    return length;
 }
 
 int vfs_create_directory(int parent, const char *name) {

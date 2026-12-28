@@ -90,14 +90,17 @@ current syscall surface is intentionally small and will grow as the kernel
 adds validated file, memory, window, and input services.
 
 
-The SDK also exposes read-only filesystem access through OPEN, READ, and CLOSE.
+The SDK exposes filesystem access through OPEN, READ, WRITE_FILE, and CLOSE.
 Paths are absolute and relative to the EDITEKFS root. For example:
 
-    int fd = editek_open("/SYSTEM/README.TXT", EDI_OPEN_READ);
+    int fd = editek_open("/DOCUMENTS/NOTES.TXT", EDI_OPEN_READ_WRITE);
     char data[128];
     int64_t count = editek_read(fd, data, sizeof(data));
+    if (count > 0)
+        editek_write_file(fd, data, (size_t)count);
     editek_close(fd);
 
-Reads are chunked to the kernel's bounded 512-byte syscall buffer. File creation,
-writes, directory enumeration, and asynchronous file I/O are not exposed to
-applications yet.
+Reads and writes are chunked to the kernel's bounded 512-byte syscall buffer.
+Writes update existing files at the descriptor's current offset. File creation,
+truncate/seek, directory enumeration, permissions, and asynchronous file I/O
+are not exposed to applications yet.

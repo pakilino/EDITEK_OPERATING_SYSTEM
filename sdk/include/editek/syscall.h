@@ -10,7 +10,10 @@
 #define EDI_SYS_OPEN   3u
 #define EDI_SYS_READ   4u
 #define EDI_SYS_CLOSE  5u
+#define EDI_SYS_WRITE_FILE 6u
 #define EDI_OPEN_READ  1u
+#define EDI_OPEN_WRITE 2u
+#define EDI_OPEN_READ_WRITE (EDI_OPEN_READ | EDI_OPEN_WRITE)
 #define EDI_SYS_WRITE_MAX 128u
 #define EDI_SYS_READ_MAX 512u
 
@@ -49,6 +52,25 @@ static inline int64_t editek_read(int descriptor, void *buffer, size_t length) {
         total += (size_t)result;
     }
     return (int64_t)total;
+}
+
+static inline int64_t editek_write_file(int descriptor,
+                                             const void *buffer,
+                                             size_t length) {
+    if (!buffer && length) return -1;
+    const uint8_t *bytes = (const uint8_t *)buffer;
+    size_t written = 0;
+    while (written < length) {
+        size_t chunk = length - written;
+        if (chunk > EDI_SYS_READ_MAX) chunk = EDI_SYS_READ_MAX;
+        int64_t result = editek_syscall3(EDI_SYS_WRITE_FILE,
+            (uint64_t)(uint32_t)descriptor,
+            (uint64_t)(uintptr_t)(bytes + written), chunk);
+        if (result < 0 || (size_t)result != chunk)
+            return written ? (int64_t)written : -1;
+        written += (size_t)result;
+    }
+    return (int64_t)written;
 }
 
 static inline int editek_close(int descriptor) {

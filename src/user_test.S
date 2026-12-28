@@ -25,7 +25,7 @@ editek_user_test_start:
     cmpb $0,editek_user_test_file_test_enabled(%rip)
     je .Luser_file_test_done
     leaq .Luser_path(%rip),%rdi
-    movq $1,%rsi
+    movq $3,%rsi
     movq $3,%rax
     int $0x80
     cmpq $3,%rax
@@ -39,10 +39,18 @@ editek_user_test_start:
     int $0x80
     testq %rax,%rax
     jle .Luser_fail
-    movq %rax,%rsi
+    movq %rax,%r13
+    movq %r13,%rsi
     movq %rsp,%rdi
     movq $1,%rax
     int $0x80
+    movq %r12,%rdi
+    movq %rsp,%rsi
+    movq %r13,%rdx
+    movq $6,%rax
+    int $0x80
+    cmpq %r13,%rax
+    jne .Luser_fail
     movq %r12,%rdi
     movq $5,%rax
     int $0x80

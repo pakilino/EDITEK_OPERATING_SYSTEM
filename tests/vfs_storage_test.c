@@ -3,11 +3,14 @@
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdlib.h>
 
 #define TEST_SECTORS 128u
 static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 
 void boot_diag(const char *message) { (void)message; }
+void *kmalloc(size_t size) { return malloc(size); }
+void kfree(void *pointer) { free(pointer); }
 
 static int read_sector(block_device_t *device, uint64_t lba, uint32_t count, void *out) {
     (void)device;
@@ -65,6 +68,17 @@ int main(void) {
     assert(vfs_read_binary_file(created, 0, created_data,
                                 sizeof(created_data)) == 16u);
     assert(memcmp(created_data, "SURVIVES RESTART", 16u) == 0);
+    assert(vfs_write_binary_file(created, 16u, " + APPEND", 9u) == 9u);
+    const uint8_t binary_suffix[3] = {0u, 0xFFu, 0x42u};
+    assert(vfs_write_binary_file(created, 25u, binary_suffix,
+                                 sizeof(binary_suffix)) ==
+           sizeof(binary_suffix));
+    uint8_t full_contents[32] = {0};
+    assert(vfs_read_binary_file(created, 0, full_contents,
+                                sizeof(full_contents)) == 28u);
+    assert(memcmp(full_contents, "SURVIVES RESTART + APPEND", 25u) == 0);
+    assert(memcmp(full_contents + 25u, binary_suffix,
+                  sizeof(binary_suffix)) == 0);
     assert(vfs_rename(created, "RENAMED.TXT"));
     assert(vfs_write_file(created, "UPDATED ON DISK"));
     assert(vfs_delete(start));
@@ -108,9 +122,18 @@ int main(void) {
     memset(binary_out, 0, sizeof(binary_out));
     assert(vfs_read_binary_file(3, 500u, binary_out, 200u) == 200u);
     assert(memcmp(binary_out, binary + 500u, 200u) == 0);
+    uint8_t patch_bytes[200];
+    memset(patch_bytes, 0xA5, sizeof(patch_bytes));
+    assert(vfs_write_binary_file(3, 500u, patch_bytes,
+                                 sizeof(patch_bytes)) ==
+           sizeof(patch_bytes));
+    memset(binary_out, 0, sizeof(binary_out));
+    assert(vfs_read_binary_file(3, 500u, binary_out, 200u) == 200u);
+    assert(memcmp(binary_out, patch_bytes, sizeof(patch_bytes)) == 0);
+    memcpy(binary + 500u, patch_bytes, sizeof(patch_bytes));
     assert(vfs_rename(3, "APP_RENAMED.EDX"));
     assert(editekfs_read_node(3, &disk_app));
-    assert(disk_app.data_lba == app_extent);
+    assert(disk_app.file_size == sizeof(binary) && disk_app.data_lba >= 66u);
     assert(editekfs_file_read(3, 0, binary_out, sizeof(binary_out)));
     assert(memcmp(binary, binary_out, sizeof(binary)) == 0);
     assert(vfs_write_file(3, "SHORT"));
