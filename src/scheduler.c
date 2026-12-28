@@ -35,6 +35,7 @@ static unsigned task_cursor;
 extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
 extern void *memset(void *destination,int value,size_t count);
 static void scheduler_yield_managed(void);
+static void managed_reap_pending(void);
 static void scheduler_yield_managed_internal(int reap_dead);
 
 static uint16_t kernel_cs(void) {
