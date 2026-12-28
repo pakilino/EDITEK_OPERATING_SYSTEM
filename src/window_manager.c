@@ -333,6 +333,8 @@ int editek_window_focus(int handle) {
     window_entry_t *window = find_handle(handle);
     if (!window || window->minimized) return 0;
     if (focused_handle == handle) return 1;
+    keyboard_shift_mask = 0;
+    keyboard_caps_down = 0;
     window_entry_t *old = find_handle(focused_handle);
     if (old) {
         editek_window_event_t blur = {EDITEK_WINDOW_EVENT_BLUR, 0, 0, 0, 0};
@@ -348,6 +350,8 @@ int editek_window_focus(int handle) {
 }
 
 void editek_window_clear_focus(void) {
+    keyboard_shift_mask = 0;
+    keyboard_caps_down = 0;
     window_entry_t *old = find_handle(focused_handle);
     if (old) {
         editek_window_event_t blur = {EDITEK_WINDOW_EVENT_BLUR, 0, 0, 0, 0};
