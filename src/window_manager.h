@@ -87,6 +87,7 @@ int editek_window_toggle_maximize(int handle, uint32_t screen_width,
                                   uint32_t screen_height);
 int editek_window_request_close(int handle);
 int editek_window_focused_handle(void);
+int editek_window_cycle_focus(void);
 int editek_window_get_snapshot(size_t index,
                                editek_window_snapshot_t *snapshot);
 int editek_window_take_redraw_request(void);
