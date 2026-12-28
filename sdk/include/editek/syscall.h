@@ -18,7 +18,6 @@
 #define EDI_SYS_TRUNCATE 11u
 #define EDI_SYS_RENAME 12u
 #define EDI_SYS_COPY_FILE 13u
-#define EDI_SYS_COPY_FILE 13u
 #define EDI_OPEN_READ  1u
 #define EDI_OPEN_WRITE 2u
 #define EDI_OPEN_CREATE 4u
@@ -105,13 +104,7 @@ static inline int editek_copy_file(const char *source_path,
         (uint64_t)(uintptr_t)destination_path, 0);
 }
 
-static inline int editek_copy_file(const char *source_path,
-                                   const char *destination_path) {
-    if (!source_path || !destination_path) return -1;
-    return (int)editek_syscall3(EDI_SYS_COPY_FILE,
-        (uint64_t)(uintptr_t)source_path,
-        (uint64_t)(uintptr_t)destination_path, 0);
-}
+
 
 
 
