@@ -397,6 +397,7 @@ static void test_arp_build(void) {
     const uint8_t sender_mac[6] = {0x02,0x10,0x20,0x30,0x40,0x50};
     const uint8_t target_mac[6] = {0x02,0xAA,0xBB,0xCC,0xDD,0xEE};
     const uint8_t zero_mac[6] = {0,0,0,0,0,0};
+    const uint8_t multicast_mac[6] = {0x01,0,0,0,0,1};
     assert(editek_arp_build_packet(packet, sizeof(packet), 1u,
                                    sender_mac, 0xC000020Au,
                                    zero_mac, 0xC0000201u));
@@ -419,6 +420,8 @@ static void test_arp_build(void) {
                                     0xC000020Au, zero_mac, 0xC0000201u));
     assert(!editek_arp_build_packet(packet, sizeof(packet), 2u, sender_mac,
                                     0xC000020Au, zero_mac, 0xC0000201u));
+    assert(!editek_arp_build_packet(packet, sizeof(packet), 1u, sender_mac,
+                                    0xC000020Au, multicast_mac, 0xC0000201u));
     assert(!editek_arp_build_packet(packet, sizeof(packet), 1u, sender_mac,
                                     0u, zero_mac, 0xC0000201u));
 }
