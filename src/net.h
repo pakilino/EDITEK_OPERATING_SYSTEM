@@ -124,7 +124,15 @@ int editek_arp_parse(const void *packet, size_t packet_size,
 /* Returns the one's-complement checksum; a valid complete header returns 0. */
 uint16_t editek_ipv4_checksum(const void *data, size_t length);
 
-/* Validates IPv4 version, IHL, total length, and header checksum. */
+/* Builds a bounded IPv4 packet with a 20-byte header and caller payload. */
+int editek_ipv4_build_packet(void *buffer, size_t capacity,
+                             uint32_t source, uint32_t destination,
+                             uint8_t protocol, uint8_t ttl,
+                             uint16_t identification, uint16_t fragment_field,
+                             const void *payload, size_t payload_size,
+                             size_t *packet_size_out);
+
+/* Validates IPv4 version, IHL, total length, flags, and header checksum. */
 int editek_ipv4_parse(const void *packet, size_t packet_size,
                       editek_ipv4_packet_t *out);
 

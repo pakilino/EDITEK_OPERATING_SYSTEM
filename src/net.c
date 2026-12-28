@@ -263,6 +263,48 @@ uint16_t editek_ipv4_checksum(const void *data, size_t length) {
     return (uint16_t)~sum;
 }
 
+
+int editek_ipv4_build_packet(void *buffer, size_t capacity,
+                             uint32_t source, uint32_t destination,
+                             uint8_t protocol, uint8_t ttl,
+                             uint16_t identification, uint16_t fragment_field,
+                             const void *payload, size_t payload_size,
+                             size_t *packet_size_out) {
+    if (!buffer || !packet_size_out || !ttl ||
+        (payload_size && !payload) || payload_size > 65515u ||
+        capacity < 20u + payload_size ||
+        (fragment_field & 0x8000u) ||
+        ((fragment_field & 0x4000u) &&
+         (fragment_field & (0x2000u | 0x1FFFu))))
+        return 0;
+    uint8_t *bytes = (uint8_t *)buffer;
+    bytes[0] = 0x45u;
+    bytes[1] = 0u;
+    write_be16(bytes + 2, (uint16_t)(20u + payload_size));
+    write_be16(bytes + 4, identification);
+    write_be16(bytes + 6, fragment_field);
+    bytes[8] = ttl;
+    bytes[9] = protocol;
+    bytes[10] = 0u;
+    bytes[11] = 0u;
+    bytes[12] = (uint8_t)(source >> 24);
+    bytes[13] = (uint8_t)(source >> 16);
+    bytes[14] = (uint8_t)(source >> 8);
+    bytes[15] = (uint8_t)source;
+    bytes[16] = (uint8_t)(destination >> 24);
+    bytes[17] = (uint8_t)(destination >> 16);
+    bytes[18] = (uint8_t)(destination >> 8);
+    bytes[19] = (uint8_t)destination;
+    if (payload_size) {
+        const uint8_t *source_bytes = (const uint8_t *)payload;
+        for (size_t i = 0; i < payload_size; ++i)
+            bytes[20u + i] = source_bytes[i];
+    }
+    write_be16(bytes + 10, editek_ipv4_checksum(bytes, 20u));
+    *packet_size_out = 20u + payload_size;
+    return 1;
+}
+
 int editek_ipv4_parse(const void *packet, size_t packet_size,
                       editek_ipv4_packet_t *out) {
     if (!packet || !out || packet_size < 20u) return 0;
@@ -272,7 +314,11 @@ int editek_ipv4_parse(const void *packet, size_t packet_size,
     if (header_length < 20u || header_length > packet_size) return 0;
 
     uint16_t total_length = read_be16(bytes + 2);
-    if (total_length < header_length || total_length > packet_size)
+    uint16_t fragment_field = read_be16(bytes + 6);
+    if (total_length < header_length || total_length > packet_size ||
+        (fragment_field & 0x8000u) ||
+        ((fragment_field & 0x4000u) &&
+         (fragment_field & (0x2000u | 0x1FFFu))))
         return 0;
     if (editek_ipv4_checksum(bytes, header_length) != 0u) return 0;
 

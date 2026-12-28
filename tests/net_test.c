@@ -594,6 +594,46 @@ static void test_udp(void) {
     assert(editek_udp_checksum_ipv4(source, destination, 0, 8u) == 0u);
 }
 
+static void test_ipv4_build(void) {
+    uint8_t packet[32] = {0};
+    const uint8_t payload[] = {0xDE,0xAD,0xBE,0xEF};
+    size_t packet_size = 0u;
+    assert(editek_ipv4_build_packet(packet, sizeof(packet),
+                                    0xC0000201u, 0xC6336402u,
+                                    17u, 64u, 0x1234u, 0x4000u,
+                                    payload, sizeof(payload), &packet_size));
+    assert(packet_size == 24u);
+    editek_ipv4_packet_t parsed;
+    assert(editek_ipv4_parse(packet, packet_size, &parsed));
+    assert(parsed.source == 0xC0000201u);
+    assert(parsed.destination == 0xC6336402u);
+    assert(parsed.protocol == 17u && parsed.ttl == 64u);
+    assert(parsed.identification == 0x1234u);
+    assert(parsed.fragment_field == 0x4000u);
+    assert(parsed.payload_size == sizeof(payload));
+    assert(memcmp(parsed.payload, payload, sizeof(payload)) == 0);
+    size_t unchanged = packet_size;
+    assert(!editek_ipv4_build_packet(packet, 19u, 1u, 2u, 17u, 64u,
+                                     0u, 0u, payload, sizeof(payload),
+                                     &packet_size));
+    assert(packet_size == unchanged);
+    assert(!editek_ipv4_build_packet(0, sizeof(packet), 1u, 2u, 17u, 64u,
+                                     0u, 0u, payload, sizeof(payload),
+                                     &packet_size));
+    assert(!editek_ipv4_build_packet(packet, sizeof(packet), 1u, 2u, 17u, 0u,
+                                     0u, 0u, payload, sizeof(payload),
+                                     &packet_size));
+    assert(!editek_ipv4_build_packet(packet, sizeof(packet), 1u, 2u, 17u, 64u,
+                                     0u, 0u, 0, 1u, &packet_size));
+    assert(!editek_ipv4_build_packet(packet, sizeof(packet), 1u, 2u, 17u, 64u,
+                                     0u, 0x8000u, 0, 0u, &packet_size));
+    assert(!editek_ipv4_build_packet(packet, sizeof(packet), 1u, 2u, 17u, 64u,
+                                     0u, 0x6001u, 0, 0u, &packet_size));
+    packet[6] = 0x80u;
+    packet[7] = 0u;
+    assert(!editek_ipv4_parse(packet, 24u, &parsed));
+}
+
 static void test_ipv4(void) {
     uint8_t packet[24] = {
         0x45,0x00,0x00,0x18, 0x12,0x34,0x40,0x00,
@@ -662,6 +702,7 @@ int main(void) {
     test_tcp();
     test_icmpv4();
     test_udp();
+    test_ipv4_build();
     test_ipv4();
     puts("EDITEK Ethernet/IPv4 parsing tests: PASS");
     return 0;
