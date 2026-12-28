@@ -215,6 +215,7 @@ jobs:
             exit 1
           fi
           cat build/qemu-storage-first.log
+          grep -q "EDITEK STORAGE: MULTIPLE ATA DEVICES DETECTED" build/qemu-storage-first.log
           grep -q "EDITEK STORAGE TEST: PASS" build/qemu-storage-first.log
           grep -q "EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN" build/qemu-storage-first.log
           grep -q "EDITEK INSTALLED PACKAGE EXECUTION: PASS" build/qemu-storage-first.log
@@ -246,6 +247,7 @@ jobs:
             exit 1
           fi
           cat build/qemu-storage-second.log
+          grep -q "EDITEK STORAGE: MULTIPLE ATA DEVICES DETECTED" build/qemu-storage-second.log
           grep -q "EDITEK STORAGE TEST: PASS" build/qemu-storage-second.log
           grep -q "EDITEK PERSISTENCE TEST: SECOND BOOT PASS" build/qemu-storage-second.log
           grep -q "EDITEK INSTALLED PACKAGE EXECUTION: PASS" build/qemu-storage-second.log
