@@ -1875,6 +1875,42 @@ static void managed_preempt_producer(void *argument) {
     if(!editek_semaphore_post(&managed_preempt_sem))
         managed_preempt_test_failed=1;
 }
+static volatile uint32_t managed_fpu_a_done;
+static volatile uint32_t managed_fpu_b_done;
+static volatile uint32_t managed_fpu_failed;
+static const uint64_t managed_fpu_pattern_a[2] __attribute__((aligned(16))) = {
+    0x13579BDF2468ACE0ULL, 0x1029384756ABCDEFULL
+};
+static const uint64_t managed_fpu_pattern_b[2] __attribute__((aligned(16))) = {
+    0xFEDCBA6547382910ULL, 0x0ECA8642FDB97531ULL
+};
+static void managed_fpu_worker_a(void *argument) {
+    (void)argument;
+    __asm__ volatile ("movdqu %0, %%xmm0"
+                      :: "m"(managed_fpu_pattern_a) : "xmm0");
+    while (!managed_fpu_b_done) __asm__ volatile ("pause");
+    uint64_t observed[2];
+    __asm__ volatile ("movdqu %%xmm0, %0"
+                      : "=m"(observed) :: "memory");
+    if (observed[0] != managed_fpu_pattern_a[0] ||
+        observed[1] != managed_fpu_pattern_a[1])
+        managed_fpu_failed = 1u;
+    managed_fpu_a_done = 1u;
+}
+static void managed_fpu_worker_b(void *argument) {
+    (void)argument;
+    __asm__ volatile ("movdqu %0, %%xmm0"
+                      :: "m"(managed_fpu_pattern_b) : "xmm0");
+    managed_fpu_b_done = 1u;
+    while (!managed_fpu_a_done) __asm__ volatile ("pause");
+    uint64_t observed[2];
+    __asm__ volatile ("movdqu %%xmm0, %0"
+                      : "=m"(observed) :: "memory");
+    if (observed[0] != managed_fpu_pattern_b[0] ||
+        observed[1] != managed_fpu_pattern_b[1])
+        managed_fpu_failed = 1u;
+}
+
 static int managed_preemptive_scheduler_selftest(void) {
     if(!scheduler_init()) return 0;
     managed_preempt_test_a=managed_preempt_test_b=managed_preempt_test_failed=0;
@@ -1904,6 +1940,20 @@ static int managed_preemptive_scheduler_selftest(void) {
     if (managed_quantum_count != 2u ||
         editek_thread_count(&kernel_thread_manager) != 0)
         ok = 0;
+
+    /* Timer-driven switches must retain each thread's independent XMM state. */
+    managed_fpu_a_done = managed_fpu_b_done = managed_fpu_failed = 0u;
+    if (!scheduler_create_thread(process->pid, "managed-fpu-a",
+                                 managed_fpu_worker_a, 0) ||
+        !scheduler_create_thread(process->pid, "managed-fpu-b",
+                                 managed_fpu_worker_b, 0) ||
+        !scheduler_start_preemptive())
+        ok = 0;
+    if (!managed_fpu_a_done || !managed_fpu_b_done ||
+        managed_fpu_failed ||
+        editek_thread_count(&kernel_thread_manager) != 0)
+        ok = 0;
+
     if(process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
     if(!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
     return ok;

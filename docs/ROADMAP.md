@@ -26,7 +26,7 @@ The native application path now has:
 - Per-process file descriptor tables and VFS absolute-path lookup.
 - A shared 512-byte system clipboard with bounded SET/GET syscalls, SDK
   wrappers, invalid-pointer rejection, and a ring-3 QEMU round-trip test.
-- Scheduler context switches now preserve x87/MMX/SSE state with aligned FXSAVE/FXRSTOR buffers for managed threads and legacy tasks; a host-side two-context XMM preservation regression test is part of CI. SDK applications remain integer-only pending full kernel/QEMU SIMD execution validation.
+- Scheduler context switches now preserve x87/MMX/SSE state with aligned FXSAVE/FXRSTOR buffers for managed threads and legacy tasks; host-side two-context XMM preservation is tested in CI, and the managed scheduler selftest now checks per-thread XMM isolation under timer preemption. SDK applications remain integer-only pending full kernel/QEMU SIMD execution validation.
 - A cooperative yield syscall and an installable native Notepad sample using
   the window, text-input, file, and clipboard APIs.
 - A per-process 64 MiB user heap with brk/sbrk SDK calls, guarded from the user
