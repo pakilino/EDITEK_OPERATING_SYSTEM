@@ -428,17 +428,26 @@ static inline int editek_ui_text_input_draw(
     uint32_t columns = (input->width - 18u) / 6u;
     uint32_t first = input->cursor > columns
         ? input->cursor - columns : 0u;
+    char visible_text[104];
     uint32_t shown = input->length - first;
     if (shown > columns) shown = columns;
-    const char *visible = input->buffer + first;
-    if (!input->length && input->placeholder && !input->focused)
-        visible = input->placeholder;
+    if (shown > 103u) shown = 103u;
+    int show_placeholder = !input->length && input->placeholder &&
+                           !input->focused;
+    const char *source = show_placeholder
+        ? input->placeholder : input->buffer + first;
+    uint32_t text_length = shown;
+    if (show_placeholder) {
+        text_length = editek_ui_text_input_length(source, 103u);
+    }
+    for (uint32_t i = 0; i < text_length; ++i)
+        visible_text[i] = source[i];
+    visible_text[text_length] = '\0';
     uint32_t text_y = input->y + (input->height - 8u) / 2u;
-    uint32_t color = (!input->length && input->placeholder &&
-                      !input->focused)
+    uint32_t color = show_placeholder
         ? input->placeholder_color : input->text_color;
     if (editek_window_draw_text(handle, input->x + 8u, text_y,
-                                visible, color) < 0)
+                                visible_text, color) < 0)
         return -1;
 
     if (input->focused) {
