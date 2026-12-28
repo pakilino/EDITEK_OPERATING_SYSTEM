@@ -58,7 +58,22 @@ static void init_memory(memory_t *memory) {
     memory->used[0] = 1;
 }
 
-static void test_lower_half_tables_are_reclaimed(void) {\n    memory_t memory;\n    init_memory(&memory);\n    vmm_space_t space;\n    assert(vmm_space_init(&space, memory.physical[0], &memory,\n                          allocate_page, free_page,\n                          physical_to_virtual, invalidate));\n    assert(vmm_map_page(&space, 0x400000, 0x23456000,\n                        VMM_PAGE_USER | VMM_PAGE_WRITABLE));\n    assert(used_pages(&memory) == 4);\n    assert(vmm_unmap_page(&space, 0x400000));\n    assert(used_pages(&memory) == 1);\n    assert(!vmm_translate(&space, 0x400000, 0, 0));\n}\n\nstatic void test_allocation_failure_rolls_back(void) {
+static void test_lower_half_tables_are_reclaimed(void) {
+    memory_t memory;
+    init_memory(&memory);
+    vmm_space_t space;
+    assert(vmm_space_init(&space, memory.physical[0], &memory,
+                          allocate_page, free_page,
+                          physical_to_virtual, invalidate));
+    assert(vmm_map_page(&space, 0x400000, 0x23456000,
+                        VMM_PAGE_USER | VMM_PAGE_WRITABLE));
+    assert(used_pages(&memory) == 4);
+    assert(vmm_unmap_page(&space, 0x400000));
+    assert(used_pages(&memory) == 1);
+    assert(!vmm_translate(&space, 0x400000, 0, 0));
+}
+
+static void test_allocation_failure_rolls_back(void) {
     memory_t memory;
     init_memory(&memory);
     /* Root plus only two free frames: a 4-level map needs three tables. */
