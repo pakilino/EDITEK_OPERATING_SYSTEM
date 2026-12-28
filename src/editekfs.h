@@ -31,5 +31,6 @@ int editekfs_write_node(unsigned node, const editekfs_node_t *value);
 int editekfs_file_write(unsigned node, const void *buffer, size_t length);
 int editekfs_file_read(unsigned node, uint64_t offset, void *buffer, size_t length);
 int editekfs_is_mounted(void);
+block_device_t *editekfs_get_device(void);
 
 #endif
