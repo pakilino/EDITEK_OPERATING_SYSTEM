@@ -2,6 +2,7 @@
 #include "vfs.h"
 #include "editekfs.h"
 #include "elf_loader.h"
+#include "executable_format.h"
 #include "scheduler.h"
 #include "syscall.h"
 #include "paging.h"
@@ -15,20 +16,6 @@
 #define TEST_MEMORY_PAGES 64u
 #define TEST_PHYSICAL_BASE 0x200000ULL
 #define FAT_TEST_SECTORS 128u
-
-typedef struct __attribute__((packed)) {
-    uint8_t ident[16];
-    uint16_t type, machine;
-    uint32_t version;
-    uint64_t entry, phoff, shoff;
-    uint32_t flags;
-    uint16_t ehsize, phentsize, phnum, shentsize, shnum, shstrndx;
-} test_elf_header_t;
-
-typedef struct __attribute__((packed)) {
-    uint32_t type, flags;
-    uint64_t offset, vaddr, paddr, filesz, memsz, align;
-} test_program_header_t;
 
 static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint8_t fat_disk[FAT_TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
@@ -243,27 +230,43 @@ static uint64_t payload_hash(const uint8_t *manifest, size_t manifest_size,
     return hash;
 }
 
-static void make_elf(uint8_t *image, size_t image_size) {
-    assert(image_size >= 4096u + 16u);
+static void make_executable(uint8_t *image, size_t image_size) {
+    const size_t payload_offset =
+        (sizeof(editek_executable_header_t) +
+         sizeof(editek_executable_segment_t) + 15u) & ~15u;
+    assert(image_size == payload_offset + 16u);
     memset(image, 0, image_size);
-    test_elf_header_t *header = (test_elf_header_t *)image;
-    test_program_header_t *program =
-        (test_program_header_t *)(image + sizeof(*header));
-    header->ident[0] = 0x7f; header->ident[1] = 'E';
-    header->ident[2] = 'L'; header->ident[3] = 'F';
-    header->ident[4] = 2; header->ident[5] = 1; header->ident[6] = 1;
-    header->type = 2; header->machine = 62; header->version = 1;
-    header->entry = 0x400000; header->phoff = sizeof(*header);
-    header->ehsize = sizeof(*header); header->phentsize = sizeof(*program);
-    header->phnum = 1;
-    program->type = 1; program->flags = 5;
-    program->offset = 4096; program->vaddr = 0x400000;
-    program->filesz = 16; program->memsz = 4096; program->align = 4096;
-    for (unsigned i = 0; i < 16; ++i) image[4096u + i] = (uint8_t)(0x40u + i);
+    editek_executable_header_t *header =
+        (editek_executable_header_t *)image;
+    memcpy(header->magic, EDI_EXECUTABLE_MAGIC, 8);
+    header->version = EDI_EXECUTABLE_VERSION;
+    header->architecture = EDI_EXECUTABLE_ARCH_X86_64;
+    header->header_size = sizeof(*header);
+    header->segment_count = 1u;
+    header->entry = 0x400000u;
+    header->image_size = image_size;
+    header->segment_table_offset = sizeof(*header);
+    header->payload_offset = payload_offset;
+
+    editek_executable_segment_t *segment =
+        (editek_executable_segment_t *)(image +
+            header->segment_table_offset);
+    segment->virtual_address = 0x400000u;
+    segment->file_offset = payload_offset;
+    segment->file_size = 16u;
+    segment->memory_size = 4096u;
+    segment->flags = EDI_EXECUTABLE_FLAG_READ |
+                     EDI_EXECUTABLE_FLAG_EXEC;
+    segment->alignment = EDI_EXECUTABLE_PAGE_SIZE;
+    for (unsigned i = 0; i < 16; ++i)
+        image[payload_offset + i] = (uint8_t)(0x40u + i);
+    header->checksum = editek_executable_checksum(image, image_size);
 }
 
 static uint8_t *make_package(size_t *package_size) {
-    const size_t executable_size = 4096u + 16u;
+    const size_t executable_size =
+        ((sizeof(editek_executable_header_t) +
+          sizeof(editek_executable_segment_t) + 15u) & ~15u) + 16u;
     const size_t manifest_offset = sizeof(editek_package_header_t);
     const size_t executable_offset =
         manifest_offset + sizeof(editek_package_manifest_t);
@@ -292,7 +295,7 @@ static uint8_t *make_package(size_t *package_size) {
     manifest->flags = EDI_PROCESS_CAP_ALL;
 
     uint8_t *executable = package + executable_offset;
-    make_elf(executable, executable_size);
+    make_executable(executable, executable_size);
     header->checksum = payload_hash((const uint8_t *)manifest,
                                     sizeof(*manifest), executable,
                                     executable_size);
@@ -353,15 +356,13 @@ int main(void) {
 
     editekfs_node_t node;
     assert(editekfs_read_node((unsigned)installed.executable_node, &node));
-    assert(node.type == 2 && node.file_size == 4112u);
+    assert(node.type == 2 && node.file_size == info.executable_size);
     assert(strcmp(node.name, "CALC.EDX") == 0);
-    uint8_t recovered[4112];
+    uint8_t recovered[256];
+    assert(info.executable_size <= sizeof(recovered));
     assert(editekfs_file_read((unsigned)installed.executable_node, 0,
-                              recovered, sizeof(recovered)));
-    assert(memcmp(recovered,
-                  package + sizeof(editek_package_header_t) +
-                      sizeof(editek_package_manifest_t),
-                  sizeof(recovered)) == 0);
+                              recovered, info.executable_size));
+    assert(memcmp(recovered, info.executable, info.executable_size) == 0);
 
     assert(editekfs_read_node((unsigned)installed.manifest_node, &node));
     assert(node.file_size == sizeof(editek_package_manifest_t));
@@ -413,7 +414,7 @@ int main(void) {
     assert(!editek_package_validate(package, package_size, &info));
     manifest->flags = EDI_PROCESS_CAP_ALL;
     uint8_t *executable = package + header->executable_offset;
-    ((test_elf_header_t *)executable)->machine = 3;
+    ((editek_executable_header_t *)executable)->architecture = 3;
     header->checksum = payload_hash((const uint8_t *)manifest,
                                     sizeof(*manifest), executable,
                                     (size_t)header->executable_size);

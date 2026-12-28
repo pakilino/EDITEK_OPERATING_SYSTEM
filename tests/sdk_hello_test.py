@@ -9,8 +9,8 @@ expected_executable = sys.argv[4].encode() if len(sys.argv) > 4 else b"HELLO.EDX
 expected_flags = int(sys.argv[5], 0) if len(sys.argv) > 5 else 0
 header = struct.Struct("<8sIIIIQQQQQ")
 manifest = struct.Struct("<32s48s16s32sII")
-elf_header = struct.Struct("<16sHHIQQQIHHHHHH")
-program_header = struct.Struct("<IIQQQQQQ")
+exe_header = struct.Struct("<8sIIIIQQQQQ")
+exe_segment = struct.Struct("<QQQQII")
 mask64 = (1 << 64) - 1
 
 with open(package_path, "rb") as stream:
@@ -39,29 +39,44 @@ for byte in manifest_data + executable:
     value = (value * 1099511628211) & mask64
 assert value == digest
 
-elf = elf_header.unpack_from(executable, 0)
-ident, elf_type, machine, elf_version, entry, phoff, shoff, flags, ehsize, phentsize, phnum, shentsize, shnum, shstrndx = elf
-assert ident[:7] == b"\x7fELF\x02\x01\x01"
-assert elf_type == 2 and machine == 62 and elf_version == 1
-assert ehsize == elf_header.size
-assert phentsize == program_header.size and phnum > 0
-assert phoff + phnum * phentsize <= len(executable)
+exe = exe_header.unpack_from(executable, 0)
+exe_magic, exe_version, exe_arch, exe_header_size, segment_count = exe[:5]
+entry, image_size, table_offset, payload_offset, executable_digest = exe[5:]
+assert exe_magic == b"EDITEKX1"
+assert exe_version == 1 and exe_arch == 0x8664
+assert exe_header_size == exe_header.size
+assert image_size == len(executable)
+assert 0 < segment_count <= 16
+assert table_offset == exe_header.size
+assert payload_offset >= table_offset + segment_count * exe_segment.size
+assert payload_offset <= len(executable)
+
+value = 14695981039346656037
+for byte in executable[exe_header.size:]:
+    value ^= byte
+    value = (value * 1099511628211) & mask64
+assert value == executable_digest
 
 segments = []
 entry_executable = False
-for index in range(phnum):
-    segment = program_header.unpack_from(executable, phoff + index * phentsize)
-    p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align = segment
-    if p_type != 1:
-        assert p_type != 3  # no PT_INTERP dynamic loader
-        continue
-    assert p_memsz > 0 and p_filesz <= p_memsz
-    assert p_offset + p_filesz <= len(executable)
-    assert (p_flags & 3) != 3
-    if p_flags & 1 and p_vaddr <= entry < p_vaddr + p_memsz:
+writable_data = False
+for index in range(segment_count):
+    segment = exe_segment.unpack_from(
+        executable, table_offset + index * exe_segment.size
+    )
+    vaddr, file_offset, file_size, mem_size, flags, alignment = segment
+    assert mem_size > 0 and file_size <= mem_size
+    assert file_offset >= payload_offset
+    assert file_offset + file_size <= len(executable)
+    assert vaddr >= 0x10000 and vaddr % 4096 == 0
+    assert alignment == 4096
+    assert (flags & 3) != 3
+    if flags & 1 and vaddr <= entry < vaddr + mem_size:
         entry_executable = True
+    if flags & 2 and not flags & 1:
+        writable_data = True
     segments.append(segment)
 
 assert entry_executable
-assert any((segment[1] & 2) and not (segment[1] & 1) for segment in segments)
+assert writable_data
 print(f"EDITEK SDK PACKAGE TEST ({expected_id.decode()}): PASS")

@@ -8,8 +8,8 @@ import tempfile
 TOOL = sys.argv[1]
 HEADER = struct.Struct("<8sIIIIQQQQQ")
 MANIFEST = struct.Struct("<32s48s16s32sII")
-ELF_HEADER = struct.Struct("<16sHHIQQQIHHHHHH")
-PROGRAM_HEADER = struct.Struct("<IIQQQQQQ")
+EXE_HEADER = struct.Struct("<8sIIIIQQQQQ")
+EXE_SEGMENT = struct.Struct("<QQQQII")
 MASK64 = (1 << 64) - 1
 
 def checksum(manifest, executable):
@@ -19,26 +19,28 @@ def checksum(manifest, executable):
         value = (value * 1099511628211) & MASK64
     return value
 
-def make_elf():
-    image = bytearray(4096 + 16)
-    ident = bytearray(16)
-    ident[:7] = b"\x7fELF\x02\x01\x01"
-    ELF_HEADER.pack_into(
-        image, 0, bytes(ident), 2, 62, 1, 0x400000,
-        ELF_HEADER.size, 0, 0, ELF_HEADER.size,
-        PROGRAM_HEADER.size, 1, 0, 0, 0
+def make_executable():
+    payload_offset = 112
+    image_size = payload_offset + 16
+    image = bytearray(image_size)
+    EXE_SEGMENT.pack_into(
+        image, 64, 0x400000, payload_offset, 16, 4096, 5, 4096
     )
-    PROGRAM_HEADER.pack_into(
-        image, ELF_HEADER.size, 1, 5, 4096, 0x400000,
-        0x400000, 16, 4096, 4096
+    image[payload_offset:] = bytes(range(16))
+    digest = 14695981039346656037
+    for byte in image[64:]:
+        digest ^= byte
+        digest = (digest * 1099511628211) & MASK64
+    EXE_HEADER.pack_into(
+        image, 0, b"EDITEKX1", 1, 0x8664, 64, 1,
+        0x400000, image_size, 64, payload_offset, digest
     )
-    image[4096:] = bytes(range(16))
     return image
 
 with tempfile.TemporaryDirectory() as directory:
     executable_path = os.path.join(directory, "CALCULATOR.EDX")
     package_path = os.path.join(directory, "CALCULATOR.EDP")
-    executable = make_elf()
+    executable = make_executable()
     with open(executable_path, "wb") as stream:
         stream.write(executable)
 
@@ -75,10 +77,10 @@ with tempfile.TemporaryDirectory() as directory:
     assert executable_data == executable
     assert digest == checksum(manifest, executable_data)
 
-    invalid_elf = bytearray(executable)
-    struct.pack_into("<H", invalid_elf, 18, 3)  # wrong machine
+    invalid_executable = bytearray(executable)
+    struct.pack_into("<I", invalid_executable, 12, 3)  # wrong architecture
     with open(executable_path, "wb") as stream:
-        stream.write(invalid_elf)
+        stream.write(invalid_executable)
     failed = subprocess.run(command, capture_output=True, text=True)
     assert failed.returncode != 0
 

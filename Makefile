@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edipack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-notepad-editor test-sdk test-sdk-heap test-sdk-string test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager qemu-storage-test
+.PHONY: all clean edipack edxpack test-edxpack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-notepad-editor test-sdk test-sdk-heap test-sdk-string test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -44,8 +44,11 @@ $(BUILD)/sdk_string.o: sdk/string.c sdk/include/string.h | $(BUILD)
 $(BUILD)/sdk_stdlib.o: sdk/stdlib.c sdk/include/stdlib.h sdk/include/editek/stdlib.h | $(BUILD)
 	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -fno-builtin -I sdk/include -c $< -o $@
 
-$(BUILD)/notepad.EDX: $(BUILD)/start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o sdk/linker.ld
+$(BUILD)/notepad.ELF: $(BUILD)/start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o sdk/linker.ld
 	$(CC) --target=x86_64-elf -nostdlib -static -no-pie -fuse-ld=lld -Wl,-T,sdk/linker.ld -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack -o $@ $(BUILD)/start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o
+
+$(BUILD)/notepad.EDX: $(BUILD)/notepad.ELF $(BUILD)/edxpack
+	$(BUILD)/edxpack $< $@
 
 example-notepad: $(BUILD)/notepad.EDX
 
@@ -60,8 +63,11 @@ test-notepad-package: $(BUILD)/notepad.EDP
 $(BUILD)/start.o: sdk/runtime/start.S | $(BUILD)
 	$(CC) --target=x86_64-elf -c $< -o $@
 
-$(BUILD)/hello.EDX: $(BUILD)/start.o $(BUILD)/hello.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o sdk/linker.ld
+$(BUILD)/hello.ELF: $(BUILD)/start.o $(BUILD)/hello.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o sdk/linker.ld
 	$(CC) --target=x86_64-elf -nostdlib -static -no-pie -fuse-ld=lld -Wl,-T,sdk/linker.ld -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack -o $@ $(BUILD)/start.o $(BUILD)/hello.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o
+
+$(BUILD)/hello.EDX: $(BUILD)/hello.ELF $(BUILD)/edxpack
+	$(BUILD)/edxpack $< $@
 
 example-hello: $(BUILD)/hello.EDX
 
@@ -85,7 +91,15 @@ test-sdk-string: | $(BUILD)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -fno-builtin -I sdk/include tests/sdk_string_test.c sdk/string.c -o $(BUILD)/sdk-string-test
 	$(BUILD)/sdk-string-test
 
-$(BUILD)/edipack: tools/edipack.c src/app_package.h | $(BUILD)
+$(BUILD)/edxpack: tools/edxpack.c src/executable_format.h | $(BUILD)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src tools/edxpack.c -o $@
+
+edxpack: $(BUILD)/edxpack
+
+test-edxpack: $(BUILD)/edxpack
+	python3 tests/edxpack_test.py $(BUILD)/edxpack
+
+$(BUILD)/edipack: tools/edipack.c src/app_package.h src/executable_format.h | $(BUILD)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src tools/edipack.c -o $@
 
 edipack: $(BUILD)/edipack

@@ -13,10 +13,14 @@ Version 1 packages contain:
   .EDX executable filename.
 - One x86-64 executable image.
 
-The current .EDX executable payload is a validated little-endian ELF64
-executable using the EDITEK x86-64 process loader. A later executable-format
-revision can replace this payload format without changing the user-facing
-.EDP installer workflow.
+The .EDX payload uses the native EDITEK executable format (EDITEKX1), not
+ELF at runtime. Its fixed 64-byte header identifies the format version,
+architecture, entry point, segment table, image length, and checksum. Each
+40-byte segment descriptor records its virtual address, file range, memory
+size, permissions, and required page alignment. The kernel validates segment
+bounds, non-overlap, entry-point permissions, and W^X before mapping the image.
+Legacy ELF64 .EDX files remain loadable during the transition, but new SDK
+packages use native EDITEKX1 images.
 
 The package uses an FNV-1a 64-bit checksum to detect accidental corruption.
 It is not a cryptographic publisher signature and does not prove who created
@@ -24,9 +28,13 @@ the package. Signed packages and publisher trust are future work.
 
 ## Build the package tool
 
-Build the host-side package creator:
+Build the host-side executable converter and package creator:
 
+    make edxpack
     make edipack
+
+The SDK first links a static ELF intermediate, then converts it to the native
+.EDX format with `build/edxpack INPUT.ELF OUTPUT.EDX`.
 
 Create a package from an EDITEK-compatible .EDX executable:
 
@@ -35,8 +43,8 @@ Create a package from an EDITEK-compatible .EDX executable:
 The executable filename inside the package defaults to the uppercased
 application ID plus .EDX. Supply --executable-name NAME.EDX to override it.
 
-The tool validates the ELF64 header, program-header table, loadable segments,
-user address ranges, entry point, and W^X permissions before packaging.
+The tool validates the native EDITEKX1 header, segment table, file ranges,
+user address ranges, entry point, checksum, and W^X permissions before packaging.
 
 ## Install on EDITEK OS
 
@@ -61,6 +69,7 @@ isolated process address space when launched.
 
 Run the package creator tests with:
 
+    make test-edxpack
     make test-edipack
 
 The kernel-side package validation, FAT32 import, installation, process-load,
@@ -313,3 +322,6 @@ forced termination mechanism.
 
 The editor text-buffer operations and line-navigation behavior are covered by
 `make test-notepad-editor`.
+
+The complete binary layout and validation rules are specified in
+[`docs/EXECUTABLE_FORMAT.md`](EXECUTABLE_FORMAT.md).
