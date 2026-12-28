@@ -228,3 +228,14 @@ The repository includes an installable `EDITEK Notepad` sample package. It
 creates a native window, accepts text events, saves and loads `/NOTES.TXT`,
 and uses Ctrl+C/Ctrl+V with the shared clipboard. Ctrl+S saves, Ctrl+O opens,
 and Alt+F4 or Ctrl+W requests orderly application closure.
+
+
+### User heap
+
+Each loaded application receives a bounded user heap after its ELF load
+segments and before a guard page protecting the user stack. The current limit
+is 64 MiB per process. `editek_brk(NULL)` queries the current break;
+`editek_brk(new_break)` grows or shrinks it, and `editek_sbrk(bytes)` returns
+the previous break after a successful adjustment. Newly committed pages are
+user-writable and non-executable. The API returns `(void *)-1` for invalid
+requests or allocation failure.
