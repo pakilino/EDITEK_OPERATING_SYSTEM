@@ -58,6 +58,27 @@ static void init_memory(memory_t *memory) {
     memory->used[0] = 1;
 }
 
+static void test_lower_half_tables_are_reclaimed(void) {
+    memory_t memory;
+    init_memory(&memory);
+    vmm_space_t space;
+    assert(vmm_space_init(&space, memory.physical[0], &memory,
+                          allocate_page, free_page,
+                          physical_to_virtual, invalidate));
+    assert(vmm_map_page(&space, 0x400000, 0x23456000,
+                        VMM_PAGE_USER | VMM_PAGE_WRITABLE));
+    assert(vmm_map_page(&space, 0x401000, 0x23457000,
+                        VMM_PAGE_USER | VMM_PAGE_WRITABLE));
+    assert(used_pages(&memory) == 4);
+    assert(vmm_unmap_page(&space, 0x400000));
+    assert(used_pages(&memory) == 4); /* sibling mapping keeps the tables */
+    assert(vmm_translate(&space, 0x401000, 0, 0));
+    assert(vmm_unmap_page(&space, 0x401000));
+    assert(used_pages(&memory) == 1); /* last leaf releases all three tables */
+    assert(!vmm_translate(&space, 0x400000, 0, 0));
+    assert(!vmm_translate(&space, 0x401000, 0, 0));
+}
+
 static void test_allocation_failure_rolls_back(void) {
     memory_t memory;
     init_memory(&memory);
@@ -113,6 +134,7 @@ int main(void) {
                          physical_address, 0));
 
     assert(vmm_unmap_page(&space, virtual_address));
+    assert(used_pages(&memory) == 4); /* shared upper-half tables stay intact */
     assert(!vmm_translate(&space, virtual_address, &translated, &flags));
 
     vmm_set_nx_enabled(1);
@@ -134,6 +156,7 @@ int main(void) {
     assert(memory.invalidations == 6);
 
     test_allocation_failure_rolls_back();
+    test_lower_half_tables_are_reclaimed();
     puts("EDITEK VMM TEST: PASS");
     return 0;
 }
