@@ -39,9 +39,57 @@ int editek_net_arp_endpoint_init(editek_net_arp_endpoint_t *endpoint,
     endpoint->rx_requests = 0u;
     endpoint->rx_replies = 0u;
     endpoint->tx_replies = 0u;
+    endpoint->tx_requests = 0u;
     endpoint->rx_dropped = 0u;
     endpoint->busy = 0u;
     endpoint->now_ms = 0u;
+    return 1;
+}
+
+int editek_net_arp_endpoint_resolve(editek_net_arp_endpoint_t *endpoint,
+                                    uint32_t target_ipv4,
+                                    uint8_t mac_out[6],
+                                    int *request_sent) {
+    if (request_sent) *request_sent = 0;
+    if (!endpoint || !endpoint->device || !endpoint->cache ||
+        !endpoint_ipv4_valid(target_ipv4) || !mac_out || !request_sent)
+        return 0;
+    if (target_ipv4 == endpoint->local_ipv4) {
+        for (size_t i = 0; i < 6u; ++i) mac_out[i] = endpoint->local_mac[i];
+        return 1;
+    }
+    if (editek_arp_cache_lookup(endpoint->cache, target_ipv4, mac_out))
+        return 1;
+    if (endpoint->busy) return 0;
+
+    endpoint->busy = 1u;
+    uint8_t *frame = endpoint->frame_buffer;
+    const uint8_t zero_mac[6] = {0,0,0,0,0,0};
+    for (size_t i = 0; i < 6u; ++i) {
+        frame[i] = 0xFFu;
+        frame[6u + i] = endpoint->local_mac[i];
+        mac_out[i] = 0u;
+    }
+    frame[12] = 0x08u;
+    frame[13] = 0x06u;
+    int built = editek_arp_build_packet(
+        frame + EDI_ETHERNET_HEADER_SIZE,
+        endpoint->frame_capacity - EDI_ETHERNET_HEADER_SIZE,
+        1u, endpoint->local_mac, endpoint->local_ipv4,
+        zero_mac, target_ipv4);
+    if (!built) {
+        endpoint->busy = 0u;
+        return 0;
+    }
+    for (size_t i = EDI_ETHERNET_HEADER_SIZE + 28u;
+         i < EDI_NET_ARP_REPLY_FRAME_SIZE; ++i)
+        frame[i] = 0u;
+    int sent = editek_netdev_send(endpoint->device, frame,
+                                  EDI_NET_ARP_REPLY_FRAME_SIZE);
+    endpoint->busy = 0u;
+    if (!sent) return 0;
+    ++endpoint->tx_requests;
+    *request_sent = 1;
     return 1;
 }
 

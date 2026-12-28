@@ -12,6 +12,7 @@ typedef struct {
     uint64_t rx_requests;
     uint64_t rx_replies;
     uint64_t tx_replies;
+    uint64_t tx_requests;
     uint64_t rx_dropped;
     uint8_t busy;
     uint64_t now_ms;
@@ -24,6 +25,11 @@ int editek_net_arp_endpoint_init(editek_net_arp_endpoint_t *endpoint,
                                  void *frame_buffer,
                                  size_t frame_capacity);
 /* Compatible with editek_net_stack_init's ARP callback slot. */
+/* Returns 1 on a cache hit or successful request send; request_sent marks a miss. */
+int editek_net_arp_endpoint_resolve(editek_net_arp_endpoint_t *endpoint,
+                                    uint32_t target_ipv4,
+                                    uint8_t mac_out[6],
+                                    int *request_sent);
 int editek_net_arp_endpoint_handle(editek_net_device_t *device,
                                    const editek_arp_packet_t *packet,
                                    void *context);
