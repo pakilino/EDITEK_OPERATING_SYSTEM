@@ -416,7 +416,7 @@ int main(void) {
     assert(!editek_package_validate(package, package_size, &info));
     manifest->flags = EDI_PROCESS_CAP_ALL;
     uint8_t *executable = package + header->executable_offset;
-    ((test_elf_header_t *)executable)->machine = 3;
+    ((editek_executable_header_t *)executable)->architecture = 3;
     header->checksum = payload_hash((const uint8_t *)manifest,
                                     sizeof(*manifest), executable,
                                     (size_t)header->executable_size);
