@@ -181,6 +181,53 @@ editek_user_test_start:
     testq %rax,%rax
     jns .Luser_fail
 
+.Luser_rename_test:
+    cmpb $0,editek_user_test_rename_test_enabled(%rip)
+    je .Luser_remove_test
+    leaq .Luser_rename_old_path(%rip),%rdi
+    movq $6,%rsi
+    movq $3,%rax
+    int $0x80
+    cmpq $3,%rax
+    jl .Luser_fail
+    movq %rax,%r12
+    leaq .Luser_rename_data(%rip),%rsi
+    movq $(.Luser_rename_data_end-.Luser_rename_data),%rdx
+    movq %r12,%rdi
+    movq $6,%rax
+    int $0x80
+    cmpq $(.Luser_rename_data_end-.Luser_rename_data),%rax
+    jne .Luser_fail
+    movq %r12,%rdi
+    movq $5,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    leaq .Luser_rename_old_path(%rip),%rdi
+    leaq .Luser_rename_new_path(%rip),%rsi
+    movq $12,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    leaq .Luser_rename_old_path(%rip),%rdi
+    leaq .Luser_rename_new_path(%rip),%rsi
+    movq $12,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+    leaq .Luser_mkdir_path(%rip),%rdi
+    leaq .Luser_rename_cycle_path(%rip),%rsi
+    movq $12,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+    leaq .Luser_rename_new_path(%rip),%rdi
+    leaq .Luser_rename_collision_path(%rip),%rsi
+    movq $12,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+
 .Luser_remove_test:
     cmpb $0,editek_user_test_remove_test_enabled(%rip)
     je .Luser_file_test_done
@@ -224,6 +271,11 @@ editek_user_test_start:
     int $0x80
     testq %rax,%rax
     jne .Luser_fail
+    leaq .Luser_rename_new_path(%rip),%rdi
+    movq $9,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
     leaq .Luser_mkdir_path(%rip),%rdi
     movq $9,%rax
     int $0x80
@@ -262,6 +314,17 @@ editek_user_test_start:
 .Luser_remove_data_end:
 .Luser_mkdir_path:
     .asciz "/SYSTEM/USERDIR.TMP"
+.Luser_rename_old_path:
+    .asciz "/SYSTEM/USERDIR.TMP/OLD.TXT"
+.Luser_rename_new_path:
+    .asciz "/SYSTEM/RENAMED.TMP"
+.Luser_rename_cycle_path:
+    .asciz "/SYSTEM/USERDIR.TMP/CHILD"
+.Luser_rename_collision_path:
+    .asciz "/SYSTEM/README.TXT"
+.Luser_rename_data:
+    .ascii "EDITEK USER RENAME SYSCALL PASS\r\n"
+.Luser_rename_data_end:
 .Luser_create_path:
     .asciz "/SYSTEM/SYSCREATE.TMP"
 .Luser_bad_parent_path:
@@ -285,6 +348,9 @@ editek_user_test_mkdir_test_enabled:
     .byte 1
 .global editek_user_test_remove_test_enabled
 editek_user_test_remove_test_enabled:
+    .byte 1
+.global editek_user_test_rename_test_enabled
+editek_user_test_rename_test_enabled:
     .byte 1
 editek_user_test_end:
 
