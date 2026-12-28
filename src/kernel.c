@@ -1490,5 +1490,7 @@ void kmain(void) {
         if(key==0x3E) { active_app=4; menu_open=0; } /* F4 opens Diagnostics */
         if(key==0x3F) { active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
+        scheduler_yield();
+        (void)scheduler_reap_exited_processes();
     }
 }

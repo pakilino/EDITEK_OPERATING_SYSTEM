@@ -1,6 +1,8 @@
 #include "app_package.h"
 #include "editekfs.h"
 #include "elf_loader.h"
+#include "scheduler.h"
+#include "syscall.h"
 #include "paging.h"
 #include <assert.h>
 #include <stdint.h>
@@ -29,6 +31,23 @@ typedef struct __attribute__((packed)) {
 static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint8_t test_pages[TEST_MEMORY_PAGES][4096];
 static uint8_t test_page_used[TEST_MEMORY_PAGES];
+
+
+int scheduler_bind_thread_manager(editek_thread_manager_t *manager) {
+    return manager && manager->initialized;
+}
+editek_thread_t *scheduler_create_thread(uint32_t pid, const char *name,
+                                         editek_task_entry_t entry,
+                                         void *argument) {
+    (void)pid; (void)name; (void)entry; (void)argument;
+    return 0;
+}
+int scheduler_enable_preemption(void) { return 0; }
+__attribute__((noreturn))
+void editek_enter_user_mode(uint64_t entry, uint64_t stack_top) {
+    (void)entry; (void)stack_top;
+    abort();
+}
 
 void *kmalloc(size_t size) { return malloc(size); }
 void kfree(void *pointer) { free(pointer); }

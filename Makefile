@@ -136,7 +136,7 @@ test-elf-loader:
 	rm -f /tmp/editek-elf-loader-test
 
 test-app-package:
-	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/paging.c src/address_space.c src/process.c src/elf_loader.c src/app_package.c tests/app_package_test.c -o /tmp/editek-app-package-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/paging.c src/address_space.c src/process.c src/thread.c src/elf_loader.c src/app_package.c tests/app_package_test.c -o /tmp/editek-app-package-test
 	/tmp/editek-app-package-test
 	rm -f /tmp/editek-app-package-test
 

@@ -35,6 +35,7 @@ static unsigned task_cursor;
 extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
 extern void *memset(void *destination,int value,size_t count);
 static void scheduler_yield_managed(void);
+static void managed_reap_pending(void);
 static void scheduler_yield_managed_internal(int reap_dead);
 
 static uint16_t kernel_cs(void) {
@@ -56,10 +57,49 @@ static void managed_thread_bootstrap(void) {
 
 int scheduler_bind_thread_manager(editek_thread_manager_t *manager) {
     if(!manager || !manager->initialized || current_task!=-1 ||
-       managed_current || managed_threads) return 0;
+       managed_current) return 0;
+    if(managed_threads) return managed_threads == manager;
     managed_threads=manager;
     managed_cursor=0;
     return 1;
+}
+
+int scheduler_enable_preemption(void) {
+    if (!managed_threads || !managed_threads->initialized) return 0;
+    if (preemptive_active) return 1;
+    for (unsigned i = 0; i < EDI_THREAD_MAX; ++i) {
+        editek_thread_t *thread = &managed_threads->threads[i];
+        if (thread->state == EDI_THREAD_READY && thread->saved_rsp) {
+            preemptive_active = 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+uint32_t scheduler_reap_exited_processes(void) {
+    if (!managed_threads || !managed_threads->initialized ||
+        !managed_threads->processes) return 0;
+    managed_reap_pending();
+    editek_process_manager_t *processes = managed_threads->processes;
+    uint32_t reaped = 0;
+    for (unsigned i = 0; i < EDI_PROCESS_MAX; ++i) {
+        editek_process_t *process = &processes->processes[i];
+        if (process->state != EDI_PROCESS_EXITED) continue;
+        int has_threads = 0;
+        for (unsigned j = 0; j < EDI_THREAD_MAX; ++j) {
+            editek_thread_t *thread = &managed_threads->threads[j];
+            if (thread->owner == process &&
+                thread->state != EDI_THREAD_UNUSED) {
+                has_threads = 1;
+                break;
+            }
+        }
+        if (!has_threads &&
+            editek_process_reap(processes, process->pid))
+            ++reaped;
+    }
+    return reaped;
 }
 
 editek_thread_t *scheduler_create_thread(uint32_t pid,const char *name,
