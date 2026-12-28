@@ -6,6 +6,7 @@
 #include "net_dns.h"
 #include "net_stack.h"
 #include "net_arp_endpoint.h"
+#include "net_icmp_echo.h"
 #include "net_loopback.h"
 #include "net_udp.h"
 #include "net_dhcp_client.h"
@@ -493,6 +494,95 @@ static void test_dhcp(void) {
                                     client_mac, &reply));
 }
 
+static void test_icmp_echo_endpoint(void) {
+    const uint8_t local_mac[6] = {0x02,0xA0,0xB0,0xC0,0xD0,0x01};
+    const uint8_t remote_mac[6] = {0x02,0x10,0x20,0x30,0x40,0x50};
+    editek_net_device_t device;
+    assert(editek_netdev_init(&device, "icmp-echo", local_mac, 1500u,
+                              (void *)(uintptr_t)0x1234u,
+                              capture_netdev_transmit, 0));
+    editek_arp_cache_t cache;
+    editek_arp_cache_init(&cache);
+    uint8_t arp_buffer[EDI_NET_ARP_REPLY_FRAME_SIZE];
+    editek_net_arp_endpoint_t arp_endpoint;
+    assert(editek_net_arp_endpoint_init(&arp_endpoint, &device, &cache,
+                                        0xC0000201u, local_mac,
+                                        arp_buffer, sizeof(arp_buffer)));
+    editek_net_route_table_t routes;
+    editek_net_route_table_init(&routes);
+    assert(editek_net_route_add(&routes, 0xC0000200u, 24u, 0u, 10u,
+                                &device));
+    uint8_t ip_buffer[1500], frame_buffer[1600];
+    editek_net_icmp_echo_t echo;
+    assert(editek_net_icmp_echo_init(&echo, &arp_endpoint, &routes,
+                                     0xC0000201u, ip_buffer, sizeof(ip_buffer),
+                                     frame_buffer, sizeof(frame_buffer)));
+    editek_net_stack_t stack;
+    editek_net_stack_init(&stack, editek_net_arp_endpoint_handle, 0,
+                          &arp_endpoint);
+    editek_net_stack_set_transport_handlers(&stack,
+        editek_net_icmp_echo_handle, 0, 0);
+    editek_net_stack_set_transport_context(&stack, &echo);
+
+    const uint8_t payload[] = {0x45u,0x44u,0x49u,0x54u,0x45u,0x4Bu};
+    uint8_t icmp_request[64];
+    size_t icmp_size = 0u;
+    assert(editek_icmpv4_build_echo(icmp_request, sizeof(icmp_request),
+                                    8u, 0x1234u, 7u, payload,
+                                    sizeof(payload), &icmp_size));
+    uint8_t ipv4_request[128];
+    size_t ipv4_size = 0u;
+    assert(editek_ipv4_build_packet(ipv4_request, sizeof(ipv4_request),
+                                    0xC000020Au, 0xC0000201u, 1u, 64u,
+                                    9u, 0x4000u, icmp_request, icmp_size,
+                                    &ipv4_size));
+    uint8_t request_frame[EDI_ETHERNET_MIN_FRAME_SIZE] = {0};
+    for (size_t i = 0; i < 6u; ++i) {
+        request_frame[i] = local_mac[i];
+        request_frame[6u + i] = remote_mac[i];
+    }
+    request_frame[12] = 0x08u; request_frame[13] = 0x00u;
+    for (size_t i = 0; i < ipv4_size; ++i)
+        request_frame[EDI_ETHERNET_HEADER_SIZE + i] = ipv4_request[i];
+    assert(editek_net_stack_receive(&stack, &device, request_frame,
+                                    sizeof(request_frame)));
+    assert(stack.rx_icmp == 1u && echo.pending && echo.pending_replies == 1u);
+    assert(device.tx_packets == 1u && arp_endpoint.tx_requests == 1u);
+
+    uint8_t arp_reply[EDI_NET_ARP_REPLY_FRAME_SIZE] = {0};
+    for (size_t i = 0; i < 6u; ++i) {
+        arp_reply[i] = local_mac[i];
+        arp_reply[6u + i] = remote_mac[i];
+    }
+    arp_reply[12] = 0x08u; arp_reply[13] = 0x06u;
+    assert(editek_arp_build_packet(arp_reply + EDI_ETHERNET_HEADER_SIZE,
+                                   sizeof(arp_reply) - EDI_ETHERNET_HEADER_SIZE,
+                                   2u, remote_mac, 0xC000020Au,
+                                   local_mac, 0xC0000201u));
+    assert(editek_net_stack_receive(&stack, &device, arp_reply,
+                                    sizeof(arp_reply)));
+    assert(editek_net_icmp_echo_retry(&echo));
+    assert(!echo.pending && echo.echo_replies == 1u);
+    assert(device.tx_packets == 2u);
+    editek_ethernet_frame_t ethernet;
+    assert(editek_ethernet_parse(captured_frame, captured_frame_size,
+                                 &ethernet));
+    assert(ethernet.ethertype == EDI_ETHERTYPE_IPV4);
+    editek_ipv4_packet_t response_ip;
+    assert(editek_ipv4_parse(ethernet.payload, ethernet.payload_size,
+                             &response_ip));
+    assert(response_ip.source == 0xC0000201u &&
+           response_ip.destination == 0xC000020Au &&
+           response_ip.protocol == 1u);
+    editek_icmpv4_message_t response_icmp;
+    assert(editek_icmpv4_parse(response_ip.payload, response_ip.payload_size,
+                               &response_icmp));
+    assert(response_icmp.type == 0u && response_icmp.code == 0u);
+    assert(response_icmp.identifier == 0x1234u &&
+           response_icmp.sequence == 7u);
+    assert(response_icmp.payload_size == sizeof(payload));
+    assert(memcmp(response_icmp.payload, payload, sizeof(payload)) == 0);
+}
 static void test_arp_endpoint(void) {
     const uint8_t local_mac[6] = {0x02,0xAA,0xBB,0xCC,0xDD,0x01};
     const uint8_t remote_mac[6] = {0x02,0x11,0x22,0x33,0x44,0x55};
@@ -1898,6 +1988,7 @@ int main(void) {
     test_arp_cache();
     test_arp();
     test_arp_endpoint();
+    test_icmp_echo_endpoint();
     test_tcp_build();
     test_tcp();
     test_icmpv4_build();

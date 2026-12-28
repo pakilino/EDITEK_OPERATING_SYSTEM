@@ -31,6 +31,7 @@ typedef struct {
     editek_net_tcp_handler_fn tcp_handler;
     editek_net_udp_handler_fn udp_handler;
     void *context;
+    void *transport_context;
     uint64_t rx_frames;
     uint64_t rx_arp;
     uint64_t rx_ipv4;
@@ -48,6 +49,8 @@ void editek_net_stack_set_transport_handlers(
     editek_net_stack_t *stack, editek_net_icmp_handler_fn icmp_handler,
     editek_net_tcp_handler_fn tcp_handler,
     editek_net_udp_handler_fn udp_handler);
+void editek_net_stack_set_transport_context(editek_net_stack_t *stack,
+                                            void *context);
 int editek_net_stack_receive(editek_net_stack_t *stack,
                              editek_net_device_t *device,
                              const void *frame, size_t frame_size);

@@ -97,6 +97,7 @@ void editek_net_stack_init(editek_net_stack_t *stack,
     stack->tcp_handler = 0;
     stack->udp_handler = 0;
     stack->context = context;
+    stack->transport_context = context;
     stack->rx_frames = 0u;
     stack->rx_arp = 0u;
     stack->rx_ipv4 = 0u;
@@ -104,6 +105,11 @@ void editek_net_stack_init(editek_net_stack_t *stack,
     stack->rx_tcp = 0u;
     stack->rx_udp = 0u;
     stack->rx_dropped = 0u;
+}
+
+void editek_net_stack_set_transport_context(editek_net_stack_t *stack,
+                                            void *context) {
+    if (stack) stack->transport_context = context;
 }
 
 void editek_net_stack_set_transport_handlers(
@@ -153,7 +159,7 @@ int editek_net_stack_receive(editek_net_stack_t *stack,
         if (ipv4.protocol == 1u && stack->icmp_handler) {
             editek_icmpv4_message_t icmp;
             if (!editek_icmpv4_parse(ipv4.payload, ipv4.payload_size, &icmp) ||
-                !stack->icmp_handler(device, &ipv4, &icmp, stack->context)) {
+                !stack->icmp_handler(device, &ipv4, &icmp, stack->transport_context)) {
                 ++stack->rx_dropped;
                 return 0;
             }
@@ -163,7 +169,7 @@ int editek_net_stack_receive(editek_net_stack_t *stack,
             editek_tcp_segment_t tcp;
             if (!editek_tcp_parse_ipv4(ipv4.source, ipv4.destination,
                                        ipv4.payload, ipv4.payload_size, &tcp) ||
-                !stack->tcp_handler(device, &ipv4, &tcp, stack->context)) {
+                !stack->tcp_handler(device, &ipv4, &tcp, stack->transport_context)) {
                 ++stack->rx_dropped;
                 return 0;
             }
@@ -173,7 +179,7 @@ int editek_net_stack_receive(editek_net_stack_t *stack,
             editek_udp_datagram_t udp;
             if (!editek_udp_parse_ipv4(ipv4.source, ipv4.destination,
                                        ipv4.payload, ipv4.payload_size, &udp) ||
-                !stack->udp_handler(device, &ipv4, &udp, stack->context)) {
+                !stack->udp_handler(device, &ipv4, &udp, stack->transport_context)) {
                 ++stack->rx_dropped;
                 return 0;
             }
