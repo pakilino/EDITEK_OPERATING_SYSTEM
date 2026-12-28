@@ -378,6 +378,9 @@ int main(void) {
     assert(node.type == 0);
     assert(editekfs_read_node((unsigned)installed.executable_node, &node));
     assert(node.type == 0);
+    assert(editek_package_install(package, package_size, 0));
+    assert(vfs_find_path("/USER/APPDATA/calculator/NOTE.TXT") == app_data_file);
+    assert(editek_package_uninstall("calculator"));
 
     /* Reject checksum tampering, unsafe names, and non-x86-64 executables. */
     package[package_size - 1u] ^= 0x01u;
