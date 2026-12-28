@@ -1421,8 +1421,11 @@ static int qemu_package_launch_selftest(void) {
         (editek_package_manifest_t *)(package + sizeof(*package_header));
     uint8_t *executable = package + sizeof(*package_header) +
                           sizeof(*manifest);
-    qemu_smoke_copy_text((char *)package_header->magic,
-                         sizeof(package_header->magic), "EDITEKP1");
+    static const char package_magic[8] = {
+        'E', 'D', 'I', 'T', 'E', 'K', 'P', '1'
+    };
+    for (size_t i = 0; i < sizeof(package_magic); ++i)
+        package_header->magic[i] = (uint8_t)package_magic[i];
     package_header->version = EDI_PACKAGE_VERSION;
     package_header->architecture = EDI_PACKAGE_ARCH_X86_64;
     package_header->header_size = sizeof(*package_header);
