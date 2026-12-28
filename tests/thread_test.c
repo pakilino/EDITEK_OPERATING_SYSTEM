@@ -38,6 +38,9 @@ int main(void) {
     assert(t->address_space_root==p->address_space.vmm.root_physical);
     assert(t->entry==worker && t->argument==(void *)7);
     assert(t->saved_rsp==0);
+    assert(((uintptr_t)t->fpu_state.bytes & 15u) == 0u);
+    assert(t->fpu_state.bytes[0] == 0x7Fu && t->fpu_state.bytes[1] == 0x03u);
+    assert(t->fpu_state.bytes[24] == 0x80u && t->fpu_state.bytes[25] == 0x1Fu);
     assert(!editek_thread_prepare_context(t,0));
     assert(editek_thread_prepare_context(t,(uintptr_t)worker));
     uint64_t *initial=(uint64_t *)(uintptr_t)t->saved_rsp;

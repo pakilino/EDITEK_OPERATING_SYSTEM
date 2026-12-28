@@ -59,7 +59,7 @@ compatibility.
 - Mature user accounts, authentication, granular permissions, application sandboxing,
   and signed package/update trust.
 - Production installer, secure update/rollback, recovery environment, and backup/restore.
-- FPU/SIMD context switching and state preservation; current SDK applications use integer-only code.
+- FXSAVE/FXRSTOR x87/MMX/SSE state preservation across scheduler context switches; SDK applications remain integer-only until end-to-end SIMD scheduling tests and toolchain flags are enabled.
 - Power management, sleep/resume, crash recovery, and comprehensive compatibility testing.
 - Interactive VirtualBox and physical-hardware validation by the project owner.
 

@@ -50,7 +50,9 @@ editek_thread_t *editek_thread_create(editek_thread_manager_t *m,uint32_t pid,
     t->kernel_stack_physical=physical; t->kernel_stack_base=(uintptr_t)stack;
     t->kernel_stack_top=(uintptr_t)(stack+EDI_THREAD_STACK_SIZE);
     t->address_space_root=p->address_space.vmm.root_physical;
-    t->saved_rsp=0; t->interrupt_frame=0; t->entry=entry; t->argument=arg;
+    t->saved_rsp=0; t->interrupt_frame=0;
+    editek_fpu_state_init(&t->fpu_state);
+    t->entry=entry; t->argument=arg;
     thread_name_copy(t->name,name); ++m->live_count;
     return t;
 }

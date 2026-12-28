@@ -2,6 +2,7 @@
 #define EDITEK_THREAD_H
 #include <stdint.h>
 #include "process.h"
+#include "fpu.h"
 
 #define EDI_THREAD_MAX 128u
 #define EDI_THREAD_STACK_SIZE 4096u
@@ -24,6 +25,7 @@ typedef struct {
     uint64_t address_space_root;
     uint64_t saved_rsp;
     uint64_t interrupt_frame;
+    editek_fpu_state_t fpu_state;
     void (*entry)(void *);
     void *argument;
     char name[EDI_THREAD_NAME_MAX + 1u];

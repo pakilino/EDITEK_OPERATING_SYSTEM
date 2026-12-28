@@ -8,6 +8,7 @@
 #include "partition.h"
 #include "scheduler.h"
 #include "cpu.h"
+#include "fpu.h"
 #include "paging.h"
 #include "heap.h"
 #include "gdt.h"
@@ -2785,6 +2786,11 @@ void kmain(void) {
         halt_forever();
     }
     editek_cpu_report(&cpu_info);
+    if (!editek_fpu_enable(&cpu_info)) {
+        boot_diag("EDITEK BOOT ERROR: FXSAVE/FXRSTOR STATE SUPPORT REQUIRED\\r\\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK CPU: X87/SSE CONTEXT MANAGEMENT ENABLED\\r\\n");
     if (cpu_info.has_nx) {
         if (!editek_cpu_enable_nx(&cpu_info)) {
             boot_diag("EDITEK BOOT ERROR: FAILED TO ENABLE CPU NX PROTECTION\r\n");
