@@ -256,3 +256,19 @@ The SDK also supplies `<stdlib.h>` allocation wrappers and a freestanding
 `<string.h>` implementation covering memory copy/move/set/compare and common
 string operations. The current standard-library surface is intentionally
 small; it does not yet include formatted I/O, locale, or the full ISO C library.
+
+
+### Application permissions
+
+Packages declare the capabilities they need with `edipack --permissions`.
+The supported permissions are `window`, `file-read`, `file-write`,
+`clipboard-read`, and `clipboard-write`. If omitted, the package receives
+no optional capabilities. The kernel applies the manifest to the new process
+and checks permissions at syscall boundaries: file open/read/write and
+directory mutation, window operations, and clipboard access are denied when
+the corresponding capability is absent. Yield, process exit, and user-heap
+management remain available to every application.
+
+For example, the Notepad sample requests window, file read/write, and clipboard
+read/write access. Unknown permission bits are rejected when validating a
+package.
