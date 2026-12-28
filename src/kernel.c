@@ -927,8 +927,10 @@ static void task_move_selection(int direction) {
         task_scroll_offset = task_selected - 3;
 }
 
-static const char *task_state_name(editek_process_state_t state) {
-    switch (state) {
+static const char *task_state_name(const editek_process_t *process) {
+    if (!process) return "UNKNOWN";
+    if (process->termination_requested) return "STOPPING";
+    switch (process->state) {
         case EDI_PROCESS_CREATED: return "CREATED";
         case EDI_PROCESS_READY: return "READY";
         case EDI_PROCESS_RUNNING: return "RUNNING";
@@ -936,6 +938,21 @@ static const char *task_state_name(editek_process_state_t state) {
         case EDI_PROCESS_EXITED: return "EXITED";
         default: return "UNKNOWN";
     }
+}
+
+static const char *task_status = "E REQUESTS APPLICATION EXIT";
+static void task_request_exit_selected(void) {
+    editek_process_t *process =
+        task_process_count() ? task_process_at((size_t)task_selected) : 0;
+    if (!process) {
+        task_status = "NO APPLICATION SELECTED";
+        return;
+    }
+    if (!editek_process_request_exit(process, -1)) {
+        task_status = "EXIT REQUEST FAILED";
+        return;
+    }
+    task_status = "EXIT REQUESTED - WAITING FOR NEXT SYSCALL";
 }
 
 static void task_format_number(uint64_t value, char *out, size_t capacity) {
@@ -1152,7 +1169,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                           (int)index == task_selected ? white : muted,1);
                 draw_text(fb,x+88,row_y,process->name,
                           (int)index == task_selected ? white : muted,1);
-                draw_text(fb,x+300,row_y,task_state_name(process->state),
+                draw_text(fb,x+300,row_y,task_state_name(process),
                           muted,1);
                 draw_text(fb,x+(int)ww-92,row_y,heap_text,muted,1);
             }
@@ -1165,7 +1182,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+104,y+250,selected->app_data_root,muted,1);
             }
         }
-        draw_text(fb,x+20,y+(int)wh-28,"UP DOWN SELECT  F8 TASK MANAGER",muted,1);
+        draw_text(fb,x+20,y+(int)wh-28,task_status,muted,1);
     } else if(app==5) {
         draw_text(fb,x+20,y+52,"EDITEK OS INSTALLER",white,1);
         if (disk_vfs_ready) {
@@ -2822,6 +2839,7 @@ void kmain(void) {
         if(active_app==7) {
             if (key==0x48) task_move_selection(-1);
             if (key==0x50) task_move_selection(1);
+            if (key==0x12) task_request_exit_selected(); /* E requests exit */
         }
         if(active_app==6) {
             if (key==0x48) applications_move_selection(-1);
