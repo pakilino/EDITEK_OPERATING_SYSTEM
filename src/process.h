@@ -8,6 +8,7 @@
 #define EDI_PROCESS_KERNEL_STACK_SIZE 4096u
 #define EDI_PROCESS_FD_MAX 16u
 #define EDI_PROCESS_FD_BASE 3u
+#define EDI_PROCESS_DATA_ROOT_MAX 47u
 #define EDI_FD_READ 0x01u
 #define EDI_FD_WRITE 0x02u
 #define EDI_FD_DIRECTORY 0x04u
@@ -43,6 +44,7 @@ typedef struct {
     uint64_t user_heap_base;
     uint64_t user_heap_break;
     uint64_t user_heap_limit;
+    char app_data_root[EDI_PROCESS_DATA_ROOT_MAX + 1u];
     char name[EDI_PROCESS_NAME_MAX+1u];
     editek_file_descriptor_t file_descriptors[EDI_PROCESS_FD_MAX];
 } editek_process_t;
@@ -64,4 +66,5 @@ int editek_process_exit(editek_process_t *, int32_t);
 int editek_process_reap(editek_process_manager_t *, uint32_t);
 uint32_t editek_process_count(const editek_process_manager_t *);
 int editek_process_has_capability(const editek_process_t *, uint32_t);
+int editek_process_path_allowed(const editek_process_t *, const char *);
 #endif
