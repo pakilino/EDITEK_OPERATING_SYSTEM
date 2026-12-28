@@ -24,21 +24,30 @@ The native application path now has:
   including create-on-open,
   directory enumeration, single-level mkdir, and removal of files/empty directories.
 - Per-process file descriptor tables and VFS absolute-path lookup.
+- Native user-mode windows with process-owned pixel surfaces, rectangle/text
+  drawing, presentation, focus/key/mouse/close/resize events, title-bar
+  dragging, bottom-right pointer resizing, and focus-aware z-order.
+- Event polling validates application memory and does not consume a pending
+  event when copying to an invalid user buffer fails; the ring-3 QEMU test
+  verifies a successful retry receives the original focus event.
 - FAT32 read-only package discovery, a graphical Applications package browser,
   VFS-synchronized package install/uninstall, and launching installed
   applications from EDITEKFS.
 - QEMU tests for managed timer preemption, ring-3 file/directory syscalls,
+  window creation/drawing/event delivery, resize surface preservation,
   rename/move, binary-safe copy, and end-to-end installation, launch, clean
   exit, and removal of a native package across two persistent-storage boots.
-  Workflow run 52225628565 passed both boots and generated a BIOS/UEFI ISO.
+  Workflow run 52231174508 passed the kernel/QEMU suite and generated a
+  BIOS/UEFI ISO; run 52231185208 passed the two-boot persistence check.
 
 This is meaningful kernel, storage, and application-runtime progress, not a
-complete desktop OS. The desktop and window manager remain limited; user apps
-do not yet have graphical window/input APIs or file permissions. FAT32 import
-currently scans root directories and 8.3 names only. USB mass storage,
-networking, audio, account/permission enforcement, dynamic linking, signed
-packages, dependency management, system updates, and recovery remain
-incomplete. The file-write path uses bounded copy-on-write updates; OPEN with CREATE can
+complete desktop OS. The desktop and window manager remain limited: there is
+no minimize/maximize or complete widget toolkit, keyboard events currently
+expose low-level key values rather than a full text-input service, and user
+file permissions are not implemented. FAT32 import currently scans root
+directories and 8.3 names only. USB mass storage, networking, audio,
+account/permission enforcement, dynamic linking, signed packages, dependency
+management, system updates, and recovery remain incomplete. The file-write path uses bounded copy-on-write updates; OPEN with CREATE can
 create a missing file in an existing directory. READDIR enumerates directory
 entries, MKDIR creates a directory within an existing parent, and REMOVE
 deletes files or empty directories while rejecting open nodes and non-empty
