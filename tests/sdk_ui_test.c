@@ -479,10 +479,11 @@ static void test_focus_group(void) {
     editek_ui_focus_group_init(&group, enabled, 4u, 0u);
     assert(editek_ui_focus_group_advance(&group, 1));
     assert(group.focused == 3u);
+    editek_ui_focus_group_init(&group, enabled, 4u, 0u);
     edi_window_event_t tab = {
         EDI_WINDOW_EVENT_KEY, 0, 0, 0x0Fu, EDI_KEY_STATE_DOWN
     };
-    assert(!editek_ui_focus_group_handle_key(&group, &tab, 0));
+    assert(editek_ui_focus_group_handle_key(&group, &tab, 0));
     assert(group.focused == 2u);
     assert(editek_ui_focus_group_handle_key(&group, &tab, 0));
     assert(group.focused == 3u);
