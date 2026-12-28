@@ -26,7 +26,8 @@ The native application path now has:
 - FAT32 read-only package discovery, a graphical Applications package browser,
   package installation into EDITEKFS, and launching installed applications.
 - A QEMU boot smoke test that exercises managed timer preemption and ring-3
-  file syscalls. Workflow run 52218035427 passed those checks and generated a
+  file/directory syscalls, including create, enumerate, mkdir, remove, seek,
+  and truncate. Workflow run 52222955571 passed those checks and generated a
   BIOS/UEFI bootable development ISO.
 
 This is meaningful kernel, storage, and application-runtime progress, not a
@@ -36,8 +37,12 @@ currently scans root directories and 8.3 names only. USB mass storage,
 networking, audio, account/permission enforcement, dynamic linking, signed
 packages, dependency management, system updates, and recovery remain
 incomplete. The file-write path uses bounded copy-on-write updates; OPEN with CREATE can
-create a missing file in an existing directory. Parent-directory creation, truncate, and seek remain unavailable. Directory enumeration is available through READDIR, and MKDIR creates a
-directory within an existing parent. Directory deletion remains unavailable. The package checksum detects accidental corruption but does not authenticate a publisher.
+create a missing file in an existing directory. READDIR enumerates directory
+entries, MKDIR creates a directory within an existing parent, and REMOVE
+deletes files or empty directories while rejecting open nodes and non-empty
+directories. SEEK sets an absolute offset within the current file size;
+TRUNCATE resizes files with zero-filled extension. Parent-directory creation,
+copy/move, and file permissions remain unavailable. The package checksum detects accidental corruption but does not authenticate a publisher.
 
 Do not describe the project as finished or treat a successful build/QEMU smoke
 test as proof of full hardware or desktop usability. Keep #104 unchanged as the
