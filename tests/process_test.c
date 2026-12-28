@@ -29,18 +29,29 @@ int main(void) {
     editek_process_t *p=editek_process_create(&manager,0,"init");
     assert(p&&p->pid==1&&p->state==EDI_PROCESS_CREATED);
     assert(p->kernel_stack_virtual&&p->kernel_stack_physical);
+    for (size_t i = 0; i < EDI_PROCESS_FD_MAX; ++i)
+        assert(p->file_descriptors[i].node == -1);
     assert(editek_process_count(&manager)==1);
     assert(editek_process_find(&manager,p->pid)==p);
     assert(!editek_process_create(&manager,999,"orphan"));
     assert(editek_process_set_ready(p)); assert(editek_process_set_running(p));
     assert(!editek_process_set_ready(p)); assert(editek_process_set_blocked(p));
     assert(editek_process_set_ready(p)); assert(editek_process_set_running(p));
+    p->file_descriptors[0].node = 2;
+    p->file_descriptors[0].flags = EDI_FD_READ;
+    p->file_descriptors[0].offset = 128u;
     assert(editek_process_exit(p,23)); assert(p->exit_code==23);
     assert(!editek_process_set_running(p));
     uint32_t pid=p->pid;
     assert(editek_process_reap(&manager,pid));
     assert(!editek_process_find(&manager,pid));
     assert(editek_process_count(&manager)==0);
+    p = editek_process_create(&manager, 0, "next");
+    assert(p && p->file_descriptors[0].node == -1 &&
+           p->file_descriptors[0].flags == 0 &&
+           p->file_descriptors[0].offset == 0);
+    assert(editek_process_exit(p, 0));
+    assert(editek_process_reap(&manager, p->pid));
     puts("process manager tests passed");
     return 0;
 }

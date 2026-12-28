@@ -6,11 +6,40 @@ This is one integrated product target, not a sequence of user-facing stages. Wor
 
 ## Current baseline and honest status
 
-Build #104 is the current bootable development baseline. It has a Limine boot path, a framebuffer desktop prototype, basic polled keyboard/mouse input, prototype desktop windows, a small volatile RAM-only VFS, a physical page-frame allocator, early exception/IDT groundwork, and serial boot diagnostics.
+Build #104 remains the preserved historical bootable baseline. The active
+development branch is substantially ahead of that snapshot.
 
-The current development branch has advanced beyond that baseline: it now includes an ATA PIO block-device path, GPT/MBR partition discovery, an EDITEKFS on-disk filesystem, a VFS storage attachment, and a QEMU two-boot persistence test. The automated test verifies that data written to a disposable QEMU IDE disk survives a restart and that the filesystem can be mounted on the second boot. This is a meaningful storage milestone, but it does not make the OS fully operational. The desktop remains a prototype with limited window management and applications; there is no general process model, user-mode execution, scheduler, system-call ABI, full hardware driver stack, network stack, package manager, user/account security model, or safe end-user installer. A successful compile or boot smoke test proves neither those features nor their usability.
+The current kernel foundation includes x86-64 paging and address spaces,
+physical memory management and a page-backed heap, process/thread lifecycle,
+managed scheduling and timer preemption, GDT/TSS/IDT handling, synchronization
+and IPC primitives, validated ring-3 ELF loading, and a system-call entry path.
+The storage stack includes ATA PIO, GPT/MBR partition discovery, EDITEKFS,
+persistent VFS attachment, and multi-sector file extents.
 
-Keep #104 unchanged as the known bootable baseline while completing the product.
+The native application path now has:
+- .EDX as the current static x86-64 ELF64 executable payload.
+- .EDP version-1 packages with a manifest and corruption-detection checksum.
+- A host-side edipack package creator and a freestanding C SDK starter.
+- User-mode GETPID, serial WRITE, EXIT, and read-only OPEN/READ/CLOSE calls.
+- Per-process file descriptor tables and VFS absolute-path lookup.
+- FAT32 read-only package discovery, a graphical Applications package browser,
+  package installation into EDITEKFS, and launching installed applications.
+- A QEMU boot smoke test that exercises managed timer preemption and ring-3
+  file syscalls. Workflow run 52218035427 passed those checks and generated a
+  BIOS/UEFI bootable development ISO.
+
+This is meaningful kernel, storage, and application-runtime progress, not a
+complete desktop OS. The desktop and window manager remain limited; user apps
+do not yet have graphical window/input APIs or file-write APIs. FAT32 import
+currently scans root directories and 8.3 names only. USB mass storage,
+networking, audio, account/permission enforcement, dynamic linking, signed
+packages, dependency management, system updates, and recovery remain
+incomplete. The current checksum detects accidental corruption but does not
+authenticate a publisher.
+
+Do not describe the project as finished or treat a successful build/QEMU smoke
+test as proof of full hardware or desktop usability. Keep #104 unchanged as the
+historical baseline while the active development branches continue to advance.
 
 ## Unified product requirements
 

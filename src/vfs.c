@@ -164,6 +164,72 @@ void vfs_init(void) {
 
 int vfs_root(void) { return 0; }
 
+
+int vfs_find_path(const char *absolute_path) {
+    if (!absolute_path || absolute_path[0] != '/') return -1;
+    if (absolute_path[1] == 0) return 0;
+    int current = 0;
+    size_t position = 1u;
+    while (absolute_path[position]) {
+        char component[VFS_NAME_MAX + 1u];
+        size_t length = 0;
+        while (absolute_path[position] &&
+               absolute_path[position] != '/') {
+            if (length >= VFS_NAME_MAX) return -1;
+            component[length++] = absolute_path[position++];
+        }
+        if (!length || (length == 1u && component[0] == '.') ||
+            (length == 2u && component[0] == '.' && component[1] == '.'))
+            return -1;
+        component[length] = 0;
+        if (nodes[current].type != VFS_DIRECTORY) return -1;
+        int found = -1;
+        for (size_t i = 0; i < node_count; ++i) {
+            if (nodes[i].type != VFS_UNUSED &&
+                nodes[i].parent == current &&
+                text_equal(nodes[i].name, component)) {
+                found = (int)i;
+                break;
+            }
+        }
+        if (found < 0) return -1;
+        current = found;
+        if (absolute_path[position] == '/') {
+            if (nodes[current].type != VFS_DIRECTORY) return -1;
+            ++position;
+            if (!absolute_path[position]) return current;
+        }
+    }
+    return current;
+}
+
+size_t vfs_read_binary_file(int node, uint64_t offset,
+                            void *buffer, size_t length) {
+    if (!buffer || node < 0 || (size_t)node >= node_count ||
+        nodes[node].type != VFS_FILE || !length)
+        return 0;
+    if (storage_active) {
+        if (!editekfs_read_node((unsigned)node, &disk_nodes[node]))
+            return 0;
+        uint64_t file_size = disk_nodes[node].file_size;
+        if (offset >= file_size) return 0;
+        uint64_t available = file_size - offset;
+        size_t amount = available < length ? (size_t)available : length;
+        return editekfs_file_read((unsigned)node, offset, buffer, amount)
+            ? amount : 0;
+    }
+    size_t file_size = text_length(nodes[node].content);
+    if (offset >= file_size) return 0;
+    size_t available = file_size - (size_t)offset;
+    size_t amount = available < length ? available : length;
+    const char *source = nodes[node].content;
+    for (size_t i = 0; i < amount; ++i)
+        ((uint8_t *)buffer)[i] = (uint8_t)source[(size_t)offset + i];
+    return amount;
+}
+
+
+
 int vfs_parent(int node) {
     if (node < 0 || (size_t)node >= node_count ||
         nodes[node].type == VFS_UNUSED) return -1;
@@ -230,7 +296,14 @@ int vfs_create_directory(int parent, const char *name) {
 }
 
 int vfs_create_file(int parent, const char *name, const char *content) {
-    return allocate_node(parent, name, VFS_FILE, content);
+    int node = allocate_node(parent, name, VFS_FILE, content);
+    if (node < 0) return node;
+    if (storage_active && content && text_length(content) &&
+        !vfs_write_file(node, content)) {
+        (void)vfs_delete(node);
+        return -1;
+    }
+    return node;
 }
 
 int vfs_rename(int node, const char *name) {

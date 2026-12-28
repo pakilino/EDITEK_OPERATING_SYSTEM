@@ -250,6 +250,9 @@ static void scheduler_yield_managed_internal(int reap_dead) {
         }
         if (managed_bootstrap_rsp &&
             editek_as_activate_kernel(managed_threads->processes->address_spaces)) {
+            unsigned previous_slot =
+                (unsigned)(previous - managed_threads->threads);
+            managed_cursor = (previous_slot + 1u) % EDI_THREAD_MAX;
             managed_current = 0;
             editek_context_switch((uint64_t **)&previous->saved_rsp,
                                   managed_bootstrap_rsp);

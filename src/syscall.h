@@ -6,7 +6,11 @@
 
 #define EDITEK_SYS_GETPID 0u
 #define EDITEK_SYS_WRITE  1u
-#define EDITEK_SYS_EXIT   2u /* terminate the process when its last thread exits */
+#define EDITEK_SYS_EXIT   2u
+#define EDITEK_SYS_OPEN   3u
+#define EDITEK_SYS_READ   4u
+#define EDITEK_SYS_CLOSE  5u
+#define EDITEK_OPEN_READ  1u /* terminate the process when its last thread exits */
 
 typedef struct {
     uint64_t r15,r14,r13,r12,r11,r10,r9,r8;
@@ -20,6 +24,7 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
                                       uint64_t code_address,
                                       uint64_t stack_top);
 void editek_syscall_test_reset(void);
+void editek_syscall_test_require_file(int required);
 int editek_syscall_test_passed(void);
 
 #endif

@@ -2,12 +2,15 @@
 #include "address_space.h"
 #include "paging.h"
 #include "scheduler.h"
+#include "vfs.h"
 #include <stddef.h>
 #include <stdint.h>
 
 #define EDITEK_USER_TOP 0x0000800000000000ULL
 #define EDITEK_USER_CODE_SIZE 4096u
 #define EDITEK_USER_WRITE_MAX 128u
+#define EDITEK_USER_IO_MAX 512u
+#define EDITEK_USER_PATH_MAX 256u
 #define EDITEK_PAGE_MASK 0x000ffffffffff000ULL
 
 extern void boot_diag(const char *message);
@@ -18,6 +21,10 @@ extern int scheduler_exit_current(int32_t code);
 static volatile uint32_t test_pid_seen;
 static volatile uint32_t test_write_seen;
 static volatile uint32_t test_exit_seen;
+static volatile uint32_t test_open_seen;
+static volatile uint32_t test_read_seen;
+static volatile uint32_t test_close_seen;
+static volatile uint32_t test_file_required;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
                                uint64_t length) {
@@ -61,6 +68,99 @@ static int valid_user_context(editek_process_t *process,
     return 1;
 }
 
+
+static int copy_to_user(editek_process_t *process, uint64_t destination,
+                        const uint8_t *source, size_t length) {
+    if (!source || !length || !user_range_readable(process, destination, length))
+        return 0;
+    for (size_t i = 0; i < length; ++i) {
+        uint64_t physical = 0, flags = 0;
+        if (!editek_as_translate(&process->address_space, destination + i,
+                                 &physical, &flags) ||
+            !(flags & VMM_PAGE_USER) || !(flags & VMM_PAGE_WRITABLE))
+            return 0;
+        void *mapped = process->address_space.vmm.phys_to_virt(
+            process->address_space.vmm.context, physical & EDITEK_PAGE_MASK);
+        if (!mapped) return 0;
+        ((uint8_t *)mapped)[physical & (VMM_PAGE_SIZE - 1u)] = source[i];
+    }
+    return 1;
+}
+
+static int copy_user_string(editek_process_t *process, uint64_t address,
+                            char *destination, size_t capacity) {
+    if (!destination || capacity < 2u) return 0;
+    for (size_t i = 0; i < capacity; ++i) {
+        uint8_t value = 0;
+        if (!copy_user_bytes(process, &value, address + i, 1u)) return 0;
+        destination[i] = (char)value;
+        if (!value) return 1;
+    }
+    destination[capacity - 1u] = 0;
+    return 0;
+}
+
+static editek_file_descriptor_t *find_file_descriptor(
+    editek_process_t *process, uint64_t descriptor) {
+    if (!process || descriptor < EDI_PROCESS_FD_BASE ||
+        descriptor >= EDI_PROCESS_FD_BASE + EDI_PROCESS_FD_MAX)
+        return 0;
+    editek_file_descriptor_t *file =
+        &process->file_descriptors[descriptor - EDI_PROCESS_FD_BASE];
+    return file->node >= 0 ? file : 0;
+}
+
+static int64_t syscall_open(editek_process_t *process,
+                            uint64_t path_address, uint64_t flags) {
+    if (flags != EDITEK_OPEN_READ) return -1;
+    char path[EDITEK_USER_PATH_MAX];
+    if (!copy_user_string(process, path_address, path, sizeof(path)))
+        return -1;
+    int node = vfs_find_path(path);
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || entry->type != VFS_FILE) return -1;
+    for (size_t i = 0; i < EDI_PROCESS_FD_MAX; ++i) {
+        editek_file_descriptor_t *file = &process->file_descriptors[i];
+        if (file->node >= 0) continue;
+        file->node = node;
+        file->flags = EDI_FD_READ;
+        file->offset = 0;
+        test_open_seen = 1;
+        return (int64_t)(EDI_PROCESS_FD_BASE + i);
+    }
+    return -24; /* EMFILE */
+}
+
+static int64_t syscall_read(editek_process_t *process, uint64_t descriptor,
+                            uint64_t user_buffer, uint64_t length) {
+    editek_file_descriptor_t *file =
+        find_file_descriptor(process, descriptor);
+    if (!file || !(file->flags & EDI_FD_READ) ||
+        length > EDITEK_USER_IO_MAX)
+        return -1;
+    if (!length) return 0;
+    uint8_t buffer[EDITEK_USER_IO_MAX];
+    size_t read = vfs_read_binary_file(file->node, file->offset,
+                                       buffer, (size_t)length);
+    if (read && !copy_to_user(process, user_buffer, buffer, read))
+        return -1;
+    file->offset += read;
+    if (read) test_read_seen = 1;
+    return (int64_t)read;
+}
+
+static int64_t syscall_close(editek_process_t *process,
+                             uint64_t descriptor) {
+    editek_file_descriptor_t *file =
+        find_file_descriptor(process, descriptor);
+    if (!file) return -1;
+    file->node = -1;
+    file->flags = 0;
+    file->offset = 0;
+    test_close_seen = 1;
+    return 0;
+}
+
 void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
     if(!frame) return;
     extern editek_process_t *scheduler_current_process(void);
@@ -96,6 +196,19 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         (void)scheduler_exit_current((int32_t)frame->rdi);
         for(;;) __asm__ volatile("cli; hlt");
     }
+    if(number==EDITEK_SYS_OPEN) {
+        frame->rax=(uint64_t)syscall_open(process,frame->rdi,frame->rsi);
+        return;
+    }
+    if(number==EDITEK_SYS_READ) {
+        frame->rax=(uint64_t)syscall_read(process,frame->rdi,frame->rsi,
+                                          frame->rdx);
+        return;
+    }
+    if(number==EDITEK_SYS_CLOSE) {
+        frame->rax=(uint64_t)syscall_close(process,frame->rdi);
+        return;
+    }
     frame->rax=(uint64_t)(int64_t)-38; /* ENOSYS */
 }
 
@@ -126,7 +239,14 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
 
 void editek_syscall_test_reset(void) {
     test_pid_seen=0; test_write_seen=0; test_exit_seen=0;
+    test_open_seen=0; test_read_seen=0; test_close_seen=0;
+    test_file_required=0;
+}
+void editek_syscall_test_require_file(int required) {
+    test_file_required = required != 0;
 }
 int editek_syscall_test_passed(void) {
-    return test_pid_seen && test_write_seen && test_exit_seen;
+    return test_pid_seen && test_write_seen && test_exit_seen &&
+           (!test_file_required ||
+            (test_open_seen && test_read_seen && test_close_seen));
 }

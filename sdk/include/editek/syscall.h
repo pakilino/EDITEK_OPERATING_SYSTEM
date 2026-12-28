@@ -7,7 +7,12 @@
 #define EDI_SYS_GETPID 0u
 #define EDI_SYS_WRITE  1u
 #define EDI_SYS_EXIT   2u
+#define EDI_SYS_OPEN   3u
+#define EDI_SYS_READ   4u
+#define EDI_SYS_CLOSE  5u
+#define EDI_OPEN_READ  1u
 #define EDI_SYS_WRITE_MAX 128u
+#define EDI_SYS_READ_MAX 512u
 
 static inline int64_t editek_syscall3(uint64_t number,
                                       uint64_t arg1,
@@ -22,6 +27,33 @@ static inline int64_t editek_syscall3(uint64_t number,
                      : "D"(rdi), "S"(rsi), "d"(rdx)
                      : "memory", "cc");
     return (int64_t)rax;
+}
+
+static inline int editek_open(const char *absolute_path, uint32_t flags) {
+    return (int)editek_syscall3(EDI_SYS_OPEN,
+        (uint64_t)(uintptr_t)absolute_path, flags, 0);
+}
+
+static inline int64_t editek_read(int descriptor, void *buffer, size_t length) {
+    if (!buffer && length) return -1;
+    uint8_t *bytes = (uint8_t *)buffer;
+    size_t total = 0;
+    while (total < length) {
+        size_t chunk = length - total;
+        if (chunk > EDI_SYS_READ_MAX) chunk = EDI_SYS_READ_MAX;
+        int64_t result = editek_syscall3(EDI_SYS_READ,
+            (uint64_t)(uint32_t)descriptor,
+            (uint64_t)(uintptr_t)(bytes + total), chunk);
+        if (result < 0) return total ? (int64_t)total : result;
+        if (!result) break;
+        total += (size_t)result;
+    }
+    return (int64_t)total;
+}
+
+static inline int editek_close(int descriptor) {
+    return (int)editek_syscall3(EDI_SYS_CLOSE,
+        (uint64_t)(uint32_t)descriptor, 0, 0);
 }
 
 static inline uint64_t editek_getpid(void) {
