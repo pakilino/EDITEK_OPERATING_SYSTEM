@@ -437,6 +437,17 @@ int main(void) {
     assert(editek_package_get_manifest("calculator", &installed_manifest));
     assert(strcmp(installed_manifest.version, "1.1.0") == 0);
 
+    /* A staging-name collision must leave the installed version untouched. */
+    int app_directory_for_conflict =
+        vfs_find_path("/APPLICATIONS/calculator");
+    int conflict = vfs_create_file(app_directory_for_conflict,
+                                   ".EDITEK-OLD-EXE", "");
+    assert(conflict > 0);
+    assert(!editek_package_update(update_package, update_size, 0));
+    assert(editek_package_get_manifest("calculator", &installed_manifest));
+    assert(strcmp(installed_manifest.version, "1.1.0") == 0);
+    assert(vfs_delete(conflict));
+
     /* The external package browser uses the same replacement path on FAT32. */
     block_device_t update_source_device;
     fat32_fs_t update_source_fs = {0};
