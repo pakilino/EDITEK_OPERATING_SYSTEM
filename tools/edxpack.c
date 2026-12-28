@@ -86,8 +86,10 @@ static int validate_elf(const uint8_t *bytes, size_t size,
         !header->phnum || header->phnum > 64u ||
         !range_ok(header->phoff,
             (uint64_t)header->phnum * header->phentsize, size) ||
-        header->entry < USER_MIN || header->entry >= USER_TOP)
+        header->entry < USER_MIN || header->entry >= USER_TOP) {
+        fprintf(stderr, "ELF header is not a supported static x86-64 ET_EXEC image.\n");
         return 0;
+    }
 
     const elf_program_header_t *programs =
         (const elf_program_header_t *)(bytes + header->phoff);
@@ -95,6 +97,13 @@ static int validate_elf(const uint8_t *bytes, size_t size,
     int entry_executable = 0;
     for (uint16_t i = 0; i < header->phnum; ++i) {
         const elf_program_header_t *program = &programs[i];
+        if (program->type == 1u)
+            fprintf(stderr, "PT_LOAD %u: off=%llx vaddr=%llx filesz=%llx memsz=%llx flags=%x align=%llx\\n",
+                    i, (unsigned long long)program->offset,
+                    (unsigned long long)program->vaddr,
+                    (unsigned long long)program->filesz,
+                    (unsigned long long)program->memsz, program->flags,
+                    (unsigned long long)program->align);
         if (program->type != 1u) {
             if (program->type == 2u || program->type == 3u ||
                 program->type == 7u)
