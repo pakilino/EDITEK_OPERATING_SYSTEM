@@ -1402,7 +1402,7 @@ static uint64_t qemu_smoke_package_hash(const uint8_t *manifest,
 static int qemu_package_launch_selftest(void) {
     static const char message[] =
         "EDITEK INSTALLED PACKAGE EXECUTION: PASS\r\n";
-    if (!disk_vfs_ready || !editekfs_is_mounted()) return 0;
+    if (!editekfs_is_mounted()) return 0;
 
     if (vfs_find_path("/APPLICATIONS/qemu-smoke") >= 0 &&
         !editek_package_uninstall("qemu-smoke")) return 0;
