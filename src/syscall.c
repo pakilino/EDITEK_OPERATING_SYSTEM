@@ -719,5 +719,8 @@ int editek_syscall_test_passed(void) {
            (!test_remove_required || test_remove_seen) &&
            (!test_rename_required || test_rename_seen) &&
            (!test_copy_required || test_copy_seen) &&
-           (!test_window_required || test_window_seen);
+           (!test_window_required ||
+             (test_window_seen && test_window_event_copy_failure_seen &&
+              test_window_event_seen && test_clipboard_set_seen &&
+              test_clipboard_get_seen));
 }
