@@ -48,7 +48,6 @@ void editek_syscall_test_require_directory(int required);
 void editek_syscall_test_require_mkdir(int required);
 void editek_syscall_test_require_remove(int required);
 void editek_syscall_test_require_rename(int required);
-void editek_syscall_test_require_rename(int required);
 int editek_syscall_test_passed(void);
 
 #endif
