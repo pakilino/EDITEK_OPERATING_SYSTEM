@@ -108,8 +108,9 @@ static void redraw(int handle, uint32_t width, uint32_t height) {
             (uint32_t)(cursor_column - first_visible_column) * 6u;
         uint32_t cursor_y = NOTE_TEXT_Y +
             (uint32_t)(cursor_line - first_visible_line) * NOTE_LINE_HEIGHT;
-        (void)editek_window_draw_text(handle, cursor_x, cursor_y, "|",
-                                      0x00FFFFFFu);
+        edi_window_rect_t caret = {cursor_x, cursor_y, 2u, 10u,
+                                    0x00FFFFFFu};
+        (void)editek_window_fill_rect(handle, &caret);
     }
 
     (void)editek_window_draw_text(handle, 18,
