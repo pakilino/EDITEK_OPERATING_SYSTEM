@@ -11,6 +11,10 @@ static uint32_t read_be32(const uint8_t *bytes) {
            (uint32_t)bytes[3];
 }
 
+static uint32_t checksum_add_bytes(uint32_t sum, const uint8_t *bytes,
+                                   size_t length);
+static uint16_t checksum_finish(uint32_t sum);
+
 int editek_ethernet_parse(const void *frame, size_t frame_size,
                           editek_ethernet_frame_t *out) {
     if (!frame || !out || frame_size < EDI_ETHERNET_HEADER_SIZE)
