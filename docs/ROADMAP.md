@@ -20,7 +20,7 @@ The native application path now has:
 - .EDX as the current static x86-64 ELF64 executable payload.
 - .EDP version-1 packages with a manifest and corruption-detection checksum.
 - A host-side edipack package creator and a freestanding C SDK starter.
-- User-mode GETPID, serial WRITE, EXIT, and read-only OPEN/READ/CLOSE calls.
+- User-mode GETPID, serial WRITE, EXIT, and OPEN/READ/WRITE_FILE/CLOSE calls for existing files.
 - Per-process file descriptor tables and VFS absolute-path lookup.
 - FAT32 read-only package discovery, a graphical Applications package browser,
   package installation into EDITEKFS, and launching installed applications.
@@ -30,12 +30,11 @@ The native application path now has:
 
 This is meaningful kernel, storage, and application-runtime progress, not a
 complete desktop OS. The desktop and window manager remain limited; user apps
-do not yet have graphical window/input APIs or file-write APIs. FAT32 import
+do not yet have graphical window/input APIs, file creation/seek/directory APIs, or file permissions. FAT32 import
 currently scans root directories and 8.3 names only. USB mass storage,
 networking, audio, account/permission enforcement, dynamic linking, signed
 packages, dependency management, system updates, and recovery remain
-incomplete. The current checksum detects accidental corruption but does not
-authenticate a publisher.
+incomplete. The current file-write path uses bounded copy-on-write of existing file contents and does not yet expose create/truncate/seek. The package checksum detects accidental corruption but does not authenticate a publisher.
 
 Do not describe the project as finished or treat a successful build/QEMU smoke
 test as proof of full hardware or desktop usability. Keep #104 unchanged as the
