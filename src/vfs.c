@@ -511,6 +511,27 @@ static int is_descendant(int candidate, int directory) {
     return 0;
 }
 
+int vfs_move_rename(int node, int new_parent, const char *new_name) {
+    if (node <= 0 || (size_t)node >= node_count ||
+        nodes[node].type == VFS_UNUSED || new_parent < 0 ||
+        (size_t)new_parent >= node_count ||
+        nodes[new_parent].type != VFS_DIRECTORY ||
+        is_descendant(new_parent, node) || !valid_name(new_name) ||
+        !name_available(new_parent, new_name, node)) return 0;
+
+    int old_parent = nodes[node].parent;
+    char old_name[VFS_NAME_MAX + 1u];
+    text_copy(old_name, name_storage[node], sizeof(old_name));
+    nodes[node].parent = new_parent;
+    text_copy(name_storage[node], new_name, sizeof(name_storage[node]));
+    if (!persist_node((size_t)node)) {
+        nodes[node].parent = old_parent;
+        text_copy(name_storage[node], old_name, sizeof(name_storage[node]));
+        return 0;
+    }
+    return 1;
+}
+
 int vfs_move(int node, int new_parent) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type == VFS_UNUSED || new_parent < 0 ||
