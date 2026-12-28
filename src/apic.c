@@ -102,12 +102,21 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space, uint64
     /* x2APIC uses MSR-based register access; never treat it as MMIO. */
     if (base_msr & APIC_BASE_X2) return 0;
 
+    for (size_t i = 0; i < EDI_ACPI_MAX_IOAPICS; ++i) {
+        ioapic_bases[i] = 0;
+        ioapic_gsi_base[i] = 0;
+        ioapic_gsi_count[i] = 0;
+    }
+    lapic = 0;
+    route_override_count = 0;
+
     /* Limine base revision 4 does not promise HHDM mappings for arbitrary
        device MMIO. Install explicit uncached mappings in a reserved VA slot. */
     volatile uint32_t *new_lapic =
         map_mmio_page(kernel_space, info->local_apic_address, 0);
     if (!new_lapic) return 0;
     for (size_t i = 0; i < info->ioapic_count; ++i) {
+        ioapic_gsi_base[i] = info->ioapics[i].gsi_base;
         ioapic_bases[i] = map_mmio_page(kernel_space,
                                          info->ioapics[i].address, i + 1);
         if (!ioapic_bases[i]) return 0;
@@ -143,6 +152,12 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space, uint64
             lapic = 0;
             return 0;
         }
+    }
+    if (!edi_apic_gsi_ranges_valid(ioapic_gsi_base, ioapic_gsi_count,
+                                   info->ioapic_count)) {
+        lapic_write(LAPIC_SVR, APIC_SPURIOUS_VECTOR);
+        lapic = 0;
+        return 0;
     }
     return 1;
 }
