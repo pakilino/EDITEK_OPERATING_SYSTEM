@@ -365,15 +365,19 @@ static inline int editek_ui_text_input_handle_event(
         event->buttons == EDI_KEY_STATE_DOWN) {
         switch (event->key) {
             case 0x4Bu: /* Left */
-                if (input->cursor) --input->cursor;
+                if (!input->cursor) return 0;
+                --input->cursor;
                 return 1;
             case 0x4Du: /* Right */
-                if (input->cursor < input->length) ++input->cursor;
+                if (input->cursor >= input->length) return 0;
+                ++input->cursor;
                 return 1;
             case 0x47u: /* Home */
+                if (!input->cursor) return 0;
                 input->cursor = 0u;
                 return 1;
             case 0x4Fu: /* End */
+                if (input->cursor == input->length) return 0;
                 input->cursor = input->length;
                 return 1;
             case 0x53u: /* Delete */
