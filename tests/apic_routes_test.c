@@ -22,6 +22,25 @@ int main(void) {
     assert(!edi_apic_gsi_ranges_valid(adjacent_bases, adjacent_counts,
                                       EDI_ACPI_MAX_IOAPICS + 1u));
 
+    size_t controller = 99u;
+    uint32_t pin = 99u;
+    assert(edi_apic_find_gsi_controller(adjacent_bases, adjacent_counts,
+                                        3, 0u, &controller, &pin));
+    assert(controller == 0u && pin == 0u);
+    assert(edi_apic_find_gsi_controller(adjacent_bases, adjacent_counts,
+                                        3, 24u, &controller, &pin));
+    assert(controller == 1u && pin == 0u);
+    assert(edi_apic_find_gsi_controller(adjacent_bases, adjacent_counts,
+                                        3, 63u, &controller, &pin));
+    assert(controller == 1u && pin == 39u);
+    assert(edi_apic_find_gsi_controller(adjacent_bases, adjacent_counts,
+                                        3, 64u, &controller, &pin));
+    assert(controller == 2u && pin == 0u);
+    assert(!edi_apic_find_gsi_controller(adjacent_bases, adjacent_counts,
+                                         3, 80u, &controller, &pin));
+    assert(!edi_apic_find_gsi_controller(adjacent_bases, adjacent_counts,
+                                         3, 24u, 0, &pin));
+
     puts("EDITEK APIC GSI RANGE TEST: PASS");
     return 0;
 }
