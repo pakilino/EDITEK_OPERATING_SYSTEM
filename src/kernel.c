@@ -2425,8 +2425,8 @@ static int qemu_package_launch_selftest(void) {
     }
     boot_diag("EDITEK NOTEPAD RUNTIME: FILE LOAD PASS\r\n");
 
-    if (!editek_process_request_exit(notepad_process, -10)) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND EXIT REQUEST FAIL\r\n");
+    if (!editek_window_request_close(reload_handle)) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND WINDOW CLOSE REQUEST FAIL\r\n");
         return 0;
     }
     start_ticks = editek_timer_ticks();
@@ -2436,7 +2436,7 @@ static int qemu_package_launch_selftest(void) {
         __asm__ volatile("pause");
     int second_notepad_exited =
         notepad_process->state == EDI_PROCESS_EXITED &&
-        notepad_process->exit_code == -10;
+        notepad_process->exit_code == 0;
     size_t second_windows = editek_window_count_for_process(reload_pid);
     if (!second_notepad_exited) {
         boot_diag("EDITEK NOTEPAD RUNTIME: SECOND PROCESS DID NOT EXIT\\r\\n");
