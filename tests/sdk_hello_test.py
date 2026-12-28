@@ -3,6 +3,9 @@ import struct
 import sys
 
 package_path = sys.argv[1]
+expected_id = sys.argv[2].encode() if len(sys.argv) > 2 else b"hello"
+expected_name = sys.argv[3].encode() if len(sys.argv) > 3 else b"EDITEK Hello"
+expected_executable = sys.argv[4].encode() if len(sys.argv) > 4 else b"HELLO.EDX"
 header = struct.Struct("<8sIIIIQQQQQ")
 manifest = struct.Struct("<32s48s16s32sII")
 elf_header = struct.Struct("<16sHHIQQQIHHHHHH")
@@ -23,10 +26,10 @@ manifest_data = package[manifest_offset:manifest_offset + manifest_size]
 executable = package[executable_offset:executable_offset + executable_size]
 assert len(executable) == executable_size and executable_size > 0
 metadata = manifest.unpack(manifest_data)
-assert metadata[0].split(b"\0", 1)[0] == b"hello"
-assert metadata[1].split(b"\0", 1)[0] == b"EDITEK Hello"
+assert metadata[0].split(b"\0", 1)[0] == expected_id
+assert metadata[1].split(b"\0", 1)[0] == expected_name
 assert metadata[2].split(b"\0", 1)[0] == b"1.0.0"
-assert metadata[3].split(b"\0", 1)[0] == b"HELLO.EDX"
+assert metadata[3].split(b"\0", 1)[0] == expected_executable
 assert metadata[4] == 0 and metadata[5] == 0
 
 value = 14695981039346656037
@@ -60,4 +63,4 @@ for index in range(phnum):
 
 assert entry_executable
 assert any((segment[1] & 2) and not (segment[1] & 1) for segment in segments)
-print("EDITEK SDK HELLO PACKAGE TEST: PASS")
+print(f"EDITEK SDK PACKAGE TEST ({expected_id.decode()}): PASS")
