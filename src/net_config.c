@@ -27,10 +27,9 @@ int editek_net_config_valid(const editek_net_config_t *config) {
     if (config->dns_primary && !ipv4_unicast(config->dns_primary)) return 0;
     if (config->dns_secondary && !ipv4_unicast(config->dns_secondary)) return 0;
 
-    if (config->dhcp_enabled) {
-        if (config->address || config->netmask || config->gateway) return 0;
+    if (config->dhcp_enabled &&
+        !config->address && !config->netmask && !config->gateway)
         return 1;
-    }
 
     uint8_t prefix;
     if (!ipv4_unicast(config->address) ||
