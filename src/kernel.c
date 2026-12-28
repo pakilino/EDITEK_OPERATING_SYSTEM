@@ -1381,7 +1381,8 @@ static int build_user_test_elf(editek_process_t *process, int file_test_enabled,
                                int mkdir_test_enabled,
                                int remove_test_enabled,
                                int rename_test_enabled,
-                               int copy_test_enabled){
+                               int copy_test_enabled,
+                               int window_test_enabled){
  typedef struct __attribute__((packed)){uint8_t ident[16];uint16_t type,machine;uint32_t version;uint64_t entry,phoff,shoff;uint32_t flags;uint16_t ehsize,phentsize,phnum,shentsize,shnum,shstrndx;} eh_t;
  typedef struct __attribute__((packed)){uint32_t type,flags;uint64_t offset,vaddr,paddr,filesz,memsz,align;} ph_t;
  extern const uint8_t editek_user_test_start[],editek_user_test_end[];
@@ -1392,6 +1393,7 @@ static int build_user_test_elf(editek_process_t *process, int file_test_enabled,
  extern const uint8_t editek_user_test_remove_test_enabled[];
  extern const uint8_t editek_user_test_rename_test_enabled[];
  extern const uint8_t editek_user_test_copy_test_enabled[];
+ extern const uint8_t editek_user_test_window_test_enabled[];
  size_t n=(size_t)(editek_user_test_end-editek_user_test_start);if(!n||n>4096)return 0;
  for(size_t i=0;i<sizeof(user_test_elf_image);i++)user_test_elf_image[i]=0;
  eh_t*e=(eh_t*)user_test_elf_image;e->ident[0]=127;e->ident[1]='E';e->ident[2]='L';e->ident[3]='F';e->ident[4]=2;e->ident[5]=1;e->ident[6]=1;e->type=2;e->machine=62;e->version=1;e->entry=0x400000;e->phoff=sizeof(*e);e->ehsize=sizeof(*e);e->phentsize=sizeof(ph_t);e->phnum=1;
@@ -1418,6 +1420,9 @@ static int build_user_test_elf(editek_process_t *process, int file_test_enabled,
  size_t copy_flag_offset=(size_t)(editek_user_test_copy_test_enabled-editek_user_test_start);
  if(copy_flag_offset>=n)return 0;
  user_test_elf_image[4096+copy_flag_offset]=(uint8_t)(copy_test_enabled?1u:0u);
+ size_t window_flag_offset=(size_t)(editek_user_test_window_test_enabled-editek_user_test_start);
+ if(window_flag_offset>=n)return 0;
+ user_test_elf_image[4096+window_flag_offset]=(uint8_t)(window_test_enabled?1u:0u);
  editek_elf_loaded_image_t loaded;if(!editek_elf_load(process,user_test_elf_image,4096+n,0x410000,&loaded))return 0;
  user_test_elf_entry=loaded.entry;user_test_elf_stack=loaded.stack_top;return 1;
 }
@@ -1433,6 +1438,7 @@ static int user_mode_syscall_selftest(void) {
     int remove_test_enabled = 0;
     int rename_test_enabled = 0;
     int copy_test_enabled = 0;
+    int window_test_enabled = 1;
     int ok = 0;
     if (system_directory < 0) {
         system_directory = vfs_create_directory(0, "SYSTEM");
@@ -1470,6 +1476,7 @@ static int user_mode_syscall_selftest(void) {
     editek_syscall_test_require_remove(remove_test_enabled);
     editek_syscall_test_require_rename(rename_test_enabled);
     editek_syscall_test_require_copy(copy_test_enabled);
+    editek_syscall_test_require_window(window_test_enabled);
     editek_process_t *process = editek_process_create(
         &kernel_process_manager, 0, "user-syscall-test");
     if (!process || !scheduler_bind_thread_manager(&kernel_thread_manager))
@@ -1480,7 +1487,8 @@ static int user_mode_syscall_selftest(void) {
                              mkdir_test_enabled,
                              remove_test_enabled,
                              rename_test_enabled,
-                             copy_test_enabled) ||
+                             copy_test_enabled,
+                             window_test_enabled) ||
         !scheduler_create_thread(process->pid, "user-mode-test",
                                  user_mode_test_entry, 0)) {
         if (process->state != EDI_PROCESS_EXITED)
@@ -1608,6 +1616,8 @@ cleanup:
             boot_diag("EDITEK USER RENAME TEST: PASS\r\n");
         if (copy_test_enabled)
             boot_diag("EDITEK USER COPY TEST: PASS\r\n");
+        if (window_test_enabled)
+            boot_diag("EDITEK USER WINDOW TEST: PASS\r\n");
     }
     return ok;
 }
