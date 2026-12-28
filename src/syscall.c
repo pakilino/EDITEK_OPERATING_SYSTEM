@@ -13,6 +13,9 @@
 #define EDITEK_USER_PATH_MAX 256u
 #define EDITEK_PAGE_MASK 0x000ffffffffff000ULL
 
+_Static_assert(sizeof(editek_dirent_t) == 32u,
+               "EDITEK directory entry ABI must remain 32 bytes");
+
 extern void boot_diag(const char *message);
 extern const uint8_t editek_user_test_start[];
 extern const uint8_t editek_user_test_end[];
