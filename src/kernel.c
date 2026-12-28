@@ -2696,8 +2696,14 @@ void kmain(void) {
             if (key==0x48) applications_move_selection(-1);
             if (key==0x50) applications_move_selection(1);
             if (!apps_import_mode && key==0x20 && !apps_uninstall_confirm) {
-                apps_uninstall_confirm=1;
-                apps_status="PRESS ENTER TO CONFIRM UNINSTALL";
+                int selected = applications_selected_node();
+                const vfs_node_t *entry = vfs_get(selected);
+                if (entry && entry->type == VFS_DIRECTORY) {
+                    apps_uninstall_confirm=1;
+                    apps_status="PRESS ENTER TO CONFIRM UNINSTALL";
+                } else {
+                    apps_status="NO APPLICATION SELECTED";
+                }
             } else if (key==0x1C) {
                 if (apps_uninstall_confirm) applications_uninstall_selected();
                 else applications_launch_selected();
