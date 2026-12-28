@@ -45,7 +45,7 @@ $(BUILD)/sdk_stdlib.o: sdk/stdlib.c sdk/include/stdlib.h sdk/include/editek/stdl
 	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -fno-builtin -I sdk/include -c $< -o $@
 
 $(BUILD)/notepad.EDX: $(BUILD)/start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o sdk/linker.ld
-	$(CC) --target=x86_64-elf -nostdlib -static -no-pie -fuse-ld=lld -Wl,-T,sdk/linker.ld -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack -o $@ $(BUILD)/start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o
+	$(CC) --target=x86_64-elf -nostdlib -static -no-pie -fuse-ld=lld -Wl,-T,sdk/linker.ld -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack -o $@ $(BUILD)/start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o
 
 example-notepad: $(BUILD)/notepad.EDX
 
@@ -61,7 +61,7 @@ $(BUILD)/start.o: sdk/runtime/start.S | $(BUILD)
 	$(CC) --target=x86_64-elf -c $< -o $@
 
 $(BUILD)/hello.EDX: $(BUILD)/start.o $(BUILD)/hello.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o sdk/linker.ld
-	$(CC) --target=x86_64-elf -nostdlib -static -no-pie -fuse-ld=lld -Wl,-T,sdk/linker.ld -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack -o $@ $(BUILD)/start.o $(BUILD)/hello.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o
+	$(CC) --target=x86_64-elf -nostdlib -static -no-pie -fuse-ld=lld -Wl,-T,sdk/linker.ld -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack -o $@ $(BUILD)/start.o $(BUILD)/hello.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o
 
 example-hello: $(BUILD)/hello.EDX
 
