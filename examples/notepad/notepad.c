@@ -1,5 +1,6 @@
 #include <editek/syscall.h>
-#include <editek/stdlib.h>
+#include <stdlib.h>
+#include <string.h>
 
 #define NOTE_CAPACITY 4096u
 #define NOTE_VISIBLE 64u
@@ -88,8 +89,7 @@ static void paste_note(void) {
     size_t available = NOTE_CAPACITY - 1u - note_length;
     size_t amount = (size_t)received < available
         ? (size_t)received : available;
-    for (size_t i = 0; i < amount; ++i)
-        note[note_length + i] = buffer[i];
+    memcpy(note + note_length, buffer, amount);
     note_length += amount;
     note[note_length] = 0;
     status_text = "Pasted from system clipboard";
@@ -98,12 +98,12 @@ static void paste_note(void) {
 int main(void) {
     uint32_t width = 640u;
     uint32_t height = 360u;
-    note = (char *)editek_malloc(NOTE_CAPACITY);
+    note = (char *)malloc(NOTE_CAPACITY);
     if (!note) return 1;
     note[0] = 0;
     int handle = editek_window_create("EDITEK Notepad", width, height);
     if (handle <= 0) {
-        editek_free(note);
+        free(note);
         return 1;
     }
 
@@ -125,7 +125,7 @@ int main(void) {
         }
         if (event.type == EDI_WINDOW_EVENT_CLOSE) {
             (void)editek_window_close(handle);
-            editek_free(note);
+            free(note);
             note = NULL;
             return 0;
         }
@@ -169,7 +169,7 @@ int main(void) {
     }
 
     (void)editek_window_close(handle);
-    editek_free(note);
+    free(note);
     note = NULL;
     return 1;
 }
