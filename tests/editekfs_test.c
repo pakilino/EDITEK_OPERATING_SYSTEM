@@ -20,7 +20,10 @@ static int mock_flush(block_device_t *d) { (void)d; return 1; }
 
 int main(void) {
     block_device_t dev = {"mock", MOCK_SECTORS, mock_read, mock_write, mock_flush, 0};
-    editekfs_node_t in = {2, 0, "HELLO.TXT", "EDITEK DISK DATA"};
+    editekfs_node_t in = {
+        .type = 2, .parent = 0,
+        .name = "HELLO.TXT", .content = "EDITEK DISK DATA"
+    };
     editekfs_node_t out;
     memset(disk, 0, sizeof(disk));
     assert(!editekfs_mount(&dev));
