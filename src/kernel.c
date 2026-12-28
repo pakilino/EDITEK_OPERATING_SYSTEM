@@ -1104,7 +1104,8 @@ static void user_mode_test_entry(void *argument){(void)argument;editek_enter_use
 static int build_user_test_elf(editek_process_t *process, int file_test_enabled,
                                int create_test_enabled,
                                int directory_test_enabled,
-                               int mkdir_test_enabled){
+                               int mkdir_test_enabled,
+                               int remove_test_enabled){
  typedef struct __attribute__((packed)){uint8_t ident[16];uint16_t type,machine;uint32_t version;uint64_t entry,phoff,shoff;uint32_t flags;uint16_t ehsize,phentsize,phnum,shentsize,shnum,shstrndx;} eh_t;
  typedef struct __attribute__((packed)){uint32_t type,flags;uint64_t offset,vaddr,paddr,filesz,memsz,align;} ph_t;
  extern const uint8_t editek_user_test_start[],editek_user_test_end[];
@@ -1112,6 +1113,7 @@ static int build_user_test_elf(editek_process_t *process, int file_test_enabled,
  extern const uint8_t editek_user_test_create_test_enabled[];
  extern const uint8_t editek_user_test_directory_test_enabled[];
  extern const uint8_t editek_user_test_mkdir_test_enabled[];
+ extern const uint8_t editek_user_test_remove_test_enabled[];
  size_t n=(size_t)(editek_user_test_end-editek_user_test_start);if(!n||n>4096)return 0;
  for(size_t i=0;i<sizeof(user_test_elf_image);i++)user_test_elf_image[i]=0;
  eh_t*e=(eh_t*)user_test_elf_image;e->ident[0]=127;e->ident[1]='E';e->ident[2]='L';e->ident[3]='F';e->ident[4]=2;e->ident[5]=1;e->ident[6]=1;e->type=2;e->machine=62;e->version=1;e->entry=0x400000;e->phoff=sizeof(*e);e->ehsize=sizeof(*e);e->phentsize=sizeof(ph_t);e->phnum=1;
@@ -1129,6 +1131,9 @@ static int build_user_test_elf(editek_process_t *process, int file_test_enabled,
  size_t mkdir_flag_offset=(size_t)(editek_user_test_mkdir_test_enabled-editek_user_test_start);
  if(mkdir_flag_offset>=n)return 0;
  user_test_elf_image[4096+mkdir_flag_offset]=(uint8_t)(mkdir_test_enabled?1u:0u);
+ size_t remove_flag_offset=(size_t)(editek_user_test_remove_test_enabled-editek_user_test_start);
+ if(remove_flag_offset>=n)return 0;
+ user_test_elf_image[4096+remove_flag_offset]=(uint8_t)(remove_test_enabled?1u:0u);
  editek_elf_loaded_image_t loaded;if(!editek_elf_load(process,user_test_elf_image,4096+n,0x410000,&loaded))return 0;
  user_test_elf_entry=loaded.entry;user_test_elf_stack=loaded.stack_top;return 1;
 }
@@ -1141,6 +1146,7 @@ static int user_mode_syscall_selftest(void) {
     int create_test_enabled = 0;
     int directory_test_enabled = 0;
     int mkdir_test_enabled = 0;
+    int remove_test_enabled = 0;
     int ok = 0;
     if (system_directory < 0) {
         system_directory = vfs_create_directory(0, "SYSTEM");
@@ -1160,6 +1166,8 @@ static int user_mode_syscall_selftest(void) {
         directory_test_enabled = vfs_child_count(system_directory) > 0;
         mkdir_test_enabled =
             vfs_find_path("/SYSTEM/USERDIR.TMP") < 0;
+        remove_test_enabled = mkdir_test_enabled &&
+            vfs_find_path("/SYSTEM/SYSREMOVE.TMP") < 0;
     }
 
     if (!scheduler_init()) goto cleanup;
@@ -1168,6 +1176,7 @@ static int user_mode_syscall_selftest(void) {
     editek_syscall_test_require_create(create_test_enabled);
     editek_syscall_test_require_directory(directory_test_enabled);
     editek_syscall_test_require_mkdir(mkdir_test_enabled);
+    editek_syscall_test_require_remove(remove_test_enabled);
     editek_process_t *process = editek_process_create(
         &kernel_process_manager, 0, "user-syscall-test");
     if (!process || !scheduler_bind_thread_manager(&kernel_thread_manager))
@@ -1175,7 +1184,8 @@ static int user_mode_syscall_selftest(void) {
     if (!build_user_test_elf(process, file_test_enabled,
                              create_test_enabled,
                              directory_test_enabled,
-                             mkdir_test_enabled) ||
+                             mkdir_test_enabled,
+                             remove_test_enabled) ||
         !scheduler_create_thread(process->pid, "user-mode-test",
                                  user_mode_test_entry, 0)) {
         if (process->state != EDI_PROCESS_EXITED)
@@ -1197,6 +1207,9 @@ static int user_mode_syscall_selftest(void) {
         if (!directory || directory->type != VFS_DIRECTORY ||
             vfs_child_count(created_directory) != 0) ok = 0;
     }
+    if (remove_test_enabled &&
+        (vfs_find_path("/SYSTEM/USERDIR.TMP") >= 0 ||
+         vfs_find_path("/SYSTEM/SYSREMOVE.TMP") >= 0)) ok = 0;
     if (create_test_enabled) {
         static const char expected[] = "EDITEK USER CREATE SYSCALL PASS\r\n";
         uint8_t actual[sizeof(expected)];
@@ -1215,6 +1228,12 @@ static int user_mode_syscall_selftest(void) {
     if (!editek_process_reap(&kernel_process_manager, process->pid)) ok = 0;
 
 cleanup:
+    if (remove_test_enabled) {
+        int removed_file = vfs_find_path("/SYSTEM/SYSREMOVE.TMP");
+        if (removed_file >= 0) (void)vfs_delete(removed_file);
+        int removed_directory = vfs_find_path("/SYSTEM/USERDIR.TMP");
+        if (removed_directory >= 0) (void)vfs_delete(removed_directory);
+    }
     if (mkdir_test_enabled) {
         int created_directory = vfs_find_path("/SYSTEM/USERDIR.TMP");
         if (created_directory >= 0) (void)vfs_delete(created_directory);
@@ -1235,6 +1254,8 @@ cleanup:
             boot_diag("EDITEK USER DIRECTORY SYSCALL TEST: PASS\r\n");
         if (mkdir_test_enabled)
             boot_diag("EDITEK USER MKDIR TEST: PASS\r\n");
+        if (remove_test_enabled)
+            boot_diag("EDITEK USER REMOVE TEST: PASS\r\n");
     }
     return ok;
 }
