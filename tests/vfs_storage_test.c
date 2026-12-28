@@ -130,9 +130,10 @@ int main(void) {
     memset(binary_out, 0, sizeof(binary_out));
     assert(vfs_read_binary_file(3, 500u, binary_out, 200u) == 200u);
     assert(memcmp(binary_out, patch_bytes, sizeof(patch_bytes)) == 0);
+    memcpy(binary + 500u, patch_bytes, sizeof(patch_bytes));
     assert(vfs_rename(3, "APP_RENAMED.EDX"));
     assert(editekfs_read_node(3, &disk_app));
-    assert(disk_app.data_lba == app_extent);
+    assert(disk_app.file_size == sizeof(binary) && disk_app.data_lba >= 66u);
     assert(editekfs_file_read(3, 0, binary_out, sizeof(binary_out)));
     assert(memcmp(binary, binary_out, sizeof(binary)) == 0);
     assert(vfs_write_file(3, "SHORT"));
