@@ -1,0 +1,56 @@
+#include "window_manager.h"
+#include <assert.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+void *kmalloc(size_t size) { return malloc(size); }
+void kfree(void *pointer) { free(pointer); }
+
+int main(void) {
+    editek_window_manager_init();
+    assert(editek_window_create(0, "Invalid", 120, 80) < 0);
+    assert(editek_window_create(1, "Invalid", 40, 40) < 0);
+
+    int handle = editek_window_create(1, "Test Window", 120, 80);
+    assert(handle > 0);
+    editek_window_snapshot_t snapshot;
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(snapshot.handle == handle);
+    assert(snapshot.owner_pid == 1);
+    assert(snapshot.width == 120 && snapshot.height == 80);
+    assert(snapshot.pixels != 0);
+
+    editek_window_rect_t background = {0, 0, 120, 80, 0x00112233u};
+    assert(editek_window_fill_rect(1, handle, &background));
+    editek_window_rect_t clipped = {110, 70, 30, 30, 0x00AA5500u};
+    assert(editek_window_fill_rect(1, handle, &clipped));
+    assert(!editek_window_fill_rect(2, handle, &background));
+    assert(editek_window_draw_text(1, handle, 4, 4, "E", 0x00FFFFFFu));
+    assert(!editek_window_draw_text(2, handle, 4, 4, "E", 0x00FFFFFFu));
+    assert(editek_window_present(1, handle));
+    assert(!editek_window_present(2, handle));
+    assert(editek_window_take_redraw_request());
+    assert(!editek_window_take_redraw_request());
+
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(snapshot.pixels[0] == 0x00112233u);
+    assert(snapshot.pixels[4u * snapshot.width + 4u] == 0x00FFFFFFu);
+    assert(snapshot.pixels[79u * snapshot.width + 119u] == 0x00AA5500u);
+
+    assert(!editek_window_close(2, handle));
+    assert(editek_window_close(1, handle));
+    assert(editek_window_take_redraw_request());
+    assert(!editek_window_get_snapshot(0, &snapshot));
+
+    int first = editek_window_create(7, "One", 100, 70);
+    int second = editek_window_create(7, "Two", 100, 70);
+    assert(first > 0 && second > 0 && first != second);
+    editek_window_close_process(7);
+    assert(!editek_window_get_snapshot(0, &snapshot));
+    assert(editek_window_take_redraw_request());
+    assert(!editek_window_take_redraw_request());
+
+    editek_window_manager_init();
+    assert(!editek_window_get_snapshot(0, &snapshot));
+    return 0;
+}

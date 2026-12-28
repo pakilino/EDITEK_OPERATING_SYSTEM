@@ -169,7 +169,7 @@ editek_user_test_start:
 
 .Luser_mkdir_test:
     cmpb $0,editek_user_test_mkdir_test_enabled(%rip)
-    je .Luser_file_test_done
+    je .Luser_window_test
     leaq .Luser_mkdir_path(%rip),%rdi
     movq $8,%rax
     int $0x80
@@ -183,7 +183,7 @@ editek_user_test_start:
 
 .Luser_rename_test:
     cmpb $0,editek_user_test_rename_test_enabled(%rip)
-    je .Luser_remove_test
+    je .Luser_window_test
     leaq .Luser_rename_old_path(%rip),%rdi
     movq $6,%rsi
     movq $3,%rax
@@ -230,7 +230,7 @@ editek_user_test_start:
 
 .Luser_copy_test:
     cmpb $0,editek_user_test_copy_test_enabled(%rip)
-    je .Luser_remove_test
+    je .Luser_window_test
     leaq .Luser_rename_new_path(%rip),%rdi
     leaq .Luser_copy_path(%rip),%rsi
     movq $13,%rax
@@ -243,6 +243,48 @@ editek_user_test_start:
     int $0x80
     testq %rax,%rax
     jns .Luser_fail
+
+.Luser_window_test:
+    cmpb $0,editek_user_test_window_test_enabled(%rip)
+    je .Luser_remove_test
+    leaq .Luser_window_title(%rip),%rdi
+    movq $160,%rsi
+    movq $100,%rdx
+    movq $14,%rax
+    int $0x80
+    testq %rax,%rax
+    jle .Luser_fail
+    movq %rax,%r15
+    movq %r15,%rdi
+    leaq .Luser_window_rect(%rip),%rsi
+    movq $15,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    subq $32,%rsp
+    movl $8,0(%rsp)
+    movl $8,4(%rsp)
+    movl $0x00FFFFFF,8(%rsp)
+    movl $0,12(%rsp)
+    leaq .Luser_window_text(%rip),%rax
+    movq %rax,16(%rsp)
+    movq %r15,%rdi
+    movq %rsp,%rsi
+    movq $16,%rax
+    int $0x80
+    addq $32,%rsp
+    testq %rax,%rax
+    jne .Luser_fail
+    movq %r15,%rdi
+    movq $17,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    movq %r15,%rdi
+    movq $18,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
 
 .Luser_remove_test:
     cmpb $0,editek_user_test_remove_test_enabled(%rip)
@@ -330,6 +372,12 @@ editek_user_test_start:
     .asciz "/SYSTEM/USERDIR.TMP/CHILD"
 .Luser_rename_collision_path:
     .asciz "/SYSTEM/README.TXT"
+.Luser_window_title:
+    .asciz "EDITEK USER WINDOW"
+.Luser_window_rect:
+    .long 0,0,160,100,0x00112233
+.Luser_window_text:
+    .asciz "EDITEK GUI"
 .Luser_rename_data:
     .ascii "EDITEK USER RENAME SYSCALL PASS\r\n"
 .Luser_rename_data_end:
@@ -362,6 +410,9 @@ editek_user_test_rename_test_enabled:
     .byte 1
 .global editek_user_test_copy_test_enabled
 editek_user_test_copy_test_enabled:
+    .byte 1
+.global editek_user_test_window_test_enabled
+editek_user_test_window_test_enabled:
     .byte 1
 editek_user_test_end:
 

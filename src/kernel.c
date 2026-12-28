@@ -17,6 +17,7 @@
 #include "syscall.h"
 #include "elf_loader.h"
 #include "app_package.h"
+#include "window_manager.h"
 #include "acpi.h"
 #include "apic.h"
 
@@ -1006,9 +1007,65 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+20,y+(int)wh-28,"F4 OPENS THIS VIEW  ESC CLOSES",white,1);
     }
 }
+static void draw_user_windows(struct limine_framebuffer *fb) {
+    volatile uint32_t *pixels = (volatile uint32_t *)fb->address;
+    uint64_t pitch = fb->pitch / 4u;
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
+        editek_window_snapshot_t window;
+        if (!editek_window_get_snapshot(i, &window)) continue;
+        uint64_t frame_width = (uint64_t)window.width + 16u;
+        uint64_t frame_height = (uint64_t)window.height + 42u;
+        int x = window.x;
+        int y = window.y;
+        if (frame_width < fb->width &&
+            (uint64_t)x + frame_width > fb->width)
+            x = (int)(fb->width - frame_width);
+        if (frame_height < fb->height &&
+            (uint64_t)y + frame_height > fb->height)
+            y = (int)(fb->height - frame_height);
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+
+        rect(pixels, pitch, fb->width, fb->height, x + 5, y + 6,
+             frame_width, frame_height, rgb(fb, 4, 9, 18));
+        rect(pixels, pitch, fb->width, fb->height, x, y,
+             frame_width, frame_height, rgb(fb, 86, 112, 145));
+        rect(pixels, pitch, fb->width, fb->height, x + 1, y + 1,
+             frame_width - 2u, frame_height - 2u,
+             rgb(fb, 22, 36, 57));
+        rect(pixels, pitch, fb->width, fb->height, x + 2, y + 2,
+             frame_width - 4u, 28u, rgb(fb, 35, 108, 190));
+        draw_text(fb, x + 10, y + 10, window.title,
+                  rgb(fb, 248, 250, 255), 1);
+        rect(pixels, pitch, fb->width, fb->height,
+             x + (int)frame_width - 24, y + 7, 16, 16,
+             rgb(fb, 190, 55, 66));
+        rect(pixels, pitch, fb->width, fb->height,
+             x + (int)frame_width - 20, y + 14, 8, 2,
+             rgb(fb, 255, 255, 255));
+        rect(pixels, pitch, fb->width, fb->height, x + 8, y + 34,
+             window.width, window.height, rgb(fb, 24, 36, 56));
+
+        for (uint32_t row = 0; row < window.height; ++row) {
+            uint64_t screen_y = (uint64_t)y + 34u + row;
+            if (screen_y >= fb->height) break;
+            for (uint32_t col = 0; col < window.width; ++col) {
+                uint64_t screen_x = (uint64_t)x + 8u + col;
+                if (screen_x >= fb->width) break;
+                uint32_t color = window.pixels[(size_t)row *
+                                                window.width + col];
+                pixels[screen_y * pitch + screen_x] =
+                    rgb(fb, (uint8_t)(color >> 16),
+                        (uint8_t)(color >> 8), (uint8_t)color);
+            }
+        }
+    }
+}
+
 static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
     desktop(fb);
     if(app) draw_app_window(fb,app);
+    draw_user_windows(fb);
     if(menu_open) draw_start_menu(fb);
     draw_cursor(fb,mx,my);
 }
@@ -1324,7 +1381,8 @@ static int build_user_test_elf(editek_process_t *process, int file_test_enabled,
                                int mkdir_test_enabled,
                                int remove_test_enabled,
                                int rename_test_enabled,
-                               int copy_test_enabled){
+                               int copy_test_enabled,
+                               int window_test_enabled){
  typedef struct __attribute__((packed)){uint8_t ident[16];uint16_t type,machine;uint32_t version;uint64_t entry,phoff,shoff;uint32_t flags;uint16_t ehsize,phentsize,phnum,shentsize,shnum,shstrndx;} eh_t;
  typedef struct __attribute__((packed)){uint32_t type,flags;uint64_t offset,vaddr,paddr,filesz,memsz,align;} ph_t;
  extern const uint8_t editek_user_test_start[],editek_user_test_end[];
@@ -1335,6 +1393,7 @@ static int build_user_test_elf(editek_process_t *process, int file_test_enabled,
  extern const uint8_t editek_user_test_remove_test_enabled[];
  extern const uint8_t editek_user_test_rename_test_enabled[];
  extern const uint8_t editek_user_test_copy_test_enabled[];
+ extern const uint8_t editek_user_test_window_test_enabled[];
  size_t n=(size_t)(editek_user_test_end-editek_user_test_start);if(!n||n>4096)return 0;
  for(size_t i=0;i<sizeof(user_test_elf_image);i++)user_test_elf_image[i]=0;
  eh_t*e=(eh_t*)user_test_elf_image;e->ident[0]=127;e->ident[1]='E';e->ident[2]='L';e->ident[3]='F';e->ident[4]=2;e->ident[5]=1;e->ident[6]=1;e->type=2;e->machine=62;e->version=1;e->entry=0x400000;e->phoff=sizeof(*e);e->ehsize=sizeof(*e);e->phentsize=sizeof(ph_t);e->phnum=1;
@@ -1361,6 +1420,9 @@ static int build_user_test_elf(editek_process_t *process, int file_test_enabled,
  size_t copy_flag_offset=(size_t)(editek_user_test_copy_test_enabled-editek_user_test_start);
  if(copy_flag_offset>=n)return 0;
  user_test_elf_image[4096+copy_flag_offset]=(uint8_t)(copy_test_enabled?1u:0u);
+ size_t window_flag_offset=(size_t)(editek_user_test_window_test_enabled-editek_user_test_start);
+ if(window_flag_offset>=n)return 0;
+ user_test_elf_image[4096+window_flag_offset]=(uint8_t)(window_test_enabled?1u:0u);
  editek_elf_loaded_image_t loaded;if(!editek_elf_load(process,user_test_elf_image,4096+n,0x410000,&loaded))return 0;
  user_test_elf_entry=loaded.entry;user_test_elf_stack=loaded.stack_top;return 1;
 }
@@ -1376,6 +1438,7 @@ static int user_mode_syscall_selftest(void) {
     int remove_test_enabled = 0;
     int rename_test_enabled = 0;
     int copy_test_enabled = 0;
+    int window_test_enabled = 1;
     int ok = 0;
     if (system_directory < 0) {
         system_directory = vfs_create_directory(0, "SYSTEM");
@@ -1413,6 +1476,7 @@ static int user_mode_syscall_selftest(void) {
     editek_syscall_test_require_remove(remove_test_enabled);
     editek_syscall_test_require_rename(rename_test_enabled);
     editek_syscall_test_require_copy(copy_test_enabled);
+    editek_syscall_test_require_window(window_test_enabled);
     editek_process_t *process = editek_process_create(
         &kernel_process_manager, 0, "user-syscall-test");
     if (!process || !scheduler_bind_thread_manager(&kernel_thread_manager))
@@ -1423,7 +1487,8 @@ static int user_mode_syscall_selftest(void) {
                              mkdir_test_enabled,
                              remove_test_enabled,
                              rename_test_enabled,
-                             copy_test_enabled) ||
+                             copy_test_enabled,
+                             window_test_enabled) ||
         !scheduler_create_thread(process->pid, "user-mode-test",
                                  user_mode_test_entry, 0)) {
         if (process->state != EDI_PROCESS_EXITED)
@@ -1551,6 +1616,8 @@ cleanup:
             boot_diag("EDITEK USER RENAME TEST: PASS\r\n");
         if (copy_test_enabled)
             boot_diag("EDITEK USER COPY TEST: PASS\r\n");
+        if (window_test_enabled)
+            boot_diag("EDITEK USER WINDOW TEST: PASS\r\n");
     }
     return ok;
 }
@@ -2086,6 +2153,7 @@ void kmain(void) {
         boot_diag("EDITEK BOOT ERROR: KERNEL HEAP INITIALIZATION FAILED\r\n");
         halt_forever();
     }
+    editek_window_manager_init();
     boot_diag("EDITEK HEAP: PAGE-BACKED KERNEL ALLOCATOR READY\r\n");
     if (!editek_as_manager_init(&kernel_address_spaces, &kernel_address_space,
                                 kernel_activate_address_space, 0) ||
@@ -2426,7 +2494,9 @@ void kmain(void) {
         if(key==0x3F) { active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
         if(key==0x40) { active_app=6; apps_import_mode=0; menu_open=0; } /* F6 opens Applications */
         if(key==0x41) { active_app=6; apps_import_mode=1; menu_open=0; scan_external_packages(); } /* F7 imports .edp */
-        if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
+        int window_redraw = editek_window_take_redraw_request();
+        if(key>=0 || window_redraw)
+            redraw(fb,menu_open,active_app,mouse_x,mouse_y);
         scheduler_yield();
         (void)scheduler_reap_exited_processes();
     }

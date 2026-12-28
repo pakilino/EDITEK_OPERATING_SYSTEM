@@ -76,6 +76,8 @@ jobs:
 
       - name: Run EDITEK application package tests
         run: make test-app-package
+      - name: Run EDITEK window manager surface tests
+        run: make test-window-manager
 
       - name: Run EDITEK package builder tests
         run: make test-edipack
@@ -133,6 +135,7 @@ jobs:
           echo "------------------------------"
           grep -q "EDITEK MANAGED PREEMPTION TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER MODE SYSCALL TEST: PASS" build/qemu-serial.log
+          grep -q "EDITEK USER WINDOW TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER FILE SYSCALL TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER FILE TRUNCATE TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER FILE CREATE TEST: PASS" build/qemu-serial.log

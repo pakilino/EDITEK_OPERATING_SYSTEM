@@ -1,0 +1,53 @@
+#ifndef EDITEK_WINDOW_MANAGER_H
+#define EDITEK_WINDOW_MANAGER_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define EDITEK_WINDOW_MAX 8u
+#define EDITEK_WINDOW_TITLE_MAX 32u
+#define EDITEK_WINDOW_TEXT_MAX 128u
+
+typedef struct {
+    uint32_t x;
+    uint32_t y;
+    uint32_t width;
+    uint32_t height;
+    uint32_t color;
+} editek_window_rect_t;
+
+typedef struct {
+    uint32_t x;
+    uint32_t y;
+    uint32_t color;
+    uint32_t reserved;
+    const char *text;
+} editek_window_text_t;
+
+typedef struct {
+    int handle;
+    uint32_t owner_pid;
+    int x;
+    int y;
+    uint32_t width;
+    uint32_t height;
+    char title[EDITEK_WINDOW_TITLE_MAX];
+    const uint32_t *pixels;
+} editek_window_snapshot_t;
+
+void editek_window_manager_init(void);
+int editek_window_create(uint32_t owner_pid, const char *title,
+                         uint32_t width, uint32_t height);
+int editek_window_fill_rect(uint32_t owner_pid, int handle,
+                            const editek_window_rect_t *rect);
+int editek_window_draw_text(uint32_t owner_pid, int handle,
+                            uint32_t x, uint32_t y, const char *text,
+                            uint32_t color);
+int editek_window_present(uint32_t owner_pid, int handle);
+int editek_window_close(uint32_t owner_pid, int handle);
+void editek_window_close_process(uint32_t owner_pid);
+int editek_window_get_snapshot(size_t index,
+                               editek_window_snapshot_t *snapshot);
+int editek_window_take_redraw_request(void);
+
+#endif
