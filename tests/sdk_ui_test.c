@@ -311,11 +311,76 @@ static void test_radio_group(void) {
     assert(!editek_ui_radio_group_valid(&group));
 }
 
+
+static void test_slider(void) {
+    editek_ui_slider_t slider;
+    editek_ui_slider_init(&slider, 10u, 12u, 100u, 20u,
+                          0u, 100u, 50u);
+    assert(editek_ui_slider_valid(&slider));
+    assert(slider.value == 50u);
+    assert(editek_ui_slider_contains(&slider, 10, 12));
+    assert(editek_ui_slider_contains(&slider, 109, 31));
+    assert(!editek_ui_slider_contains(&slider, 110, 12));
+    assert(!editek_ui_slider_contains(&slider, 10, 32));
+    assert(!editek_ui_slider_contains(&slider, -1, 20));
+    assert(!editek_ui_slider_contains(&slider, 20, -1));
+    assert(editek_ui_slider_value_at(&slider, 10) == 0u);
+    assert(editek_ui_slider_value_at(&slider, 60) == 50u);
+    assert(editek_ui_slider_value_at(&slider, 109) == 100u);
+    assert(editek_ui_slider_value_at(&slider, -1) == 0u);
+    assert(editek_ui_slider_value_at(&slider, 500) == 100u);
+
+    edi_window_event_t down = mouse_event(35, 20, EDI_UI_MOUSE_LEFT_BUTTON);
+    edi_window_event_t held = mouse_event(100, 20, EDI_UI_MOUSE_LEFT_BUTTON);
+    edi_window_event_t up = mouse_event(109, 20, 0u);
+    assert(editek_ui_slider_handle_event(&slider, &down));
+    assert(slider.value == 25u && slider.dragging);
+    assert(editek_ui_slider_handle_event(&slider, &held));
+    assert(slider.value == 90u && slider.dragging);
+    assert(editek_ui_slider_handle_event(&slider, &up));
+    assert(slider.value == 100u && !slider.dragging);
+
+    down = mouse_event(109, 20, EDI_UI_MOUSE_LEFT_BUTTON);
+    up = mouse_event(109, 20, 0u);
+    assert(!editek_ui_slider_handle_event(&slider, &down));
+    assert(!editek_ui_slider_handle_event(&slider, &up));
+
+    down = mouse_event(500, 500, EDI_UI_MOUSE_LEFT_BUTTON);
+    up = mouse_event(60, 20, 0u);
+    assert(!editek_ui_slider_handle_event(&slider, &down));
+    assert(!editek_ui_slider_handle_event(&slider, &up));
+    assert(slider.value == 100u);
+
+    slider.enabled = 0u;
+    slider.dragging = 1u;
+    assert(!editek_ui_slider_handle_event(&slider, &held));
+    assert(!slider.dragging);
+    assert(slider.value == 100u);
+
+    editek_ui_slider_init(&slider, 0u, 0u, 15u, 20u, 0u, 100u, 50u);
+    assert(!editek_ui_slider_valid(&slider));
+    assert(!editek_ui_slider_contains(&slider, 0, 0));
+    assert(editek_ui_slider_draw(1, &slider) == -1);
+    assert(editek_ui_slider_draw(0, &slider) == -1);
+
+    editek_ui_slider_init(&slider, 0u, 0u, 100u, 20u, 10u, 10u, 10u);
+    assert(!editek_ui_slider_valid(&slider));
+
+    editek_ui_slider_init(&slider, UINT32_MAX - 10u, 0u,
+                          16u, 20u, 0u, 10u, 5u);
+    assert(!editek_ui_slider_valid(&slider));
+
+    editek_ui_slider_init(&slider, 0u, UINT32_MAX - 10u,
+                          100u, 20u, 0u, 10u, 5u);
+    assert(!editek_ui_slider_valid(&slider));
+}
+
 int main(void) {
     test_button();
     test_checkbox();
     test_text_input();
     test_radio_group();
+    test_slider();
     puts("EDITEK SDK UI control tests: PASS");
     return 0;
 }
