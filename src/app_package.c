@@ -2,6 +2,8 @@
 #include "editekfs.h"
 #include "elf_loader.h"
 #include "heap.h"
+#include "scheduler.h"
+#include "syscall.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -419,5 +421,68 @@ int editek_package_load(const char *app_id,
 
     *process_out = process;
     *image_out = loaded;
+    return 1;
+}
+
+typedef struct {
+    uint64_t entry;
+    uint64_t stack_top;
+} package_user_entry_context_t;
+
+static void package_user_entry(void *argument) {
+    package_user_entry_context_t *context =
+        (package_user_entry_context_t *)argument;
+    uint64_t entry = context->entry;
+    uint64_t stack_top = context->stack_top;
+    kfree(context);
+    editek_enter_user_mode(entry, stack_top);
+}
+
+int editek_package_start(const char *app_id,
+                         editek_process_manager_t *processes,
+                         editek_thread_manager_t *threads,
+                         editek_process_t **process_out) {
+    if (!app_id || !processes || !threads || !threads->initialized ||
+        !process_out || !scheduler_bind_thread_manager(threads))
+        return 0;
+
+    editek_process_t *process = 0;
+    editek_elf_loaded_image_t image;
+    if (!editek_package_load(app_id, processes, &process, &image))
+        return 0;
+
+    package_user_entry_context_t *context =
+        kmalloc(sizeof(*context));
+    if (!context) {
+        uint32_t pid = process->pid;
+        (void)editek_process_exit(process, -1);
+        (void)editek_process_reap(processes, pid);
+        return 0;
+    }
+    context->entry = image.entry;
+    context->stack_top = image.stack_top;
+
+    editek_thread_t *thread = scheduler_create_thread(
+        process->pid, app_id, package_user_entry, context);
+    if (!thread) {
+        kfree(context);
+        uint32_t pid = process->pid;
+        (void)editek_process_exit(process, -1);
+        (void)editek_process_reap(processes, pid);
+        return 0;
+    }
+
+    if (!scheduler_enable_preemption()) {
+        kfree(context);
+        thread->argument = 0;
+        (void)editek_thread_exit(thread, -1);
+        (void)editek_thread_reap(threads, thread->tid);
+        uint32_t pid = process->pid;
+        (void)editek_process_exit(process, -1);
+        (void)editek_process_reap(processes, pid);
+        return 0;
+    }
+
+    *process_out = process;
     return 1;
 }
