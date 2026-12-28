@@ -119,7 +119,7 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 $(BUILD)/qemu_notepad_package.S: $(BUILD)/notepad.EDP | $(BUILD)
-	printf '%s\\n' \
+	printf '%s\n' \
 	  '.section .rodata' \
 	  '.balign 16' \
 	  '.global editek_qemu_notepad_package_start' \
