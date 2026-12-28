@@ -4,7 +4,7 @@ HOSTCC ?= cc
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/thread.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/editekfs.c src/fat32.c src/partition.c src/sync.c src/pci.c src/net.c src/netdev.c src/net_route.c src/net_config.c src/net_dhcp.c src/net_dns.c src/net_stack.c src/net_loopback.c src/net_udp.c src/syscall.c src/window_manager.c src/elf_loader.c src/app_package.c src/acpi.c src/apic.c src/apic_routes.c
+C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/thread.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/editekfs.c src/fat32.c src/partition.c src/sync.c src/pci.c src/net.c src/netdev.c src/net_route.c src/net_config.c src/net_dhcp.c src/net_dns.c src/net_stack.c src/net_loopback.c src/net_udp.c src/net_dhcp_client.c src/syscall.c src/window_manager.c src/elf_loader.c src/app_package.c src/acpi.c src/apic.c src/apic_routes.c
 ASM_SOURCES := src/interrupt_stubs.S src/context_switch.S src/gdt_load.S src/syscall_entry.S src/user_test.S
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(C_SOURCES)) \
            $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
@@ -250,6 +250,6 @@ test-apic-routes:
 
 
 test-net:
-	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/net.c src/netdev.c src/net_route.c src/net_config.c src/net_dhcp.c src/net_dns.c src/net_stack.c src/net_loopback.c src/net_udp.c tests/net_test.c -o /tmp/editek-net-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/net.c src/netdev.c src/net_route.c src/net_config.c src/net_dhcp.c src/net_dns.c src/net_stack.c src/net_loopback.c src/net_udp.c src/net_dhcp_client.c tests/net_test.c -o /tmp/editek-net-test
 	/tmp/editek-net-test
 	rm -f /tmp/editek-net-test

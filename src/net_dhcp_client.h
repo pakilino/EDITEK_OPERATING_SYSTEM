@@ -1,0 +1,49 @@
+#ifndef EDITEK_NET_DHCP_CLIENT_H
+#define EDITEK_NET_DHCP_CLIENT_H
+
+#include "net_config.h"
+#include "net_dhcp.h"
+#include "net_stack.h"
+
+typedef enum {
+    EDI_DHCP_CLIENT_IDLE = 0,
+    EDI_DHCP_CLIENT_SELECTING,
+    EDI_DHCP_CLIENT_REQUESTING,
+    EDI_DHCP_CLIENT_BOUND,
+    EDI_DHCP_CLIENT_FAILED
+} editek_dhcp_client_state_t;
+
+typedef struct {
+    editek_net_device_t *device;
+    const editek_net_route_table_t *routes;
+    const editek_arp_cache_t *arp_cache;
+    editek_net_config_t *configuration;
+    uint8_t client_mac[6];
+    uint32_t transaction_id;
+    uint32_t offered_address;
+    uint32_t server_identifier;
+    editek_dhcp_client_state_t state;
+    void *frame_buffer;
+    size_t frame_capacity;
+    size_t last_frame_size;
+} editek_dhcp_client_t;
+
+/* Initializes a caller-owned client; timers and lease renewal are not included. */
+int editek_dhcp_client_init(editek_dhcp_client_t *client,
+                            editek_net_device_t *device,
+                            const editek_net_route_table_t *routes,
+                            const editek_arp_cache_t *arp_cache,
+                            editek_net_config_t *configuration,
+                            uint32_t transaction_id,
+                            const uint8_t client_mac[6],
+                            void *frame_buffer, size_t frame_capacity);
+
+/* Sends DHCPDISCOVER and moves the client to SELECTING. */
+int editek_dhcp_client_start(editek_dhcp_client_t *client);
+
+/* Processes a parsed UDP datagram; sends REQUEST on OFFER and applies ACK. */
+int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
+                                       const editek_ipv4_packet_t *ipv4,
+                                       const editek_udp_datagram_t *udp);
+
+#endif

@@ -1,0 +1,128 @@
+#include "net_dhcp_client.h"
+
+static int dhcp_client_mac_valid(const uint8_t mac[6]) {
+    if (!mac || (mac[0] & 1u)) return 0;
+    uint8_t any = 0u;
+    for (size_t i = 0; i < 6u; ++i) any |= mac[i];
+    return any != 0u;
+}
+
+static int dhcp_client_send(editek_dhcp_client_t *client,
+                            const void *dhcp_payload, size_t dhcp_size) {
+    uint8_t udp[300];
+    uint8_t ipv4[320];
+    size_t udp_size = 0u, ipv4_size = 0u;
+    if (!editek_udp_build_ipv4(udp, sizeof(udp), 0u, 0xFFFFFFFFu,
+                               68u, 67u, dhcp_payload, dhcp_size, &udp_size) ||
+        !editek_ipv4_build_packet(ipv4, sizeof(ipv4), 0u, 0xFFFFFFFFu,
+                                  17u, 128u, (uint16_t)client->transaction_id,
+                                  0u, udp, udp_size, &ipv4_size))
+        return 0;
+    return editek_net_send_ipv4(client->device, client->routes,
+                                client->arp_cache, 0xFFFFFFFFu,
+                                ipv4, ipv4_size, client->frame_buffer,
+                                client->frame_capacity,
+                                &client->last_frame_size);
+}
+
+int editek_dhcp_client_init(editek_dhcp_client_t *client,
+                            editek_net_device_t *device,
+                            const editek_net_route_table_t *routes,
+                            const editek_arp_cache_t *arp_cache,
+                            editek_net_config_t *configuration,
+                            uint32_t transaction_id,
+                            const uint8_t client_mac[6],
+                            void *frame_buffer, size_t frame_capacity) {
+    if (!client || !device || !device->initialized || !routes || !arp_cache ||
+        !configuration || !dhcp_client_mac_valid(client_mac) ||
+        !frame_buffer || frame_capacity < EDI_ETHERNET_MIN_FRAME_SIZE)
+        return 0;
+    client->device = device;
+    client->routes = routes;
+    client->arp_cache = arp_cache;
+    client->configuration = configuration;
+    for (size_t i = 0; i < 6u; ++i) client->client_mac[i] = client_mac[i];
+    client->transaction_id = transaction_id;
+    client->offered_address = 0u;
+    client->server_identifier = 0u;
+    client->state = EDI_DHCP_CLIENT_IDLE;
+    client->frame_buffer = frame_buffer;
+    client->frame_capacity = frame_capacity;
+    client->last_frame_size = 0u;
+    return 1;
+}
+
+int editek_dhcp_client_start(editek_dhcp_client_t *client) {
+    if (!client || (client->state != EDI_DHCP_CLIENT_IDLE &&
+                    client->state != EDI_DHCP_CLIENT_FAILED))
+        return 0;
+    uint8_t dhcp[280];
+    size_t dhcp_size = 0u;
+    if (!editek_dhcp_build_discover(dhcp, sizeof(dhcp),
+                                    client->transaction_id,
+                                    client->client_mac, &dhcp_size) ||
+        !dhcp_client_send(client, dhcp, dhcp_size)) {
+        client->state = EDI_DHCP_CLIENT_FAILED;
+        return 0;
+    }
+    client->offered_address = 0u;
+    client->server_identifier = 0u;
+    client->state = EDI_DHCP_CLIENT_SELECTING;
+    return 1;
+}
+
+int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
+                                       const editek_ipv4_packet_t *ipv4,
+                                       const editek_udp_datagram_t *udp) {
+    if (!client || !ipv4 || !udp || ipv4->protocol != 17u ||
+        udp->source_port != 67u || udp->destination_port != 68u ||
+        (client->state != EDI_DHCP_CLIENT_SELECTING &&
+         client->state != EDI_DHCP_CLIENT_REQUESTING))
+        return 0;
+    editek_dhcp_reply_t reply;
+    if (!editek_dhcp_parse_reply(udp->payload, udp->payload_size,
+                                 client->transaction_id,
+                                 client->client_mac, &reply))
+        return 0;
+
+    if (client->state == EDI_DHCP_CLIENT_SELECTING) {
+        if (reply.message_type != 2u || !reply.has_subnet_mask) return 0;
+        client->offered_address = reply.offered_address;
+        client->server_identifier = reply.server_identifier;
+        uint8_t dhcp[280];
+        size_t dhcp_size = 0u;
+        if (!editek_dhcp_build_request(dhcp, sizeof(dhcp),
+                                       client->transaction_id,
+                                       client->client_mac,
+                                       client->offered_address,
+                                       client->server_identifier,
+                                       &dhcp_size) ||
+            !dhcp_client_send(client, dhcp, dhcp_size)) {
+            client->state = EDI_DHCP_CLIENT_FAILED;
+            return 0;
+        }
+        client->state = EDI_DHCP_CLIENT_REQUESTING;
+        return 1;
+    }
+
+    if (reply.message_type != 5u ||
+        reply.offered_address != client->offered_address ||
+        reply.server_identifier != client->server_identifier ||
+        !reply.has_subnet_mask)
+        return 0;
+    editek_net_config_t configuration = {
+        .address = reply.offered_address,
+        .netmask = reply.subnet_mask,
+        .gateway = reply.has_router ? reply.router : 0u,
+        .dns_primary = reply.has_dns ? reply.dns_primary : 0u,
+        .dns_secondary = reply.has_dns ? reply.dns_secondary : 0u,
+        .dhcp_enabled = 1u
+    };
+    if (!editek_net_config_valid(&configuration)) {
+        client->state = EDI_DHCP_CLIENT_FAILED;
+        return 0;
+    }
+    *client->configuration = configuration;
+    client->state = EDI_DHCP_CLIENT_BOUND;
+    return 1;
+}

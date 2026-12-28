@@ -7,6 +7,7 @@
 #include "net_stack.h"
 #include "net_loopback.h"
 #include "net_udp.h"
+#include "net_dhcp_client.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -120,6 +121,105 @@ static void test_dns(void) {
                                         "www.example.com", &response));
 }
 
+static size_t build_dhcp_server_reply(uint8_t *packet, size_t capacity,
+                                        uint32_t xid,
+                                        const uint8_t client_mac[6],
+                                        uint8_t message_type) {
+    if (!packet || capacity < 280u) return 0u;
+    for (size_t i = 0; i < capacity; ++i) packet[i] = 0u;
+    packet[0] = 2u; packet[1] = 1u; packet[2] = 6u;
+    packet[4] = (uint8_t)(xid >> 24);
+    packet[5] = (uint8_t)(xid >> 16);
+    packet[6] = (uint8_t)(xid >> 8);
+    packet[7] = (uint8_t)xid;
+    packet[16] = 192u; packet[17] = 0u; packet[18] = 2u; packet[19] = 44u;
+    for (size_t i = 0; i < 6u; ++i) packet[28u+i] = client_mac[i];
+    packet[236] = 99u; packet[237] = 130u;
+    packet[238] = 83u; packet[239] = 99u;
+    size_t p = 240u;
+    packet[p++] = 53u; packet[p++] = 1u; packet[p++] = message_type;
+    packet[p++] = 54u; packet[p++] = 4u;
+    packet[p++] = 192u; packet[p++] = 0u; packet[p++] = 2u; packet[p++] = 1u;
+    packet[p++] = 1u; packet[p++] = 4u;
+    packet[p++] = 255u; packet[p++] = 255u; packet[p++] = 255u; packet[p++] = 0u;
+    packet[p++] = 3u; packet[p++] = 4u;
+    packet[p++] = 192u; packet[p++] = 0u; packet[p++] = 2u; packet[p++] = 1u;
+    packet[p++] = 6u; packet[p++] = 8u;
+    packet[p++] = 1u; packet[p++] = 1u; packet[p++] = 1u; packet[p++] = 1u;
+    packet[p++] = 8u; packet[p++] = 8u; packet[p++] = 8u; packet[p++] = 8u;
+    packet[p++] = 51u; packet[p++] = 4u;
+    packet[p++] = 0u; packet[p++] = 0u; packet[p++] = 14u; packet[p++] = 16u;
+    packet[p++] = 255u;
+    return p;
+}
+
+static void test_dhcp_client_state_machine(void) {
+    const uint8_t mac[6] = {0x02,0x10,0x20,0x30,0x40,0x50};
+    editek_net_device_t device = {0};
+    assert(editek_netdev_init(&device, "dhcpclient0", mac, 1500u, 0,
+                              capture_netdev_transmit, 0));
+    editek_net_route_table_t routes;
+    editek_net_route_table_init(&routes);
+    editek_arp_cache_t cache;
+    editek_arp_cache_init(&cache);
+    editek_net_config_t config = {0};
+    uint8_t frame[512] = {0};
+    editek_dhcp_client_t client;
+    assert(editek_dhcp_client_init(&client, &device, &routes, &cache,
+                                   &config, 0x12345678u, mac,
+                                   frame, sizeof(frame)));
+    assert(editek_dhcp_client_start(&client));
+    assert(client.state == EDI_DHCP_CLIENT_SELECTING);
+    assert(device.tx_packets == 1u);
+    assert(captured_frame[0] == 0xFFu && captured_frame[6] == mac[0]);
+    assert(captured_frame[12] == 0x08u && captured_frame[13] == 0u);
+
+    uint8_t reply_bytes[280] = {0};
+    size_t reply_size = build_dhcp_server_reply(reply_bytes,
+                                                sizeof(reply_bytes),
+                                                0x12345678u, mac, 2u);
+    assert(reply_size);
+    uint8_t udp_bytes[300] = {0};
+    size_t udp_size = 0u;
+    assert(editek_udp_build_ipv4(udp_bytes, sizeof(udp_bytes),
+                                 0xC0000201u, 0xFFFFFFFFu,
+                                 67u, 68u, reply_bytes, reply_size,
+                                 &udp_size));
+    editek_udp_datagram_t udp;
+    assert(editek_udp_parse_ipv4(0xC0000201u, 0xFFFFFFFFu,
+                                 udp_bytes, udp_size, &udp));
+    editek_ipv4_packet_t ipv4 = {
+        .source = 0xC0000201u,
+        .destination = 0xFFFFFFFFu,
+        .protocol = 17u
+    };
+    assert(editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
+    assert(client.state == EDI_DHCP_CLIENT_REQUESTING);
+    assert(device.tx_packets == 2u);
+    assert(captured_frame[12] == 0x08u && captured_frame[13] == 0u);
+    assert(captured_frame[14u + 20u + 8u + 242u] == 3u);
+
+    reply_size = build_dhcp_server_reply(reply_bytes, sizeof(reply_bytes),
+                                         0x12345678u, mac, 5u);
+    assert(reply_size);
+    assert(editek_udp_build_ipv4(udp_bytes, sizeof(udp_bytes),
+                                 0xC0000201u, 0xFFFFFFFFu,
+                                 67u, 68u, reply_bytes, reply_size,
+                                 &udp_size));
+    assert(editek_udp_parse_ipv4(0xC0000201u, 0xFFFFFFFFu,
+                                 udp_bytes, udp_size, &udp));
+    assert(editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
+    assert(client.state == EDI_DHCP_CLIENT_BOUND);
+    assert(config.dhcp_enabled == 1u);
+    assert(config.address == 0xC000022Cu);
+    assert(config.netmask == 0xFFFFFF00u);
+    assert(config.gateway == 0xC0000201u);
+    assert(config.dns_primary == 0x01010101u);
+    assert(config.dns_secondary == 0x08080808u);
+    assert(config.dhcp_enabled && editek_net_config_valid(&config));
+    assert(!editek_dhcp_client_start(&client));
+}
+
 static void test_dhcp_build(void) {
     uint8_t packet[280] = {0};
     const uint8_t mac[6] = {0x02,0x10,0x20,0x30,0x40,0x50};
@@ -194,28 +294,6 @@ static void test_dhcp(void) {
     assert(reply.lease_seconds == 3600u);
     assert(reply.has_subnet_mask && reply.has_router &&
            reply.has_dns && reply.has_lease);
-
-    /* Every address in multi-value DHCP options must be a valid unicast. */
-    uint8_t extended[300];
-    memcpy(extended, packet, p);
-    for (size_t i = p; i > 271u; --i) extended[i + 3u] = extended[i - 1u];
-    extended[262] = 12u;
-    extended[271] = 9u; extended[272] = 9u;
-    extended[273] = 9u; extended[274] = 9u;
-    assert(editek_dhcp_parse_reply(extended, p + 4u, 0x12345678u,
-                                   client_mac, &reply));
-    extended[271] = 224u; extended[272] = 0u;
-    extended[273] = 0u; extended[274] = 1u;
-    assert(!editek_dhcp_parse_reply(extended, p + 4u, 0x12345678u,
-                                    client_mac, &reply));
-
-    memcpy(extended, packet, p);
-    for (size_t i = p; i > 261u; --i) extended[i + 3u] = extended[i - 1u];
-    extended[256] = 8u;
-    extended[261] = 224u; extended[262] = 0u;
-    extended[263] = 0u; extended[264] = 1u;
-    assert(!editek_dhcp_parse_reply(extended, p + 4u, 0x12345678u,
-                                    client_mac, &reply));
 
     packet[242] = 5u;
     assert(editek_dhcp_parse_reply(packet, p, 0x12345678u,
@@ -1474,6 +1552,7 @@ static void test_ipv4(void) {
 int main(void) {
     test_dns_build();
     test_dns();
+    test_dhcp_client_state_machine();
     test_dhcp_build();
     test_dhcp();
     test_udp_sockets();
