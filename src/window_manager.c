@@ -561,28 +561,7 @@ static char key_to_ascii(uint32_t code) {
         [0x39]=' '
     };
     static const char shifted[128] = {
-        [0x02]='!',[0x03]='@',[0x04]='#',[0x05]='
-
-int editek_window_dispatch_mouse(int x, int y, uint32_t buttons) {
-    window_entry_t *window = find_handle(focused_handle);
-    if (!window) return 0;
-    int local_x = x - (window->x + 8);
-    int local_y = y - (window->y + 34);
-    if (local_x < 0 || local_y < 0 ||
-        (uint32_t)local_x >= window->width ||
-        (uint32_t)local_y >= window->height) return 0;
-    editek_window_event_t event = {
-        EDITEK_WINDOW_EVENT_MOUSE, local_x, local_y, 0, buttons
-    };
-    return push_event(window, &event);
-}
-
-int editek_window_take_redraw_request(void) {
-    int requested = redraw_requested;
-    redraw_requested = 0;
-    return requested;
-}
-,[0x06]=37,
+        [0x02]='!',[0x03]='@',[0x04]='#',[0x05]='$',[0x06]=37,
         [0x07]='^',[0x08]='&',[0x09]='*',[0x0A]='(',[0x0B]=')',
         [0x0C]='_',[0x0D]='+',[0x0E]=8,[0x0F]=9,
         [0x10]='Q',[0x11]='W',[0x12]='E',[0x13]='R',[0x14]='T',
