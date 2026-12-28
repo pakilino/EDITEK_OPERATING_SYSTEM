@@ -317,6 +317,10 @@ static int files_mode = 0; /* 1 folder, 2 file, 3 rename, 4 edit file */
 static char files_input[VFS_CONTENT_MAX];
 static size_t files_input_length = 0;
 static const char *files_status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT";
+static int files_clipboard_node = -1;
+static int files_clipboard_parent = -1;
+static int files_clipboard_move;
+static char files_clipboard_name[VFS_NAME_MAX + 1u];
 
 #define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
 static partition_blockdev_t storage_partitions[EDITEK_MAX_PARTITIONS];
@@ -387,6 +391,10 @@ static void files_finish_input(int save) {
     files_mode = 0;
     files_input_length = 0;
     files_input[0] = 0;
+    if (save && files_mode == 3 && selected == files_clipboard_node) {
+        files_clipboard_node = -1;
+        files_clipboard_parent = -1;
+    }
     if (created_node >= 0) {
         size_t count = vfs_child_count(files_directory);
         for (size_t i=0; i<count; ++i)
@@ -408,6 +416,86 @@ static void files_clamp_selection(void) {
     if (count == 0) files_selected = 0;
     else if ((size_t)files_selected >= count) files_selected = (int)count - 1;
 }
+static int files_name_matches(const char *a, const char *b) {
+    size_t i = 0;
+    while (a[i] && b[i] && a[i] == b[i]) ++i;
+    return a[i] == b[i];
+}
+
+static void files_copy_selected(int move) {
+    if (files_preview >= 0 || files_mode) return;
+    int node = vfs_child_at(files_directory, (size_t)files_selected);
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry) {
+        files_status = "NO FILE OR FOLDER SELECTED";
+        return;
+    }
+    if (!move && entry->type != VFS_FILE) {
+        files_status = "COPY SUPPORTS FILES ONLY";
+        return;
+    }
+    files_clipboard_node = node;
+    files_clipboard_parent = files_directory;
+    files_clipboard_move = move != 0;
+    size_t i = 0;
+    while (entry->name[i] && i < sizeof(files_clipboard_name) - 1u) {
+        files_clipboard_name[i] = entry->name[i];
+        ++i;
+    }
+    files_clipboard_name[i] = 0;
+    files_status = move
+        ? "ITEM CUT - CHOOSE DESTINATION AND PRESS F10"
+        : "ITEM COPIED - CHOOSE DESTINATION AND PRESS F10";
+}
+
+static void files_paste_clipboard(void) {
+    if (files_clipboard_node < 0) {
+        files_status = "CLIPBOARD IS EMPTY";
+        return;
+    }
+    const vfs_node_t *entry = vfs_get(files_clipboard_node);
+    if (!entry || vfs_parent(files_clipboard_node) != files_clipboard_parent ||
+        !files_name_matches(entry->name, files_clipboard_name)) {
+        files_clipboard_node = -1;
+        files_clipboard_parent = -1;
+        files_status = "CLIPBOARD ITEM IS NO LONGER AVAILABLE";
+        return;
+    }
+    if (files_clipboard_move && files_directory == files_clipboard_parent) {
+        files_clipboard_node = -1;
+        files_clipboard_parent = -1;
+        files_status = "ITEM ALREADY IN THIS FOLDER";
+        return;
+    }
+
+    int pasted_node = -1;
+    if (files_clipboard_move) {
+        if (vfs_move_rename(files_clipboard_node, files_directory,
+                            entry->name))
+            pasted_node = files_clipboard_node;
+    } else {
+        pasted_node = vfs_copy_file(files_clipboard_node, files_directory,
+                                    entry->name);
+    }
+    if (pasted_node < 0) {
+        files_status = "PASTE FAILED - CHECK NAME, SPACE OR FOLDER";
+        return;
+    }
+
+    files_clipboard_node = -1;
+    files_clipboard_parent = -1;
+    files_status = "ITEM MOVED SUCCESSFULLY";
+    if (!files_clipboard_move) files_status = "FILE COPIED SUCCESSFULLY";
+    size_t count = vfs_child_count(files_directory);
+    for (size_t i = 0; i < count; ++i) {
+        if (vfs_child_at(files_directory, i) == pasted_node) {
+            files_selected = (int)i;
+            break;
+        }
+    }
+    files_clamp_selection();
+}
+
 static void files_open_selected(void) {
     if (files_preview >= 0) { files_preview = -1; return; }
     int node = vfs_child_at(files_directory, (size_t)files_selected);
@@ -687,7 +775,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+20,y+(int)wh-60,files_input,muted,1);
                 draw_text(fb,x+20,y+(int)wh-42,"ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
             } else {
-                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN ENTER BACKSPACE  E EDIT",muted,1);
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN ENTER BACKSPACE E EDIT F8 COPY F9 CUT F10 PASTE",muted,1);
                 draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
             }
         }
@@ -2191,9 +2279,16 @@ void kmain(void) {
                 }
                 if(files_preview<0 && key==0x20) {
                     int id=vfs_child_at(files_directory,(size_t)files_selected);
+                    if (id == files_clipboard_node) {
+                        files_clipboard_node = -1;
+                        files_clipboard_parent = -1;
+                    }
                     files_status=vfs_delete(id) ? "ITEM DELETED" : "CANNOT DELETE - FOLDER MUST BE EMPTY";
                     files_clamp_selection();
                 }
+                if(files_preview<0 && key==0x42) files_copy_selected(0); /* F8 */
+                if(files_preview<0 && key==0x43) files_copy_selected(1); /* F9 */
+                if(files_preview<0 && key==0x44) files_paste_clipboard(); /* F10 */
                 if(files_preview>=0 && key==0x12) {
                     const vfs_node_t *entry=vfs_get(files_preview);
                     if(entry && entry->type==VFS_FILE) files_begin_input(4,entry->content);
