@@ -48,12 +48,23 @@ static void test_net_routes(void) {
                                 &device));
     assert(editek_net_route_add(&table, 0xC0000000u, 16u, 0xC0000201u, 10u,
                                 &device));
-    assert(table.count == 4u);
+    const uint8_t mac2[] = {0x02,0xAA,0xBB,0xCC,0xDD,0x02};
+    editek_net_device_t second = {0};
+    assert(editek_netdev_init(&second, "route1", mac2, 1500u, 0,
+                              test_netdev_transmit, test_netdev_receive));
+    assert(editek_net_route_add(&table, 0xC0000200u, 24u, 0u, 10u,
+                                &second));
+    assert(table.count == 5u);
     const editek_net_route_t *route =
         editek_net_route_lookup(&table, 0xC0000205u);
     assert(route && route->prefix_length == 32u);
     route = editek_net_route_lookup(&table, 0xC0000209u);
     assert(route && route->prefix_length == 24u);
+    assert(route->device == &second);
+    assert(editek_net_route_add(&table, 0xC0000200u, 24u, 0u, 5u,
+                                &device));
+    route = editek_net_route_lookup(&table, 0xC0000209u);
+    assert(route && route->device == &device && route->metric == 5u);
     route = editek_net_route_lookup(&table, 0xC0000301u);
     assert(route && route->prefix_length == 16u);
     route = editek_net_route_lookup(&table, 0x08080808u);
@@ -62,11 +73,22 @@ static void test_net_routes(void) {
     assert(!editek_net_route_add(&table, 0u, 24u, 0xE0000001u, 0u,
                                  &device));
     assert(!editek_net_route_add(&table, 0u, 24u, 0u, 0u, 0));
+    assert(editek_net_route_remove(&table, 0xC0000200u, 24u, &second));
+    assert(table.count == 4u);
     assert(editek_net_route_remove(&table, 0xC0000200u, 24u, &device));
     assert(table.count == 3u);
     route = editek_net_route_lookup(&table, 0xC0000209u);
     assert(route && route->prefix_length == 16u);
     assert(!editek_net_route_remove(&table, 0xC0000200u, 24u, &device));
+
+    editek_net_route_table_t full;
+    editek_net_route_table_init(&full);
+    for (uint32_t i = 0u; i < EDI_NET_ROUTE_MAX; ++i)
+        assert(editek_net_route_add(&full, 0x0A000000u + i, 32u, 0u, i,
+                                    &device));
+    assert(full.count == EDI_NET_ROUTE_MAX);
+    assert(!editek_net_route_add(&full, 0x0A000100u, 32u, 0u, 0u,
+                                 &device));
 }
 
 static void test_netdev(void) {
