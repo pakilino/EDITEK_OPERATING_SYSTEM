@@ -1201,7 +1201,7 @@ static int user_mode_syscall_selftest(void) {
     }
     ok = editek_syscall_test_passed() &&
          editek_thread_count(&kernel_thread_manager) == 0;
-    if (mkdir_test_enabled) {
+    if (mkdir_test_enabled && !remove_test_enabled) {
         int created_directory = vfs_find_path("/SYSTEM/USERDIR.TMP");
         const vfs_node_t *directory = vfs_get(created_directory);
         if (!directory || directory->type != VFS_DIRECTORY ||
