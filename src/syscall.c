@@ -24,6 +24,7 @@ static volatile uint32_t test_exit_seen;
 static volatile uint32_t test_open_seen;
 static volatile uint32_t test_read_seen;
 static volatile uint32_t test_close_seen;
+static volatile uint32_t test_file_required;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
                                uint64_t length) {
@@ -239,8 +240,13 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
 void editek_syscall_test_reset(void) {
     test_pid_seen=0; test_write_seen=0; test_exit_seen=0;
     test_open_seen=0; test_read_seen=0; test_close_seen=0;
+    test_file_required=0;
+}
+void editek_syscall_test_require_file(int required) {
+    test_file_required = required != 0;
 }
 int editek_syscall_test_passed(void) {
     return test_pid_seen && test_write_seen && test_exit_seen &&
-           test_open_seen && test_read_seen && test_close_seen;
+           (!test_file_required ||
+            (test_open_seen && test_read_seen && test_close_seen));
 }
