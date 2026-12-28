@@ -38,8 +38,20 @@ int main(void) {
   draw into or close those windows.
 - Windows are composited over the built-in desktop when presented. Closing a
   window or exiting its owner process releases its surface.
+- The title bar can be dragged with the mouse. The close button queues a
+  close-request event for the application.
+- Focused windows receive queued keyboard and mouse events through
+  `editek_window_poll_event`.
 
-Keyboard and mouse event delivery, resizing, user-controlled dragging,
-clipboard integration between windows, shared-memory surfaces, and a complete
-widget toolkit are future milestones. The current API is a native drawing and
-presentation foundation, not yet a full desktop application framework.
+## Window events
+
+`editek_window_poll_event(handle, &event)` returns 1 when it supplies an event,
+0 when the queue is empty, and -1 for an invalid handle or buffer. Event types
+are `EDI_WINDOW_EVENT_FOCUS`, `BLUR`, `KEY`, `MOUSE`, and `CLOSE`.
+Mouse coordinates are relative to the window's content surface. The key field
+contains the keyboard driver's key value; the buttons field is a bitmask.
+
+Resizing, blocking event waits, shared-memory surfaces, and a complete widget
+toolkit remain future milestones. Applications should poll events as part of
+their own event loop. The current API is a native drawing and input foundation,
+not yet a full desktop application framework.
