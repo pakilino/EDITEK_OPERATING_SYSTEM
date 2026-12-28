@@ -172,6 +172,9 @@ int main(void) {
     package[package_size - 1u] ^= 0x01u;
     assert(!editek_package_validate(package, package_size, &info));
     package[package_size - 1u] ^= 0x01u;
+    package[0] ^= 0x01u;
+    assert(!editek_package_validate(package, package_size, &info));
+    package[0] ^= 0x01u;
 
     editek_package_header_t *header = (editek_package_header_t *)package;
     editek_package_manifest_t *manifest =
