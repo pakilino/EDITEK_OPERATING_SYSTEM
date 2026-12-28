@@ -61,6 +61,10 @@ int main(void) {
 
     int created = vfs_create_file(docs, "SAVED.TXT", "SURVIVES RESTART");
     assert(created >= 0);
+    char created_data[32] = {0};
+    assert(vfs_read_binary_file(created, 0, created_data,
+                                sizeof(created_data)) == 16u);
+    assert(memcmp(created_data, "SURVIVES RESTART", 16u) == 0);
     assert(vfs_rename(created, "RENAMED.TXT"));
     assert(vfs_write_file(created, "UPDATED ON DISK"));
     assert(vfs_delete(start));
