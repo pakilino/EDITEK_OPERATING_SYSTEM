@@ -29,6 +29,27 @@ int editek_ethernet_parse(const void *frame, size_t frame_size,
     return 1;
 }
 
+
+int editek_arp_parse(const void *packet, size_t packet_size,
+                     editek_arp_packet_t *out) {
+    if (!packet || !out || packet_size < 28u) return 0;
+    const uint8_t *bytes = (const uint8_t *)packet;
+    if (read_be16(bytes) != 1u || read_be16(bytes + 2) != EDI_ETHERTYPE_IPV4 ||
+        bytes[4] != 6u || bytes[5] != 4u)
+        return 0;
+    uint16_t operation = read_be16(bytes + 6);
+    if (operation != 1u && operation != 2u) return 0;
+
+    out->operation = operation;
+    for (size_t i = 0; i < 6u; ++i) {
+        out->sender_mac[i] = bytes[8u + i];
+        out->target_mac[i] = bytes[18u + i];
+    }
+    out->sender_ipv4 = read_be32(bytes + 14);
+    out->target_ipv4 = read_be32(bytes + 24);
+    return 1;
+}
+
 uint16_t editek_ipv4_checksum(const void *data, size_t length) {
     if (!data && length) return 0xFFFFu;
     const uint8_t *bytes = (const uint8_t *)data;

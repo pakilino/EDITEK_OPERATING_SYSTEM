@@ -28,6 +28,34 @@ static void test_ethernet(void) {
     assert(!editek_ethernet_parse(frame, sizeof(frame), &parsed));
 }
 
+static void test_arp(void) {
+    uint8_t packet[28] = {
+        0x00,0x01, 0x08,0x00, 6,4, 0x00,0x01,
+        0x02,0x11,0x22,0x33,0x44,0x55, 192,0,2,10,
+        0,0,0,0,0,0, 192,0,2,1
+    };
+    editek_arp_packet_t parsed;
+    assert(editek_arp_parse(packet, sizeof(packet), &parsed));
+    assert(parsed.operation == 1u);
+    assert(parsed.sender_mac[0] == 0x02u);
+    assert(parsed.sender_ipv4 == 0xC000020Au);
+    assert(parsed.target_mac[0] == 0u);
+    assert(parsed.target_ipv4 == 0xC0000201u);
+    write_be16(packet + 6, 2u);
+    assert(editek_arp_parse(packet, sizeof(packet), &parsed));
+    assert(parsed.operation == 2u);
+    assert(!editek_arp_parse(packet, 27u, &parsed));
+    assert(!editek_arp_parse(packet, sizeof(packet), 0));
+    write_be16(packet, 2u);
+    assert(!editek_arp_parse(packet, sizeof(packet), &parsed));
+    write_be16(packet, 1u);
+    packet[4] = 8u;
+    assert(!editek_arp_parse(packet, sizeof(packet), &parsed));
+    packet[4] = 6u;
+    write_be16(packet + 6, 3u);
+    assert(!editek_arp_parse(packet, sizeof(packet), &parsed));
+}
+
 static void test_ipv4(void) {
     uint8_t packet[24] = {
         0x45,0x00,0x00,0x18, 0x12,0x34,0x40,0x00,
@@ -86,6 +114,7 @@ static void test_ipv4(void) {
 
 int main(void) {
     test_ethernet();
+    test_arp();
     test_ipv4();
     puts("EDITEK Ethernet/IPv4 parsing tests: PASS");
     return 0;

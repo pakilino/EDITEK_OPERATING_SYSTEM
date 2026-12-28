@@ -17,6 +17,14 @@ typedef struct {
 } editek_ethernet_frame_t;
 
 typedef struct {
+    uint16_t operation;
+    uint8_t sender_mac[6];
+    uint32_t sender_ipv4;
+    uint8_t target_mac[6];
+    uint32_t target_ipv4;
+} editek_arp_packet_t;
+
+typedef struct {
     uint8_t header_length;
     uint8_t ttl;
     uint8_t protocol;
@@ -32,6 +40,10 @@ typedef struct {
 /* Parses an Ethernet II frame. Length-field 802.3 frames are not accepted. */
 int editek_ethernet_parse(const void *frame, size_t frame_size,
                           editek_ethernet_frame_t *out);
+
+/* Parses Ethernet/IPv4 ARP requests and replies with validated field sizes. */
+int editek_arp_parse(const void *packet, size_t packet_size,
+                     editek_arp_packet_t *out);
 
 /* Returns the one's-complement checksum; a valid complete header returns 0. */
 uint16_t editek_ipv4_checksum(const void *data, size_t length);
