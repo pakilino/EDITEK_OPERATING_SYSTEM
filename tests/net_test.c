@@ -2,6 +2,7 @@
 #include "netdev.h"
 #include "net_route.h"
 #include "net_config.h"
+#include "net_dhcp.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -31,6 +32,64 @@ static void test_netdev_receive(editek_net_device_t *device,
     assert(frame != 0);
     assert(frame_size >= EDI_ETHERNET_HEADER_SIZE);
     ++netdev_rx_count;
+}
+
+static void test_dhcp(void) {
+    const uint8_t client_mac[6] = {0x02,0x10,0x20,0x30,0x40,0x50};
+    uint8_t packet[280] = {0};
+    packet[0] = 2u;
+    packet[1] = 1u;
+    packet[2] = 6u;
+    packet[4] = 0x12u; packet[5] = 0x34u;
+    packet[6] = 0x56u; packet[7] = 0x78u;
+    packet[16] = 192u; packet[17] = 0u; packet[18] = 2u; packet[19] = 10u;
+    for (size_t i = 0; i < 6u; ++i) packet[28u+i] = client_mac[i];
+    packet[236] = 99u; packet[237] = 130u; packet[238] = 83u; packet[239] = 99u;
+    size_t p = 240u;
+    packet[p++] = 53u; packet[p++] = 1u; packet[p++] = 2u;
+    packet[p++] = 54u; packet[p++] = 4u;
+    packet[p++] = 192u; packet[p++] = 0u; packet[p++] = 2u; packet[p++] = 1u;
+    packet[p++] = 1u; packet[p++] = 4u;
+    packet[p++] = 255u; packet[p++] = 255u; packet[p++] = 255u; packet[p++] = 0u;
+    packet[p++] = 3u; packet[p++] = 4u;
+    packet[p++] = 192u; packet[p++] = 0u; packet[p++] = 2u; packet[p++] = 1u;
+    packet[p++] = 6u; packet[p++] = 8u;
+    packet[p++] = 1u; packet[p++] = 1u; packet[p++] = 1u; packet[p++] = 1u;
+    packet[p++] = 8u; packet[p++] = 8u; packet[p++] = 8u; packet[p++] = 8u;
+    packet[p++] = 51u; packet[p++] = 4u;
+    packet[p++] = 0u; packet[p++] = 0u; packet[p++] = 14u; packet[p++] = 16u;
+    packet[p++] = 255u;
+
+    editek_dhcp_reply_t reply;
+    assert(editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                   client_mac, &reply));
+    assert(reply.message_type == 2u);
+    assert(reply.offered_address == 0xC000020Au);
+    assert(reply.server_identifier == 0xC0000201u);
+    assert(reply.subnet_mask == 0xFFFFFF00u);
+    assert(reply.router == 0xC0000201u);
+    assert(reply.dns_primary == 0x01010101u);
+    assert(reply.dns_secondary == 0x08080808u);
+    assert(reply.lease_seconds == 3600u);
+    assert(reply.has_subnet_mask && reply.has_router &&
+           reply.has_dns && reply.has_lease);
+
+    assert(!editek_dhcp_parse_reply(packet, p, 0x12345679u,
+                                    client_mac, &reply));
+    const uint8_t other_mac[6] = {0x02,0,0,0,0,1};
+    assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                    other_mac, &reply));
+    assert(!editek_dhcp_parse_reply(packet, 239u, 0x12345678u,
+                                    client_mac, &reply));
+
+    uint8_t saved = packet[239];
+    packet[239] = 0u;
+    assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                    client_mac, &reply));
+    packet[239] = saved;
+    packet[p-1u] = 0u;
+    assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
+                                    client_mac, &reply));
 }
 
 static void test_net_config(void) {
@@ -475,6 +534,7 @@ static void test_ipv4(void) {
 }
 
 int main(void) {
+    test_dhcp();
     test_net_config();
     test_net_routes();
     test_netdev();

@@ -1,0 +1,111 @@
+#include "net_dhcp.h"
+
+static uint16_t read_be16(const uint8_t *p) {
+    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
+}
+static uint32_t read_be32(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+}
+static int ipv4_unicast(uint32_t address) {
+    return address != 0u && address != 0xFFFFFFFFu &&
+           (address >> 28) < 0xEu;
+}
+static int mac_equal(const uint8_t *a, const uint8_t *b) {
+    uint8_t difference = 0u;
+    for (size_t i = 0; i < 6u; ++i) difference |= (uint8_t)(a[i] ^ b[i]);
+    return difference == 0u;
+}
+
+int editek_dhcp_parse_reply(const void *packet, size_t packet_size,
+                            uint32_t expected_transaction_id,
+                            const uint8_t expected_client_mac[6],
+                            editek_dhcp_reply_t *out) {
+    if (!packet || !expected_client_mac || !out || packet_size < 240u ||
+        !expected_transaction_id)
+        return 0;
+    const uint8_t *bytes = (const uint8_t *)packet;
+    if (bytes[0] != 2u || bytes[1] != 1u || bytes[2] != 6u ||
+        read_be32(bytes + 4) != expected_transaction_id ||
+        !mac_equal(bytes + 28, expected_client_mac) ||
+        read_be32(bytes + 236) != 0x63825363u)
+        return 0;
+
+    editek_dhcp_reply_t parsed = {0};
+    parsed.transaction_id = expected_transaction_id;
+    parsed.offered_address = read_be32(bytes + 16);
+    if (!ipv4_unicast(parsed.offered_address)) return 0;
+
+    size_t offset = 240u;
+    int ended = 0;
+    int has_type = 0;
+    int has_server = 0;
+    while (offset < packet_size) {
+        uint8_t option = bytes[offset++];
+        if (option == 0u) continue;
+        if (option == 255u) {
+            ended = 1;
+            break;
+        }
+        if (offset >= packet_size) return 0;
+        uint8_t length = bytes[offset++];
+        if ((size_t)length > packet_size - offset) return 0;
+        const uint8_t *value = bytes + offset;
+        switch (option) {
+        case 53:
+            if (has_type || length != 1u) return 0;
+            parsed.message_type = value[0];
+            has_type = 1;
+            break;
+        case 54:
+            if (has_server || length != 4u) return 0;
+            parsed.server_identifier = read_be32(value);
+            has_server = 1;
+            break;
+        case 1:
+            if (parsed.has_subnet_mask || length != 4u) return 0;
+            parsed.subnet_mask = read_be32(value);
+            parsed.has_subnet_mask = 1u;
+            break;
+        case 3:
+            if (parsed.has_router || !length || (length % 4u)) return 0;
+            parsed.router = read_be32(value);
+            parsed.has_router = 1u;
+            break;
+        case 6:
+            if (parsed.has_dns || length < 4u || (length % 4u)) return 0;
+            parsed.dns_primary = read_be32(value);
+            if (length >= 8u) parsed.dns_secondary = read_be32(value + 4);
+            parsed.has_dns = 1u;
+            break;
+        case 51:
+            if (parsed.has_lease || length != 4u) return 0;
+            parsed.lease_seconds = read_be32(value);
+            parsed.has_lease = 1u;
+            break;
+        default:
+            break;
+        }
+        offset += length;
+    }
+    if (!ended || !has_type || !has_server ||
+        (parsed.message_type != 2u && parsed.message_type != 5u) ||
+        !ipv4_unicast(parsed.server_identifier))
+        return 0;
+    if (parsed.has_subnet_mask) {
+        uint32_t mask = parsed.subnet_mask;
+        int saw_zero = 0;
+        for (unsigned i = 0; i < 32u; ++i) {
+            int bit = (int)((mask >> (31u - i)) & 1u);
+            if (bit && saw_zero) return 0;
+            if (!bit) saw_zero = 1;
+        }
+    }
+    if (parsed.has_router && !ipv4_unicast(parsed.router)) return 0;
+    if (parsed.has_dns &&
+        (!ipv4_unicast(parsed.dns_primary) ||
+         (parsed.dns_secondary && !ipv4_unicast(parsed.dns_secondary))))
+        return 0;
+    *out = parsed;
+    return 1;
+}
