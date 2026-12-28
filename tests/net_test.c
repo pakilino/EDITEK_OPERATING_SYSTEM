@@ -128,6 +128,11 @@ static void test_dhcp(void) {
     assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
                                     client_mac, &reply));
     packet[239] = saved;
+    uint8_t xid[4] = {packet[4], packet[5], packet[6], packet[7]};
+    packet[4] = packet[5] = packet[6] = packet[7] = 0u;
+    assert(editek_dhcp_parse_reply(packet, p, 0u, client_mac, &reply));
+    packet[4] = xid[0]; packet[5] = xid[1];
+    packet[6] = xid[2]; packet[7] = xid[3];
     packet[p-1u] = 0u;
     assert(!editek_dhcp_parse_reply(packet, p, 0x12345678u,
                                     client_mac, &reply));
