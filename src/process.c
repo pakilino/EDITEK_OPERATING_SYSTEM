@@ -23,6 +23,7 @@ int editek_process_manager_init(editek_process_manager_t *m,editek_as_manager_t 
     for(size_t i=0;i<EDI_PROCESS_MAX;i++) {
         m->processes[i].pid=0; m->processes[i].parent_pid=0;
         m->processes[i].state=EDI_PROCESS_UNUSED; m->processes[i].exit_code=0;
+        m->processes[i].termination_requested=0;
         m->processes[i].kernel_stack_physical=0;
         m->processes[i].kernel_stack_virtual=0;
         m->processes[i].capabilities=0;
@@ -60,7 +61,8 @@ editek_process_t *editek_process_create(editek_process_manager_t *m,uint32_t par
     }
     for(size_t i=0;i<EDI_PROCESS_KERNEL_STACK_SIZE;i++) bytes[i]=0;
     p->pid=m->next_pid++; p->parent_pid=parent; p->state=EDI_PROCESS_CREATED;
-    p->exit_code=0; p->kernel_stack_physical=stack;
+    p->exit_code=0; p->termination_requested=0;
+    p->kernel_stack_physical=stack;
     p->capabilities=0;
     p->user_heap_base=0; p->user_heap_break=0; p->user_heap_limit=0;
     p->app_data_root[0]=0;
@@ -92,6 +94,12 @@ int editek_process_exit(editek_process_t *p,int32_t code) {
     if(!valid(p)||p->state==EDI_PROCESS_EXITED) return 0;
     p->exit_code=code; p->state=EDI_PROCESS_EXITED; return 1;
 }
+int editek_process_request_exit(editek_process_t *p, int32_t code) {
+    if (!valid(p) || p->state == EDI_PROCESS_EXITED) return 0;
+    p->termination_requested = 1;
+    p->exit_code = code;
+    return 1;
+}
 int editek_process_reap(editek_process_manager_t *m,uint32_t pid) {
     editek_process_t *p=editek_process_find(m,pid);
     if(!p||p->state!=EDI_PROCESS_EXITED) return 0;
@@ -99,7 +107,8 @@ int editek_process_reap(editek_process_manager_t *m,uint32_t pid) {
     if(p->kernel_stack_physical)
         m->address_spaces->kernel.free_page(m->address_spaces->kernel.context,p->kernel_stack_physical);
     p->kernel_stack_physical=0; p->kernel_stack_virtual=0; p->pid=0; p->parent_pid=0;
-    p->exit_code=0; p->name[0]=0; p->state=EDI_PROCESS_UNUSED;
+    p->exit_code=0; p->termination_requested=0;
+    p->name[0]=0; p->state=EDI_PROCESS_UNUSED;
     p->capabilities=0;
     p->user_heap_base=0; p->user_heap_break=0; p->user_heap_limit=0;
     p->app_data_root[0]=0;
