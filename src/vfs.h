@@ -2,6 +2,7 @@
 #define EDITEK_VFS_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include "blockdev.h"
 
 #define VFS_NAME_MAX 24
