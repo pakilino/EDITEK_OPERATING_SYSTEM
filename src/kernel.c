@@ -602,6 +602,8 @@ static void applications_install_selected(void) {
         return;
     }
     vfs_init();
+    files_clipboard_node = -1;
+    files_clipboard_parent = -1;
     if (!vfs_attach_storage(target)) {
         disk_vfs_ready = 0;
         apps_status = "PACKAGE INSTALLED BUT VFS REFRESH FAILED";
