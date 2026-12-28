@@ -20,6 +20,7 @@ static void vfs_copy_bytes(uint8_t *destination, const uint8_t *source,
 static vfs_node_t nodes[VFS_MAX_NODES];
 static char name_storage[VFS_MAX_NODES][VFS_NAME_MAX + 1];
 static char content_storage[VFS_MAX_NODES][VFS_CONTENT_MAX];
+static size_t ram_file_sizes[VFS_MAX_NODES];
 static size_t node_count;
 static void text_copy(char *dst, const char *src, size_t capacity);
 static int storage_active;
@@ -90,6 +91,8 @@ int vfs_attach_storage(block_device_t *device) {
         nodes[i].content = disk_nodes[i].type == VFS_FILE ? content_storage[i] : 0;
         nodes[i].parent = disk_nodes[i].type ? disk_nodes[i].parent : -1;
         nodes[i].type = (vfs_type_t)disk_nodes[i].type;
+        ram_file_sizes[i] = disk_nodes[i].type == VFS_FILE
+            ? (size_t)disk_nodes[i].file_size : 0u;
     }
     node_count = VFS_MAX_NODES;
     storage_active = 1;
@@ -157,6 +160,8 @@ void vfs_init(void) {
         nodes[i].content = initial[i].content ? content_storage[i] : 0;
         nodes[i].parent = initial[i].parent;
         nodes[i].type = initial[i].type;
+        ram_file_sizes[i] = initial[i].type == VFS_FILE
+            ? text_length(initial[i].content) : 0u;
         boot_diag("EDITEK VFS: NODE COPY COMPLETE\r\n");
     }
     boot_diag("EDITEK VFS: DEFAULT NODES COPIED\r\n");
@@ -167,6 +172,7 @@ void vfs_init(void) {
         nodes[i].parent = -1;
         name_storage[i][0] = 0;
         content_storage[i][0] = 0;
+        ram_file_sizes[i] = 0;
     }
     boot_diag("EDITEK VFS: INIT COMPLETE\r\n");
 }
@@ -227,11 +233,11 @@ size_t vfs_read_binary_file(int node, uint64_t offset,
         return editekfs_file_read((unsigned)node, offset, buffer, amount)
             ? amount : 0;
     }
-    size_t file_size = text_length(nodes[node].content);
+    size_t file_size = ram_file_sizes[node];
     if (offset >= file_size) return 0;
     size_t available = file_size - (size_t)offset;
     size_t amount = available < length ? available : length;
-    const char *source = nodes[node].content;
+    const char *source = content_storage[node];
     for (size_t i = 0; i < amount; ++i)
         ((uint8_t *)buffer)[i] = (uint8_t)source[(size_t)offset + i];
     return amount;
@@ -288,10 +294,12 @@ static int allocate_node(int parent, const char *name, vfs_type_t type,
     nodes[id].content = type == VFS_FILE ? content_storage[id] : 0;
     nodes[id].parent = parent;
     nodes[id].type = type;
+    ram_file_sizes[id] = type == VFS_FILE ? text_length(content) : 0u;
     if (!persist_node(id)) {
         nodes[id].type = VFS_UNUSED;
         nodes[id].content = 0;
         nodes[id].parent = -1;
+        ram_file_sizes[id] = 0;
         name_storage[id][0] = 0;
         content_storage[id][0] = 0;
         if (id + 1 == node_count && id >= 7) node_count = id;
@@ -349,7 +357,7 @@ size_t vfs_write_binary_file(int node, uint64_t offset,
         return valid ? length : 0;
     }
 
-    size_t old_size = text_length(nodes[node].content);
+    size_t old_size = ram_file_sizes[node];
     if (offset > VFS_CONTENT_MAX - 1u ||
         length > (VFS_CONTENT_MAX - 1u) - (size_t)offset)
         return 0;
@@ -359,7 +367,10 @@ size_t vfs_write_binary_file(int node, uint64_t offset,
                        (size_t)offset - old_size);
     vfs_copy_bytes((uint8_t *)content_storage[node] + (size_t)offset,
                    (const uint8_t *)buffer, length);
-    if (end > old_size) content_storage[node][end] = 0;
+    if (end > old_size) {
+        content_storage[node][end] = 0;
+        ram_file_sizes[node] = end;
+    }
     nodes[node].content = content_storage[node];
     return length;
 }
@@ -372,7 +383,7 @@ int vfs_file_size(int node, uint64_t *size) {
         if (!editekfs_read_node((unsigned)node, &metadata)) return 0;
         *size = metadata.file_size;
     } else {
-        *size = text_length(nodes[node].content);
+        *size = ram_file_sizes[node];
     }
     return 1;
 }
@@ -414,11 +425,12 @@ int vfs_truncate_file(int node, uint64_t new_size) {
     }
 
     if (new_size > VFS_CONTENT_MAX - 1u) return 0;
-    size_t old_size = text_length(nodes[node].content);
+    size_t old_size = ram_file_sizes[node];
     if (new_size > old_size)
         vfs_zero_bytes((uint8_t *)content_storage[node] + old_size,
                        (size_t)new_size - old_size);
     content_storage[node][(size_t)new_size] = 0;
+    ram_file_sizes[node] = (size_t)new_size;
     nodes[node].content = content_storage[node];
     return 1;
 }
@@ -456,14 +468,17 @@ int vfs_write_file(int node, const char *content) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type != VFS_FILE || !content) return 0;
     char old_content[VFS_CONTENT_MAX];
+    size_t old_size = ram_file_sizes[node];
     text_copy(old_content, content_storage[node], sizeof(old_content));
     text_copy(content_storage[node], content, sizeof(content_storage[node]));
+    ram_file_sizes[node] = text_length(content_storage[node]);
     nodes[node].content = content_storage[node];
     if (storage_active) {
         size_t length = text_length(content_storage[node]);
         if (!editekfs_file_write((unsigned)node, content_storage[node], length) ||
             !editekfs_read_node((unsigned)node, &disk_nodes[node])) {
             text_copy(content_storage[node], old_content, sizeof(old_content));
+            ram_file_sizes[node] = old_size;
             nodes[node].content = content_storage[node];
             return 0;
         }
@@ -523,11 +538,13 @@ int vfs_delete(int node) {
         nodes[node].type == VFS_UNUSED || vfs_child_count(node) != 0) return 0;
     vfs_node_t old_node = nodes[node];
     char old_name[VFS_NAME_MAX + 1], old_content[VFS_CONTENT_MAX];
+    size_t old_size = ram_file_sizes[node];
     text_copy(old_name, name_storage[node], sizeof(old_name));
     text_copy(old_content, content_storage[node], sizeof(old_content));
     nodes[node].type = VFS_UNUSED;
     nodes[node].content = 0;
     nodes[node].parent = -1;
+    ram_file_sizes[node] = 0;
     name_storage[node][0] = 0;
     content_storage[node][0] = 0;
     if (!persist_node((size_t)node)) {
@@ -535,6 +552,7 @@ int vfs_delete(int node) {
         text_copy(name_storage[node], old_name, sizeof(old_name));
         text_copy(content_storage[node], old_content, sizeof(old_content));
         nodes[node].name = name_storage[node];
+        ram_file_sizes[node] = old_size;
         nodes[node].content = old_node.type == VFS_FILE ? content_storage[node] : 0;
         return 0;
     }
