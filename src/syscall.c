@@ -412,6 +412,18 @@ static int64_t syscall_window_close(editek_process_t *process,
     return editek_window_close(process->pid, (int)handle) ? 0 : -1;
 }
 
+static int64_t syscall_window_poll_event(editek_process_t *process,
+                                         uint64_t handle,
+                                         uint64_t event_address) {
+    if (!process || handle > INT32_MAX) return -1;
+    editek_window_event_t event;
+    int result = editek_window_poll_event(process->pid, (int)handle, &event);
+    if (result <= 0) return result;
+    if (!copy_to_user(process, event_address,
+                      (const uint8_t *)&event, sizeof(event))) return -1;
+    return 1;
+}
+
 static int64_t syscall_rename(editek_process_t *process,
                              uint64_t old_path_address,
                              uint64_t new_path_address) {
@@ -567,6 +579,11 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
     }
     if(number==EDITEK_SYS_WINDOW_CLOSE) {
         frame->rax=(uint64_t)syscall_window_close(process,frame->rdi);
+        return;
+    }
+    if(number==EDITEK_SYS_WINDOW_POLL_EVENT) {
+        frame->rax=(uint64_t)syscall_window_poll_event(process,frame->rdi,
+                                                       frame->rsi);
         return;
     }
     if(number==EDITEK_SYS_WRITE_FILE) {
