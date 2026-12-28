@@ -2438,10 +2438,17 @@ static int qemu_package_launch_selftest(void) {
         notepad_process->state == EDI_PROCESS_EXITED &&
         notepad_process->exit_code == -10;
     size_t second_windows = editek_window_count_for_process(reload_pid);
+    if (!second_notepad_exited) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND PROCESS DID NOT EXIT\\r\\n");
+        return 0;
+    }
     scheduler_reap_exited_processes();
-    if (!second_notepad_exited ||
-        notepad_process->state != EDI_PROCESS_UNUSED || second_windows) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND CLEAN EXIT FAIL\r\n");
+    if (notepad_process->state != EDI_PROCESS_UNUSED) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND PROCESS REAP FAIL\\r\\n");
+        return 0;
+    }
+    if (second_windows) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND WINDOW LEAK\\r\\n");
         return 0;
     }
 
