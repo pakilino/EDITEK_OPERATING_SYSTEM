@@ -122,6 +122,14 @@ int main(void) {
     memset(binary_out, 0, sizeof(binary_out));
     assert(vfs_read_binary_file(3, 500u, binary_out, 200u) == 200u);
     assert(memcmp(binary_out, binary + 500u, 200u) == 0);
+    uint8_t patch_bytes[200];
+    memset(patch_bytes, 0xA5, sizeof(patch_bytes));
+    assert(vfs_write_binary_file(3, 500u, patch_bytes,
+                                 sizeof(patch_bytes)) ==
+           sizeof(patch_bytes));
+    memset(binary_out, 0, sizeof(binary_out));
+    assert(vfs_read_binary_file(3, 500u, binary_out, 200u) == 200u);
+    assert(memcmp(binary_out, patch_bytes, sizeof(patch_bytes)) == 0);
     assert(vfs_rename(3, "APP_RENAMED.EDX"));
     assert(editekfs_read_node(3, &disk_app));
     assert(disk_app.data_lba == app_extent);
