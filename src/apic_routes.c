@@ -19,3 +19,21 @@ int edi_apic_gsi_ranges_valid(const uint32_t *bases,
     }
     return 1;
 }
+
+int edi_apic_find_gsi_controller(const uint32_t *bases,
+                                 const uint32_t *counts, size_t count,
+                                 uint32_t gsi, size_t *controller,
+                                 uint32_t *pin) {
+    if (!controller || !pin ||
+        !edi_apic_gsi_ranges_valid(bases, counts, count))
+        return 0;
+    for (size_t i = 0; i < count; ++i) {
+        uint64_t end = (uint64_t)bases[i] + counts[i];
+        if ((uint64_t)gsi >= bases[i] && (uint64_t)gsi < end) {
+            *controller = i;
+            *pin = gsi - bases[i];
+            return 1;
+        }
+    }
+    return 0;
+}
