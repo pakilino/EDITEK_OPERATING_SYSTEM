@@ -2236,6 +2236,8 @@ void kmain(void) {
                     installer_status="INSTALLING EDITEK OS";
                     if (editekfs_install(&storage_partitions[installer_selected].device)) {
                         vfs_init();
+                        files_clipboard_node = -1;
+                        files_clipboard_parent = -1;
                         if (vfs_attach_storage(&storage_partitions[installer_selected].device)) {
                             disk_vfs_ready=1;
                             files_directory=0;
