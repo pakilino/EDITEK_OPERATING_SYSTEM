@@ -1526,6 +1526,7 @@ static int user_mode_syscall_selftest(void) {
         &kernel_process_manager, 0, "user-syscall-test");
     if (!process || !scheduler_bind_thread_manager(&kernel_thread_manager))
         goto cleanup;
+    process->capabilities = EDI_PROCESS_CAP_ALL;
     if (!build_user_test_elf(process, file_test_enabled,
                              create_test_enabled,
                              directory_test_enabled,
