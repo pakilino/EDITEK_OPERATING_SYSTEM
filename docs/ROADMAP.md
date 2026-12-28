@@ -65,9 +65,9 @@ process. A complete widget toolkit is still not implemented. Keyboard input now 
 and Caps Lock, alongside raw scan-code events; Unicode input methods,
 configurable layouts, and a complete text-input service remain future work.
 Alt+Tab window cycling, Alt+F4 close requests, and Ctrl+W close requests are
-now handled by the window manager. User file permissions are not implemented. FAT32 import scans root directories and supports printable-ASCII long
-filenames plus their 8.3 aliases; recursive directory scanning and non-ASCII
-UTF-16 long-name decoding remain future work. USB mass storage, networking, audio,
+now handled by the window manager. User file permissions are not implemented. FAT32 import scans root and nested directories with a bounded traversal of up
+to 32 directory clusters per volume. Printable-ASCII long filenames and 8.3
+aliases are supported; full non-ASCII UTF-16 decoding remains future work. USB mass storage, networking, audio,
 account/permission enforcement, dynamic linking, signed packages, dependency
 management, system updates, and recovery remain incomplete. The file-write path uses bounded copy-on-write updates; OPEN with CREATE can
 create a missing file in an existing directory. READDIR enumerates directory
