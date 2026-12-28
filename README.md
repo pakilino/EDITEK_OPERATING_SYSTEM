@@ -19,6 +19,7 @@ EDITEK OS remains an experimental operating-system prototype, not a finished or 
 - QEMU ATA PIO storage write, flush, and read test.
 - Two-boot QEMU persistence test: the first boot writes data to a disposable virtual IDE disk; the second boot detects the GPT partition, mounts EDITEKFS, and verifies the data survived restart.
 - VFS host-side regression tests.
+- Host-side Ethernet II frame parsing and IPv4 header/checksum validation tests; this is protocol groundwork, not a network driver or connectivity claim.
 
 The automated QEMU integration now also creates an EDITEKFS disk, installs a native
 `.EDP` package, launches its `.EDX` executable in user mode, verifies syscall
