@@ -506,6 +506,7 @@ static void files_paste_clipboard(void) {
 }
 
 #ifdef EDITEK_QEMU_STORAGE_TEST
+static partition_blockdev_t qemu_storage_test_partition;
 extern uint64_t editek_timer_ticks(void);
 
 static int qemu_string_equal(const char *left, const char *right) {
@@ -612,9 +613,6 @@ static int qemu_wait_clipboard_contents(const char *expected,
     }
     return 0;
 }
-
-extern const uint8_t editek_qemu_notepad_package_start[];
-extern const uint8_t editek_qemu_notepad_package_end[];
 
 static int file_manager_clipboard_selftest(void) {
     static const char expected[] = "FILE MANAGER CLIPBOARD TEST";
@@ -781,27 +779,55 @@ static void scan_external_packages(void) {
     external_package_count = 0;
     apps_selected = 0;
     apps_scroll_offset = 0;
+#ifdef EDITEK_QEMU_STORAGE_TEST
+    boot_diag("EDITEK APP SCAN: START\r\n");
+    if (!storage_partition_count)
+        boot_diag("EDITEK APP SCAN: NO PARTITIONS\r\n");
+#endif
     for (size_t partition = 0;
          partition < storage_partition_count &&
          external_package_count < EDITEK_MAX_EXTERNAL_PACKAGES;
          ++partition) {
         fat32_fs_t filesystem = {0};
-        if (!fat32_mount(&filesystem, &storage_partitions[partition].device))
+        if (!fat32_mount(&filesystem, &storage_partitions[partition].device)) {
+#ifdef EDITEK_QEMU_STORAGE_TEST
+            boot_diag("EDITEK APP SCAN: FAT32 MOUNT FAIL\r\n");
+#endif
             continue;
+        }
+#ifdef EDITEK_QEMU_STORAGE_TEST
+        boot_diag("EDITEK APP SCAN: FAT32 MOUNT PASS\r\n");
+#endif
         fat32_dirent_t entries[64];
         size_t count = 0;
-        if (!fat32_list_root(&filesystem, entries, 64u, &count)) continue;
+        if (!fat32_list_root(&filesystem, entries, 64u, &count)) {
+#ifdef EDITEK_QEMU_STORAGE_TEST
+            boot_diag("EDITEK APP SCAN: ROOT LIST FAIL\r\n");
+#endif
+            continue;
+        }
+#ifdef EDITEK_QEMU_STORAGE_TEST
+        boot_diag("EDITEK APP SCAN: ROOT LIST PASS\r\n");
+#endif
         for (size_t i = 0; i < count &&
              external_package_count < EDITEK_MAX_EXTERNAL_PACKAGES; ++i) {
             if ((entries[i].attributes & 0x10u) ||
                 !package_extension_edp(entries[i].name))
                 continue;
+#ifdef EDITEK_QEMU_STORAGE_TEST
+            boot_diag("EDITEK APP SCAN: EDP FILE FOUND\r\n");
+#endif
             external_packages[external_package_count].partition_index =
                 partition;
             external_packages[external_package_count].file = entries[i];
             ++external_package_count;
         }
     }
+#ifdef EDITEK_QEMU_STORAGE_TEST
+    boot_diag(external_package_count
+                  ? "EDITEK APP SCAN: PACKAGES DISCOVERED\r\n"
+                  : "EDITEK APP SCAN: NO EDP FILES\r\n");
+#endif
     apps_status = external_package_count
         ? "SELECT A PACKAGE AND PRESS ENTER TO INSTALL"
         : "NO .EDP PACKAGES FOUND ON FAT32 ROOT DIRECTORIES";
@@ -960,6 +986,36 @@ static editek_process_t *qemu_launch_notepad_from_app_manager(void) {
         }
         return 0;
     }
+    return 0;
+}
+#endif
+
+#ifdef EDITEK_QEMU_STORAGE_TEST
+static int qemu_install_notepad_from_external_fat32(void) {
+    scan_external_packages();
+    if (!external_package_count) {
+        boot_diag("EDITEK APP IMPORT: NO EXTERNAL PACKAGES\r\n");
+        return 0;
+    }
+    for (size_t i = 0; i < external_package_count; ++i) {
+        if (!qemu_string_equal(external_packages[i].file.name,
+                               "NOTEPAD.EDP"))
+            continue;
+        boot_diag("EDITEK APP IMPORT: NOTEPAD FILE MATCH\r\n");
+        apps_selected = (int)i;
+        apps_import_mode = 1;
+        applications_install_selected();
+        if (qemu_string_equal(apps_status,
+                              "PACKAGE INSTALLED SUCCESSFULLY")) {
+            boot_diag("EDITEK APPLICATION MANAGER: PACKAGE IMPORT PASS\r\n");
+            return 1;
+        }
+        boot_diag("EDITEK APP IMPORT: INSTALL STATUS: ");
+        boot_diag(apps_status);
+        boot_diag("\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK APP IMPORT: NOTEPAD FILE NAME NOT FOUND\r\n");
     return 0;
 }
 #endif
@@ -2275,14 +2331,8 @@ static int qemu_package_launch_selftest(void) {
         boot_diag("EDITEK NOTEPAD RUNTIME: OLD PACKAGE CLEANUP FAIL\r\n");
         return 0;
     }
-    size_t notepad_package_size =
-        (size_t)(editek_qemu_notepad_package_end -
-                 editek_qemu_notepad_package_start);
-    editek_package_install_result_t notepad_install;
-    if (!notepad_package_size ||
-        !editek_package_install(editek_qemu_notepad_package_start,
-                                notepad_package_size, &notepad_install)) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: PACKAGE INSTALL FAIL\r\n");
+    if (!qemu_install_notepad_from_external_fat32()) {
+        boot_diag("EDITEK APPLICATION MANAGER: PACKAGE IMPORT FAIL\r\n");
         return 0;
     }
     boot_diag("EDITEK NOTEPAD RUNTIME: PACKAGE INSTALLED\r\n");
@@ -2375,8 +2425,8 @@ static int qemu_package_launch_selftest(void) {
     }
     boot_diag("EDITEK NOTEPAD RUNTIME: FILE LOAD PASS\r\n");
 
-    if (!editek_process_request_exit(notepad_process, -10)) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND EXIT REQUEST FAIL\r\n");
+    if (!editek_window_request_close(reload_handle)) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND WINDOW CLOSE REQUEST FAIL\r\n");
         return 0;
     }
     start_ticks = editek_timer_ticks();
@@ -2386,12 +2436,19 @@ static int qemu_package_launch_selftest(void) {
         __asm__ volatile("pause");
     int second_notepad_exited =
         notepad_process->state == EDI_PROCESS_EXITED &&
-        notepad_process->exit_code == -10;
+        notepad_process->exit_code == 0;
     size_t second_windows = editek_window_count_for_process(reload_pid);
+    if (!second_notepad_exited) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND PROCESS DID NOT EXIT\r\n");
+        return 0;
+    }
     scheduler_reap_exited_processes();
-    if (!second_notepad_exited ||
-        notepad_process->state != EDI_PROCESS_UNUSED || second_windows) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND CLEAN EXIT FAIL\r\n");
+    if (notepad_process->state != EDI_PROCESS_UNUSED) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND PROCESS REAP FAIL\r\n");
+        return 0;
+    }
+    if (second_windows) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND WINDOW LEAK\r\n");
         return 0;
     }
 
@@ -2401,6 +2458,12 @@ static int qemu_package_launch_selftest(void) {
         return 0;
     }
     boot_diag("EDITEK NOTEPAD RUNTIME: UNINSTALLED\r\n");
+    if (!qemu_file_contents_match(notepad_path, note_text,
+                                  sizeof(note_text) - 1u)) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVATION FAIL\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVED\r\n");
     boot_diag("EDITEK INSTALLED PACKAGE TEST: PASS\r\n");
     return 1;
 }
@@ -2651,13 +2714,13 @@ void kmain(void) {
     editek_cpu_report(&cpu_info);
     if (cpu_info.has_nx) {
         if (!editek_cpu_enable_nx(&cpu_info)) {
-            boot_diag("EDITEK BOOT ERROR: FAILED TO ENABLE CPU NX PROTECTION\\r\\n");
+            boot_diag("EDITEK BOOT ERROR: FAILED TO ENABLE CPU NX PROTECTION\r\n");
             halt_forever();
         }
-        boot_diag("EDITEK MEMORY: NX PAGE PROTECTION ENABLED\\r\\n");
+        boot_diag("EDITEK MEMORY: NX PAGE PROTECTION ENABLED\r\n");
     } else {
         vmm_set_nx_enabled(0);
-        boot_diag("EDITEK MEMORY WARNING: CPU DOES NOT SUPPORT NX\\r\\n");
+        boot_diag("EDITEK MEMORY WARNING: CPU DOES NOT SUPPORT NX\r\n");
     }
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
         boot_diag("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\r\n");
@@ -2696,19 +2759,19 @@ void kmain(void) {
         const void *rsdp = rsdp_request.response->address;
         if (rsdp && edi_acpi_discover(rsdp, acpi_phys_map,
                                       (void *)(uintptr_t)hhdm->offset, &acpi)) {
-            boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\\r\\n" : "EDITEK ACPI: RSDT VALIDATED\\r\\n");
-            boot_diag("EDITEK ACPI: MADT DISCOVERED\\r\\n");
-            boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\\r\\n" : "EDITEK ACPI: FADT NOT PRESENT\\r\\n");
+            boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\r\n" : "EDITEK ACPI: RSDT VALIDATED\r\n");
+            boot_diag("EDITEK ACPI: MADT DISCOVERED\r\n");
+            boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\r\n" : "EDITEK ACPI: FADT NOT PRESENT\r\n");
             uint64_t tsc_hz = tsc_frequency_request.response
                 ? tsc_frequency_request.response->frequency : 0;
             if (cpu_info.has_apic && edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
-                boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\\r\\n");
-                boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\\r\\n");
+                boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\r\n");
+                boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\r\n");
             } else {
-                boot_diag("EDITEK APIC: INITIALIZATION UNAVAILABLE - PIC/PIT FALLBACK\\r\\n");
+                boot_diag("EDITEK APIC: INITIALIZATION UNAVAILABLE - PIC/PIT FALLBACK\r\n");
             }
-        } else boot_diag("EDITEK ACPI: INVALID OR UNSUPPORTED TABLES - PIC FALLBACK\\r\\n");
-    } else boot_diag("EDITEK ACPI: RSDP NOT PROVIDED - PIC FALLBACK\\r\\n");
+        } else boot_diag("EDITEK ACPI: INVALID OR UNSUPPORTED TABLES - PIC FALLBACK\r\n");
+    } else boot_diag("EDITEK ACPI: RSDP NOT PROVIDED - PIC FALLBACK\r\n");
     if (!kernel_heap_init(&kernel_address_space)) {
         boot_diag("EDITEK BOOT ERROR: KERNEL HEAP INITIALIZATION FAILED\r\n");
         halt_forever();
@@ -2719,16 +2782,18 @@ void kmain(void) {
                                 kernel_activate_address_space, 0) ||
         !editek_process_manager_init(&kernel_process_manager, &kernel_address_spaces) ||
         !editek_thread_manager_init(&kernel_thread_manager, &kernel_process_manager)) {
-        boot_diag("EDITEK BOOT ERROR: PROCESS/ADDRESS-SPACE MANAGER INITIALIZATION FAILED\\r\\n");
+        boot_diag("EDITEK BOOT ERROR: PROCESS/ADDRESS-SPACE MANAGER INITIALIZATION FAILED\r\n");
         halt_forever();
     }
-    boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\\r\\n");
+    boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\r\n");
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
     size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
+    if (storage_count > 1u)
+        boot_diag("EDITEK STORAGE: MULTIPLE ATA DEVICES DETECTED\r\n");
     disk_vfs_ready = 0;
     storage_partition_count = 0;
     for (size_t i = 0; i < storage_count; ++i) {
@@ -2762,7 +2827,7 @@ void kmain(void) {
         boot_diag("EDITEK STORAGE TEST: FAIL\r\n");
         halt_forever();
     }
-    if (!storage_count || !qemu_editekfs_persistence_test(&storage_devices[0], &storage_partitions[0]))
+    if (!storage_count || !qemu_editekfs_persistence_test(&storage_devices[0], &qemu_storage_test_partition))
         halt_forever();
 #endif
     boot_diag("EDITEK SCHEDULER TEST: BEGIN (TIMER DISABLED)\r\n");
@@ -2772,12 +2837,12 @@ void kmain(void) {
         boot_diag("EDITEK SCHEDULER TEST: FAIL\r\n");
         halt_forever();
     }
-    boot_diag("EDITEK THREAD SCHEDULER TEST: BEGIN\\r\\n");
+    boot_diag("EDITEK THREAD SCHEDULER TEST: BEGIN\r\n");
     if (!managed_thread_selftest()) {
-        boot_diag("EDITEK THREAD SCHEDULER TEST: FAIL\\r\\n");
+        boot_diag("EDITEK THREAD SCHEDULER TEST: FAIL\r\n");
         halt_forever();
     }
-    boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\\r\\n");
+    boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\r\n");
     boot_diag("EDITEK BLOCKING SYNC TEST: BEGIN\r\n");
     if (!managed_sync_selftest()) {
         boot_diag("EDITEK BLOCKING SYNC TEST: FAIL\r\n");

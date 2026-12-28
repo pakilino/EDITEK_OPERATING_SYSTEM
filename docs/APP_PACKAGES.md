@@ -53,6 +53,11 @@ detected FAT32 partition root directories for .EDP files. Select a package
 and press Enter to install it. Installed applications then appear in the
 Applications list opened with F6 and can be launched from there.
 
+Uninstall removes the installed application package but deliberately keeps
+`/USER/APPDATA/<app-id>` so personal documents are not deleted with the app.
+The QEMU Notepad integration checks that its saved note remains readable after
+uninstall on both the first and second boot.
+
 Current import limitations:
 
 - FAT32 is read-only.
@@ -74,6 +79,15 @@ Run the package creator tests with:
 
 The kernel-side package validation, FAT32 import, installation, process-load,
 and scheduler tests are also included in the GitHub Actions workflow.
+
+The QEMU integration test builds a separate FAT32 volume containing the Notepad
+`.EDP` package and imports it through the Applications-manager installation
+path. It launches the installed app through the manager, exercises keyboard
+input and save/load in its private app-data directory, verifies clipboard copy,
+and closes the app through its window-close event. A second boot verifies that
+the saved note persisted and repeats the package import and lifecycle checks.
+This test covers the supported virtual IDE/FAT32 path; it is not a claim of USB
+mass-storage or broad physical-hardware support.
 
 
 ## EDITEK application SDK starter

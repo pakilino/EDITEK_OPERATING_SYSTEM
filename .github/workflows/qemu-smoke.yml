@@ -18,7 +18,7 @@ jobs:
       - name: Install kernel and emulator build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld llvm make xorriso qemu-system-x86 curl
+          sudo apt-get install -y clang lld llvm make xorriso qemu-system-x86 curl dosfstools mtools
 
       - name: Build kernel with disposable-disk storage tests
         run: make qemu-storage-test
@@ -35,6 +35,17 @@ jobs:
 
       - name: Create disposable IDE disk image
         run: dd if=/dev/zero of=build/storage-test.img bs=1M count=16 status=none
+
+      - name: Create external FAT32 application package disk
+        run: |
+          set -e
+          dd if=/dev/zero of=build/package-test.img bs=1M count=64 status=none
+          printf 'label: dos\nunit: sectors\n\nstart=2048, size=129024, type=c\n' | sfdisk build/package-test.img
+          dd if=build/package-test.img of=build/package-partition.img bs=512 skip=2048 count=129024 status=none
+          mkfs.vfat -F 32 -s 1 -n EDITEKPKG build/package-partition.img
+          mcopy -i build/package-partition.img build/notepad.EDP ::NOTEPAD.EDP
+          dd if=build/package-partition.img of=build/package-test.img bs=512 seek=2048 conv=notrunc status=none
+          mdir -i build/package-partition.img ::
 
       - name: First boot formats disposable disk and writes persistence marker
         shell: bash
@@ -100,6 +111,7 @@ jobs:
           timeout 12s qemu-system-x86_64 \
             -machine pc -m 512M -cpu max -vga std \
             -drive file=build/storage-test.img,format=raw,if=ide,index=0 \
+            -drive file=build/package-test.img,format=raw,if=ide,index=3 \
             -cdrom build/editek-os-x86_64.iso -boot d \
             -display none -serial file:build/qemu-first-boot.log \
             -monitor unix:build/qemu-monitor.sock,server,nowait -no-reboot -no-shutdown
@@ -117,6 +129,12 @@ jobs:
           grep -F "EDITEK FILE MANAGER CLIPBOARD TEST: PASS" build/qemu-first-boot.log
           grep -F "EDITEK INSTALLED PACKAGE EXECUTION: PASS" build/qemu-first-boot.log
           grep -F "EDITEK INSTALLED PACKAGE TEST: PASS" build/qemu-first-boot.log
+          grep -F "EDITEK APPLICATION MANAGER: PACKAGE IMPORT PASS" build/qemu-first-boot.log
+          grep -F "EDITEK APPLICATION MANAGER: NOTEPAD LAUNCH PASS" build/qemu-first-boot.log
+          grep -F "EDITEK NOTEPAD RUNTIME: FILE SAVE PASS" build/qemu-first-boot.log
+          grep -F "EDITEK NOTEPAD RUNTIME: FILE LOAD PASS" build/qemu-first-boot.log
+          grep -F "EDITEK NOTEPAD RUNTIME TEST: PASS" build/qemu-first-boot.log
+          grep -F "EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVED" build/qemu-first-boot.log
           grep -F "EDITEK APIC TIMER: 100 HZ ENABLED" build/qemu-first-boot.log
           grep -F "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41" build/qemu-first-boot.log
           grep -F "EDITEK IOAPIC: KEYBOARD INTERRUPT DELIVERED" build/qemu-first-boot.log
@@ -133,6 +151,7 @@ jobs:
           timeout 12s qemu-system-x86_64 \
             -machine pc -m 512M -cpu max -vga std \
             -drive file=build/storage-test.img,format=raw,if=ide,index=0 \
+            -drive file=build/package-test.img,format=raw,if=ide,index=3 \
             -cdrom build/editek-os-x86_64.iso -boot d \
             -display none -serial file:build/qemu-second-boot.log \
             -monitor none -no-reboot -no-shutdown
@@ -150,6 +169,12 @@ jobs:
           grep -F "EDITEK FILE MANAGER CLIPBOARD TEST: PASS" build/qemu-second-boot.log
           grep -F "EDITEK INSTALLED PACKAGE EXECUTION: PASS" build/qemu-second-boot.log
           grep -F "EDITEK INSTALLED PACKAGE TEST: PASS" build/qemu-second-boot.log
+          grep -F "EDITEK APPLICATION MANAGER: PACKAGE IMPORT PASS" build/qemu-second-boot.log
+          grep -F "EDITEK APPLICATION MANAGER: NOTEPAD LAUNCH PASS" build/qemu-second-boot.log
+          grep -F "EDITEK NOTEPAD RUNTIME: FILE SAVE PASS" build/qemu-second-boot.log
+          grep -F "EDITEK NOTEPAD RUNTIME: FILE LOAD PASS" build/qemu-second-boot.log
+          grep -F "EDITEK NOTEPAD RUNTIME TEST: PASS" build/qemu-second-boot.log
+          grep -F "EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVED" build/qemu-second-boot.log
           grep -F "EDITEK APIC TIMER: 100 HZ ENABLED" build/qemu-second-boot.log
           grep -F "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41" build/qemu-second-boot.log
           grep -F "EDITEK_KERNEL_READY" build/qemu-second-boot.log
