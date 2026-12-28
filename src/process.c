@@ -25,6 +25,7 @@ int editek_process_manager_init(editek_process_manager_t *m,editek_as_manager_t 
         m->processes[i].state=EDI_PROCESS_UNUSED; m->processes[i].exit_code=0;
         m->processes[i].kernel_stack_physical=0;
         m->processes[i].kernel_stack_virtual=0;
+        m->processes[i].capabilities=0;
         m->processes[i].user_heap_base=0;
         m->processes[i].user_heap_break=0;
         m->processes[i].user_heap_limit=0;
@@ -59,6 +60,7 @@ editek_process_t *editek_process_create(editek_process_manager_t *m,uint32_t par
     for(size_t i=0;i<EDI_PROCESS_KERNEL_STACK_SIZE;i++) bytes[i]=0;
     p->pid=m->next_pid++; p->parent_pid=parent; p->state=EDI_PROCESS_CREATED;
     p->exit_code=0; p->kernel_stack_physical=stack;
+    p->capabilities=0;
     p->user_heap_base=0; p->user_heap_break=0; p->user_heap_limit=0;
     p->kernel_stack_virtual=(void *)(bytes+EDI_PROCESS_KERNEL_STACK_SIZE);
     copy_name(p->name,name);
@@ -96,6 +98,7 @@ int editek_process_reap(editek_process_manager_t *m,uint32_t pid) {
         m->address_spaces->kernel.free_page(m->address_spaces->kernel.context,p->kernel_stack_physical);
     p->kernel_stack_physical=0; p->kernel_stack_virtual=0; p->pid=0; p->parent_pid=0;
     p->exit_code=0; p->name[0]=0; p->state=EDI_PROCESS_UNUSED;
+    p->capabilities=0;
     p->user_heap_base=0; p->user_heap_break=0; p->user_heap_limit=0;
     reset_file_descriptors(p);
     if(m->live_count) --m->live_count;
@@ -103,4 +106,10 @@ int editek_process_reap(editek_process_manager_t *m,uint32_t pid) {
 }
 uint32_t editek_process_count(const editek_process_manager_t *m) {
     return m&&m->initialized?m->live_count:0;
+}
+
+int editek_process_has_capability(const editek_process_t *process,
+                                  uint32_t capability) {
+    return process && capability &&
+           (process->capabilities & capability) == capability;
 }

@@ -74,7 +74,8 @@ static int valid_display_text(const char *text, size_t capacity,
 }
 
 static int manifest_valid(const editek_package_manifest_t *manifest) {
-    if (!manifest || manifest->flags || manifest->reserved ||
+    if (!manifest || (manifest->flags & ~EDI_PROCESS_CAP_ALL) ||
+        manifest->reserved ||
         !valid_component(manifest->app_id, sizeof(manifest->app_id),
                          EDI_PACKAGE_APP_ID_MAX, 1) ||
         !valid_display_text(manifest->display_name,
@@ -295,7 +296,8 @@ int editek_package_uninstall(const char *app_id) {
 }
 
 static int find_installed_executable(const char *app_id,
-                                     int *executable_node) {
+                                     int *executable_node,
+                                     editek_package_manifest_t *manifest_out) {
     int applications = -1;
     if (!find_applications_directory(&applications) || applications < 0)
         return 0;
@@ -334,6 +336,7 @@ static int find_installed_executable(const char *app_id,
         !manifest_valid(&manifest) ||
         !names_equal(manifest.app_id, app_id))
         return 0;
+    if (manifest_out) *manifest_out = manifest;
 
     int found = -1;
     for (unsigned i = 1; i < EDITEKFS_MAX_NODES; ++i) {
@@ -362,7 +365,9 @@ int editek_package_load(const char *app_id,
         return 0;
 
     int executable_node = -1;
-    if (!find_installed_executable(app_id, &executable_node)) return 0;
+    editek_package_manifest_t manifest;
+    if (!find_installed_executable(app_id, &executable_node, &manifest))
+        return 0;
 
     editekfs_node_t executable;
     if (!editekfs_read_node((unsigned)executable_node, &executable) ||
@@ -397,6 +402,7 @@ int editek_package_load(const char *app_id,
         (void)editek_process_reap(processes, pid);
         return 0;
     }
+    process->capabilities = manifest.flags;
 
     *process_out = process;
     *image_out = loaded;

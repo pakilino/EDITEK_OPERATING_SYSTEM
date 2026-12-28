@@ -6,6 +6,7 @@ package_path = sys.argv[1]
 expected_id = sys.argv[2].encode() if len(sys.argv) > 2 else b"hello"
 expected_name = sys.argv[3].encode() if len(sys.argv) > 3 else b"EDITEK Hello"
 expected_executable = sys.argv[4].encode() if len(sys.argv) > 4 else b"HELLO.EDX"
+expected_flags = int(sys.argv[5], 0) if len(sys.argv) > 5 else 0
 header = struct.Struct("<8sIIIIQQQQQ")
 manifest = struct.Struct("<32s48s16s32sII")
 elf_header = struct.Struct("<16sHHIQQQIHHHHHH")
@@ -30,7 +31,7 @@ assert metadata[0].split(b"\0", 1)[0] == expected_id
 assert metadata[1].split(b"\0", 1)[0] == expected_name
 assert metadata[2].split(b"\0", 1)[0] == b"1.0.0"
 assert metadata[3].split(b"\0", 1)[0] == expected_executable
-assert metadata[4] == 0 and metadata[5] == 0
+assert metadata[4] == expected_flags and metadata[5] == 0
 
 value = 14695981039346656037
 for byte in manifest_data + executable:

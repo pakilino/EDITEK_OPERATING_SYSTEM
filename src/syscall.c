@@ -129,6 +129,11 @@ static int copy_user_string(editek_process_t *process, uint64_t address,
     return 0;
 }
 
+static int process_has_capability(const editek_process_t *process,
+                                    uint32_t capability) {
+    return editek_process_has_capability(process, capability);
+}
+
 static editek_file_descriptor_t *find_file_descriptor(
     editek_process_t *process, uint64_t descriptor) {
     if (!process || descriptor < EDI_PROCESS_FD_BASE ||
@@ -190,7 +195,8 @@ static int create_node_for_path(const char *path, vfs_type_t type) {
 static int64_t syscall_open(editek_process_t *process,
                             uint64_t path_address, uint64_t flags) {
     if (flags == EDITEK_OPEN_DIRECTORY) {
-        if (!process) return -1;
+        if (!process || !process_has_capability(process,
+                EDI_PROCESS_CAP_FILE_READ)) return -1;
         size_t directory_slot = 0;
         while (directory_slot < EDI_PROCESS_FD_MAX &&
                process->file_descriptors[directory_slot].node >= 0)
@@ -213,6 +219,12 @@ static int64_t syscall_open(editek_process_t *process,
 
     uint64_t access_flags = flags & (EDITEK_OPEN_READ | EDITEK_OPEN_WRITE);
     if (!process || !access_flags ||
+        ((access_flags & EDITEK_OPEN_READ) &&
+         !process_has_capability(process, EDI_PROCESS_CAP_FILE_READ)) ||
+        ((access_flags & EDITEK_OPEN_WRITE) &&
+         !process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE)) ||
+        ((flags & EDITEK_OPEN_CREATE) &&
+         !process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE)) ||
         (flags & ~(EDITEK_OPEN_READ | EDITEK_OPEN_WRITE | EDITEK_OPEN_CREATE)) ||
         ((flags & EDITEK_OPEN_CREATE) && !(access_flags & EDITEK_OPEN_WRITE)))
         return -1;
@@ -246,6 +258,7 @@ static int64_t syscall_read(editek_process_t *process, uint64_t descriptor,
     editek_file_descriptor_t *file =
         find_file_descriptor(process, descriptor);
     if (!file || !(file->flags & EDI_FD_READ) ||
+        !process_has_capability(process, EDI_PROCESS_CAP_FILE_READ) ||
         length > EDITEK_USER_IO_MAX)
         return -1;
     if (!length) return 0;
@@ -266,6 +279,7 @@ static int64_t syscall_write_file(editek_process_t *process,
     editek_file_descriptor_t *file =
         find_file_descriptor(process, descriptor);
     if (!file || !(file->flags & EDI_FD_WRITE) ||
+        !process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE) ||
         length > EDITEK_USER_IO_MAX)
         return -1;
     if (!length) return 0;
@@ -285,6 +299,7 @@ static int64_t syscall_mkdir(editek_process_t *process,
                             uint64_t path_address) {
     char path[EDITEK_USER_PATH_MAX];
     if (!process ||
+        !process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE) ||
         !copy_user_string(process, path_address, path, sizeof(path)))
         return -1;
     int directory = create_node_for_path(path, VFS_DIRECTORY);
@@ -297,6 +312,7 @@ static int64_t syscall_remove(editek_process_t *process,
                              uint64_t path_address) {
     char path[EDITEK_USER_PATH_MAX];
     if (!process ||
+        !process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE) ||
         !copy_user_string(process, path_address, path, sizeof(path)))
         return -1;
     int node = vfs_find_path(path);
@@ -324,7 +340,8 @@ static int64_t syscall_readdir(editek_process_t *process,
                               uint64_t user_entry) {
     editek_file_descriptor_t *file =
         find_file_descriptor(process, descriptor);
-    if (!file || file->flags != EDI_FD_DIRECTORY) return -1;
+    if (!file || file->flags != EDI_FD_DIRECTORY ||
+        !process_has_capability(process, EDI_PROCESS_CAP_FILE_READ)) return -1;
 
     int child = vfs_child_at(file->node, (size_t)file->offset);
     if (child < 0) return 0;
@@ -354,6 +371,8 @@ static int64_t syscall_copy_file(editek_process_t *process,
     char source_path[EDITEK_USER_PATH_MAX];
     char destination_path[EDITEK_USER_PATH_MAX];
     if (!process ||
+        !process_has_capability(process, EDI_PROCESS_CAP_FILE_READ) ||
+        !process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE) ||
         !copy_user_string(process, source_path_address, source_path,
                           sizeof(source_path)) ||
         !copy_user_string(process, destination_path_address,
@@ -375,7 +394,8 @@ static int64_t syscall_window_create(editek_process_t *process,
                                     uint64_t title_address,
                                     uint64_t width, uint64_t height) {
     char title[EDITEK_WINDOW_TITLE_MAX];
-    if (!process || width > UINT32_MAX || height > UINT32_MAX ||
+    if (!process || !process_has_capability(process, EDI_PROCESS_CAP_WINDOW) ||
+        width > UINT32_MAX || height > UINT32_MAX ||
         !copy_user_string(process, title_address, title, sizeof(title)))
         return -1;
     return editek_window_create(process->pid, title,
@@ -386,7 +406,8 @@ static int64_t syscall_window_fill_rect(editek_process_t *process,
                                         uint64_t handle,
                                         uint64_t rect_address) {
     editek_window_rect_t rect;
-    if (!process || handle > INT32_MAX ||
+    if (!process || !process_has_capability(process, EDI_PROCESS_CAP_WINDOW) ||
+        handle > INT32_MAX ||
         !copy_user_bytes(process, (uint8_t *)&rect, rect_address,
                          sizeof(rect))) return -1;
     return editek_window_fill_rect(process->pid, (int)handle, &rect) ? 0 : -1;
@@ -397,7 +418,8 @@ static int64_t syscall_window_draw_text(editek_process_t *process,
                                         uint64_t text_args_address) {
     editek_window_text_t args;
     char text[EDITEK_WINDOW_TEXT_MAX];
-    if (!process || handle > INT32_MAX ||
+    if (!process || !process_has_capability(process, EDI_PROCESS_CAP_WINDOW) ||
+        handle > INT32_MAX ||
         !copy_user_bytes(process, (uint8_t *)&args, text_args_address,
                          sizeof(args)) ||
         !copy_user_string(process, (uint64_t)(uintptr_t)args.text, text,
@@ -408,7 +430,8 @@ static int64_t syscall_window_draw_text(editek_process_t *process,
 
 static int64_t syscall_window_present(editek_process_t *process,
                                       uint64_t handle) {
-    if (!process || handle > INT32_MAX ||
+    if (!process || !process_has_capability(process, EDI_PROCESS_CAP_WINDOW) ||
+        handle > INT32_MAX ||
         !editek_window_present(process->pid, (int)handle)) return -1;
     test_window_seen = 1;
     return 0;
@@ -416,14 +439,16 @@ static int64_t syscall_window_present(editek_process_t *process,
 
 static int64_t syscall_window_close(editek_process_t *process,
                                     uint64_t handle) {
-    if (!process || handle > INT32_MAX) return -1;
+    if (!process || !process_has_capability(process, EDI_PROCESS_CAP_WINDOW) ||
+        handle > INT32_MAX) return -1;
     return editek_window_close(process->pid, (int)handle) ? 0 : -1;
 }
 
 static int64_t syscall_window_poll_event(editek_process_t *process,
                                          uint64_t handle,
                                          uint64_t event_address) {
-    if (!process || handle > INT32_MAX) return -1;
+    if (!process || !process_has_capability(process, EDI_PROCESS_CAP_WINDOW) ||
+        handle > INT32_MAX) return -1;
     editek_window_event_t event;
     int result = editek_window_peek_event(process->pid, (int)handle, &event);
     if (result <= 0) return result;
@@ -442,7 +467,9 @@ static int64_t syscall_window_poll_event(editek_process_t *process,
 
 static int64_t syscall_clipboard_set(editek_process_t *process,
                                      uint64_t source, uint64_t length) {
-    if (!process || length > sizeof(system_clipboard)) return -1;
+    if (!process ||
+        !process_has_capability(process, EDI_PROCESS_CAP_CLIPBOARD_WRITE) ||
+        length > sizeof(system_clipboard)) return -1;
     uint8_t buffer[sizeof(system_clipboard)];
     if (length && !copy_user_bytes(process, buffer, source, (size_t)length))
         return -1;
@@ -455,7 +482,9 @@ static int64_t syscall_clipboard_set(editek_process_t *process,
 
 static int64_t syscall_clipboard_get(editek_process_t *process,
                                      uint64_t destination, uint64_t capacity) {
-    if (!process) return -1;
+    if (!process ||
+        !process_has_capability(process, EDI_PROCESS_CAP_CLIPBOARD_READ))
+        return -1;
     size_t length = system_clipboard_length;
     if (length > capacity) length = (size_t)capacity;
     if (!length) return 0;
@@ -519,6 +548,7 @@ static int64_t syscall_rename(editek_process_t *process,
     char old_path[EDITEK_USER_PATH_MAX];
     char new_path[EDITEK_USER_PATH_MAX];
     if (!process ||
+        !process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE) ||
         !copy_user_string(process, old_path_address, old_path,
                           sizeof(old_path)) ||
         !copy_user_string(process, new_path_address, new_path,
@@ -551,7 +581,8 @@ static int64_t syscall_truncate(editek_process_t *process,
     editek_file_descriptor_t *file =
         find_file_descriptor(process, descriptor);
     if (!file || file->flags == EDI_FD_DIRECTORY ||
-        !(file->flags & EDI_FD_WRITE)) return -1;
+        !(file->flags & EDI_FD_WRITE) ||
+        !process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE)) return -1;
     if (!vfs_truncate_file(file->node, new_size)) return -1;
     if (file->offset > new_size) file->offset = new_size;
     test_truncate_seen = 1;
@@ -768,19 +799,33 @@ void editek_syscall_test_require_copy(int required) {
 void editek_syscall_test_require_window(int required) {
     test_window_required = required != 0;
 }
+uint32_t editek_syscall_test_status(void) {
+    uint32_t status = 0;
+    if (!test_pid_seen) status |= 0x0001u;
+    if (!test_yield_seen) status |= 0x0002u;
+    if (!test_user_heap_seen) status |= 0x0004u;
+    if (!test_write_seen) status |= 0x0008u;
+    if (!test_exit_seen) status |= 0x0010u;
+    if (test_file_required &&
+        !(test_open_seen && test_read_seen && test_write_file_seen &&
+          test_close_seen && test_seek_seen && test_truncate_seen))
+        status |= 0x0020u;
+    if (test_create_required && !test_create_seen) status |= 0x0040u;
+    if (test_directory_required && !test_readdir_seen) status |= 0x0080u;
+    if (test_mkdir_required && !test_mkdir_seen) status |= 0x0100u;
+    if (test_remove_required && !test_remove_seen) status |= 0x0200u;
+    if (test_rename_required && !test_rename_seen) status |= 0x0400u;
+    if (test_copy_required && !test_copy_seen) status |= 0x0800u;
+    if (test_window_required) {
+        if (!test_window_seen) status |= 0x1000u;
+        if (!test_window_event_copy_failure_seen) status |= 0x2000u;
+        if (!test_window_event_seen) status |= 0x4000u;
+        if (!test_clipboard_set_seen) status |= 0x8000u;
+        if (!test_clipboard_get_seen) status |= 0x10000u;
+    }
+    return status;
+}
+
 int editek_syscall_test_passed(void) {
-    return test_pid_seen && test_yield_seen && test_user_heap_seen && test_write_seen && test_exit_seen &&
-           (!test_file_required ||
-            (test_open_seen && test_read_seen && test_write_file_seen &&
-             test_close_seen && test_seek_seen && test_truncate_seen)) &&
-           (!test_create_required || test_create_seen) &&
-           (!test_directory_required || test_readdir_seen) &&
-           (!test_mkdir_required || test_mkdir_seen) &&
-           (!test_remove_required || test_remove_seen) &&
-           (!test_rename_required || test_rename_seen) &&
-           (!test_copy_required || test_copy_seen) &&
-           (!test_window_required ||
-             (test_window_seen && test_window_event_copy_failure_seen &&
-              test_window_event_seen && test_clipboard_set_seen &&
-              test_clipboard_get_seen));
+    return editek_syscall_test_status() == 0;
 }

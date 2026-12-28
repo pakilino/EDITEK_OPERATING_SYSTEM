@@ -50,12 +50,12 @@ $(BUILD)/notepad.EDX: $(BUILD)/start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(
 example-notepad: $(BUILD)/notepad.EDX
 
 $(BUILD)/notepad.EDP: $(BUILD)/notepad.EDX $(BUILD)/edipack
-	$(BUILD)/edipack --id notepad --name "EDITEK Notepad" --version 1.0.0 --executable $(BUILD)/notepad.EDX --output $@
+	$(BUILD)/edipack --id notepad --name "EDITEK Notepad" --version 1.0.0 --permissions window,file-read,file-write,clipboard-read,clipboard-write --executable $(BUILD)/notepad.EDX --output $@
 
 example-notepad-package: $(BUILD)/notepad.EDP
 
 test-notepad-package: $(BUILD)/notepad.EDP
-	python3 tests/sdk_hello_test.py $(BUILD)/notepad.EDP notepad "EDITEK Notepad" "NOTEPAD.EDX"
+	python3 tests/sdk_hello_test.py $(BUILD)/notepad.EDP notepad "EDITEK Notepad" "NOTEPAD.EDX" 31
 
 $(BUILD)/start.o: sdk/runtime/start.S | $(BUILD)
 	$(CC) --target=x86_64-elf -c $< -o $@

@@ -63,5 +63,6 @@ void editek_syscall_test_require_rename(int required);
 void editek_syscall_test_require_copy(int required);
 void editek_syscall_test_require_window(int required);
 int editek_syscall_test_passed(void);
+uint32_t editek_syscall_test_status(void);
 
 #endif
