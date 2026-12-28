@@ -627,6 +627,48 @@ static void test_arp_endpoint(void) {
            endpoint.tx_replies == 1u && endpoint.tx_requests == 2u);
     assert(device.tx_packets == 5u);
 
+    /* A default route resolves the gateway, not the remote destination. */
+    const uint8_t gateway_mac[6] = {0x02,0x66,0x77,0x88,0x99,0xAA};
+    const uint32_t gateway_ip = 0xC00002FEu;
+    editek_net_route_table_init(&routes);
+    assert(editek_net_route_add(&routes, 0u, 0u, gateway_ip, 1u, &device));
+    uint8_t external_packet[32] = {0};
+    size_t external_size = 0u;
+    assert(editek_ipv4_build_packet(external_packet, sizeof(external_packet),
+                                    0xC0000201u, 0xC6336407u, 17u, 64u,
+                                    2u, 0x4000u, ip_payload,
+                                    sizeof(ip_payload), &external_size));
+    assert(editek_net_arp_endpoint_send_ipv4(
+        &endpoint, &routes, 0xC6336407u, external_packet, external_size,
+        ipv4_frame, sizeof(ipv4_frame), &ipv4_frame_size, &arp_pending));
+    assert(arp_pending && device.tx_packets == 6u);
+    editek_arp_packet_t gateway_request;
+    assert(editek_arp_parse(captured_frame + EDI_ETHERNET_HEADER_SIZE,
+                            captured_frame_size - EDI_ETHERNET_HEADER_SIZE,
+                            &gateway_request));
+    assert(gateway_request.operation == 1u &&
+           gateway_request.target_ipv4 == gateway_ip);
+
+    uint8_t gateway_reply_frame[EDI_NET_ARP_REPLY_FRAME_SIZE] = {0};
+    for (size_t i = 0; i < 6u; ++i) {
+        gateway_reply_frame[i] = local_mac[i];
+        gateway_reply_frame[6u + i] = gateway_mac[i];
+    }
+    gateway_reply_frame[12] = 0x08u; gateway_reply_frame[13] = 0x06u;
+    assert(editek_arp_build_packet(
+        gateway_reply_frame + EDI_ETHERNET_HEADER_SIZE,
+        sizeof(gateway_reply_frame) - EDI_ETHERNET_HEADER_SIZE,
+        2u, gateway_mac, gateway_ip, local_mac, 0xC0000201u));
+    assert(editek_net_stack_receive(&stack, &device, gateway_reply_frame,
+                                    sizeof(gateway_reply_frame)));
+    assert(editek_net_arp_endpoint_send_ipv4(
+        &endpoint, &routes, 0xC6336407u, external_packet, external_size,
+        ipv4_frame, sizeof(ipv4_frame), &ipv4_frame_size, &arp_pending));
+    assert(!arp_pending && device.tx_packets == 7u);
+    assert(captured_frame_size == EDI_ETHERNET_MIN_FRAME_SIZE);
+    for (size_t i = 0; i < 6u; ++i)
+        assert(captured_frame[i] == gateway_mac[i]);
+
     editek_net_device_t other = {0};
     assert(!editek_net_arp_endpoint_handle(&other, &reply, &endpoint));
     assert(endpoint.rx_dropped == 1u);
