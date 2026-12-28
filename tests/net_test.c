@@ -1,4 +1,5 @@
 #include "net.h"
+#include "netdev.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -7,6 +8,70 @@
 static void write_be16(uint8_t *p, uint16_t value) {
     p[0] = (uint8_t)(value >> 8);
     p[1] = (uint8_t)value;
+}
+
+static size_t netdev_tx_count;
+static size_t netdev_rx_count;
+static int netdev_tx_result = 1;
+
+static int test_netdev_transmit(editek_net_device_t *device,
+                                const void *frame, size_t frame_size) {
+    assert(device->driver_context == (void *)(uintptr_t)0x1234u);
+    assert(frame != 0);
+    assert(frame_size >= EDI_ETHERNET_HEADER_SIZE);
+    ++netdev_tx_count;
+    return netdev_tx_result;
+}
+
+static void test_netdev_receive(editek_net_device_t *device,
+                                const void *frame, size_t frame_size) {
+    assert(device->driver_context == (void *)(uintptr_t)0x1234u);
+    assert(frame != 0);
+    assert(frame_size >= EDI_ETHERNET_HEADER_SIZE);
+    ++netdev_rx_count;
+}
+
+static void test_netdev(void) {
+    const uint8_t mac[] = {0x02,0x10,0x20,0x30,0x40,0x50};
+    const uint8_t multicast[] = {0x01,0,0,0,0,1};
+    const uint8_t zero[] = {0,0,0,0,0,0};
+    uint8_t frame[EDI_ETHERNET_HEADER_SIZE + EDI_NETDEV_MIN_MTU] = {0};
+    editek_net_device_t device = {0};
+    netdev_tx_count = 0u;
+    netdev_rx_count = 0u;
+    netdev_tx_result = 1;
+
+    assert(editek_netdev_init(&device, "eth0", mac, 1500u,
+                              (void *)(uintptr_t)0x1234u,
+                              test_netdev_transmit, test_netdev_receive));
+    assert(device.initialized);
+    assert(strcmp(device.name, "eth0") == 0);
+    assert(device.mtu == 1500u);
+    assert(!editek_netdev_init(&device, "bad/name", mac, 1500u,
+                               0, test_netdev_transmit, test_netdev_receive));
+    assert(!editek_netdev_init(&device, "eth1", multicast, 1500u,
+                               0, test_netdev_transmit, test_netdev_receive));
+    assert(!editek_netdev_init(&device, "eth1", zero, 1500u,
+                               0, test_netdev_transmit, test_netdev_receive));
+    assert(!editek_netdev_init(&device, "eth1", mac, 575u,
+                               0, test_netdev_transmit, test_netdev_receive));
+    assert(!editek_netdev_init(&device, "eth1", mac, 9001u,
+                               0, test_netdev_transmit, test_netdev_receive));
+    assert(!editek_netdev_init(&device, "eth1", mac, 1500u, 0, 0,
+                               test_netdev_receive));
+
+    assert(!editek_netdev_send(&device, frame, 13u));
+    assert(!editek_netdev_send(&device, frame,
+                               EDI_ETHERNET_HEADER_SIZE + 1501u));
+    assert(editek_netdev_send(&device, frame, EDI_ETHERNET_HEADER_SIZE));
+    assert(netdev_tx_count == 1u);
+    netdev_tx_result = 0;
+    assert(!editek_netdev_send(&device, frame, EDI_ETHERNET_HEADER_SIZE));
+    assert(netdev_tx_count == 2u);
+    assert(editek_netdev_deliver(&device, frame, EDI_ETHERNET_HEADER_SIZE));
+    assert(netdev_rx_count == 1u);
+    device.receive = 0;
+    assert(!editek_netdev_deliver(&device, frame, EDI_ETHERNET_HEADER_SIZE));
 }
 
 static void test_ethernet(void) {
@@ -250,6 +315,7 @@ static void test_ipv4(void) {
 }
 
 int main(void) {
+    test_netdev();
     test_ethernet();
     test_arp();
     test_tcp();
