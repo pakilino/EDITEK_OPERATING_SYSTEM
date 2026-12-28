@@ -11,6 +11,12 @@ _Static_assert(sizeof(editek_package_header_t) == 56u,
 _Static_assert(sizeof(editek_package_manifest_t) == 136u,
                "EDITEK package manifest layout changed");
 
+static int bytes_match(const uint8_t *a, const char *b, size_t length) {
+    for (size_t i = 0; i < length; ++i)
+        if (a[i] != (uint8_t)b[i]) return 0;
+    return 1;
+}
+
 static size_t bounded_length(const char *text, size_t capacity) {
     for (size_t i = 0; i < capacity; ++i)
         if (!text[i]) return i;
@@ -41,8 +47,8 @@ static int valid_component(const char *text, size_t capacity,
                            size_t maximum, int allow_dot) {
     size_t length = bounded_length(text, capacity);
     if (!length || length > maximum) return 0;
-    if (!allow_dot && ((length == 1 && text[0] == '.') ||
-                       (length == 2 && text[0] == '.' && text[1] == '.')))
+    if ((length == 1 && text[0] == '.') ||
+        (length == 2 && text[0] == '.' && text[1] == '.'))
         return 0;
     for (size_t i = 0; i < length; ++i) {
         char c = text[i];
@@ -94,7 +100,8 @@ int editek_package_validate(const void *package, size_t package_size,
     const uint8_t *bytes = (const uint8_t *)package;
     const editek_package_header_t *header =
         (const editek_package_header_t *)bytes;
-    if (header->version != EDI_PACKAGE_VERSION ||
+    if (!bytes_match(header->magic, PACKAGE_MAGIC, 8) ||
+        header->version != EDI_PACKAGE_VERSION ||
         header->architecture != EDI_PACKAGE_ARCH_X86_64 ||
         header->header_size != sizeof(*header) ||
         header->manifest_size != sizeof(editek_package_manifest_t) ||
@@ -196,9 +203,9 @@ static int write_file_node(unsigned id, int parent, const char *name) {
     return editekfs_write_node(id, &node);
 }
 
-static void delete_node(unsigned id) {
+static int delete_node(unsigned id) {
     editekfs_node_t empty = {0};
-    (void)editekfs_write_node(id, &empty);
+    return editekfs_write_node(id, &empty);
 }
 
 int editek_package_install(const void *package, size_t package_size,
@@ -261,10 +268,10 @@ int editek_package_install(const void *package, size_t package_size,
     return 1;
 
 rollback:
-    delete_node((unsigned)manifest_node);
-    delete_node((unsigned)executable_node);
-    delete_node((unsigned)app_directory);
-    if (required == 4u) delete_node((unsigned)applications);
+    (void)delete_node((unsigned)manifest_node);
+    (void)delete_node((unsigned)executable_node);
+    (void)delete_node((unsigned)app_directory);
+    if (required == 4u) (void)delete_node((unsigned)applications);
     return 0;
 }
 
@@ -301,7 +308,6 @@ int editek_package_uninstall(const char *app_id) {
         }
     }
     for (size_t i = 0; i < child_count; ++i)
-        delete_node((unsigned)children[i]);
-    delete_node((unsigned)app_directory);
-    return 1;
+        if (!delete_node((unsigned)children[i])) return 0;
+    return delete_node((unsigned)app_directory);
 }
