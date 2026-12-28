@@ -20,6 +20,13 @@ int editek_net_send_ipv4(editek_net_device_t *device,
     size_t frame_size = raw_frame_size < EDI_ETHERNET_MIN_FRAME_SIZE
         ? EDI_ETHERNET_MIN_FRAME_SIZE : raw_frame_size;
     if (frame_capacity < frame_size) return 0;
+    uintptr_t frame_address = (uintptr_t)frame_buffer;
+    uintptr_t packet_address = (uintptr_t)ip_packet;
+    if ((frame_address <= packet_address &&
+         packet_address - frame_address < frame_size) ||
+        (packet_address < frame_address &&
+         frame_address - packet_address < ip_packet_size))
+        return 0;
 
     editek_ipv4_packet_t parsed;
     if (!editek_ipv4_parse(ip_packet, ip_packet_size, &parsed) ||
