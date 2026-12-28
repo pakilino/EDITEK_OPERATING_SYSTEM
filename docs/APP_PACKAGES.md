@@ -300,6 +300,12 @@ then Enter to confirm uninstall; Escape cancels. Uninstall removes the package
 executable and manifest while preserving the application's private data folder.
 F7 opens the external-package import view.
 
+The built-in Task Manager opens with F8 or from the Start menu on displays tall
+enough to show the additional entry. It lists application process IDs, names,
+states, and committed user-heap usage, and shows the selected process's private
+data root. It is currently a read-only monitor; ending processes and detailed
+resource accounting are future work.
+
 
 The editor text-buffer operations and line-navigation behavior are covered by
 `make test-notepad-editor`.
