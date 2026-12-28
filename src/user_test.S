@@ -108,7 +108,7 @@ editek_user_test_start:
 
 .Luser_directory_test:
     cmpb $0,editek_user_test_directory_test_enabled(%rip)
-    je .Luser_file_test_done
+    je .Luser_mkdir_test
     leaq .Luser_system_path(%rip),%rdi
     movq $8,%rsi
     movq $3,%rax
