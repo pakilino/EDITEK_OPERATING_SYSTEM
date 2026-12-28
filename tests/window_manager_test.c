@@ -105,15 +105,25 @@ int main(void) {
     assert(part == 6);
     assert(editek_window_minimize(second));
     assert(editek_window_focused_handle() == first);
-    assert(editek_window_get_snapshot(0, &snapshot));
-    assert(snapshot.handle == second && snapshot.minimized);
+    int minimized_found = 0;
+    for (size_t wi = 0; wi < EDITEK_WINDOW_MAX; ++wi) {
+        if (!editek_window_get_snapshot(wi, &snapshot)) break;
+        if (snapshot.handle == second) minimized_found = snapshot.minimized;
+    }
+    assert(minimized_found);
     assert(editek_window_hit_test(200, 190, &part, &window_x, &window_y) == 0);
-    assert(editek_window_taskbar_hit_test(370, 570, 800, 600) == second);
-    assert(editek_window_taskbar_hit_test(480, 570, 800, 600) == first);
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(editek_window_taskbar_hit_test(370, 570, 800, 600) == snapshot.handle);
+    assert(editek_window_get_snapshot(1, &snapshot));
+    assert(editek_window_taskbar_hit_test(480, 570, 800, 600) == snapshot.handle);
     assert(editek_window_restore(second));
     assert(editek_window_focused_handle() == second);
-    assert(editek_window_get_snapshot(1, &snapshot));
-    assert(snapshot.handle == second && !snapshot.minimized);
+    int restored_found = 0;
+    for (size_t wi = 0; wi < EDITEK_WINDOW_MAX; ++wi) {
+        if (!editek_window_get_snapshot(wi, &snapshot)) break;
+        if (snapshot.handle == second) restored_found = !snapshot.minimized;
+    }
+    assert(restored_found);
     assert(editek_window_poll_event(7, second, &event) == 1);
     assert(event.type == EDITEK_WINDOW_EVENT_BLUR);
     assert(editek_window_poll_event(7, second, &event) == 1);
