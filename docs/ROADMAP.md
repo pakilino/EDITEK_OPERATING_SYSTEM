@@ -32,6 +32,8 @@ The native application path now has:
   stack and validated by a ring-3 allocation/write/shrink selftest.
 - An SDK allocator with aligned first-fit allocation, free-block reuse,
   splitting, coalescing, calloc, and realloc; the Notepad sample now uses it.
+- A freestanding standard C runtime subset with malloc/free/calloc/realloc and
+  common string and memory functions, covered by host-side regression tests.
 - Native user-mode windows with process-owned pixel surfaces, rectangle/text
   drawing, presentation, focus/key/mouse/close/resize events, title-bar
   dragging, bottom-right pointer resizing, and focus-aware z-order.
