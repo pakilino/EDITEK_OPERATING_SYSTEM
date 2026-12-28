@@ -771,15 +771,21 @@ static inline int editek_ui_focus_group_advance(
     editek_ui_focus_group_t *group, int reverse) {
     if (!group || !group->enabled || !group->count) return 0;
     uint32_t start = group->focused;
-    for (uint32_t step = 1u; step <= group->count; ++step) {
+    for (uint32_t step = 0u; step < group->count; ++step) {
         uint32_t index;
         if (start >= group->count) {
-            index = reverse ? group->count - step : step - 1u;
-        } else if (reverse) {
-            index = (start + group->count - (step % group->count))
-                % group->count;
+            index = reverse ? group->count - 1u - step : step;
         } else {
-            index = (start + step) % group->count;
+            uint32_t offset = step + 1u;
+            if (reverse) {
+                index = start >= offset
+                    ? start - offset
+                    : group->count - (offset - start);
+            } else {
+                index = offset >= group->count - start
+                    ? offset - (group->count - start)
+                    : start + offset;
+            }
         }
         if (group->enabled[index]) {
             int changed = group->focused != index;
