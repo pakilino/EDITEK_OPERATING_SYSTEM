@@ -84,6 +84,8 @@ jobs:
 
       - name: Build and verify EDITEK SDK Hello application
         run: make test-sdk
+      - name: Test EDITEK Notepad multiline editor model
+        run: make test-notepad-editor
       - name: Build and validate EDITEK Notepad package
         run: make test-notepad-package
       - name: Run SDK heap allocator tests
