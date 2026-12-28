@@ -506,6 +506,7 @@ static void files_paste_clipboard(void) {
 }
 
 #ifdef EDITEK_QEMU_STORAGE_TEST
+static partition_blockdev_t qemu_storage_test_partition;
 extern uint64_t editek_timer_ticks(void);
 
 static int qemu_string_equal(const char *left, const char *right) {
@@ -2813,7 +2814,7 @@ void kmain(void) {
         boot_diag("EDITEK STORAGE TEST: FAIL\r\n");
         halt_forever();
     }
-    if (!storage_count || !qemu_editekfs_persistence_test(&storage_devices[0], &storage_partitions[0]))
+    if (!storage_count || !qemu_editekfs_persistence_test(&storage_devices[0], &qemu_storage_test_partition))
         halt_forever();
 #endif
     boot_diag("EDITEK SCHEDULER TEST: BEGIN (TIMER DISABLED)\r\n");
