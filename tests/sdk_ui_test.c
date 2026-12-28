@@ -130,6 +130,7 @@ static void test_checkbox(void) {
     assert(!editek_ui_checkbox_handle_key(&checkbox, &activate, 0));
     assert(checkbox.checked);
     activate.buttons = EDI_KEY_STATE_DOWN;
+    checkbox.checked = 0u;
 
     edi_window_event_t down = mouse_event(20, 24, EDI_UI_MOUSE_LEFT_BUTTON);
     edi_window_event_t up = mouse_event(20, 24, 0u);
