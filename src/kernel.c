@@ -2457,8 +2457,14 @@ static int qemu_package_launch_selftest(void) {
         boot_diag("EDITEK NOTEPAD RUNTIME: UNINSTALL FAIL\r\n");
         return 0;
     }
-    boot_diag("EDITEK NOTEPAD RUNTIME: UNINSTALLED\r\n");
-    boot_diag("EDITEK INSTALLED PACKAGE TEST: PASS\r\n");
+    boot_diag("EDITEK NOTEPAD RUNTIME: UNINSTALLED\\r\\n");
+    if (!qemu_file_contents_match(notepad_path, note_text,
+                                  sizeof(note_text) - 1u)) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVATION FAIL\\r\\n");
+        return 0;
+    }
+    boot_diag("EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVED\\r\\n");
+    boot_diag("EDITEK INSTALLED PACKAGE TEST: PASS\\r\\n");
     return 1;
 }
 #endif
