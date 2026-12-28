@@ -38,6 +38,7 @@ typedef struct {
     editek_process_state_t state;
     uint32_t capabilities;
     int32_t exit_code;
+    uint32_t termination_requested;
     uint64_t kernel_stack_physical;
     void *kernel_stack_virtual;
     editek_address_space_t address_space;
@@ -63,6 +64,7 @@ int editek_process_set_ready(editek_process_t *);
 int editek_process_set_running(editek_process_t *);
 int editek_process_set_blocked(editek_process_t *);
 int editek_process_exit(editek_process_t *, int32_t);
+int editek_process_request_exit(editek_process_t *, int32_t);
 int editek_process_reap(editek_process_manager_t *, uint32_t);
 uint32_t editek_process_count(const editek_process_manager_t *);
 int editek_process_has_capability(const editek_process_t *, uint32_t);
