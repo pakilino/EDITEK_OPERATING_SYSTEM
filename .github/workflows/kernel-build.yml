@@ -71,6 +71,9 @@ jobs:
       - name: Run EDITEKFS on-disk filesystem tests
         run: make test-editekfs
 
+      - name: Run EDITEK application package tests
+        run: make test-app-package
+
       - name: Run partition table and bounds tests
         run: make test-partition
 
