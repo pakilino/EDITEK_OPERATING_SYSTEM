@@ -17,6 +17,7 @@
 #define EDI_SYS_SEEK 10u
 #define EDI_SYS_TRUNCATE 11u
 #define EDI_SYS_RENAME 12u
+#define EDI_SYS_RENAME 12u
 #define EDI_OPEN_READ  1u
 #define EDI_OPEN_WRITE 2u
 #define EDI_OPEN_CREATE 4u
@@ -85,6 +86,14 @@ static inline int64_t editek_seek(int descriptor, uint64_t offset) {
 static inline int editek_truncate(int descriptor, uint64_t size) {
     return (int)editek_syscall3(EDI_SYS_TRUNCATE,
         (uint64_t)(uint32_t)descriptor, size, 0);
+}
+
+static inline int editek_rename(const char *old_path,
+                                const char *new_path) {
+    if (!old_path || !new_path) return -1;
+    return (int)editek_syscall3(EDI_SYS_RENAME,
+        (uint64_t)(uintptr_t)old_path,
+        (uint64_t)(uintptr_t)new_path, 0);
 }
 
 static inline int editek_rename(const char *old_path,
