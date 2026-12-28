@@ -329,7 +329,10 @@ static void test_net_receive_dispatch(void) {
     assert(!editek_net_stack_receive(&stack, &device, frame, 13u));
     write_be16(frame + 12u, 0x86DDu);
     assert(!editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
-    assert(stack.rx_frames == 4u && stack.rx_dropped == 2u);
+    assert(!editek_net_stack_receive(&stack, &device, frame,
+                                     (size_t)device.mtu +
+                                     EDI_ETHERNET_HEADER_SIZE + 1u));
+    assert(stack.rx_frames == 5u && stack.rx_dropped == 3u);
 
     editek_net_stack_init(&stack, 0, 0, 0);
     assert(!editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
