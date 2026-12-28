@@ -455,7 +455,14 @@ int editek_package_update(const void *package, size_t package_size,
         !editek_package_validate(package, package_size, &info))
         return 0;
 
-    const char *app_id = info.manifest->app_id;
+    editek_package_manifest_t replacement_manifest;
+    const volatile uint8_t *manifest_source =
+        (const volatile uint8_t *)info.manifest;
+    volatile uint8_t *manifest_copy =
+        (volatile uint8_t *)&replacement_manifest;
+    for (size_t i = 0; i < sizeof(replacement_manifest); ++i)
+        manifest_copy[i] = manifest_source[i];
+    const char *app_id = replacement_manifest.app_id;
     int applications = -1;
     if (!find_applications_directory(&applications) || applications < 0)
         return 0;
@@ -497,9 +504,9 @@ int editek_package_update(const void *package, size_t package_size,
     }
     if (vfs_write_binary_file(staged_executable, 0, info.executable,
                               info.executable_size) != info.executable_size ||
-        vfs_write_binary_file(staged_manifest, 0, info.manifest,
-                              sizeof(*info.manifest)) !=
-            sizeof(*info.manifest)) {
+        vfs_write_binary_file(staged_manifest, 0, &replacement_manifest,
+                              sizeof(replacement_manifest)) !=
+            sizeof(replacement_manifest)) {
         (void)vfs_delete(staged_manifest);
         (void)vfs_delete(staged_executable);
         return 0;
@@ -514,7 +521,7 @@ int editek_package_update(const void *package, size_t package_size,
     old_executable_moved = 1;
     if (!vfs_rename(old_manifest_node, old_manifest_name)) goto rollback;
     old_manifest_moved = 1;
-    if (!vfs_rename(staged_executable, info.manifest->executable_name))
+    if (!vfs_rename(staged_executable, replacement_manifest.executable_name))
         goto rollback;
     new_executable_promoted = 1;
     if (!vfs_rename(staged_manifest, EDI_PACKAGE_MANIFEST_NAME))

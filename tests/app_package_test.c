@@ -393,6 +393,12 @@ int main(void) {
     /* Replace the installed executable/manifest without touching app data. */
     size_t update_size = 0u;
     uint8_t *update_package = make_update_package(&update_size);
+    editek_package_header_t *update_input_header =
+        (editek_package_header_t *)update_package;
+    editek_package_manifest_t *update_input_manifest =
+        (editek_package_manifest_t *)(update_package +
+                                      update_input_header->manifest_offset);
+    assert(strcmp(update_input_manifest->version, "1.1.0") == 0);
     editek_package_install_result_t updated;
     assert(editek_package_update(update_package, update_size, &updated));
     assert(updated.application_directory == installed.application_directory);
