@@ -64,6 +64,33 @@ editek_user_test_start:
     int $0x80
     cmpq %r13,%rax
     jne .Luser_fail
+
+    movq %r12,%rdi
+    movq $0x1000000,%rsi
+    movq $10,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+    movq %r12,%rdi
+    xorq %rsi,%rsi
+    movq $10,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    movq %r12,%rdi
+    xorq %rsi,%rsi
+    movq $11,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    leaq .Luser_truncate_data(%rip),%rsi
+    movq $(.Luser_truncate_data_end-.Luser_truncate_data),%rdx
+    movq %r12,%rdi
+    movq $6,%rax
+    int $0x80
+    cmpq $(.Luser_truncate_data_end-.Luser_truncate_data),%rax
+    jne .Luser_fail
+
     movq %r12,%rdi
     movq $5,%rax
     int $0x80
@@ -221,6 +248,9 @@ editek_user_test_start:
 .Luser_message_end:
 .Luser_path:
     .asciz "/SYSTEM/SYSREAD.TMP"
+.Luser_truncate_data:
+    .ascii "EDITEK USER TRUNCATE SYSCALL PASS\r\n"
+.Luser_truncate_data_end:
 .Luser_system_path:
     .asciz "/SYSTEM"
 .Luser_root_path:
