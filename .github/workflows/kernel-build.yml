@@ -84,6 +84,8 @@ jobs:
 
       - name: Build and verify EDITEK SDK Hello application
         run: make test-sdk
+      - name: Build and validate EDITEK Notepad package
+        run: make test-notepad-package
 
       - name: Run partition table and bounds tests
         run: make test-partition
@@ -137,6 +139,7 @@ jobs:
           grep -q "EDITEK USER MODE SYSCALL TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER WINDOW TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER CLIPBOARD TEST: PASS" build/qemu-serial.log
+          grep -q "EDITEK USER YIELD TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER FILE SYSCALL TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER FILE TRUNCATE TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER FILE CREATE TEST: PASS" build/qemu-serial.log
@@ -154,4 +157,11 @@ jobs:
           path: |
             build/editek-os-x86_64.iso
             build/editek-kernel.elf
+          if-no-files-found: error
+
+      - name: Upload EDITEK Notepad application package
+        uses: actions/upload-artifact@v4
+        with:
+          name: editek-notepad-app
+          path: build/notepad.EDP
           if-no-files-found: error
