@@ -908,6 +908,7 @@ static void applications_install_selected(void) {
         return;
     }
     disk_vfs_ready = 1;
+                settings_load();
     files_directory = 0;
     files_selected = 0;
     files_scroll = 0;
@@ -1784,6 +1785,7 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
             return 0;
         }
         disk_vfs_ready = 1;
+                settings_load();
         return 1;
     }
     if (!editekfs_install(&view->device)) {
@@ -1804,6 +1806,7 @@ static int qemu_editekfs_persistence_test(block_device_t *disk,
         return 0;
     }
     disk_vfs_ready = 1;
+                settings_load();
     return 1;
 }
 #endif
@@ -2876,6 +2879,7 @@ void kmain(void) {
             ++storage_partition_count;
             if (!disk_vfs_ready && vfs_attach_storage(&view->device)) {
                 disk_vfs_ready = 1;
+                settings_load();
                 if (entries[j].type == 0xEEu)
                     boot_diag("EDITEK PARTITION: GPT FOUND\r\n");
                 else
