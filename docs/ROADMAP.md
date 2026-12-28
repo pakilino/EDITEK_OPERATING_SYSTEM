@@ -32,7 +32,7 @@ The native application path now has:
   stack and validated by a ring-3 allocation/write/shrink selftest.
 - An SDK allocator with aligned first-fit allocation, free-block reuse,
   splitting, coalescing, calloc, and realloc; the Notepad sample now uses it.
-- An initial native SDK UI control header with button drawing, window-local hit testing, hover/pressed/disabled states, and tested mouse press/release handling; broader widgets and accessibility remain future work.
+- A native SDK UI control header with buttons, checkboxes, bounded single-line text inputs, radio groups, and sliders. Controls provide window-local hit testing, mouse press/release state, disabled handling, text editing/navigation, selection, and bounded slider values; host-side regression tests cover their state and bounds. Keyboard tab navigation, multi-line editing, menus, accessibility, and a standard theme system remain future work.
 - A freestanding standard C runtime subset with malloc/free/calloc/realloc and
   common string and memory functions, covered by host-side regression tests.
 - Per-application capability manifests and syscall enforcement for file,
