@@ -310,6 +310,9 @@ static void test_net_send_path(void) {
                                  0xC0000202u, ip_packet, ip_size,
                                  frame, sizeof(frame), &frame_size));
     assert(!editek_net_send_ipv4(&device, &routes, &cache, remote_ip,
+                                 ip_packet, ip_size, ip_packet,
+                                 sizeof(ip_packet), &frame_size));
+    assert(!editek_net_send_ipv4(&device, &routes, &cache, remote_ip,
                                  ip_packet, (size_t)-1, frame, sizeof(frame),
                                  &frame_size));
     assert(frame_size == unchanged);
