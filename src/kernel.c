@@ -348,6 +348,36 @@ static external_package_t external_packages[EDITEK_MAX_EXTERNAL_PACKAGES];
 static size_t external_package_count;
 static int apps_import_mode;
 static int disk_vfs_ready;
+
+static void settings_load(void) {
+    if (!disk_vfs_ready) return;
+    int node = vfs_find_path("/SYSTEM/DESKTOP.CFG");
+    const vfs_node_t *entry = vfs_get(node);
+    if (entry && entry->content && entry->content[0] >= '0' &&
+        entry->content[0] <= '2') {
+        desktop_wallpaper = (unsigned)(entry->content[0] - '0');
+        settings_selected = desktop_wallpaper;
+    }
+}
+
+static int settings_save(void) {
+    if (!disk_vfs_ready) return 0;
+    int system = vfs_find_path("/SYSTEM");
+    if (system < 0) system = vfs_create_directory(vfs_root(), "SYSTEM");
+    if (system < 0) return 0;
+    int node = vfs_find_path("/SYSTEM/DESKTOP.CFG");
+    if (node < 0) node = vfs_create_file(system, "DESKTOP.CFG", "0");
+    if (node < 0) return 0;
+    char value[2] = {(char)('0' + desktop_wallpaper), '\0'};
+    return vfs_write_file(node, value);
+}
+
+static void settings_apply(void) {
+    desktop_wallpaper = settings_selected;
+    settings_status = settings_save()
+        ? "WALLPAPER APPLIED AND SAVED"
+        : "WALLPAPER APPLIED - SESSION ONLY";
+}
 static int installer_selected;
 static int installer_confirm;
 static const char *installer_status = "SELECT A TARGET PARTITION";
@@ -2937,6 +2967,7 @@ void kmain(void) {
     int user_window_resizing=0, user_resize_start_x=0, user_resize_start_y=0;
     int user_resize_start_width=0, user_resize_start_height=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
+    settings_load();
     redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     boot_diag("EDITEK_KERNEL_READY\r\n");
     for (;;) {
@@ -3120,8 +3151,7 @@ void kmain(void) {
                                 int row=(mouse_y-(wy+108))/38;
                                 if(row>=0 && row<3) {
                                     settings_selected=(unsigned)row;
-                                    desktop_wallpaper=(unsigned)row;
-                                    settings_status="WALLPAPER APPLIED";
+                                    settings_apply();
                                 }
                             } else if(active_app==7 &&
                                       mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
@@ -3239,15 +3269,14 @@ void kmain(void) {
         if(active_app==2) {
             if (key==0x48) {
                 settings_selected = settings_selected ? settings_selected - 1u : 2u;
-                settings_status = "WALLPAPER SELECTED - PRESS ENTER TO APPLY";
+                settings_status = "SELECTED - ENTER TO APPLY";
             }
             if (key==0x50) {
                 settings_selected = (settings_selected + 1u) % 3u;
                 settings_status = "WALLPAPER SELECTED - PRESS ENTER TO APPLY";
             }
             if (key==0x1C) {
-                desktop_wallpaper = settings_selected;
-                settings_status = "WALLPAPER APPLIED";
+                settings_apply();
             }
         }
         if(active_app==7) {
