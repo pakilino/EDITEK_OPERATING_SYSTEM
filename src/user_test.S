@@ -255,6 +255,22 @@ editek_user_test_start:
     testq %rax,%rax
     jle .Luser_fail
     movq %rax,%r15
+    subq $32,%rsp
+    movq %r15,%rdi
+    movq %rsp,%rsi
+    movq $19,%rax
+    int $0x80
+    cmpq $1,%rax
+    jne .Luser_fail
+    cmpl $1,0(%rsp)
+    jne .Luser_fail
+    movq %r15,%rdi
+    movq %rsp,%rsi
+    movq $19,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    addq $32,%rsp
     movq %r15,%rdi
     leaq .Luser_window_rect(%rip),%rsi
     movq $15,%rax
