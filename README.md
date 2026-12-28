@@ -31,9 +31,8 @@ the app, verifies that it loads the saved note and copies it to the clipboard,
 then closes it through its window-close event. Uninstall removes the package
 but preserves the app's private note. A second QEMU boot confirms the note
 survived reboot and repeats the import/save/load/close/uninstall checks.
-SDK applications are
-currently compiled without FPU/SIMD instructions until context-switch state
-preservation is implemented. These checks validate the tested virtual IDE and
+SDK applications remain compiled without FPU/SIMD instructions until
+end-to-end kernel/QEMU SIMD scheduling tests and toolchain flags are enabled. These checks validate the tested virtual IDE and
 window path; they do **not** prove general desktop usability or broad hardware
 compatibility.
 
