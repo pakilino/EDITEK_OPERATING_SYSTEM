@@ -62,7 +62,8 @@ static void test_allocation_failure_rolls_back(void) {
     memory_t memory;
     init_memory(&memory);
     /* Root plus only two free frames: a 4-level map needs three tables. */
-    memory.used[3] = memory.used[4] = memory.used[5] = 1;
+    for (int i = 3; i < N; ++i)
+        memory.used[i] = 1;
 
     vmm_space_t space;
     assert(vmm_space_init(&space, memory.physical[0], &memory,
