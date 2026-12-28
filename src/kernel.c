@@ -923,8 +923,8 @@ static void task_move_selection(int direction) {
         task_selected = (task_selected + 1) % (int)count;
     if (task_selected < task_scroll_offset)
         task_scroll_offset = task_selected;
-    if (task_selected >= task_scroll_offset + 5)
-        task_scroll_offset = task_selected - 4;
+    if (task_selected >= task_scroll_offset + 4)
+        task_scroll_offset = task_selected - 3;
 }
 
 static const char *task_state_name(editek_process_state_t state) {
@@ -1132,12 +1132,12 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 task_scroll_offset = task_selected;
             if (task_selected >= task_scroll_offset + 5)
                 task_scroll_offset = task_selected - 4;
-            for (size_t row = 0; row < 5; ++row) {
+            for (size_t row = 0; row < 4; ++row) {
                 size_t index = (size_t)(task_scroll_offset + (int)row);
                 if (index >= count) break;
                 editek_process_t *process = task_process_at(index);
                 if (!process) continue;
-                int row_y = y+104+(int)row*25;
+                int row_y = y+96+(int)row*14;
                 if ((int)index == task_selected)
                     rect(p,pitch,w,h,x+18,row_y-3,ww-36,22,pale);
                 char pid_text[12];
@@ -1158,11 +1158,11 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             }
             editek_process_t *selected =
                 task_process_at((size_t)task_selected);
-            if (selected) {
-                draw_text(fb,x+20,y+242,"SELECTED PROCESS",muted,1);
-                draw_text(fb,x+20,y+260,selected->name,white,1);
-                draw_text(fb,x+20,y+278,"DATA ROOT",muted,1);
-                draw_text(fb,x+104,y+278,selected->app_data_root,muted,1);
+            if (selected && wh >= 270u) {
+                draw_text(fb,x+20,y+214,"SELECTED PROCESS",muted,1);
+                draw_text(fb,x+20,y+232,selected->name,white,1);
+                draw_text(fb,x+20,y+250,"DATA ROOT",muted,1);
+                draw_text(fb,x+104,y+250,selected->app_data_root,muted,1);
             }
         }
         draw_text(fb,x+20,y+(int)wh-28,"UP DOWN SELECT  F8 TASK MANAGER",muted,1);
@@ -2711,11 +2711,11 @@ void kmain(void) {
                                 files_preview=-1;
                             } else if(active_app==7 &&
                                       mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
-                                      mouse_y>=wy+100 && mouse_y<wy+225) {
-                                int row=(mouse_y-(wy+104))/25;
+                                      mouse_y>=wy+94 && mouse_y<wy+150) {
+                                int row=(mouse_y-(wy+96))/14;
                                 size_t count=task_process_count();
                                 int index=task_scroll_offset+row;
-                                if(row>=0 && row<5 && (size_t)index<count)
+                                if(row>=0 && row<4 && (size_t)index<count)
                                     task_selected=index;
                             } else if(active_app==6 &&
                                       mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
