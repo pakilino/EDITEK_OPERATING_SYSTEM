@@ -86,6 +86,8 @@ jobs:
         run: make test-sdk
       - name: Build and validate EDITEK Notepad package
         run: make test-notepad-package
+      - name: Run SDK heap allocator tests
+        run: make test-sdk-heap
 
       - name: Run partition table and bounds tests
         run: make test-partition
