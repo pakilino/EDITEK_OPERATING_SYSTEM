@@ -72,3 +72,73 @@ int editek_netdev_deliver(editek_net_device_t *device,
     device->receive(device, frame, frame_size);
     return 1;
 }
+
+static editek_net_device_t *registered_devices[EDI_NETDEV_MAX_DEVICES];
+static size_t registered_count;
+
+static int netdev_names_equal(const char *a, const char *b) {
+    size_t i = 0u;
+    while (a[i] && b[i] && a[i] == b[i]) ++i;
+    return a[i] == b[i];
+}
+
+void editek_netdev_registry_init(void) {
+    for (size_t i = 0; i < EDI_NETDEV_MAX_DEVICES; ++i)
+        registered_devices[i] = 0;
+    registered_count = 0u;
+}
+
+int editek_netdev_register(editek_net_device_t *device) {
+    if (!device || !device->initialized) return 0;
+    size_t free_slot = EDI_NETDEV_MAX_DEVICES;
+    for (size_t i = 0; i < EDI_NETDEV_MAX_DEVICES; ++i) {
+        editek_net_device_t *current = registered_devices[i];
+        if (!current) {
+            if (free_slot == EDI_NETDEV_MAX_DEVICES) free_slot = i;
+            continue;
+        }
+        if (current == device ||
+            netdev_names_equal(current->name, device->name))
+            return 0;
+    }
+    if (free_slot == EDI_NETDEV_MAX_DEVICES) return 0;
+    registered_devices[free_slot] = device;
+    ++registered_count;
+    return 1;
+}
+
+int editek_netdev_unregister(editek_net_device_t *device) {
+    if (!device) return 0;
+    for (size_t i = 0; i < EDI_NETDEV_MAX_DEVICES; ++i) {
+        if (registered_devices[i] != device) continue;
+        registered_devices[i] = 0;
+        if (registered_count) --registered_count;
+        return 1;
+    }
+    return 0;
+}
+
+editek_net_device_t *editek_netdev_find(const char *name) {
+    if (!netdev_name_valid(name)) return 0;
+    for (size_t i = 0; i < EDI_NETDEV_MAX_DEVICES; ++i) {
+        editek_net_device_t *device = registered_devices[i];
+        if (device && netdev_names_equal(device->name, name))
+            return device;
+    }
+    return 0;
+}
+
+size_t editek_netdev_count(void) {
+    return registered_count;
+}
+
+editek_net_device_t *editek_netdev_at(size_t index) {
+    if (index >= registered_count) return 0;
+    size_t seen = 0u;
+    for (size_t i = 0; i < EDI_NETDEV_MAX_DEVICES; ++i) {
+        if (!registered_devices[i]) continue;
+        if (seen == index) return registered_devices[i];
+        ++seen;
+    }
+    return 0;
+}

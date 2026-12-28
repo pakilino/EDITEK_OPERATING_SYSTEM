@@ -2,9 +2,9 @@
 
 ## Current implementation
 
-A small caller-owned network-device interface now validates interface names,
+A small caller-owned network-device interface and fixed-size registry now validate interface names,
 unicast MAC addresses, and MTU bounds, and bounds complete Ethernet frames
-before invoking driver transmit or protocol receive callbacks. No hardware
+before invoking driver transmit or protocol receive callbacks. The registry tracks up to eight caller-owned descriptors without allocating memory. No hardware
 adapter driver is registered yet.
 
 The initial network module is a protocol-parsing foundation in `src/net.c`
