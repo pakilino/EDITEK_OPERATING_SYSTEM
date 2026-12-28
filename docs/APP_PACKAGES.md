@@ -53,6 +53,11 @@ detected FAT32 partition root directories for .EDP files. Select a package
 and press Enter to install it. Installed applications then appear in the
 Applications list opened with F6 and can be launched from there.
 
+Uninstall removes the installed application package but deliberately keeps
+`/USER/APPDATA/<app-id>` so personal documents are not deleted with the app.
+The QEMU Notepad integration checks that its saved note remains readable after
+uninstall on both the first and second boot.
+
 Current import limitations:
 
 - FAT32 is read-only.
