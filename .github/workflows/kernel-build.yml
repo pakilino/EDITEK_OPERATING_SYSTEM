@@ -208,6 +208,9 @@ jobs:
           grep -q "EDITEK INSTALLED PACKAGE EXECUTION: PASS" build/qemu-storage-first.log
           grep -q "EDITEK PACKAGE SMOKE: EXIT REQUESTED" build/qemu-storage-first.log
           grep -q "EDITEK COOPERATIVE EXIT TEST: PASS" build/qemu-storage-first.log
+          grep -q "EDITEK NOTEPAD RUNTIME: WINDOW CREATED" build/qemu-storage-first.log
+          grep -q "EDITEK NOTEPAD RUNTIME TEST: PASS" build/qemu-storage-first.log
+          grep -q "EDITEK NOTEPAD RUNTIME: UNINSTALLED" build/qemu-storage-first.log
           grep -q "EDITEK INSTALLED PACKAGE TEST: PASS" build/qemu-storage-first.log
 
           set +e
@@ -231,4 +234,7 @@ jobs:
           grep -q "EDITEK INSTALLED PACKAGE EXECUTION: PASS" build/qemu-storage-second.log
           grep -q "EDITEK PACKAGE SMOKE: EXIT REQUESTED" build/qemu-storage-second.log
           grep -q "EDITEK COOPERATIVE EXIT TEST: PASS" build/qemu-storage-second.log
+          grep -q "EDITEK NOTEPAD RUNTIME: WINDOW CREATED" build/qemu-storage-second.log
+          grep -q "EDITEK NOTEPAD RUNTIME TEST: PASS" build/qemu-storage-second.log
+          grep -q "EDITEK NOTEPAD RUNTIME: UNINSTALLED" build/qemu-storage-second.log
           grep -q "EDITEK INSTALLED PACKAGE TEST: PASS" build/qemu-storage-second.log

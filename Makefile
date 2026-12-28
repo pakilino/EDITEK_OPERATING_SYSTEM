@@ -19,6 +19,10 @@ CFLAGS := --target=x86_64-unknown-none-elf \
 
 ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zone
 
+ifneq ($(findstring EDITEK_QEMU_STORAGE_TEST,$(CFLAGS)),)
+OBJECTS += $(BUILD)/qemu_notepad_package.o
+endif
+
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
@@ -27,22 +31,22 @@ LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
 all: check-tools $(KERNEL)
 
 $(BUILD)/hello.o: examples/hello/hello.c sdk/include/editek/syscall.h | $(BUILD)
-	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -I sdk/include -c $< -o $@
+	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-sse2 -mno-mmx -mno-80387 -I sdk/include -c $< -o $@
 
 $(BUILD)/notepad.o: examples/notepad/notepad.c examples/notepad/editor.h sdk/include/editek/syscall.h sdk/include/stdlib.h sdk/include/string.h | $(BUILD)
-	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -I sdk/include -c $< -o $@
+	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-sse2 -mno-mmx -mno-80387 -I sdk/include -c $< -o $@
 
 $(BUILD)/sdk_heap.o: sdk/heap.c sdk/include/editek/stdlib.h | $(BUILD)
-	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -I sdk/include -c $< -o $@
+	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-sse2 -mno-mmx -mno-80387 -I sdk/include -c $< -o $@
 
 $(BUILD)/sdk_heap_brk.o: sdk/heap_brk.c sdk/include/editek/syscall.h | $(BUILD)
-	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -I sdk/include -c $< -o $@
+	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-sse2 -mno-mmx -mno-80387 -I sdk/include -c $< -o $@
 
 $(BUILD)/sdk_string.o: sdk/string.c sdk/include/string.h | $(BUILD)
-	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -fno-builtin -I sdk/include -c $< -o $@
+	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-sse2 -mno-mmx -mno-80387 -fno-builtin -I sdk/include -c $< -o $@
 
 $(BUILD)/sdk_stdlib.o: sdk/stdlib.c sdk/include/stdlib.h sdk/include/editek/stdlib.h | $(BUILD)
-	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -fno-builtin -I sdk/include -c $< -o $@
+	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-sse2 -mno-mmx -mno-80387 -fno-builtin -I sdk/include -c $< -o $@
 
 $(BUILD)/notepad.ELF: $(BUILD)/start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o sdk/linker.ld
 	$(CC) --target=x86_64-elf -nostdlib -static -no-pie -fuse-ld=lld -Wl,-T,sdk/linker.ld -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,noexecstack -o $@ $(BUILD)/start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_string.o $(BUILD)/sdk_stdlib.o
@@ -114,6 +118,21 @@ check-tools:
 $(BUILD):
 	mkdir -p $(BUILD)
 
+$(BUILD)/qemu_notepad_package.S: $(BUILD)/notepad.EDP | $(BUILD)
+	{ \
+	  echo '.section .rodata'; \
+	  echo '.balign 16'; \
+	  echo '.global editek_qemu_notepad_package_start'; \
+	  echo 'editek_qemu_notepad_package_start:'; \
+	  echo '.incbin "build/notepad.EDP"'; \
+	  echo '.global editek_qemu_notepad_package_end'; \
+	  echo 'editek_qemu_notepad_package_end:'; \
+	  echo '.section .note.GNU-stack,"",@progbits'; \
+	} > $@
+
+$(BUILD)/qemu_notepad_package.o: $(BUILD)/qemu_notepad_package.S
+	$(CC) --target=x86_64-unknown-none-elf -c $< -o $@
+
 $(BUILD)/%.o: src/%.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -166,6 +185,7 @@ test-blockdev:
 # Disposable QEMU image only: build a kernel that exercises real ATA sector I/O.
 qemu-storage-test:
 	$(MAKE) clean
+	$(MAKE) $(BUILD)/notepad.EDP
 	$(MAKE) CFLAGS="$(CFLAGS) -DEDITEK_QEMU_STORAGE_TEST" all
 
 test-editekfs:

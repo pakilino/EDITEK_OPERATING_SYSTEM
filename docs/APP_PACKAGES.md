@@ -325,3 +325,6 @@ The editor text-buffer operations and line-navigation behavior are covered by
 
 The complete binary layout and validation rules are specified in
 [`docs/EXECUTABLE_FORMAT.md`](EXECUTABLE_FORMAT.md).
+
+The current user-mode runtime is integer-only: SDK applications are compiled with x87, MMX, SSE, and SSE2 disabled until the kernel implements FPU/SIMD state preservation across thread switches. This avoids applications using processor state that the current scheduler does not yet save and restore.
+

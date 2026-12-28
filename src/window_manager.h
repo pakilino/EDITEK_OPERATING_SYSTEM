@@ -65,6 +65,7 @@ int editek_window_draw_text(uint32_t owner_pid, int handle,
 int editek_window_present(uint32_t owner_pid, int handle);
 int editek_window_close(uint32_t owner_pid, int handle);
 void editek_window_close_process(uint32_t owner_pid);
+size_t editek_window_count_for_process(uint32_t owner_pid);
 int editek_window_peek_event(uint32_t owner_pid, int handle,
                              editek_window_event_t *event);
 int editek_window_consume_event(uint32_t owner_pid, int handle);

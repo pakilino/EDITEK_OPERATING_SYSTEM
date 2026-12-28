@@ -23,9 +23,12 @@ EDITEK OS remains an experimental operating-system prototype, not a finished or 
 The automated QEMU integration now also creates an EDITEKFS disk, installs a native
 `.EDP` package, launches its `.EDX` executable in user mode, verifies syscall
 output and process exit, exercises cooperative exit requests, uninstalls the
-package, and repeats the checks after a second boot. This validates the tested
-virtual IDE path; it does **not** prove general desktop usability or broad
-hardware compatibility.
+package, and repeats the checks after a second boot. The same QEMU test installs and launches the real Notepad package, verifies its
+window title and process lifecycle, then removes it. SDK applications are
+currently compiled without FPU/SIMD instructions until context-switch state
+preservation is implemented. These checks validate the tested virtual IDE and
+window path; they do **not** prove general desktop usability or broad hardware
+compatibility.
 
 ### Implemented prototype functionality
 
@@ -48,6 +51,7 @@ hardware compatibility.
 - Mature user accounts, authentication, granular permissions, application sandboxing,
   and signed package/update trust.
 - Production installer, secure update/rollback, recovery environment, and backup/restore.
+- FPU/SIMD context switching and state preservation; current SDK applications use integer-only code.
 - Power management, sleep/resume, crash recovery, and comprehensive compatibility testing.
 - Interactive VirtualBox and physical-hardware validation by the project owner.
 

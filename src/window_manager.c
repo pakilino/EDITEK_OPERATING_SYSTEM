@@ -273,6 +273,14 @@ void editek_window_close_process(uint32_t owner_pid) {
         if (windows[i].used && windows[i].owner_pid == owner_pid)
             (void)editek_window_close(owner_pid, windows[i].handle);
 }
+size_t editek_window_count_for_process(uint32_t owner_pid) {
+    if (!owner_pid) return 0;
+    size_t count = 0;
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i)
+        if (windows[i].used && windows[i].owner_pid == owner_pid)
+            ++count;
+    return count;
+}
 
 int editek_window_get_snapshot(size_t index,
                                editek_window_snapshot_t *snapshot) {

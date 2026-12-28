@@ -13,6 +13,8 @@ int main(void) {
 
     int handle = editek_window_create(1, "Test Window", 120, 80);
     assert(handle > 0);
+    assert(editek_window_count_for_process(1) == 1u);
+    assert(editek_window_count_for_process(2) == 0u);
     editek_window_snapshot_t snapshot;
     assert(editek_window_get_snapshot(0, &snapshot));
     assert(snapshot.handle == handle);
@@ -75,12 +77,14 @@ int main(void) {
 
     assert(!editek_window_close(2, handle));
     assert(editek_window_close(1, handle));
+    assert(editek_window_count_for_process(1) == 0u);
     assert(editek_window_take_redraw_request());
     assert(!editek_window_get_snapshot(0, &snapshot));
 
     int first = editek_window_create(7, "One", 100, 70);
     int second = editek_window_create(7, "Two", 100, 70);
     assert(first > 0 && second > 0 && first != second);
+    assert(editek_window_count_for_process(7) == 2u);
     assert(editek_window_focused_handle() == second);
     assert(editek_window_poll_event(7, second, &event) == 1);
     assert(event.type == EDITEK_WINDOW_EVENT_FOCUS);
@@ -189,6 +193,7 @@ int main(void) {
     assert(editek_window_focused_handle() == 0);
     assert(!editek_window_dispatch_key(0x1Eu));
     editek_window_close_process(7);
+    assert(editek_window_count_for_process(7) == 0u);
     assert(!editek_window_get_snapshot(0, &snapshot));
     assert(editek_window_take_redraw_request());
     assert(!editek_window_take_redraw_request());
