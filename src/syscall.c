@@ -60,8 +60,8 @@ size_t editek_syscall_test_clipboard_snapshot(uint8_t *buffer,
                                                size_t capacity) {
     if (!buffer && capacity) return 0;
     size_t length = system_clipboard_length;
-    if (length > capacity) length = capacity;
-    for (size_t i = 0; i < length; ++i)
+    size_t copied = length > capacity ? capacity : length;
+    for (size_t i = 0; i < copied; ++i)
         buffer[i] = system_clipboard[i];
     return length;
 }
