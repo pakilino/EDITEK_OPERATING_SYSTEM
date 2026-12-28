@@ -203,6 +203,8 @@ jobs:
           grep -q "EDITEK STORAGE TEST: PASS" build/qemu-storage-first.log
           grep -q "EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN" build/qemu-storage-first.log
           grep -q "EDITEK INSTALLED PACKAGE EXECUTION: PASS" build/qemu-storage-first.log
+          grep -q "EDITEK PACKAGE SMOKE: EXIT REQUESTED" build/qemu-storage-first.log
+          grep -q "EDITEK COOPERATIVE EXIT TEST: PASS" build/qemu-storage-first.log
           grep -q "EDITEK INSTALLED PACKAGE TEST: PASS" build/qemu-storage-first.log
 
           set +e
@@ -224,4 +226,6 @@ jobs:
           grep -q "EDITEK STORAGE TEST: PASS" build/qemu-storage-second.log
           grep -q "EDITEK PERSISTENCE TEST: SECOND BOOT PASS" build/qemu-storage-second.log
           grep -q "EDITEK INSTALLED PACKAGE EXECUTION: PASS" build/qemu-storage-second.log
+          grep -q "EDITEK PACKAGE SMOKE: EXIT REQUESTED" build/qemu-storage-second.log
+          grep -q "EDITEK COOPERATIVE EXIT TEST: PASS" build/qemu-storage-second.log
           grep -q "EDITEK INSTALLED PACKAGE TEST: PASS" build/qemu-storage-second.log
