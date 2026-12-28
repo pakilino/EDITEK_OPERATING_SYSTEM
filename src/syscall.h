@@ -1,5 +1,6 @@
 #ifndef EDITEK_SYSCALL_H
 #define EDITEK_SYSCALL_H
+#include <stddef.h>
 #include <stdint.h>
 #include "process.h"
 #include "interrupt_frame.h"
