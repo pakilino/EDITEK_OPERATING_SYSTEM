@@ -91,9 +91,13 @@ adds validated file, memory, window, and input services.
 
 
 The SDK exposes filesystem access through OPEN, READ, WRITE_FILE, and CLOSE.
+OPEN supports READ, WRITE, and CREATE flags. CREATE must be combined with
+WRITE; it creates a missing file in an existing parent directory and leaves
+an already-existing file unchanged (it does not truncate it).
 Paths are absolute and relative to the EDITEKFS root. For example:
 
-    int fd = editek_open("/DOCUMENTS/NOTES.TXT", EDI_OPEN_READ_WRITE);
+    int fd = editek_open("/DOCUMENTS/NOTES.TXT",
+                         EDI_OPEN_READ_WRITE | EDI_OPEN_CREATE);
     char data[128];
     int64_t count = editek_read(fd, data, sizeof(data));
     if (count > 0)
@@ -101,6 +105,7 @@ Paths are absolute and relative to the EDITEKFS root. For example:
     editek_close(fd);
 
 Reads and writes are chunked to the kernel's bounded 512-byte syscall buffer.
-Writes update existing files at the descriptor's current offset. File creation,
-truncate/seek, directory enumeration, permissions, and asynchronous file I/O
-are not exposed to applications yet.
+Writes update files at the descriptor's current offset. CREATE only creates
+files in an existing directory; parent-directory creation, truncate/seek,
+directory enumeration, permissions, and asynchronous file I/O are not exposed
+to applications yet.
