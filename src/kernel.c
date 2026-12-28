@@ -432,6 +432,7 @@ static void files_move_selection(int direction) {
 }
 
 static int apps_selected = 0;
+static int apps_scroll_offset = 0;
 static const char *apps_status = "SELECT AN APPLICATION AND PRESS ENTER";
 
 static int app_text_equal(const char *a, const char *b) {
@@ -457,19 +458,25 @@ static int applications_selected_node(void) {
     if (!count) return -1;
     if (apps_selected < 0) apps_selected = 0;
     if ((size_t)apps_selected >= count) apps_selected = (int)count - 1;
+    if (apps_selected < apps_scroll_offset) apps_scroll_offset = apps_selected;
+    if (apps_selected >= apps_scroll_offset + 5)
+        apps_scroll_offset = apps_selected - 4;
     return vfs_child_at(directory, (size_t)apps_selected);
 }
 static void applications_move_selection(int direction) {
     int directory = applications_vfs_directory();
-    if (directory < 0) { apps_selected = 0; return; }
+    if (directory < 0) { apps_selected = 0; apps_scroll_offset = 0; return; }
     size_t count = vfs_child_count(directory);
-    if (!count) { apps_selected = 0; return; }
+    if (!count) { apps_selected = 0; apps_scroll_offset = 0; return; }
     if (direction < 0) {
         if (apps_selected > 0) --apps_selected;
         else apps_selected = (int)count - 1;
     } else {
         apps_selected = (apps_selected + 1) % (int)count;
     }
+    if (apps_selected < apps_scroll_offset) apps_scroll_offset = apps_selected;
+    if (apps_selected >= apps_scroll_offset + 5)
+        apps_scroll_offset = apps_selected - 4;
 }
 static void applications_launch_selected(void) {
     int node = applications_selected_node();
@@ -594,14 +601,20 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             if (apps_selected < 0) apps_selected = 0;
             if ((size_t)apps_selected >= count && count)
                 apps_selected = (int)count - 1;
-            for (size_t row = 0; row < 5 && row < count; ++row) {
-                int node = vfs_child_at(directory, row);
+            if (apps_selected < apps_scroll_offset)
+                apps_scroll_offset = apps_selected;
+            if (apps_selected >= apps_scroll_offset + 5)
+                apps_scroll_offset = apps_selected - 4;
+            for (size_t row = 0; row < 5 &&
+                 (size_t)(apps_scroll_offset + (int)row) < count; ++row) {
+                int index = apps_scroll_offset + (int)row;
+                int node = vfs_child_at(directory, (size_t)index);
                 const vfs_node_t *entry = vfs_get(node);
                 int row_y = y+96+(int)row*30;
-                if ((int)row == apps_selected)
+                if (index == apps_selected)
                     rect(p,pitch,w,h,x+18,row_y-3,ww-36,26,pale);
                 draw_text(fb,x+30,row_y,entry ? entry->name : "UNKNOWN",
-                          (int)row == apps_selected ? white : muted,1);
+                          index == apps_selected ? white : muted,1);
                 if (entry && entry->type == VFS_DIRECTORY)
                     draw_text(fb,x+(int)ww-92,row_y,"APP",muted,1);
             }
@@ -1459,6 +1472,18 @@ void kmain(void) {
                                       mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
                                       mouse_y>=wy+75 && mouse_y<wy+140) {
                                 files_preview=-1;
+                            } else if(active_app==6 &&
+                                      mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
+                                      mouse_y>=wy+92 && mouse_y<wy+245) {
+                                int row=(mouse_y-(wy+96))/30;
+                                int directory=applications_vfs_directory();
+                                if(directory>=0 && row>=0 && row<5) {
+                                    int index=apps_scroll_offset+row;
+                                    if((size_t)index<vfs_child_count(directory)) {
+                                        apps_selected=index;
+                                        applications_launch_selected();
+                                    }
+                                }
                             }
                         } else if(menu_open) {
                             uint64_t mh=fb->height<360?fb->height-50:320;
