@@ -228,9 +228,14 @@ process. This voluntarily gives the scheduler an opportunity to run another
 thread instead of busy-spinning.
 
 The repository includes an installable `EDITEK Notepad` sample package. It
-creates a native window, accepts text events, saves and loads `/USER/APPDATA/notepad/NOTES.TXT`,
-and uses Ctrl+C/Ctrl+V with the shared clipboard. Ctrl+S saves, Ctrl+O opens,
-and Alt+F4 or Ctrl+W requests orderly application closure.
+creates a native window with a multiline editing buffer, a visible insertion
+cursor, vertical and horizontal viewport scrolling, and keyboard navigation.
+Left/Right move by character; Up/Down move between lines; Home/End move to the
+current line boundary; Backspace and Delete edit around the cursor. It saves
+and loads `/USER/APPDATA/notepad/NOTES.TXT` and uses Ctrl+C/Ctrl+V with the
+shared clipboard. Ctrl+S saves, Ctrl+O opens, and Alt+F4 or Ctrl+W requests
+orderly application closure. The editor buffer is currently limited to 4095
+bytes and the clipboard transfers at most 512 bytes per operation.
 
 
 ### User heap
@@ -294,3 +299,7 @@ name and version. Press Enter to launch the selected application. Press D and
 then Enter to confirm uninstall; Escape cancels. Uninstall removes the package
 executable and manifest while preserving the application's private data folder.
 F7 opens the external-package import view.
+
+
+The editor text-buffer operations and line-navigation behavior are covered by
+`make test-notepad-editor`.
