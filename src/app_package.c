@@ -137,7 +137,7 @@ int editek_package_validate(const void *package, size_t package_size,
         return 0;
 
     editek_elf_image_info_t elf_info;
-    if (!editek_elf_validate(executable, (size_t)header->executable_size,
+    if (!editek_executable_validate(executable, (size_t)header->executable_size,
                              &elf_info))
         return 0;
 
@@ -455,7 +455,7 @@ int editek_package_load(const char *app_id,
 
     editek_elf_loaded_image_t loaded;
     const uint64_t user_stack_top = 0x00007FFFFFFF0000ULL;
-    int success = editek_elf_load(process, image, image_size,
+    int success = editek_executable_load(process, image, image_size,
                                   user_stack_top, &loaded);
     kfree(image);
     if (!success) {
