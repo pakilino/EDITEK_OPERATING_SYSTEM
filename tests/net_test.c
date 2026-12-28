@@ -195,6 +195,28 @@ static void test_dhcp(void) {
     assert(reply.has_subnet_mask && reply.has_router &&
            reply.has_dns && reply.has_lease);
 
+    /* Every address in multi-value DHCP options must be a valid unicast. */
+    uint8_t extended[300];
+    memcpy(extended, packet, p);
+    for (size_t i = p; i > 271u; --i) extended[i + 3u] = extended[i - 1u];
+    extended[262] = 12u;
+    extended[271] = 9u; extended[272] = 9u;
+    extended[273] = 9u; extended[274] = 9u;
+    assert(editek_dhcp_parse_reply(extended, p + 4u, 0x12345678u,
+                                   client_mac, &reply));
+    extended[271] = 224u; extended[272] = 0u;
+    extended[273] = 0u; extended[274] = 1u;
+    assert(!editek_dhcp_parse_reply(extended, p + 4u, 0x12345678u,
+                                    client_mac, &reply));
+
+    memcpy(extended, packet, p);
+    for (size_t i = p; i > 261u; --i) extended[i + 3u] = extended[i - 1u];
+    extended[256] = 8u;
+    extended[261] = 224u; extended[262] = 0u;
+    extended[263] = 0u; extended[264] = 1u;
+    assert(!editek_dhcp_parse_reply(extended, p + 4u, 0x12345678u,
+                                    client_mac, &reply));
+
     packet[242] = 5u;
     assert(editek_dhcp_parse_reply(packet, p, 0x12345678u,
                                    client_mac, &reply));

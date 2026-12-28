@@ -158,11 +158,15 @@ int editek_dhcp_parse_reply(const void *packet, size_t packet_size,
             break;
         case 3:
             if (parsed.has_router || !length || (length % 4u)) return 0;
+            for (size_t i = 0u; i < length; i += 4u)
+                if (!ipv4_unicast(read_be32(value + i))) return 0;
             parsed.router = read_be32(value);
             parsed.has_router = 1u;
             break;
         case 6:
             if (parsed.has_dns || length < 4u || (length % 4u)) return 0;
+            for (size_t i = 0u; i < length; i += 4u)
+                if (!ipv4_unicast(read_be32(value + i))) return 0;
             parsed.dns_primary = read_be32(value);
             if (length >= 8u) parsed.dns_secondary = read_be32(value + 4);
             parsed.has_dns = 1u;
