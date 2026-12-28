@@ -170,6 +170,30 @@ parent. Parent-directory creation in one operation, permissions, and asynchronou
 exposed to applications yet.
 
 
+## Native SDK UI controls
+
+The SDK includes `editek/ui.h`, a small reusable control layer for native
+applications. Its button control supports:
+- Window-local hit testing with half-open bounds.
+- Normal, hover, pressed, and disabled visual states.
+- Left-button press tracking, including cancellation when the pointer is
+  released outside the control or the press began outside it.
+- Drawing through the native window rectangle and text syscalls.
+
+A typical application initializes a button, forwards mouse events from
+`editek_window_poll_event` to `editek_ui_button_handle_event`, redraws the
+control when its state changes, and calls `editek_window_present` after
+drawing. The helper does not own the event loop or window; applications remain
+in control of layout, focus, accessibility, and presentation.
+
+Run the host-side hit-testing and event-state tests with:
+
+    make test-sdk-ui
+
+This is an initial SDK control primitive, not yet a complete widget toolkit.
+Text fields, menus, scroll views, layout, accessibility services, and a
+standardized theme system remain future work.
+
 ## Native application windows and input events
 
 The freestanding SDK exposes a first native window surface through

@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edipack edxpack test-edxpack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-notepad-editor test-sdk test-sdk-heap test-sdk-string test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager qemu-storage-test
+.PHONY: all clean edipack edxpack test-edxpack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-notepad-editor test-sdk test-sdk-heap test-sdk-string test-sdk-ui test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -90,6 +90,10 @@ test-sdk-heap: | $(BUILD)
 test-sdk-string: | $(BUILD)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -fno-builtin -I sdk/include tests/sdk_string_test.c sdk/string.c -o $(BUILD)/sdk-string-test
 	$(BUILD)/sdk-string-test
+
+test-sdk-ui: | $(BUILD)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I sdk/include tests/sdk_ui_test.c -o $(BUILD)/sdk-ui-test
+	$(BUILD)/sdk-ui-test
 
 $(BUILD)/edxpack: tools/edxpack.c src/executable_format.h | $(BUILD)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src tools/edxpack.c -o $@
