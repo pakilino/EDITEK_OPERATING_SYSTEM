@@ -19,6 +19,10 @@ CFLAGS := --target=x86_64-unknown-none-elf \
 
 ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zone
 
+ifneq ($(findstring EDITEK_QEMU_STORAGE_TEST,$(CFLAGS)),)
+OBJECTS += $(BUILD)/qemu_notepad_package.o
+endif
+
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
@@ -114,6 +118,20 @@ check-tools:
 $(BUILD):
 	mkdir -p $(BUILD)
 
+$(BUILD)/qemu_notepad_package.S: $(BUILD)/notepad.EDP | $(BUILD)
+	printf '%s\\n' \
+	  '.section .rodata' \
+	  '.balign 16' \
+	  '.global editek_qemu_notepad_package_start' \
+	  'editek_qemu_notepad_package_start:' \
+	  '.incbin "build/notepad.EDP"' \
+	  '.global editek_qemu_notepad_package_end' \
+	  'editek_qemu_notepad_package_end:' \
+	  '.section .note.GNU-stack,"",@progbits' > $@
+
+$(BUILD)/qemu_notepad_package.o: $(BUILD)/qemu_notepad_package.S
+	$(CC) --target=x86_64-unknown-none-elf -c $< -o $@
+
 $(BUILD)/%.o: src/%.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -166,6 +184,7 @@ test-blockdev:
 # Disposable QEMU image only: build a kernel that exercises real ATA sector I/O.
 qemu-storage-test:
 	$(MAKE) clean
+	$(MAKE) $(BUILD)/notepad.EDP
 	$(MAKE) CFLAGS="$(CFLAGS) -DEDITEK_QEMU_STORAGE_TEST" all
 
 test-editekfs:
