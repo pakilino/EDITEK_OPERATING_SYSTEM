@@ -70,6 +70,10 @@ static void test_dns(void) {
     packet[34] = 0xFFu;
     assert(!editek_dns_parse_a_response(packet, 49u, 0x1234u,
                                         "www.example.com", &response));
+    packet[33] = 0xC0u;
+    packet[34] = 0x21u;
+    assert(!editek_dns_parse_a_response(packet, 49u, 0x1234u,
+                                        "www.example.com", &response));
 }
 
 static void test_dhcp(void) {
