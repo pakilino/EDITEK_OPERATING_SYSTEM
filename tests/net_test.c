@@ -394,7 +394,10 @@ static void test_net_transport_dispatch(void) {
     assert(stack.rx_ipv4 == 3u && stack.rx_icmp == 1u &&
            stack.rx_udp == 1u && stack.rx_tcp == 1u);
 
-    payload[6] ^= 0x01u;
+    assert(editek_udp_build_ipv4(payload, sizeof(payload),
+                                 0xC0000201u, 0xC000020Au,
+                                 1234u, 53u, 0, 0u, &payload_size));
+    payload[7] ^= 0x01u;
     assert(editek_ipv4_build_packet(ip, sizeof(ip), 0xC0000201u,
                                     0xC000020Au, 17u, 64u, 4u, 0u,
                                     payload, payload_size, &ip_size));
