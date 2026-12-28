@@ -343,9 +343,12 @@ int editek_window_hit_test(int x, int y, int *part,
             y >= window->y + frame_height) continue;
         if (!best || window->z_order > best->z_order) {
             best = window;
-            if (x >= window->x + frame_width - 24 &&
-                x < window->x + frame_width - 8 &&
-                y >= window->y + 7 && y < window->y + 23)
+            if (x >= window->x + frame_width - 16 &&
+                y >= window->y + frame_height - 16)
+                best_part = 4;
+            else if (x >= window->x + frame_width - 24 &&
+                     x < window->x + frame_width - 8 &&
+                     y >= window->y + 7 && y < window->y + 23)
                 best_part = 1;
             else if (y < window->y + 32)
                 best_part = 2;
@@ -365,6 +368,39 @@ int editek_window_move(int handle, int x, int y) {
     if (!window) return 0;
     window->x = x;
     window->y = y;
+    redraw_requested = 1;
+    return 1;
+}
+
+int editek_window_resize(int handle, uint32_t width, uint32_t height) {
+    window_entry_t *window = find_handle(handle);
+    if (!window || width < WINDOW_MIN_WIDTH || width > WINDOW_MAX_WIDTH ||
+        height < WINDOW_MIN_HEIGHT || height > WINDOW_MAX_HEIGHT)
+        return 0;
+    if (window->width == width && window->height == height) return 1;
+
+    size_t pixel_count = (size_t)width * (size_t)height;
+    if (pixel_count > SIZE_MAX / sizeof(uint32_t)) return 0;
+    uint32_t *pixels = (uint32_t *)kmalloc(pixel_count * sizeof(uint32_t));
+    if (!pixels) return 0;
+    for (size_t i = 0; i < pixel_count; ++i)
+        pixels[i] = WINDOW_DEFAULT_COLOR;
+
+    uint32_t copy_width = width < window->width ? width : window->width;
+    uint32_t copy_height = height < window->height ? height : window->height;
+    for (uint32_t y = 0; y < copy_height; ++y)
+        for (uint32_t x = 0; x < copy_width; ++x)
+            pixels[(size_t)y * width + x] =
+                window->pixels[(size_t)y * window->width + x];
+
+    kfree(window->pixels);
+    window->pixels = pixels;
+    window->width = width;
+    window->height = height;
+    editek_window_event_t event = {
+        EDITEK_WINDOW_EVENT_RESIZE, (int32_t)width, (int32_t)height, 0, 0
+    };
+    (void)push_event(window, &event);
     redraw_requested = 1;
     return 1;
 }

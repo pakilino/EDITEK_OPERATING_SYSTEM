@@ -14,6 +14,7 @@
 #define EDITEK_WINDOW_EVENT_KEY 3u
 #define EDITEK_WINDOW_EVENT_MOUSE 4u
 #define EDITEK_WINDOW_EVENT_CLOSE 5u
+#define EDITEK_WINDOW_EVENT_RESIZE 6u
 
 typedef struct {
     uint32_t x;
@@ -73,6 +74,7 @@ void editek_window_clear_focus(void);
 int editek_window_hit_test(int x, int y, int *part,
                            int *window_x, int *window_y);
 int editek_window_move(int handle, int x, int y);
+int editek_window_resize(int handle, uint32_t width, uint32_t height);
 int editek_window_request_close(int handle);
 int editek_window_focused_handle(void);
 int editek_window_get_snapshot(size_t index,
