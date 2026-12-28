@@ -406,4 +406,6 @@ int editekfs_mount(block_device_t *device) {
     return 1;
 }
 
+block_device_t *editekfs_get_device(void) { return mounted_device; }
+
 int editekfs_is_mounted(void) { return mounted_device != 0; }

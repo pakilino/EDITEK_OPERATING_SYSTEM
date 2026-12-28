@@ -322,6 +322,14 @@ static const char *files_status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE 
 static partition_blockdev_t storage_partitions[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
 static size_t storage_partition_count;
+#define EDITEK_MAX_EXTERNAL_PACKAGES 32u
+typedef struct {
+    size_t partition_index;
+    fat32_dirent_t file;
+} external_package_t;
+static external_package_t external_packages[EDITEK_MAX_EXTERNAL_PACKAGES];
+static size_t external_package_count;
+static int apps_import_mode;
 static int disk_vfs_ready;
 static int installer_selected;
 static int installer_confirm;
@@ -440,6 +448,87 @@ static int app_text_equal(const char *a, const char *b) {
     while (a[i] && b[i] && a[i] == b[i]) ++i;
     return a[i] == b[i];
 }
+static int package_extension_edp(const char *name) {
+    size_t length = 0;
+    while (name[length] && length < FAT32_NAME_MAX) ++length;
+    if (length < 4u || name[length - 4u] != '.') return 0;
+    char e = name[length - 3u], d = name[length - 2u], p = name[length - 1u];
+    return (e == 'E' || e == 'e') && (d == 'D' || d == 'd') &&
+           (p == 'P' || p == 'p');
+}
+static void scan_external_packages(void) {
+    external_package_count = 0;
+    apps_selected = 0;
+    apps_scroll_offset = 0;
+    for (size_t partition = 0;
+         partition < storage_partition_count &&
+         external_package_count < EDITEK_MAX_EXTERNAL_PACKAGES;
+         ++partition) {
+        fat32_fs_t filesystem = {0};
+        if (!fat32_mount(&filesystem, &storage_partitions[partition].device))
+            continue;
+        fat32_dirent_t entries[64];
+        size_t count = 0;
+        if (!fat32_list_root(&filesystem, entries, 64u, &count)) continue;
+        for (size_t i = 0; i < count &&
+             external_package_count < EDITEK_MAX_EXTERNAL_PACKAGES; ++i) {
+            if ((entries[i].attributes & 0x10u) ||
+                !package_extension_edp(entries[i].name))
+                continue;
+            external_packages[external_package_count].partition_index =
+                partition;
+            external_packages[external_package_count].file = entries[i];
+            ++external_package_count;
+        }
+    }
+    apps_status = external_package_count
+        ? "SELECT A PACKAGE AND PRESS ENTER TO INSTALL"
+        : "NO .EDP PACKAGES FOUND ON FAT32 ROOT DIRECTORIES";
+}
+static void applications_install_selected(void) {
+    if (apps_selected < 0 ||
+        (size_t)apps_selected >= external_package_count) {
+        apps_status = "NO PACKAGE SELECTED";
+        return;
+    }
+    external_package_t *package = &external_packages[apps_selected];
+    if (package->partition_index >= storage_partition_count) {
+        apps_status = "PACKAGE SOURCE PARTITION IS UNAVAILABLE";
+        return;
+    }
+    fat32_fs_t filesystem = {0};
+    if (!fat32_mount(&filesystem,
+                     &storage_partitions[package->partition_index].device)) {
+        apps_status = "FAT32 PACKAGE SOURCE COULD NOT BE MOUNTED";
+        return;
+    }
+    editek_package_install_result_t installed;
+    if (!editek_package_install_from_fat32(&filesystem, &package->file,
+                                           &installed)) {
+        apps_status = "PACKAGE INSTALL FAILED";
+        return;
+    }
+    block_device_t *target = editekfs_get_device();
+    if (!target) {
+        apps_status = "PACKAGE INSTALLED BUT STORAGE REFRESH FAILED";
+        return;
+    }
+    vfs_init();
+    if (!vfs_attach_storage(target)) {
+        disk_vfs_ready = 0;
+        apps_status = "PACKAGE INSTALLED BUT VFS REFRESH FAILED";
+        return;
+    }
+    disk_vfs_ready = 1;
+    files_directory = 0;
+    files_selected = 0;
+    files_preview = -1;
+    apps_selected = 0;
+    apps_scroll_offset = 0;
+    apps_import_mode = 0;
+    apps_status = "PACKAGE INSTALLED SUCCESSFULLY";
+}
+
 static int applications_vfs_directory(void) {
     size_t count = vfs_child_count(0);
     for (size_t i = 0; i < count; ++i) {
@@ -464,6 +553,25 @@ static int applications_selected_node(void) {
     return vfs_child_at(directory, (size_t)apps_selected);
 }
 static void applications_move_selection(int direction) {
+    if (apps_import_mode) {
+        if (!external_package_count) {
+            apps_selected = 0;
+            apps_scroll_offset = 0;
+            return;
+        }
+        if (direction < 0) {
+            if (apps_selected > 0) --apps_selected;
+            else apps_selected = (int)external_package_count - 1;
+        } else {
+            apps_selected = (apps_selected + 1) %
+                            (int)external_package_count;
+        }
+        if (apps_selected < apps_scroll_offset)
+            apps_scroll_offset = apps_selected;
+        if (apps_selected >= apps_scroll_offset + 5)
+            apps_scroll_offset = apps_selected - 4;
+        return;
+    }
     int directory = applications_vfs_directory();
     if (directory < 0) { apps_selected = 0; apps_scroll_offset = 0; return; }
     size_t count = vfs_child_count(directory);
@@ -479,6 +587,10 @@ static void applications_move_selection(int direction) {
         apps_scroll_offset = apps_selected - 4;
 }
 static void applications_launch_selected(void) {
+    if (apps_import_mode) {
+        applications_install_selected();
+        return;
+    }
     int node = applications_selected_node();
     const vfs_node_t *entry = vfs_get(node);
     if (!entry || entry->type != VFS_DIRECTORY) {
@@ -591,35 +703,62 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+20,y+140,"GRAPHICAL SHELL PROTOTYPE",muted,1);
         draw_text(fb,x+20,y+176,"VERSION 0.1 DEVELOPMENT BUILD",muted,1);
     } else if(app==6) {
-        draw_text(fb,x+20,y+52,"INSTALLED APPLICATIONS",white,1);
-        int directory = applications_vfs_directory();
-        if (directory < 0) {
-            draw_text(fb,x+20,y+92,"APPLICATIONS FOLDER NOT FOUND",muted,1);
-        } else {
-            size_t count = vfs_child_count(directory);
-            if (!count) draw_text(fb,x+20,y+100,"NO INSTALLED APPLICATIONS",muted,1);
+        if (apps_import_mode) {
+            draw_text(fb,x+20,y+52,"INSTALL .EDP PACKAGES",white,1);
+            if (!external_package_count)
+                draw_text(fb,x+20,y+100,"NO FAT32 PACKAGES FOUND",muted,1);
             if (apps_selected < 0) apps_selected = 0;
-            if ((size_t)apps_selected >= count && count)
-                apps_selected = (int)count - 1;
+            if ((size_t)apps_selected >= external_package_count &&
+                external_package_count)
+                apps_selected = (int)external_package_count - 1;
             if (apps_selected < apps_scroll_offset)
                 apps_scroll_offset = apps_selected;
             if (apps_selected >= apps_scroll_offset + 5)
                 apps_scroll_offset = apps_selected - 4;
             for (size_t row = 0; row < 5 &&
-                 (size_t)(apps_scroll_offset + (int)row) < count; ++row) {
+                 (size_t)(apps_scroll_offset + (int)row) <
+                    external_package_count; ++row) {
                 int index = apps_scroll_offset + (int)row;
-                int node = vfs_child_at(directory, (size_t)index);
-                const vfs_node_t *entry = vfs_get(node);
                 int row_y = y+96+(int)row*30;
                 if (index == apps_selected)
                     rect(p,pitch,w,h,x+18,row_y-3,ww-36,26,pale);
-                draw_text(fb,x+30,row_y,entry ? entry->name : "UNKNOWN",
+                draw_text(fb,x+30,row_y,
+                          external_packages[index].file.name,
                           index == apps_selected ? white : muted,1);
-                if (entry && entry->type == VFS_DIRECTORY)
-                    draw_text(fb,x+(int)ww-92,row_y,"APP",muted,1);
+                draw_text(fb,x+(int)ww-92,row_y,"FAT32",muted,1);
             }
+            draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER INSTALL  F6 APPS",muted,1);
+        } else {
+            draw_text(fb,x+20,y+52,"INSTALLED APPLICATIONS",white,1);
+            int directory = applications_vfs_directory();
+            if (directory < 0) {
+                draw_text(fb,x+20,y+92,"APPLICATIONS FOLDER NOT FOUND",muted,1);
+            } else {
+                size_t count = vfs_child_count(directory);
+                if (!count) draw_text(fb,x+20,y+100,"NO INSTALLED APPLICATIONS",muted,1);
+                if (apps_selected < 0) apps_selected = 0;
+                if ((size_t)apps_selected >= count && count)
+                    apps_selected = (int)count - 1;
+                if (apps_selected < apps_scroll_offset)
+                    apps_scroll_offset = apps_selected;
+                if (apps_selected >= apps_scroll_offset + 5)
+                    apps_scroll_offset = apps_selected - 4;
+                for (size_t row = 0; row < 5 &&
+                     (size_t)(apps_scroll_offset + (int)row) < count; ++row) {
+                    int index = apps_scroll_offset + (int)row;
+                    int node = vfs_child_at(directory, (size_t)index);
+                    const vfs_node_t *entry = vfs_get(node);
+                    int row_y = y+96+(int)row*30;
+                    if (index == apps_selected)
+                        rect(p,pitch,w,h,x+18,row_y-3,ww-36,26,pale);
+                    draw_text(fb,x+30,row_y,entry ? entry->name : "UNKNOWN",
+                              index == apps_selected ? white : muted,1);
+                    if (entry && entry->type == VFS_DIRECTORY)
+                        draw_text(fb,x+(int)ww-92,row_y,"APP",muted,1);
+                }
+            }
+            draw_text(fb,x+20,y+(int)wh-48,"UP DOWN SELECT  ENTER LAUNCH  F7 IMPORT",muted,1);
         }
-        draw_text(fb,x+20,y+(int)wh-48,"UP DOWN SELECT  ENTER LAUNCH",muted,1);
         draw_text(fb,x+20,y+(int)wh-28,apps_status,muted,1);
     } else if(app==5) {
         draw_text(fb,x+20,y+52,"EDITEK OS INSTALLER",white,1);
@@ -1324,17 +1463,15 @@ void kmain(void) {
                                      entries[j].sector_count)) continue;
             storage_partition_types[storage_partition_count] = entries[j].type;
             ++storage_partition_count;
-            if (vfs_attach_storage(&view->device)) {
+            if (!disk_vfs_ready && vfs_attach_storage(&view->device)) {
                 disk_vfs_ready = 1;
                 if (entries[j].type == 0xEEu)
                     boot_diag("EDITEK PARTITION: GPT FOUND\r\n");
                 else
                     boot_diag("EDITEK PARTITION: MBR FOUND\r\n");
                 boot_diag("EDITEK VFS: DISK FILESYSTEM MOUNTED\r\n");
-                break;
             }
         }
-        if (disk_vfs_ready) break;
     }
     if (!disk_vfs_ready)
         boot_diag("EDITEK VFS: USING RAM FILESYSTEM - NO VALID EDITEKFS PARTITION\r\n");
@@ -1505,7 +1642,7 @@ void kmain(void) {
                                 if(mouse_y>=my0+80 && mouse_y<=my0+110) active_app=1;
                                 else if(mouse_y>=my0+114 && mouse_y<=my0+144) active_app=2;
                                 else if(mouse_y>=my0+148 && mouse_y<=my0+178) active_app=3;
-                                else if(mouse_y>=my0+182 && mouse_y<=my0+212) active_app=6;
+                                else if(mouse_y>=my0+182 && mouse_y<=my0+212) { active_app=6; apps_import_mode=0; }
                                 else if(mouse_y>=my0+216 && mouse_y<=my0+246) active_app=5;
                                 else if(mouse_y>=my0+250 && mouse_y<=my0+280) active_app=4;
                                 if(active_app) menu_open=0;
@@ -1615,7 +1752,8 @@ void kmain(void) {
         if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
         if(key==0x3E) { active_app=4; menu_open=0; } /* F4 opens Diagnostics */
         if(key==0x3F) { active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
-        if(key==0x40) { active_app=6; menu_open=0; } /* F6 opens Applications */
+        if(key==0x40) { active_app=6; apps_import_mode=0; menu_open=0; } /* F6 opens Applications */
+        if(key==0x41) { active_app=6; apps_import_mode=1; menu_open=0; scan_external_packages(); } /* F7 imports .edp */
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
         scheduler_yield();
         (void)scheduler_reap_exited_processes();
