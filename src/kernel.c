@@ -1338,6 +1338,202 @@ cleanup:
     return ok;
 }
 
+#ifdef EDITEK_QEMU_STORAGE_TEST
+typedef struct __attribute__((packed)) {
+    uint8_t ident[16];
+    uint16_t type;
+    uint16_t machine;
+    uint32_t version;
+    uint64_t entry;
+    uint64_t program_header_offset;
+    uint64_t section_header_offset;
+    uint32_t flags;
+    uint16_t header_size;
+    uint16_t program_header_size;
+    uint16_t program_header_count;
+    uint16_t section_header_size;
+    uint16_t section_header_count;
+    uint16_t section_name_index;
+} qemu_smoke_elf_header_t;
+
+typedef struct __attribute__((packed)) {
+    uint32_t type;
+    uint32_t flags;
+    uint64_t offset;
+    uint64_t virtual_address;
+    uint64_t physical_address;
+    uint64_t file_size;
+    uint64_t memory_size;
+    uint64_t alignment;
+} qemu_smoke_program_header_t;
+
+static void qemu_smoke_zero(void *buffer, size_t length) {
+    uint8_t *bytes = (uint8_t *)buffer;
+    for (size_t i = 0; i < length; ++i) bytes[i] = 0;
+}
+
+static void qemu_smoke_copy_text(char *destination, size_t capacity,
+                                 const char *source) {
+    size_t i = 0;
+    if (!capacity) return;
+    while (i + 1u < capacity && source[i]) {
+        destination[i] = source[i];
+        ++i;
+    }
+    destination[i] = 0;
+}
+
+static uint64_t qemu_smoke_package_hash(const uint8_t *manifest,
+                                       size_t manifest_size,
+                                       const uint8_t *executable,
+                                       size_t executable_size) {
+    uint64_t hash = 14695981039346656037ULL;
+    for (size_t i = 0; i < manifest_size; ++i) {
+        hash ^= manifest[i];
+        hash *= 1099511628211ULL;
+    }
+    for (size_t i = 0; i < executable_size; ++i) {
+        hash ^= executable[i];
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+static int qemu_package_launch_selftest(void) {
+    static const char message[] =
+        "EDITEK INSTALLED PACKAGE EXECUTION: PASS\r\n";
+    if (!disk_vfs_ready || !editekfs_is_mounted()) return 0;
+
+    if (vfs_find_path("/APPLICATIONS/qemu-smoke") >= 0 &&
+        !editek_package_uninstall("qemu-smoke")) return 0;
+
+    const size_t message_size = sizeof(message) - 1u;
+    const size_t executable_size = 4096u + 64u + message_size;
+    const size_t package_size = sizeof(editek_package_header_t) +
+        sizeof(editek_package_manifest_t) + executable_size;
+    uint8_t *package = (uint8_t *)kmalloc(package_size);
+    if (!package) return 0;
+    qemu_smoke_zero(package, package_size);
+
+    editek_package_header_t *package_header =
+        (editek_package_header_t *)package;
+    editek_package_manifest_t *manifest =
+        (editek_package_manifest_t *)(package + sizeof(*package_header));
+    uint8_t *executable = package + sizeof(*package_header) +
+                          sizeof(*manifest);
+    qemu_smoke_copy_text((char *)package_header->magic,
+                         sizeof(package_header->magic), "EDITEKP1");
+    package_header->version = EDI_PACKAGE_VERSION;
+    package_header->architecture = EDI_PACKAGE_ARCH_X86_64;
+    package_header->header_size = sizeof(*package_header);
+    package_header->manifest_size = sizeof(*manifest);
+    package_header->manifest_offset = sizeof(*package_header);
+    package_header->executable_offset =
+        sizeof(*package_header) + sizeof(*manifest);
+    package_header->executable_size = executable_size;
+    package_header->package_size = package_size;
+
+    qemu_smoke_copy_text(manifest->app_id, sizeof(manifest->app_id),
+                         "qemu-smoke");
+    qemu_smoke_copy_text(manifest->display_name,
+                         sizeof(manifest->display_name),
+                         "EDITEK QEMU Smoke");
+    qemu_smoke_copy_text(manifest->version, sizeof(manifest->version),
+                         "1.0.0");
+    qemu_smoke_copy_text(manifest->executable_name,
+                         sizeof(manifest->executable_name), "SMOKE.EDX");
+
+    qemu_smoke_elf_header_t *elf =
+        (qemu_smoke_elf_header_t *)executable;
+    elf->ident[0] = 0x7Fu;
+    elf->ident[1] = 'E';
+    elf->ident[2] = 'L';
+    elf->ident[3] = 'F';
+    elf->ident[4] = 2u;
+    elf->ident[5] = 1u;
+    elf->ident[6] = 1u;
+    elf->type = 2u;
+    elf->machine = 62u;
+    elf->version = 1u;
+    elf->entry = 0x400000u;
+    elf->program_header_offset = sizeof(*elf);
+    elf->header_size = sizeof(*elf);
+    elf->program_header_size = sizeof(qemu_smoke_program_header_t);
+    elf->program_header_count = 1u;
+
+    qemu_smoke_program_header_t *program =
+        (qemu_smoke_program_header_t *)(executable + sizeof(*elf));
+    program->type = 1u;
+    program->flags = 5u;
+    program->offset = 4096u;
+    program->virtual_address = 0x400000u;
+    program->file_size = 64u + message_size;
+    program->memory_size = 4096u;
+    program->alignment = 4096u;
+
+    uint8_t code[64];
+    qemu_smoke_zero(code, sizeof(code));
+    size_t cursor = 0;
+    code[cursor++] = 0x48u; code[cursor++] = 0xC7u;
+    code[cursor++] = 0xC0u; code[cursor++] = 1u;
+    code[cursor++] = 0; code[cursor++] = 0; code[cursor++] = 0;
+    code[cursor++] = 0x48u; code[cursor++] = 0xBFu;
+    const uint64_t message_address = 0x400040u;
+    for (unsigned i = 0; i < 8u; ++i)
+        code[cursor++] = (uint8_t)(message_address >> (i * 8u));
+    code[cursor++] = 0x48u; code[cursor++] = 0xC7u;
+    code[cursor++] = 0xC6u; code[cursor++] = (uint8_t)message_size;
+    code[cursor++] = 0; code[cursor++] = 0; code[cursor++] = 0;
+    code[cursor++] = 0xCDu; code[cursor++] = 0x80u;
+    code[cursor++] = 0x48u; code[cursor++] = 0xC7u;
+    code[cursor++] = 0xC0u; code[cursor++] = 2u;
+    code[cursor++] = 0; code[cursor++] = 0; code[cursor++] = 0;
+    code[cursor++] = 0x48u; code[cursor++] = 0x31u;
+    code[cursor++] = 0xFFu;
+    code[cursor++] = 0xCDu; code[cursor++] = 0x80u;
+    if (cursor > sizeof(code) || message_size > 255u) {
+        kfree(package);
+        return 0;
+    }
+    uint8_t *code_destination = executable + 4096u;
+    for (size_t i = 0; i < sizeof(code); ++i)
+        code_destination[i] = code[i];
+    for (size_t i = 0; i < message_size; ++i)
+        code_destination[64u + i] = (uint8_t)message[i];
+
+    package_header->checksum = qemu_smoke_package_hash(
+        (const uint8_t *)manifest, sizeof(*manifest),
+        executable, executable_size);
+
+    editek_package_install_result_t installed;
+    int install_ok = editek_package_install(package, package_size,
+                                            &installed);
+    kfree(package);
+    if (!install_ok) return 0;
+
+    editek_process_t *process = 0;
+    if (!editek_package_start("qemu-smoke", &kernel_process_manager,
+                              &kernel_thread_manager, &process) ||
+        !process) {
+        (void)editek_package_uninstall("qemu-smoke");
+        return 0;
+    }
+
+    uint64_t start_ticks = editek_timer_ticks();
+    while (process->state != EDI_PROCESS_EXITED &&
+           process->state != EDI_PROCESS_UNUSED &&
+           editek_timer_ticks() - start_ticks < 500u)
+        __asm__ volatile("pause");
+    int completed = process->state == EDI_PROCESS_UNUSED ||
+        (process->state == EDI_PROCESS_EXITED && process->exit_code == 0);
+    scheduler_reap_exited_processes();
+    int uninstall_ok = editek_package_uninstall("qemu-smoke");
+    if (!completed || !uninstall_ok) return 0;
+    boot_diag("EDITEK INSTALLED PACKAGE TEST: PASS\r\n");
+    return 1;
+}
+#endif
+
 static volatile uint32_t scheduler_test_a;
 static volatile uint32_t scheduler_test_b;
 
