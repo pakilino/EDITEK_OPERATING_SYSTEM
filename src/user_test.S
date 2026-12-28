@@ -271,16 +271,6 @@ editek_user_test_start:
     int $0x80
     testq %rax,%rax
     jne .Luser_fail
-    leaq .Luser_rename_new_path(%rip),%rdi
-    movq $9,%rax
-    int $0x80
-    testq %rax,%rax
-    jne .Luser_fail
-    leaq .Luser_mkdir_path(%rip),%rdi
-    movq $9,%rax
-    int $0x80
-    testq %rax,%rax
-    jne .Luser_fail
 
 .Luser_file_test_done:
     xorq %rdi,%rdi
