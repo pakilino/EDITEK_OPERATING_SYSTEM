@@ -571,21 +571,26 @@ static int qemu_wait_notepad_window(editek_process_t *process, int *handle_out) 
     return 0;
 }
 
+static int qemu_file_contents_match(const char *path,
+                                      const char *expected,
+                                      size_t expected_length) {
+    int node = vfs_find_path(path);
+    uint64_t size = 0;
+    if (node < 0 || !vfs_file_size(node, &size) ||
+        size != expected_length || expected_length > 32u)
+        return 0;
+    uint8_t bytes[32];
+    return vfs_read_binary_file(node, 0, bytes, expected_length) ==
+               expected_length &&
+           qemu_bytes_equal(bytes, expected, expected_length);
+}
+
 static int qemu_wait_file_contents(const char *path, const char *expected,
                                    size_t expected_length) {
     uint64_t start = editek_timer_ticks();
     while (editek_timer_ticks() - start < 1000u) {
-        int node = vfs_find_path(path);
-        uint64_t size = 0;
-        if (node >= 0 && vfs_file_size(node, &size) &&
-            size == expected_length) {
-            uint8_t bytes[32];
-            if (expected_length <= sizeof(bytes) &&
-                vfs_read_binary_file(node, 0, bytes, expected_length) ==
-                    expected_length &&
-                qemu_bytes_equal(bytes, expected, expected_length))
-                return 1;
-        }
+        if (qemu_file_contents_match(path, expected, expected_length))
+            return 1;
         __asm__ volatile("pause");
     }
     return 0;
@@ -2256,7 +2261,16 @@ static int qemu_package_launch_selftest(void) {
     int old_note_removed = 1;
     if (notepad_started) {
         int old_note = vfs_find_path(notepad_path);
-        if (old_note >= 0) old_note_removed = vfs_delete(old_note);
+        if (old_note >= 0) {
+            if (!qemu_file_contents_match(notepad_path, note_text,
+                                          sizeof(note_text) - 1u)) {
+                boot_diag("EDITEK NOTEPAD RUNTIME: REBOOT PERSISTENCE FAIL\\r\\n");
+                old_note_removed = 0;
+            } else {
+                boot_diag("EDITEK NOTEPAD RUNTIME: REBOOT PERSISTENCE PASS\\r\\n");
+                old_note_removed = vfs_delete(old_note);
+            }
+        }
     }
     __asm__ volatile("sti" ::: "memory");
     if (!notepad_started || !notepad_process || !old_note_removed) {
