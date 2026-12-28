@@ -398,6 +398,17 @@ int main(void) {
     assert(updated.application_directory == installed.application_directory);
     assert(updated.executable_node != installed.executable_node);
     assert(vfs_get(installed.executable_node) == 0);
+    editekfs_node_t updated_manifest_metadata;
+    assert(editekfs_read_node((unsigned)updated.manifest_node,
+                              &updated_manifest_metadata));
+    assert(updated_manifest_metadata.type == 2u);
+    assert(updated_manifest_metadata.file_size ==
+           sizeof(editek_package_manifest_t));
+    editek_package_manifest_t updated_manifest_disk;
+    assert(editekfs_file_read((unsigned)updated.manifest_node, 0,
+                              &updated_manifest_disk,
+                              sizeof(updated_manifest_disk)));
+    assert(strcmp(updated_manifest_disk.version, "1.1.0") == 0);
     assert(editek_package_get_manifest("calculator", &installed_manifest));
     assert(strcmp(installed_manifest.version, "1.1.0") == 0);
     assert(vfs_find_path("/USER/APPDATA/calculator/NOTE.TXT") == app_data_file);
