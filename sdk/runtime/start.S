@@ -6,7 +6,8 @@ _start:
     xorq %rbp,%rbp
     call main
     movl %eax,%edi
-    call editek_exit
+    movl $2,%eax
+    int $0x80
 1:
     cli
     hlt
