@@ -183,3 +183,9 @@ The current window system is an early single-desktop implementation: it has a
 bounded number of surfaces and does not yet provide minimize/maximize,
 application-controlled decorations, clipboard integration, or a complete
 widget toolkit.
+
+The desktop title bar also provides a maximize/restore control. Maximizing
+resizes the application surface to the available framebuffer area within the
+window manager's supported surface bounds; restoring returns the original
+position and dimensions. Both transitions preserve overlapping pixels and
+deliver a resize event so the application can update its layout.
