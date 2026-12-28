@@ -9,6 +9,8 @@
 #include <string.h>
 
 #define TEST_SECTORS 4096u
+#define TEST_MEMORY_PAGES 64u
+#define TEST_PHYSICAL_BASE 0x200000ULL
 
 typedef struct __attribute__((packed)) {
     uint8_t ident[16];
@@ -25,6 +27,8 @@ typedef struct __attribute__((packed)) {
 } test_program_header_t;
 
 static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
+static uint8_t test_pages[TEST_MEMORY_PAGES][4096];
+static uint8_t test_page_used[TEST_MEMORY_PAGES];
 
 void *kmalloc(size_t size) { return malloc(size); }
 void kfree(void *pointer) { free(pointer); }
@@ -46,6 +50,79 @@ static int disk_write(block_device_t *device, uint64_t lba,
     return 1;
 }
 static int disk_flush(block_device_t *device) { (void)device; return 1; }
+
+
+static uint64_t test_alloc_page(void *context) {
+    (void)context;
+    for (size_t i = 0; i < TEST_MEMORY_PAGES; ++i) {
+        if (!test_page_used[i]) {
+            test_page_used[i] = 1;
+            memset(test_pages[i], 0, sizeof(test_pages[i]));
+            return TEST_PHYSICAL_BASE + i * VMM_PAGE_SIZE;
+        }
+    }
+    return 0;
+}
+static void test_free_page(void *context, uint64_t physical) {
+    (void)context;
+    assert(physical >= TEST_PHYSICAL_BASE);
+    uint64_t offset = physical - TEST_PHYSICAL_BASE;
+    assert((offset & (VMM_PAGE_SIZE - 1u)) == 0);
+    size_t index = (size_t)(offset / VMM_PAGE_SIZE);
+    assert(index < TEST_MEMORY_PAGES && test_page_used[index]);
+    test_page_used[index] = 0;
+}
+static void *test_phys_to_virt(void *context, uint64_t physical) {
+    (void)context;
+    if (physical < TEST_PHYSICAL_BASE) return 0;
+    uint64_t offset = physical - TEST_PHYSICAL_BASE;
+    if ((offset & (VMM_PAGE_SIZE - 1u)) != 0) return 0;
+    size_t index = (size_t)(offset / VMM_PAGE_SIZE);
+    return index < TEST_MEMORY_PAGES && test_page_used[index]
+        ? test_pages[index] : 0;
+}
+static unsigned test_used_pages(void) {
+    unsigned used = 0;
+    for (size_t i = 0; i < TEST_MEMORY_PAGES; ++i)
+        if (test_page_used[i]) ++used;
+    return used;
+}
+static void test_load_installed_application(void) {
+    memset(test_page_used, 0, sizeof(test_page_used));
+    vmm_set_nx_enabled(1);
+    uint64_t kernel_root = test_alloc_page(0);
+    assert(kernel_root);
+    vmm_space_t kernel_space;
+    assert(vmm_space_init(&kernel_space, kernel_root, 0, test_alloc_page,
+                          test_free_page, test_phys_to_virt, 0));
+    editek_as_manager_t address_spaces;
+    assert(editek_as_manager_init(&address_spaces, &kernel_space, 0, 0));
+    editek_process_manager_t processes;
+    assert(editek_process_manager_init(&processes, &address_spaces));
+
+    editek_process_t *process = 0;
+    editek_elf_loaded_image_t loaded;
+    assert(editek_package_load("calculator", &processes, &process, &loaded));
+    assert(process && process->state == EDI_PROCESS_CREATED);
+    assert(loaded.entry == 0x400000u);
+    assert(loaded.stack_top == 0x00007FFFFFFF0000ULL);
+
+    uint64_t physical = 0, flags = 0;
+    assert(editek_as_translate(&process->address_space, loaded.entry,
+                               &physical, &flags));
+    assert((flags & VMM_PAGE_USER) && !(flags & VMM_PAGE_WRITABLE) &&
+           !(flags & VMM_PAGE_NO_EXEC));
+    assert(editek_as_translate(&process->address_space,
+                               loaded.stack_top - 4u * VMM_PAGE_SIZE,
+                               &physical, &flags));
+    assert((flags & VMM_PAGE_USER) && (flags & VMM_PAGE_WRITABLE) &&
+           (flags & VMM_PAGE_NO_EXEC));
+
+    uint32_t pid = process->pid;
+    assert(editek_process_exit(process, 0));
+    assert(editek_process_reap(&processes, pid));
+    assert(test_used_pages() == 1u);
+}
 
 static uint64_t payload_hash(const uint8_t *manifest, size_t manifest_size,
                              const uint8_t *executable,
@@ -160,6 +237,7 @@ int main(void) {
     assert(memcmp(manifest_copy, info.manifest, sizeof(manifest_copy)) == 0);
 
     assert(!editek_package_install(package, package_size, 0));
+    test_load_installed_application();
     assert(editekfs_mount(&device));
     assert(editek_package_uninstall("calculator"));
     assert(!editek_package_uninstall("calculator"));

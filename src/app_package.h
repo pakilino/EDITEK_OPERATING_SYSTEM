@@ -3,6 +3,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "process.h"
+#include "elf_loader.h"
 
 #define EDI_PACKAGE_VERSION 1u
 #define EDI_PACKAGE_ARCH_X86_64 0x8664u
@@ -55,5 +57,10 @@ int editek_package_install(const void *package, size_t package_size,
                            editek_package_install_result_t *out);
 /* Removes the application's files and directory from /APPLICATIONS. */
 int editek_package_uninstall(const char *app_id);
+/* Loads an installed executable into a new isolated process address space. */
+int editek_package_load(const char *app_id,
+                        editek_process_manager_t *processes,
+                        editek_process_t **process_out,
+                        editek_elf_loaded_image_t *image_out);
 
 #endif
