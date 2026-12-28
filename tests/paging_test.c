@@ -149,6 +149,7 @@ int main(void) {
     assert(memory.invalidations == 6);
 
     test_allocation_failure_rolls_back();
+    test_lower_half_tables_are_reclaimed();
     puts("EDITEK VMM TEST: PASS");
     return 0;
 }
