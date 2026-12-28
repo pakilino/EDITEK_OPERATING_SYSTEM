@@ -20,7 +20,7 @@ The native application path now has:
 - .EDX as the current static x86-64 ELF64 executable payload.
 - .EDP version-1 packages with a manifest and corruption-detection checksum.
 - A host-side edipack package creator and a freestanding C SDK starter.
-- User-mode GETPID, serial WRITE, EXIT, and OPEN/READ/WRITE_FILE/READDIR/MKDIR/REMOVE/CLOSE calls, including create-on-open,
+- User-mode GETPID, serial WRITE, EXIT, and OPEN/READ/WRITE_FILE/READDIR/MKDIR/REMOVE/SEEK/TRUNCATE/CLOSE calls, including create-on-open,
   directory enumeration, single-level mkdir, and removal of files/empty directories.
 - Per-process file descriptor tables and VFS absolute-path lookup.
 - FAT32 read-only package discovery, a graphical Applications package browser,
@@ -31,7 +31,7 @@ The native application path now has:
 
 This is meaningful kernel, storage, and application-runtime progress, not a
 complete desktop OS. The desktop and window manager remain limited; user apps
-do not yet have graphical window/input APIs, truncate/seek, copy/move, or file permissions. FAT32 import
+do not yet have graphical window/input APIs, copy/move, or file permissions. FAT32 import
 currently scans root directories and 8.3 names only. USB mass storage,
 networking, audio, account/permission enforcement, dynamic linking, signed
 packages, dependency management, system updates, and recovery remain
