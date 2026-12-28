@@ -75,6 +75,8 @@ int editek_window_hit_test(int x, int y, int *part,
                            int *window_x, int *window_y);
 int editek_window_move(int handle, int x, int y);
 int editek_window_resize(int handle, uint32_t width, uint32_t height);
+int editek_window_toggle_maximize(int handle, uint32_t screen_width,
+                                  uint32_t screen_height);
 int editek_window_request_close(int handle);
 int editek_window_focused_handle(void);
 int editek_window_get_snapshot(size_t index,

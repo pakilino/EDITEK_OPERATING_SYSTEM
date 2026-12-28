@@ -3,8 +3,8 @@
 
 #define WINDOW_MIN_WIDTH 80u
 #define WINDOW_MIN_HEIGHT 60u
-#define WINDOW_MAX_WIDTH 640u
-#define WINDOW_MAX_HEIGHT 480u
+#define WINDOW_MAX_WIDTH 1920u
+#define WINDOW_MAX_HEIGHT 1080u
 #define WINDOW_DEFAULT_COLOR 0x00182438u
 
 typedef struct {
@@ -21,6 +21,11 @@ typedef struct {
     editek_window_event_t events[EDITEK_WINDOW_EVENT_CAPACITY];
     uint32_t event_head;
     uint32_t event_count;
+    int maximized;
+    int restore_x;
+    int restore_y;
+    uint32_t restore_width;
+    uint32_t restore_height;
 } window_entry_t;
 
 static window_entry_t windows[EDITEK_WINDOW_MAX];
@@ -105,6 +110,14 @@ void editek_window_manager_init(void) {
         windows[i].width = 0;
         windows[i].height = 0;
         windows[i].title[0] = 0;
+        windows[i].maximized = 0;
+        windows[i].restore_x = 0;
+        windows[i].restore_y = 0;
+        windows[i].restore_width = 0;
+        windows[i].restore_height = 0;
+        windows[i].z_order = 0;
+        windows[i].event_head = 0;
+        windows[i].event_count = 0;
     }
     next_handle = 1;
     next_z_order = 1;
@@ -148,6 +161,11 @@ int editek_window_create(uint32_t owner_pid, const char *title,
         windows[i].z_order = 0;
         windows[i].event_head = 0;
         windows[i].event_count = 0;
+        windows[i].maximized = 0;
+        windows[i].restore_x = 0;
+        windows[i].restore_y = 0;
+        windows[i].restore_width = 0;
+        windows[i].restore_height = 0;
         for (size_t j = 0; j < EDITEK_WINDOW_TITLE_MAX; ++j)
             windows[i].title[j] = j < title_length ? title[j] : 0;
         (void)editek_window_focus(handle);
@@ -218,6 +236,7 @@ int editek_window_close(uint32_t owner_pid, int handle) {
     window->z_order = 0;
     window->event_head = 0;
     window->event_count = 0;
+    window->maximized = 0;
     if (was_focused) {
         focused_handle = 0;
         uint64_t highest = 0;
@@ -346,6 +365,10 @@ int editek_window_hit_test(int x, int y, int *part,
             if (x >= window->x + frame_width - 16 &&
                 y >= window->y + frame_height - 16)
                 best_part = 4;
+            else if (x >= window->x + frame_width - 48 &&
+                     x < window->x + frame_width - 32 &&
+                     y >= window->y + 7 && y < window->y + 23)
+                best_part = 5;
             else if (x >= window->x + frame_width - 24 &&
                      x < window->x + frame_width - 8 &&
                      y >= window->y + 7 && y < window->y + 23)
@@ -368,6 +391,47 @@ int editek_window_move(int handle, int x, int y) {
     if (!window) return 0;
     window->x = x;
     window->y = y;
+    redraw_requested = 1;
+    return 1;
+}
+
+int editek_window_toggle_maximize(int handle, uint32_t screen_width,
+                                  uint32_t screen_height) {
+    window_entry_t *window = find_handle(handle);
+    if (!window || screen_width <= 16u || screen_height <= 42u) return 0;
+
+    if (window->maximized) {
+        int restore_x = window->restore_x;
+        int restore_y = window->restore_y;
+        uint32_t restore_width = window->restore_width;
+        uint32_t restore_height = window->restore_height;
+        if (!editek_window_resize(handle, restore_width, restore_height))
+            return 0;
+        window = find_handle(handle);
+        if (!window) return 0;
+        window->x = restore_x;
+        window->y = restore_y;
+        window->maximized = 0;
+        redraw_requested = 1;
+        return 1;
+    }
+
+    uint32_t width = screen_width - 16u;
+    uint32_t height = screen_height - 42u;
+    if (width > WINDOW_MAX_WIDTH) width = WINDOW_MAX_WIDTH;
+    if (height > WINDOW_MAX_HEIGHT) height = WINDOW_MAX_HEIGHT;
+    if (width < WINDOW_MIN_WIDTH || height < WINDOW_MIN_HEIGHT) return 0;
+
+    window->restore_x = window->x;
+    window->restore_y = window->y;
+    window->restore_width = window->width;
+    window->restore_height = window->height;
+    if (!editek_window_resize(handle, width, height)) return 0;
+    window = find_handle(handle);
+    if (!window) return 0;
+    window->x = 0;
+    window->y = 0;
+    window->maximized = 1;
     redraw_requested = 1;
     return 1;
 }
@@ -397,6 +461,7 @@ int editek_window_resize(int handle, uint32_t width, uint32_t height) {
     window->pixels = pixels;
     window->width = width;
     window->height = height;
+    window->maximized = 0;
     editek_window_event_t event = {
         EDITEK_WINDOW_EVENT_RESIZE, (int32_t)width, (int32_t)height, 0, 0
     };

@@ -41,10 +41,12 @@ The native application path now has:
   BIOS/UEFI ISO; run 52231185208 passed the two-boot persistence check.
 
 This is meaningful kernel, storage, and application-runtime progress, not a
-complete desktop OS. The desktop and window manager remain limited: there is
-no minimize/maximize or complete widget toolkit, keyboard events currently
-expose low-level key values rather than a full text-input service, and user
-file permissions are not implemented. FAT32 import currently scans root
+complete desktop OS. The desktop and window manager remain limited: native
+windows now support title-bar maximize/restore as well as dragging and
+bottom-right resizing, but minimize/taskbar restoration and a complete widget
+toolkit are not implemented. Keyboard events currently expose low-level key
+values rather than a full text-input service, and user file permissions are
+not implemented. FAT32 import currently scans root
 directories and 8.3 names only. USB mass storage, networking, audio,
 account/permission enforcement, dynamic linking, signed packages, dependency
 management, system updates, and recovery remain incomplete. The file-write path uses bounded copy-on-write updates; OPEN with CREATE can

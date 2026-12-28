@@ -50,11 +50,28 @@ int main(void) {
     assert(snapshot.pixels[79u * snapshot.width + 119u] == 0x00AA5500u);
     assert(snapshot.pixels[89u * snapshot.width + 139u] == 0x00182438u);
     assert(!editek_window_resize(handle, 40, 40));
-    assert(!editek_window_resize(handle, 641, 90));
+    assert(!editek_window_resize(handle, 1921, 90));
     assert(editek_window_resize(handle, 100, 70));
+    assert(editek_window_poll_event(1, handle, &event) == 1);
+    assert(event.type == EDITEK_WINDOW_EVENT_RESIZE);
+    assert(event.x == 100 && event.y == 70);
     assert(editek_window_get_snapshot(0, &snapshot));
     assert(snapshot.width == 100 && snapshot.height == 70);
     assert(snapshot.pixels[4u * snapshot.width + 4u] == 0x00FFFFFFu);
+    assert(editek_window_toggle_maximize(handle, 800, 600));
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(snapshot.x == 0 && snapshot.y == 0);
+    assert(snapshot.width == 784 && snapshot.height == 558);
+    assert(editek_window_poll_event(1, handle, &event) == 1);
+    assert(event.type == EDITEK_WINDOW_EVENT_RESIZE);
+    assert(event.x == 784 && event.y == 558);
+    assert(editek_window_toggle_maximize(handle, 800, 600));
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(snapshot.x == 70 && snapshot.y == 64);
+    assert(snapshot.width == 100 && snapshot.height == 70);
+    assert(editek_window_poll_event(1, handle, &event) == 1);
+    assert(event.type == EDITEK_WINDOW_EVENT_RESIZE);
+    assert(event.x == 100 && event.y == 70);
 
     assert(!editek_window_close(2, handle));
     assert(editek_window_close(1, handle));
@@ -82,6 +99,8 @@ int main(void) {
     assert(window_x == 300 && window_y == 200);
     assert(editek_window_hit_test(411, 301, &part, &window_x, &window_y) == second);
     assert(part == 4);
+    assert(editek_window_hit_test(375, 215, &part, &window_x, &window_y) == second);
+    assert(part == 5);
     assert(editek_window_request_close(second));
     assert(editek_window_poll_event(7, second, &event) == 1);
     assert(event.type == EDITEK_WINDOW_EVENT_CLOSE);
