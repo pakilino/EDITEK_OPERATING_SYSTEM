@@ -19,10 +19,6 @@ CFLAGS := --target=x86_64-unknown-none-elf \
 
 ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zone
 
-ifneq ($(findstring EDITEK_QEMU_STORAGE_TEST,$(CFLAGS)),)
-OBJECTS += $(BUILD)/qemu_notepad_package.o
-endif
-
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
@@ -117,21 +113,6 @@ check-tools:
 
 $(BUILD):
 	mkdir -p $(BUILD)
-
-$(BUILD)/qemu_notepad_package.S: $(BUILD)/notepad.EDP | $(BUILD)
-	{ \
-	  echo '.section .rodata'; \
-	  echo '.balign 16'; \
-	  echo '.global editek_qemu_notepad_package_start'; \
-	  echo 'editek_qemu_notepad_package_start:'; \
-	  echo '.incbin "build/notepad.EDP"'; \
-	  echo '.global editek_qemu_notepad_package_end'; \
-	  echo 'editek_qemu_notepad_package_end:'; \
-	  echo '.section .note.GNU-stack,"",@progbits'; \
-	} > $@
-
-$(BUILD)/qemu_notepad_package.o: $(BUILD)/qemu_notepad_package.S
-	$(CC) --target=x86_64-unknown-none-elf -c $< -o $@
 
 $(BUILD)/%.o: src/%.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
