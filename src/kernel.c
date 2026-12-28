@@ -1038,6 +1038,12 @@ static void draw_user_windows(struct limine_framebuffer *fb) {
         draw_text(fb, x + 10, y + 10, window.title,
                   rgb(fb, 248, 250, 255), 1);
         rect(pixels, pitch, fb->width, fb->height,
+             x + (int)frame_width - 48, y + 7, 16, 16,
+             rgb(fb, 74, 91, 112));
+        rect(pixels, pitch, fb->width, fb->height,
+             x + (int)frame_width - 44, y + 11, 8, 8,
+             rgb(fb, 235, 240, 248));
+        rect(pixels, pitch, fb->width, fb->height,
              x + (int)frame_width - 24, y + 7, 16, 16,
              rgb(fb, 190, 55, 66));
         rect(pixels, pitch, fb->width, fb->height,
@@ -2355,6 +2361,10 @@ void kmain(void) {
                             window_dragging = 0;
                             if (part == 1) {
                                 (void)editek_window_request_close(handle);
+                            } else if (part == 5) {
+                                (void)editek_window_toggle_maximize(
+                                    handle, (uint32_t)fb->width,
+                                    (uint32_t)fb->height);
                             } else if (part == 2) {
                                 user_window_dragging = handle;
                                 user_drag_offset_x = mouse_x - window_x;
