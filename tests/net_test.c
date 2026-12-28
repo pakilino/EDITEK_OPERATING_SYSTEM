@@ -203,6 +203,16 @@ static void test_net_config(void) {
         .dhcp_enabled = 0u
     };
     assert(editek_net_config_valid(&config));
+    config.netmask = 0xFFFFFFFEu;
+    config.gateway = 0xC000020Bu;
+    assert(editek_net_config_valid(&config));
+    config.netmask = 0xFFFFFFFFu;
+    config.gateway = 0u;
+    assert(editek_net_config_valid(&config));
+    config.netmask = 0u;
+    assert(!editek_net_config_valid(&config));
+    config.netmask = 0xFFFFFF00u;
+    config.gateway = 0xC0000201u;
     config.netmask = 0xFF00FF00u;
     assert(!editek_net_config_valid(&config));
     config.netmask = 0xFFFFFF00u;
