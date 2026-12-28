@@ -394,6 +394,7 @@ static void files_finish_input(int save) {
     if (save && files_mode == 3 && selected == files_clipboard_node) {
         files_clipboard_node = -1;
         files_clipboard_parent = -1;
+        files_clipboard_move = 0;
     }
     if (created_node >= 0) {
         size_t count = vfs_child_count(files_directory);
@@ -458,16 +459,19 @@ static void files_paste_clipboard(void) {
         !files_name_matches(entry->name, files_clipboard_name)) {
         files_clipboard_node = -1;
         files_clipboard_parent = -1;
+        files_clipboard_move = 0;
         files_status = "CLIPBOARD ITEM IS NO LONGER AVAILABLE";
         return;
     }
     if (files_clipboard_move && files_directory == files_clipboard_parent) {
         files_clipboard_node = -1;
         files_clipboard_parent = -1;
+        files_clipboard_move = 0;
         files_status = "ITEM ALREADY IN THIS FOLDER";
         return;
     }
 
+    int was_move = files_clipboard_move;
     int pasted_node = -1;
     if (files_clipboard_move) {
         if (vfs_move_rename(files_clipboard_node, files_directory,
@@ -484,8 +488,9 @@ static void files_paste_clipboard(void) {
 
     files_clipboard_node = -1;
     files_clipboard_parent = -1;
-    files_status = "ITEM MOVED SUCCESSFULLY";
-    if (!files_clipboard_move) files_status = "FILE COPIED SUCCESSFULLY";
+    files_clipboard_move = 0;
+    files_status = was_move ? "ITEM MOVED SUCCESSFULLY"
+                            : "FILE COPIED SUCCESSFULLY";
     size_t count = vfs_child_count(files_directory);
     for (size_t i = 0; i < count; ++i) {
         if (vfs_child_at(files_directory, i) == pasted_node) {
@@ -2286,6 +2291,7 @@ void kmain(void) {
                     if (id == files_clipboard_node) {
                         files_clipboard_node = -1;
                         files_clipboard_parent = -1;
+                        files_clipboard_move = 0;
                     }
                     files_status=vfs_delete(id) ? "ITEM DELETED" : "CANNOT DELETE - FOLDER MUST BE EMPTY";
                     files_clamp_selection();
