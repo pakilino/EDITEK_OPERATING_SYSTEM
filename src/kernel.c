@@ -501,6 +501,116 @@ static void files_paste_clipboard(void) {
     files_clamp_selection();
 }
 
+#ifdef EDITEK_QEMU_STORAGE_TEST
+static int file_manager_clipboard_selftest(void) {
+    static const char expected[] = "FILE MANAGER CLIPBOARD TEST";
+    int system = vfs_find_path("/SYSTEM");
+    if (system < 0 ||
+        vfs_find_path("/SYSTEM/FMCLIP.TMP") >= 0 ||
+        vfs_find_path("/SYSTEM/FMCLIPDIR") >= 0 ||
+        vfs_find_path("/FMCLIP.TMP") >= 0) return 0;
+
+    int old_directory = files_directory;
+    int old_selected = files_selected;
+    int old_preview = files_preview;
+    int old_mode = files_mode;
+    int old_scroll = files_scroll;
+    int old_clipboard_node = files_clipboard_node;
+    int old_clipboard_parent = files_clipboard_parent;
+    int old_clipboard_move = files_clipboard_move;
+    const char *old_status = files_status;
+    char old_clipboard_name[VFS_NAME_MAX + 1u];
+    for (size_t i = 0; i < sizeof(old_clipboard_name); ++i)
+        old_clipboard_name[i] = files_clipboard_name[i];
+
+    int source = vfs_create_file(system, "FMCLIP.TMP", expected);
+    int destination = vfs_create_directory(system, "FMCLIPDIR");
+    int passed = source >= 0 && destination >= 0;
+    files_preview = -1;
+    files_mode = 0;
+    if (passed) {
+        files_directory = system;
+        size_t count = vfs_child_count(system);
+        int selected_source = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (vfs_child_at(system, i) == source) {
+                files_selected = (int)i;
+                selected_source = 1;
+                break;
+            }
+        }
+        passed = selected_source;
+        if (passed) files_copy_selected(0);
+        passed = passed && files_clipboard_node == source;
+    }
+    if (passed) {
+        files_directory = destination;
+        files_selected = 0;
+        files_paste_clipboard();
+        int copied = vfs_find_path("/SYSTEM/FMCLIPDIR/FMCLIP.TMP");
+        uint64_t copied_size = 0;
+        uint8_t actual[sizeof(expected)];
+        passed = copied >= 0 &&
+            vfs_file_size(copied, &copied_size) &&
+            copied_size == sizeof(expected) - 1u &&
+            vfs_read_binary_file(copied, 0, actual, sizeof(actual)) ==
+                sizeof(expected) - 1u;
+        if (passed) {
+            for (size_t i = 0; i < sizeof(expected) - 1u; ++i)
+                if (actual[i] != (uint8_t)expected[i]) passed = 0;
+        }
+        if (passed) {
+            files_selected = 0;
+            files_copy_selected(1);
+            passed = files_clipboard_node == copied;
+        }
+    }
+    if (passed) {
+        files_directory = 0;
+        files_selected = 0;
+        files_paste_clipboard();
+        int moved = vfs_find_path("/FMCLIP.TMP");
+        uint64_t moved_size = 0;
+        uint8_t actual[sizeof(expected)];
+        passed = moved >= 0 &&
+            vfs_find_path("/SYSTEM/FMCLIPDIR/FMCLIP.TMP") < 0 &&
+            vfs_file_size(moved, &moved_size) &&
+            moved_size == sizeof(expected) - 1u &&
+            vfs_read_binary_file(moved, 0, actual, sizeof(actual)) ==
+                sizeof(expected) - 1u;
+        if (passed) {
+            for (size_t i = 0; i < sizeof(expected) - 1u; ++i)
+                if (actual[i] != (uint8_t)expected[i]) passed = 0;
+        }
+    }
+
+    int moved_file = vfs_find_path("/FMCLIP.TMP");
+    if (moved_file >= 0) (void)vfs_delete(moved_file);
+    int copied_file = vfs_find_path("/SYSTEM/FMCLIPDIR/FMCLIP.TMP");
+    if (copied_file >= 0) (void)vfs_delete(copied_file);
+    int source_file = vfs_find_path("/SYSTEM/FMCLIP.TMP");
+    if (source_file >= 0) (void)vfs_delete(source_file);
+    int destination_directory = vfs_find_path("/SYSTEM/FMCLIPDIR");
+    if (destination_directory >= 0) (void)vfs_delete(destination_directory);
+
+    files_directory = old_directory;
+    files_selected = old_selected;
+    files_preview = old_preview;
+    files_mode = old_mode;
+    files_scroll = old_scroll;
+    files_clipboard_node = old_clipboard_node;
+    files_clipboard_parent = old_clipboard_parent;
+    files_clipboard_move = old_clipboard_move;
+    files_status = old_status;
+    for (size_t i = 0; i < sizeof(old_clipboard_name); ++i)
+        files_clipboard_name[i] = old_clipboard_name[i];
+
+    boot_diag(passed ? "EDITEK FILE MANAGER CLIPBOARD TEST: PASS\\r\\n"
+                     : "EDITEK FILE MANAGER CLIPBOARD TEST: FAIL\\r\\n");
+    return passed;
+}
+#endif
+
 static void files_open_selected(void) {
     if (files_preview >= 0) { files_preview = -1; return; }
     int node = vfs_child_at(files_directory, (size_t)files_selected);
