@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define TEST_SECTORS 256u
+#define TEST_SECTORS 128u
 static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 
 static uint16_t le16(const uint8_t *p) {
