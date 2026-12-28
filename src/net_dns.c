@@ -23,7 +23,7 @@ static int dns_name_decode(const uint8_t *packet, size_t packet_size,
             if (cursor >= packet_size) return 0;
             uint16_t pointer = (uint16_t)(((uint16_t)(label & 0x3Fu) << 8) |
                                           packet[cursor++]);
-            if (pointer >= packet_size) return 0;
+            if (pointer >= packet_size || pointer >= cursor - 2u) return 0;
             if (!jumped) original_consumed = cursor - start;
             jumped = 1;
             cursor = pointer;
