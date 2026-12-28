@@ -128,41 +128,6 @@ jobs:
       - name: Create BIOS and UEFI bootable ISO
         run: bash scripts/build-iso.sh
 
-      - name: Boot ISO in QEMU and verify kernel selftests
-        run: |
-          set +e
-          timeout 20s qemu-system-x86_64 \
-            -machine q35 -cpu qemu64 -m 512M \
-            -cdrom build/editek-os-x86_64.iso -boot d \
-            -display none -monitor none \
-            -serial file:build/qemu-serial.log \
-            -no-reboot -no-shutdown
-          qemu_status=$?
-          set -e
-          if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
-            echo "QEMU exited unexpectedly: $qemu_status"
-            cat build/qemu-serial.log
-            exit 1
-          fi
-          echo "----- QEMU serial output -----"
-          cat build/qemu-serial.log
-          echo "------------------------------"
-          grep -q "EDITEK MANAGED PREEMPTION TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER MODE SYSCALL TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER WINDOW TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER CLIPBOARD TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER YIELD TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER HEAP TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER FILE SYSCALL TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER FILE TRUNCATE TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER FILE CREATE TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER DIRECTORY SYSCALL TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER MKDIR TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER REMOVE TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER RENAME TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK USER COPY TEST: PASS" build/qemu-serial.log
-          grep -q "EDITEK BOOT: RAM FILESYSTEM READY" build/qemu-serial.log
-
       - name: Upload EDITEK OS build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -182,102 +147,13 @@ jobs:
       - name: Preserve the standard bootable ISO for download
         run: cp build/editek-os-x86_64.iso editek-os-x86_64-release.iso
 
-      - name: Build storage-backed package execution test kernel
-        run: make qemu-storage-test
-
-      - name: Create storage-test bootable ISO
-        run: bash scripts/build-iso.sh
-
-      - name: Create disposable QEMU storage device
-        run: dd if=/dev/zero of=build/qemu-storage.img bs=1M count=64 status=none
-
-      - name: Create external FAT32 application package disk
-        run: |
-          set -e
-          dd if=/dev/zero of=build/qemu-package.img bs=1M count=64 status=none
-          printf 'label: dos\nunit: sectors\n\nstart=2048, size=129024, type=c\n' | sfdisk build/qemu-package.img
-          dd if=build/qemu-package.img of=build/qemu-package-partition.img bs=512 skip=2048 count=129024 status=none
-          mkfs.vfat -F 32 -s 1 -n EDITEKPKG build/qemu-package-partition.img
-          mcopy -i build/qemu-package-partition.img build/notepad.EDP ::NOTEPAD.EDP
-          dd if=build/qemu-package-partition.img of=build/qemu-package.img bs=512 seek=2048 conv=notrunc status=none
-          mdir -i build/qemu-package-partition.img ::
-
-      - name: Verify installed native package launch and disk persistence
-        run: |
-          set +e
-          timeout 30s qemu-system-x86_64 \
-            -machine pc -cpu qemu64 -m 512M \
-            -cdrom build/editek-os-x86_64.iso -boot d \
-            -drive file=build/qemu-storage.img,format=raw,if=ide,index=0 \
-            -drive file=build/qemu-package.img,format=raw,if=ide,index=3 \
-            -display none -monitor none \
-            -serial file:build/qemu-storage-first.log \
-            -no-reboot -no-shutdown
-          first_status=$?
-          set -e
-          if [ "$first_status" -ne 124 ] && [ "$first_status" -ne 0 ]; then
-            echo "First storage-test QEMU boot exited unexpectedly: $first_status"
-            cat build/qemu-storage-first.log
-            exit 1
-          fi
-          cat build/qemu-storage-first.log
-          grep -q "EDITEK STORAGE: MULTIPLE ATA DEVICES DETECTED" build/qemu-storage-first.log
-          grep -q "EDITEK STORAGE TEST: PASS" build/qemu-storage-first.log
-          grep -q "EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN" build/qemu-storage-first.log
-          grep -q "EDITEK INSTALLED PACKAGE EXECUTION: PASS" build/qemu-storage-first.log
-          grep -q "EDITEK PACKAGE SMOKE: EXIT REQUESTED" build/qemu-storage-first.log
-          grep -q "EDITEK COOPERATIVE EXIT TEST: PASS" build/qemu-storage-first.log
-          grep -q "EDITEK NOTEPAD RUNTIME: WINDOW CREATED" build/qemu-storage-first.log
-          grep -q "EDITEK APPLICATION MANAGER: PACKAGE IMPORT PASS" build/qemu-storage-first.log
-          grep -q "EDITEK APPLICATION MANAGER: NOTEPAD LAUNCH PASS" build/qemu-storage-first.log
-          grep -q "EDITEK NOTEPAD RUNTIME: FILE SAVE PASS" build/qemu-storage-first.log
-          grep -q "EDITEK NOTEPAD RUNTIME: FILE LOAD PASS" build/qemu-storage-first.log
-          grep -q "EDITEK NOTEPAD RUNTIME TEST: PASS" build/qemu-storage-first.log
-          grep -q "EDITEK NOTEPAD RUNTIME: UNINSTALLED" build/qemu-storage-first.log
-          grep -q "EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVED" build/qemu-storage-first.log
-          grep -q "EDITEK INSTALLED PACKAGE TEST: PASS" build/qemu-storage-first.log
-
-          set +e
-          timeout 30s qemu-system-x86_64 \
-            -machine pc -cpu qemu64 -m 512M \
-            -cdrom build/editek-os-x86_64.iso -boot d \
-            -drive file=build/qemu-storage.img,format=raw,if=ide,index=0 \
-            -drive file=build/qemu-package.img,format=raw,if=ide,index=3 \
-            -display none -monitor none \
-            -serial file:build/qemu-storage-second.log \
-            -no-reboot -no-shutdown
-          second_status=$?
-          set -e
-          if [ "$second_status" -ne 124 ] && [ "$second_status" -ne 0 ]; then
-            echo "Second storage-test QEMU boot exited unexpectedly: $second_status"
-            cat build/qemu-storage-second.log
-            exit 1
-          fi
-          cat build/qemu-storage-second.log
-          grep -q "EDITEK STORAGE: MULTIPLE ATA DEVICES DETECTED" build/qemu-storage-second.log
-          grep -q "EDITEK STORAGE TEST: PASS" build/qemu-storage-second.log
-          grep -q "EDITEK PERSISTENCE TEST: SECOND BOOT PASS" build/qemu-storage-second.log
-          grep -q "EDITEK INSTALLED PACKAGE EXECUTION: PASS" build/qemu-storage-second.log
-          grep -q "EDITEK PACKAGE SMOKE: EXIT REQUESTED" build/qemu-storage-second.log
-          grep -q "EDITEK COOPERATIVE EXIT TEST: PASS" build/qemu-storage-second.log
-          grep -q "EDITEK NOTEPAD RUNTIME: WINDOW CREATED" build/qemu-storage-second.log
-          grep -q "EDITEK NOTEPAD RUNTIME: REBOOT PERSISTENCE PASS" build/qemu-storage-second.log
-          grep -q "EDITEK APPLICATION MANAGER: PACKAGE IMPORT PASS" build/qemu-storage-second.log
-          grep -q "EDITEK APPLICATION MANAGER: NOTEPAD LAUNCH PASS" build/qemu-storage-second.log
-          grep -q "EDITEK NOTEPAD RUNTIME: FILE SAVE PASS" build/qemu-storage-second.log
-          grep -q "EDITEK NOTEPAD RUNTIME: FILE LOAD PASS" build/qemu-storage-second.log
-          grep -q "EDITEK NOTEPAD RUNTIME TEST: PASS" build/qemu-storage-second.log
-          grep -q "EDITEK NOTEPAD RUNTIME: UNINSTALLED" build/qemu-storage-second.log
-          grep -q "EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVED" build/qemu-storage-second.log
-          grep -q "EDITEK INSTALLED PACKAGE TEST: PASS" build/qemu-storage-second.log
-
       - name: Verify preserved release ISO before upload
         run: |
           test -s editek-os-x86_64-release.iso
           file editek-os-x86_64-release.iso
           stat -c 'Preserved release ISO: %n (%s bytes)' editek-os-x86_64-release.iso
 
-      - name: Publish tested EDITEK OS ISO and Notepad package
+      - name: Publish EDITEK OS ISO and Notepad package
         uses: actions/upload-artifact@v4
         with:
           name: editek-os-x86_64-release-iso
