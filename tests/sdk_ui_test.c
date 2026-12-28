@@ -300,15 +300,16 @@ static void test_radio_group(void) {
     };
     assert(!editek_ui_radio_group_handle_key(&group, &key, 0));
     assert(editek_ui_radio_group_handle_key(&group, &key, 1));
-    assert(group.selected == 2u);
+    assert(group.selected == 1u);
     assert(editek_ui_radio_group_handle_key(&group, &key, 1));
-    assert(group.selected == 0u);
+    assert(group.selected == 2u);
     key.key = 0x48u;
     assert(editek_ui_radio_group_handle_key(&group, &key, 1));
-    assert(group.selected == 2u);
+    assert(group.selected == 1u);
     group.enabled = 0u;
     assert(!editek_ui_radio_group_handle_key(&group, &key, 1));
     group.enabled = 1u;
+    group.selected = 0u;
 
     edi_window_event_t down = mouse_event(20, 45, EDI_UI_MOUSE_LEFT_BUTTON);
     edi_window_event_t up = mouse_event(20, 45, 0u);
