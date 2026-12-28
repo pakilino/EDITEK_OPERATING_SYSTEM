@@ -97,7 +97,9 @@ OPEN supports READ and WRITE access. CREATE may be combined with WRITE to
 create a missing file in an existing parent directory; an existing file is
 left unchanged and is not truncated. DIRECTORY opens an existing directory
 for enumeration and cannot be combined with other flags.
-Paths are absolute and confined to the installed application's private\n`/USER/APPDATA/<app-id>` root. The root is provisioned when the package is\ninstalled. For example:
+Paths are absolute and confined to the installed application's private
+`/USER/APPDATA/<app-id>` root. The root is provisioned when the package is
+installed. For example:
 
     int fd = editek_open("/USER/APPDATA/<app-id>/NOTES.TXT",
                          EDI_OPEN_READ_WRITE | EDI_OPEN_CREATE);
