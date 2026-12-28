@@ -2273,6 +2273,8 @@ void kmain(void) {
     uint64_t keyboard_irq_reported = 0, mouse_irq_reported = 0;
     int window_dragging=0, drag_offset_x=0, drag_offset_y=0;
     int user_window_dragging=0, user_drag_offset_x=0, user_drag_offset_y=0;
+    int user_window_resizing=0, user_resize_start_x=0, user_resize_start_y=0;
+    int user_resize_start_width=0, user_resize_start_height=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
     redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     boot_diag("EDITEK_KERNEL_READY\r\n");
@@ -2302,6 +2304,20 @@ void kmain(void) {
                     if(mouse_y>=(int)fb->height) mouse_y=(int)fb->height-1;
                     uint8_t buttons=packet[0]&7u;
                     int user_window_handled = 0;
+                    if (user_window_resizing && (buttons & 1u)) {
+                        int new_width = user_resize_start_width +
+                                        mouse_x - user_resize_start_x;
+                        int new_height = user_resize_start_height +
+                                         mouse_y - user_resize_start_y;
+                        if (new_width < 80) new_width = 80;
+                        if (new_width > 640) new_width = 640;
+                        if (new_height < 60) new_height = 60;
+                        if (new_height > 480) new_height = 480;
+                        (void)editek_window_resize(user_window_resizing,
+                                                   (uint32_t)new_width,
+                                                   (uint32_t)new_height);
+                        user_window_handled = 1;
+                    }
                     if (user_window_dragging && (buttons & 1u)) {
                         int new_x = mouse_x - user_drag_offset_x;
                         int new_y = mouse_y - user_drag_offset_y;
@@ -2323,7 +2339,10 @@ void kmain(void) {
                         }
                         user_window_handled = 1;
                     }
-                    if (!(buttons & 1u)) user_window_dragging = 0;
+                    if (!(buttons & 1u)) {
+                        user_window_dragging = 0;
+                        user_window_resizing = 0;
+                    }
                     if ((buttons & 1u) && !(previous_buttons & 1u)) {
                         int part = 0, window_x = 0, window_y = 0;
                         int handle = editek_window_hit_test(mouse_x, mouse_y,
@@ -2340,6 +2359,18 @@ void kmain(void) {
                                 user_window_dragging = handle;
                                 user_drag_offset_x = mouse_x - window_x;
                                 user_drag_offset_y = mouse_y - window_y;
+                            } else if (part == 4) {
+                                user_window_resizing = handle;
+                                user_resize_start_x = mouse_x;
+                                user_resize_start_y = mouse_y;
+                                for (size_t wi = 0; wi < EDITEK_WINDOW_MAX; ++wi) {
+                                    editek_window_snapshot_t window;
+                                    if (!editek_window_get_snapshot(wi, &window) ||
+                                        window.handle != handle) continue;
+                                    user_resize_start_width = (int)window.width;
+                                    user_resize_start_height = (int)window.height;
+                                    break;
+                                }
                             }
                         } else {
                             editek_window_clear_focus();
