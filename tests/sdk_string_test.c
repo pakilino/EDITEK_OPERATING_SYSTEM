@@ -11,7 +11,7 @@ int main(void) {
     assert(strcat(text, " OS") == text);
     assert(strcmp(text, "EDITEK OS") == 0);
     assert(strchr(text, 'O') == &text[7]);
-    assert(strrchr(text, 'E') == &text[5]);
+    assert(strrchr(text, 'E') == &text[4]);
 
     char overlap[16] = "123456";
     memmove(overlap + 2, overlap, 6u);
@@ -25,6 +25,7 @@ int main(void) {
     strncpy(padded, "OS", sizeof(padded));
     assert(padded[0] == 'O' && padded[1] == 'S' && padded[2] == 0);
     assert(memcmp(padded, "OS", 3u) == 0);
-    assert(strchr("EDITEK", 0) == "EDITEK" + 6);
+    const char *literal = "EDITEK";
+    assert(strchr(literal, 0) == literal + 6);
     return 0;
 }
