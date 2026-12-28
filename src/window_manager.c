@@ -37,6 +37,8 @@ static int redraw_requested;
 static uint32_t keyboard_shift_mask;
 static int keyboard_caps_lock;
 static int keyboard_caps_down;
+static int keyboard_ctrl_down;
+static int keyboard_alt_down;
 
 static const uint8_t *window_glyph(char ch) {
     static const uint8_t blank[7] = {0,0,0,0,0,0,0};
@@ -335,6 +337,8 @@ int editek_window_focus(int handle) {
     if (focused_handle == handle) return 1;
     keyboard_shift_mask = 0;
     keyboard_caps_down = 0;
+    keyboard_ctrl_down = 0;
+    keyboard_alt_down = 0;
     window_entry_t *old = find_handle(focused_handle);
     if (old) {
         editek_window_event_t blur = {EDITEK_WINDOW_EVENT_BLUR, 0, 0, 0, 0};
@@ -352,6 +356,8 @@ int editek_window_focus(int handle) {
 void editek_window_clear_focus(void) {
     keyboard_shift_mask = 0;
     keyboard_caps_down = 0;
+    keyboard_ctrl_down = 0;
+    keyboard_alt_down = 0;
     window_entry_t *old = find_handle(focused_handle);
     if (old) {
         editek_window_event_t blur = {EDITEK_WINDOW_EVENT_BLUR, 0, 0, 0, 0};
@@ -363,6 +369,23 @@ void editek_window_clear_focus(void) {
 
 int editek_window_focused_handle(void) {
     return focused_handle;
+}
+
+int editek_window_cycle_focus(void) {
+    size_t current = EDITEK_WINDOW_MAX;
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i)
+        if (windows[i].used && windows[i].handle == focused_handle) {
+            current = i;
+            break;
+        }
+    for (size_t step = 1; step <= EDITEK_WINDOW_MAX; ++step) {
+        size_t index = current == EDITEK_WINDOW_MAX
+            ? step - 1u : (current + step) % EDITEK_WINDOW_MAX;
+        if (!windows[index].used || windows[index].minimized ||
+            windows[index].handle == focused_handle) continue;
+        return editek_window_focus(windows[index].handle);
+    }
+    return 0;
 }
 
 int editek_window_hit_test(int x, int y, int *part,
@@ -605,6 +628,20 @@ int editek_window_dispatch_key(uint32_t key) {
             keyboard_caps_lock = !keyboard_caps_lock;
             keyboard_caps_down = 1;
         }
+    }
+    if (code == 0x1Du) keyboard_ctrl_down = !released;
+    if (code == 0x38u) keyboard_alt_down = !released;
+    if (!released && keyboard_alt_down && code == 0x0Fu) {
+        (void)editek_window_cycle_focus();
+        return 1;
+    }
+    if (!released && keyboard_alt_down && code == 0x3Eu) {
+        (void)editek_window_request_close(focused_handle);
+        return 1;
+    }
+    if (!released && keyboard_ctrl_down && code == 0x11u) {
+        (void)editek_window_request_close(focused_handle);
+        return 1;
     }
 
     editek_window_event_t event = {
