@@ -75,7 +75,7 @@ int editek_elf_validate(const void *image, size_t size,
             (program->vaddr & PAGE_MASK) ||
             (program->align && program->align != VMM_PAGE_SIZE) ||
             (program->flags & ~7u) ||
-            ((program->flags & 6u) == 6u))
+            ((program->flags & 3u) == 3u))
             return 0;
 
         uint64_t end = 0;
@@ -178,7 +178,7 @@ int editek_executable_validate(const void *image, size_t size,
             !add_ok(source->virtual_address, source->memory_size, &end) ||
             end > USER_TOP ||
             (source->flags & ~7u) ||
-            ((source->flags & 6u) == 6u) ||
+            ((source->flags & 3u) == 3u) ||
             source->alignment != EDI_EXECUTABLE_PAGE_SIZE)
             return 0;
 
