@@ -173,11 +173,16 @@ exposed to applications yet.
 ## Native SDK UI controls
 
 The SDK includes `editek/ui.h`, a small reusable control layer for native
-applications. Its button control supports:
+applications. It provides buttons, checkboxes, bounded single-line text inputs,
+radio groups, sliders, and focus traversal:
 - Window-local hit testing with half-open bounds.
-- Normal, hover, pressed, and disabled visual states.
-- Left-button press tracking, including cancellation when the pointer is
-  released outside the control or the press began outside it.
+- Normal, hover, pressed, and disabled button states.
+- Mouse press/release tracking, including cancellation when the pointer is
+  released outside a control or the press began outside it.
+- Enter/Space keyboard activation for buttons and checkboxes.
+- Arrow-key selection for radio groups and bounded slider adjustment.
+- Tab/Shift+Tab traversal across caller-owned enabled controls.
+- Bounded text editing with Backspace, Delete, Left/Right, Home, and End.
 - Drawing through the native window rectangle and text syscalls.
 
 A typical application initializes a button, forwards mouse events from
@@ -194,9 +199,10 @@ Run the host-side hit-testing, keyboard, focus, and event-state tests with:
 
     make test-sdk-ui
 
-This is an initial SDK control primitive, not yet a complete widget toolkit.
-Text fields, menus, scroll views, layout, accessibility services, and a
-standardized theme system remain future work.
+This is an initial SDK control layer, not yet a complete widget toolkit.
+Multi-line text editing, menus, scroll views, automatic focus-to-control
+wiring, accessibility services, and a standardized theme system remain future
+work.
 
 ## Native application windows and input events
 
