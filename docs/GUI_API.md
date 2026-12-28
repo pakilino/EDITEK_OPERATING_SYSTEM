@@ -45,7 +45,7 @@ int main(void) {
 
 ## Initial SDK controls
 
-The SDK's `editek/ui.h` provides reusable button, checkbox, single-line text-input, and radio-group primitives.
+The SDK's `editek/ui.h` provides reusable button, checkbox, single-line text-input, radio-group, and slider primitives.
 Controls use window-local mouse coordinates and are driven by events polled by
 the application; they do not own the window or event loop.
 
@@ -59,6 +59,8 @@ the application; they do not own the window or event loop.
   keep the caret visible.
 - Radio groups provide one selected option from a caller-owned label array;
   selection changes only when a pointer press and release target the same row.
+- Sliders map pointer position to a bounded unsigned range and support dragging;
+  drawing shows the filled range and thumb, while invalid ranges are rejected.
 - All controls draw through the existing window rectangle and text syscalls.
   The application must call `editek_window_present` after drawing.
 - Host-side hit-testing, editing, bounds, and event-state tests run with
