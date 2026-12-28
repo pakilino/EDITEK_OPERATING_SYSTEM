@@ -817,9 +817,15 @@ static void scan_external_packages(void) {
 #ifdef EDITEK_QEMU_STORAGE_TEST
             boot_diag("EDITEK APP SCAN: EDP FILE FOUND\r\n");
 #endif
-            external_packages[external_package_count].partition_index =
-                partition;
-            external_packages[external_package_count].file = entries[i];
+            external_package_t *package =
+                &external_packages[external_package_count];
+            package->partition_index = partition;
+            for (size_t character = 0;
+                 character <= FAT32_NAME_MAX; ++character)
+                package->file.name[character] = entries[i].name[character];
+            package->file.attributes = entries[i].attributes;
+            package->file.first_cluster = entries[i].first_cluster;
+            package->file.size = entries[i].size;
             ++external_package_count;
         }
     }
