@@ -1,5 +1,6 @@
 CC := clang
 LD := ld.lld
+HOSTCC ?= cc
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
@@ -21,9 +22,17 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean edipack test-edipack test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
 
 all: check-tools $(KERNEL)
+
+$(BUILD)/edipack: tools/edipack.c src/app_package.h | $(BUILD)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src tools/edipack.c -o $@
+
+edipack: $(BUILD)/edipack
+
+test-edipack: $(BUILD)/edipack
+	python3 tests/edipack_test.py $(BUILD)/edipack
 
 check-tools:
 	@command -v $(CC) >/dev/null || (echo "clang is required"; exit 1)
