@@ -1100,7 +1100,7 @@ static int managed_preemptive_scheduler_selftest(void) {
 static uint8_t user_test_elf_image[8192] __attribute__((aligned(4096)));
 static uint64_t user_test_elf_entry,user_test_elf_stack;
 static void user_mode_test_entry(void *argument){(void)argument;editek_enter_user_mode(user_test_elf_entry,user_test_elf_stack);}
-static int build_user_test_elf(editek_process_t *process){
+static int build_user_test_elf(editek_process_t *process, int file_test_enabled){
  typedef struct __attribute__((packed)){uint8_t ident[16];uint16_t type,machine;uint32_t version;uint64_t entry,phoff,shoff;uint32_t flags;uint16_t ehsize,phentsize,phnum,shentsize,shnum,shstrndx;} eh_t;
  typedef struct __attribute__((packed)){uint32_t type,flags;uint64_t offset,vaddr,paddr,filesz,memsz,align;} ph_t;
  extern const uint8_t editek_user_test_start[],editek_user_test_end[];
@@ -1117,27 +1117,31 @@ static int user_mode_syscall_selftest(void) {
     int created_system_directory = 0;
     int test_file = -1;
     int created_test_file = 0;
+    int file_test_enabled = 0;
     int ok = 0;
     if (system_directory < 0) {
         system_directory = vfs_create_directory(0, "SYSTEM");
         created_system_directory = system_directory >= 0;
     }
-    if (system_directory < 0) goto cleanup;
-    test_file = vfs_find_path("/SYSTEM/SYSREAD.TMP");
-    if (test_file < 0) {
-        test_file = vfs_create_file(system_directory, "SYSREAD.TMP",
-                                    "EDITEK USER FILE SYSCALL PASS");
-        created_test_file = test_file >= 0;
+    if (system_directory >= 0) {
+        test_file = vfs_find_path("/SYSTEM/SYSREAD.TMP");
+        if (test_file < 0) {
+            test_file = vfs_create_file(system_directory, "SYSREAD.TMP", "");
+            created_test_file = test_file >= 0;
+        }
+        if (test_file >= 0 &&
+            vfs_write_file(test_file, "EDITEK USER FILE SYSCALL PASS"))
+            file_test_enabled = 1;
     }
-    if (test_file < 0) goto cleanup;
 
     if (!scheduler_init()) goto cleanup;
     editek_syscall_test_reset();
+    editek_syscall_test_require_file(file_test_enabled);
     editek_process_t *process = editek_process_create(
         &kernel_process_manager, 0, "user-syscall-test");
     if (!process || !scheduler_bind_thread_manager(&kernel_thread_manager))
         goto cleanup;
-    if (!build_user_test_elf(process) ||
+    if (!build_user_test_elf(process, file_test_enabled) ||
         !scheduler_create_thread(process->pid, "user-mode-test",
                                  user_mode_test_entry, 0)) {
         if (process->state != EDI_PROCESS_EXITED)
