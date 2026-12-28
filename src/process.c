@@ -118,7 +118,7 @@ int editek_process_path_allowed(const editek_process_t *process,
     size_t length = 0;
     while (process->app_data_root[length]) ++length;
     for (size_t i = 0; i < length; ++i)
-        if (path[i] != process->app_data_root[i]) return 0;
+        if (!path[i] || path[i] != process->app_data_root[i]) return 0;
     return path[length] == 0 || path[length] == '/';
 }
 
