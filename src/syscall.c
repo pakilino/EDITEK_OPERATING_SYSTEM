@@ -47,7 +47,11 @@ static volatile uint32_t test_window_seen;
 static volatile uint32_t test_window_event_copy_failure_seen;
 static volatile uint32_t test_window_event_seen;
 static volatile uint32_t test_window_required;
+static volatile uint32_t test_clipboard_set_seen;
+static volatile uint32_t test_clipboard_get_seen;
 static volatile uint32_t test_file_required;
+static uint8_t system_clipboard[512];
+static size_t system_clipboard_length;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
                                uint64_t length) {
@@ -434,6 +438,31 @@ static int64_t syscall_window_poll_event(editek_process_t *process,
     return 1;
 }
 
+static int64_t syscall_clipboard_set(editek_process_t *process,
+                                     uint64_t source, uint64_t length) {
+    if (!process || length > sizeof(system_clipboard)) return -1;
+    uint8_t buffer[sizeof(system_clipboard)];
+    if (length && !copy_user_bytes(process, buffer, source, (size_t)length))
+        return -1;
+    for (size_t i = 0; i < (size_t)length; ++i)
+        system_clipboard[i] = buffer[i];
+    system_clipboard_length = (size_t)length;
+    test_clipboard_set_seen = 1;
+    return (int64_t)length;
+}
+
+static int64_t syscall_clipboard_get(editek_process_t *process,
+                                     uint64_t destination, uint64_t capacity) {
+    if (!process) return -1;
+    size_t length = system_clipboard_length;
+    if (length > capacity) length = (size_t)capacity;
+    if (!length) return 0;
+    if (!copy_to_user(process, destination, system_clipboard, length))
+        return -1;
+    test_clipboard_get_seen = 1;
+    return (int64_t)length;
+}
+
 static int64_t syscall_rename(editek_process_t *process,
                              uint64_t old_path_address,
                              uint64_t new_path_address) {
@@ -596,6 +625,16 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
                                                        frame->rsi);
         return;
     }
+    if(number==EDITEK_SYS_CLIPBOARD_SET) {
+        frame->rax=(uint64_t)syscall_clipboard_set(process,frame->rdi,
+                                                   frame->rsi);
+        return;
+    }
+    if(number==EDITEK_SYS_CLIPBOARD_GET) {
+        frame->rax=(uint64_t)syscall_clipboard_get(process,frame->rdi,
+                                                   frame->rsi);
+        return;
+    }
     if(number==EDITEK_SYS_WRITE_FILE) {
         frame->rax=(uint64_t)syscall_write_file(process,frame->rdi,
                                                 frame->rsi,frame->rdx);
@@ -642,6 +681,8 @@ void editek_syscall_test_reset(void) {
     test_copy_seen=0; test_copy_required=0;
     test_window_seen=0; test_window_event_copy_failure_seen=0;
     test_window_event_seen=0; test_window_required=0;
+    test_clipboard_set_seen=0; test_clipboard_get_seen=0;
+    system_clipboard_length=0;
 }
 void editek_syscall_test_require_file(int required) {
     test_file_required = required != 0;
