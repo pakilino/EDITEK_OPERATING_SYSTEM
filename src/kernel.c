@@ -2264,10 +2264,10 @@ static int qemu_package_launch_selftest(void) {
         if (old_note >= 0) {
             if (!qemu_file_contents_match(notepad_path, note_text,
                                           sizeof(note_text) - 1u)) {
-                boot_diag("EDITEK NOTEPAD RUNTIME: REBOOT PERSISTENCE FAIL\\r\\n");
+                boot_diag("EDITEK NOTEPAD RUNTIME: REBOOT PERSISTENCE FAIL\r\n");
                 old_note_removed = 0;
             } else {
-                boot_diag("EDITEK NOTEPAD RUNTIME: REBOOT PERSISTENCE PASS\\r\\n");
+                boot_diag("EDITEK NOTEPAD RUNTIME: REBOOT PERSISTENCE PASS\r\n");
                 old_note_removed = vfs_delete(old_note);
             }
         }
