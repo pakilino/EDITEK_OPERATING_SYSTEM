@@ -18,8 +18,7 @@ int editek_dhcp_parse_reply(const void *packet, size_t packet_size,
                             uint32_t expected_transaction_id,
                             const uint8_t expected_client_mac[6],
                             editek_dhcp_reply_t *out) {
-    if (!packet || !expected_client_mac || !out || packet_size < 240u ||
-        !expected_transaction_id)
+    if (!packet || !expected_client_mac || !out || packet_size < 240u)
         return 0;
     const uint8_t *bytes = (const uint8_t *)packet;
     if (bytes[0] != 2u || bytes[1] != 1u || bytes[2] != 6u ||
