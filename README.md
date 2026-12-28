@@ -23,11 +23,13 @@ EDITEK OS remains an experimental operating-system prototype, not a finished or 
 The automated QEMU integration now also creates an EDITEKFS disk, installs a native
 `.EDP` package, launches its `.EDX` executable in user mode, verifies syscall
 output and process exit, exercises cooperative exit requests, uninstalls the
-package, and repeats the checks after a second boot. The same QEMU test installs Notepad, launches it through the Applications
-manager, injects keyboard input to type and save a note, restarts it through the
-same manager, verifies that it loads the saved note and copies it to the
-clipboard, then confirms the note survives a second QEMU boot before removing
-the package. SDK applications are
+package, and repeats the checks after a second boot. The same QEMU test places a native Notepad `.EDP` package on a separate
+FAT32 disk and imports it through the Applications manager. It launches Notepad
+through that manager, injects keyboard input to type and save a note, restarts
+the app, verifies that it loads the saved note and copies it to the clipboard,
+then closes it through its window-close event. A second QEMU boot confirms the
+note survived reboot and repeats the import/save/load/close/uninstall checks.
+SDK applications are
 currently compiled without FPU/SIMD instructions until context-switch state
 preservation is implemented. These checks validate the tested virtual IDE and
 window path; they do **not** prove general desktop usability or broad hardware
