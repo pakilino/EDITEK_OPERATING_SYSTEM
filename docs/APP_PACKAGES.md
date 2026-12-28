@@ -170,8 +170,12 @@ if (window > 0) {
 }
 ```
 
-Window events currently include focus, blur, key, mouse, close-request, and
-resize. If the event output buffer is invalid, polling returns an error and
+Window events currently include focus, blur, key, text, mouse, close-request,
+and resize. KEY events carry the Set-1 scan code in `key` and use `buttons` for
+key state (`1` pressed, `0` released). TEXT events carry a translated ASCII
+character in `key`; the current US keyboard mapping supports Shift and Caps
+Lock, plus Backspace, Tab, and Enter. Unicode input methods and configurable
+keyboard layouts are future work. If the event output buffer is invalid, polling returns an error and
 leaves the pending event queued so the application can retry with a valid buffer. Mouse coordinates are relative to the application surface. The desktop
 supports moving windows by dragging the title bar and resizing them from the
 bottom-right grip. A resize preserves the existing overlapping pixels,
