@@ -22,7 +22,7 @@ bounds, non-overlap, entry-point permissions, and W^X before mapping the image.
 Legacy ELF64 .EDX files remain loadable during the transition, but new SDK
 packages use native EDITEKX1 images.
 
-The package uses an FNV-1a 64-bit checksum to detect accidental corruption.
+Manifest versions use numeric major.minor.patch components. Updates must have a strictly newer version; same-version replacements and downgrades are rejected. The package uses an FNV-1a 64-bit checksum to detect accidental corruption.
 It is not a cryptographic publisher signature and does not prove who created
 the package. Signed packages and publisher trust are future work.
 
@@ -55,7 +55,7 @@ replaces its executable and manifest through the staged update path while
 preserving the application's private data. Installed applications then appear
 in the Applications list opened with F6 and can be launched from there.
 
-The package manager can replace an installed application's executable and
+The package manager accepts only strictly newer major.minor.patch versions when replacing an installed application's executable and
 manifest from a newly validated .EDP package. The replacement is staged in the
 application directory and renamed into place with rollback attempts if a rename
 fails. The application's `/USER/APPDATA/<app-id>` directory is preserved.
@@ -383,5 +383,5 @@ The editor text-buffer operations and line-navigation behavior are covered by
 The complete binary layout and validation rules are specified in
 [`docs/EXECUTABLE_FORMAT.md`](EXECUTABLE_FORMAT.md).
 
-The current user-mode runtime is integer-only: SDK applications are compiled with x87, MMX, SSE, and SSE2 disabled until the kernel implements FPU/SIMD state preservation across thread switches. This avoids applications using processor state that the current scheduler does not yet save and restore.
+The kernel now saves and restores x87/MMX/SSE state across scheduler switches. SDK applications remain integer-only until end-to-end kernel/QEMU SIMD execution validation is completed and compiler flags are enabled.
 

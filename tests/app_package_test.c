@@ -302,12 +302,12 @@ static uint8_t *make_package(size_t *package_size) {
     return package;
 }
 
-static uint8_t *make_update_package(size_t *package_size) {
+static uint8_t *make_update_package(size_t *package_size, const char *version) {
     uint8_t *package = make_package(package_size);
     editek_package_header_t *header = (editek_package_header_t *)package;
     editek_package_manifest_t *manifest =
         (editek_package_manifest_t *)(package + header->manifest_offset);
-    strcpy(manifest->version, "1.1.0");
+    strcpy(manifest->version, version);
     uint8_t *executable = package + header->executable_offset;
     editek_executable_header_t *executable_header =
         (editek_executable_header_t *)executable;
@@ -392,7 +392,7 @@ int main(void) {
 
     /* Replace the installed executable/manifest without touching app data. */
     size_t update_size = 0u;
-    uint8_t *update_package = make_update_package(&update_size);
+    uint8_t *update_package = make_update_package(&update_size, "1.1.0");
     editek_package_header_t *update_input_header =
         (editek_package_header_t *)update_package;
     editek_package_manifest_t *update_input_manifest =
@@ -421,6 +421,10 @@ int main(void) {
     assert(editek_package_get_manifest("calculator", &installed_manifest));
     assert(strcmp(installed_manifest.version, "1.1.0") == 0);
     assert(vfs_find_path("/USER/APPDATA/calculator/NOTE.TXT") == app_data_file);
+    assert(!editek_package_update(update_package, update_size, 0));
+    assert(!editek_package_update(package, package_size, 0));
+    size_t next_package_size = 0u;
+    uint8_t *next_package = make_update_package(&next_package_size, "1.2.0");
     editek_package_header_t *update_header =
         (editek_package_header_t *)update_package;
     uint8_t update_bytes[256];
@@ -443,7 +447,7 @@ int main(void) {
     int conflict = vfs_create_file(app_directory_for_conflict,
                                    ".EDITEK-OLD-EXE", "");
     assert(conflict > 0);
-    assert(!editek_package_update(update_package, update_size, 0));
+    assert(!editek_package_update(next_package, next_package_size, 0));
     assert(editek_package_get_manifest("calculator", &installed_manifest));
     assert(strcmp(installed_manifest.version, "1.1.0") == 0);
     assert(vfs_delete(conflict));
@@ -452,13 +456,13 @@ int main(void) {
     block_device_t update_source_device;
     fat32_fs_t update_source_fs = {0};
     fat32_dirent_t update_file;
-    make_fat32_package_source(update_package, update_size,
+    make_fat32_package_source(next_package, next_package_size,
                              &update_source_device, &update_source_fs,
                              &update_file);
     assert(editek_package_update_from_fat32(&update_source_fs, &update_file,
                                             &updated));
     assert(editek_package_get_manifest("calculator", &installed_manifest));
-    assert(strcmp(installed_manifest.version, "1.1.0") == 0);
+    assert(strcmp(installed_manifest.version, "1.2.0") == 0);
     assert(vfs_find_path("/USER/APPDATA/calculator/NOTE.TXT") == app_data_file);
 
     assert(!editek_package_install(package, package_size, 0));
@@ -496,6 +500,13 @@ int main(void) {
     assert(!editek_package_validate(package, package_size, &info));
 
     strcpy(manifest->app_id, "calculator");
+    strcpy(manifest->version, "1.2");
+    header->checksum = payload_hash((const uint8_t *)manifest,
+                                    sizeof(*manifest),
+                                    package + header->executable_offset,
+                                    (size_t)header->executable_size);
+    assert(!editek_package_validate(package, package_size, &info));
+    strcpy(manifest->version, "1.0.0");
     manifest->flags = 0x80000000u;
     header->checksum = payload_hash((const uint8_t *)manifest,
                                     sizeof(*manifest),
@@ -510,6 +521,7 @@ int main(void) {
                                     (size_t)header->executable_size);
     assert(!editek_package_validate(package, package_size, &info));
 
+    free(next_package);
     free(update_package);
     free(package);
     puts("EDITEK APPLICATION PACKAGE TEST: PASS");

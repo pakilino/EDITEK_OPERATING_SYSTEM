@@ -73,8 +73,62 @@ static int valid_display_text(const char *text, size_t capacity,
     return 1;
 }
 
+static int package_version_parse(const char *text, size_t capacity,
+                                  uint32_t parts[3]) {
+    if (!text || !parts) return 0;
+    size_t length = bounded_length(text, capacity);
+    if (!length || length >= capacity) return 0;
+    size_t cursor = 0u;
+    for (size_t component = 0u; component < 3u; ++component) {
+        size_t start = cursor;
+        uint64_t value = 0u;
+        while (cursor < length && text[cursor] >= '0' && text[cursor] <= '9') {
+            uint32_t digit = (uint32_t)(text[cursor] - '0');
+            if (value > (UINT32_MAX - digit) / 10u) return 0;
+            value = value * 10u + digit;
+            ++cursor;
+        }
+        if (cursor == start ||
+            (cursor - start > 1u && text[start] == '0'))
+            return 0;
+        parts[component] = (uint32_t)value;
+        if (component < 2u) {
+            if (cursor >= length || text[cursor] != '.') return 0;
+            ++cursor;
+        } else if (cursor != length) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int package_version_compare(const char *left, size_t left_capacity,
+                                   const char *right, size_t right_capacity,
+                                   int *comparison) {
+    if (!comparison) return 0;
+    uint32_t left_parts[3], right_parts[3];
+    if (!package_version_parse(left, left_capacity, left_parts) ||
+        !package_version_parse(right, right_capacity, right_parts))
+        return 0;
+    for (size_t i = 0u; i < 3u; ++i) {
+        if (left_parts[i] < right_parts[i]) {
+            *comparison = -1;
+            return 1;
+        }
+        if (left_parts[i] > right_parts[i]) {
+            *comparison = 1;
+            return 1;
+        }
+    }
+    *comparison = 0;
+    return 1;
+}
+
 static int manifest_valid(const editek_package_manifest_t *manifest) {
+    uint32_t version_parts[3];
     if (!manifest || (manifest->flags & ~EDI_PROCESS_CAP_ALL) ||
+        !package_version_parse(manifest->version, sizeof(manifest->version),
+                               version_parts) ||
         manifest->reserved ||
         !valid_component(manifest->app_id, sizeof(manifest->app_id),
                          EDI_PACKAGE_APP_ID_MAX, 1) ||
@@ -483,6 +537,12 @@ int editek_package_update(const void *package, size_t package_size,
     int old_executable = -1;
     editek_package_manifest_t old_manifest;
     if (!find_installed_executable(app_id, &old_executable, &old_manifest))
+        return 0;
+    int version_order = 0;
+    if (!package_version_compare(replacement_manifest.version,
+                                 sizeof(replacement_manifest.version),
+                                 old_manifest.version, sizeof(old_manifest.version),
+                                 &version_order) || version_order <= 0)
         return 0;
     int old_manifest_node = find_installed_manifest_node(app_directory);
     if (old_manifest_node < 0 || !ensure_app_data_directory(app_id))
