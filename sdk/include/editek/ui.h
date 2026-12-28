@@ -743,4 +743,52 @@ static inline int editek_ui_slider_draw(
     return editek_window_fill_rect(handle, &thumb);
 }
 
+
+/*
+ * Lightweight keyboard focus traversal for caller-owned controls.
+ * enabled[] contains one byte per control; nonzero entries participate.
+ * focused is UINT32_MAX when no control currently owns focus.
+ */
+typedef struct {
+    const uint8_t *enabled;
+    uint32_t count;
+    uint32_t focused;
+} editek_ui_focus_group_t;
+
+static inline void editek_ui_focus_group_init(
+    editek_ui_focus_group_t *group, const uint8_t *enabled,
+    uint32_t count, uint32_t focused) {
+    if (!group) return;
+    group->enabled = enabled;
+    group->count = count;
+    group->focused = UINT32_MAX;
+    if (!enabled || !count) return;
+    if (focused < count && enabled[focused]) group->focused = focused;
+}
+
+/* Advances to the next enabled control; reverse implements Shift+Tab. */
+static inline int editek_ui_focus_group_advance(
+    editek_ui_focus_group_t *group, int reverse) {
+    if (!group || !group->enabled || !group->count) return 0;
+    uint32_t start = group->focused;
+    for (uint32_t step = 1u; step <= group->count; ++step) {
+        uint32_t index;
+        if (start >= group->count) {
+            index = reverse ? group->count - step : step - 1u;
+        } else if (reverse) {
+            index = (start + group->count - (step % group->count))
+                % group->count;
+        } else {
+            index = (start + step) % group->count;
+        }
+        if (group->enabled[index]) {
+            int changed = group->focused != index;
+            group->focused = index;
+            return changed;
+        }
+    }
+    group->focused = UINT32_MAX;
+    return start != UINT32_MAX;
+}
+
 #endif
