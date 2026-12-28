@@ -91,11 +91,12 @@ adds validated file, memory, window, and input services.
 
 
 The SDK exposes filesystem access through OPEN, READ, WRITE_FILE, READDIR,
-and CLOSE. OPEN supports READ, WRITE, CREATE, and DIRECTORY flags.
-OPEN supports READ, WRITE, and CREATE flags. CREATE must be combined with
-WRITE; it creates a missing file in an existing parent directory and leaves
-an already-existing file unchanged (it does not truncate it). DIRECTORY opens
-an existing directory for enumeration and cannot be combined with other flags.
+and CLOSE.
+
+OPEN supports READ and WRITE access. CREATE may be combined with WRITE to
+create a missing file in an existing parent directory; an existing file is
+left unchanged and is not truncated. DIRECTORY opens an existing directory
+for enumeration and cannot be combined with other flags.
 Paths are absolute and relative to the EDITEKFS root. For example:
 
     int fd = editek_open("/DOCUMENTS/NOTES.TXT",
