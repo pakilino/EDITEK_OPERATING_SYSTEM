@@ -33,11 +33,17 @@ static int persist_node(size_t id) {
         disk.type = (uint8_t)nodes[id].type;
         disk.parent = (int16_t)nodes[id].parent;
         text_copy(disk.name, nodes[id].name, sizeof(disk.name));
-        text_copy(disk.content, nodes[id].content, sizeof(disk.content));
         if (nodes[id].type == VFS_FILE) {
             disk.file_size = disk_nodes[id].file_size;
             disk.data_lba = disk_nodes[id].data_lba;
             disk.data_sectors = disk_nodes[id].data_sectors;
+            size_t preview = disk.file_size < sizeof(disk.content) - 1u
+                ? (size_t)disk.file_size : sizeof(disk.content) - 1u;
+            vfs_copy_bytes((uint8_t *)disk.content,
+                           (const uint8_t *)content_storage[id], preview);
+            disk.content[preview] = 0;
+        } else {
+            text_copy(disk.content, nodes[id].content, sizeof(disk.content));
         }
     }
     if (!editekfs_write_node((unsigned)id, &disk)) return 0;
@@ -86,7 +92,18 @@ int vfs_attach_storage(block_device_t *device) {
 
     for (size_t i = 0; i < VFS_MAX_NODES; ++i) {
         text_copy(name_storage[i], disk_nodes[i].name, sizeof(name_storage[i]));
-        text_copy(content_storage[i], disk_nodes[i].content, sizeof(content_storage[i]));
+        if (disk_nodes[i].type == VFS_FILE) {
+            size_t preview = disk_nodes[i].file_size <
+                sizeof(content_storage[i]) - 1u
+                ? (size_t)disk_nodes[i].file_size
+                : sizeof(content_storage[i]) - 1u;
+            vfs_copy_bytes((uint8_t *)content_storage[i],
+                           (const uint8_t *)disk_nodes[i].content, preview);
+            content_storage[i][preview] = 0;
+        } else {
+            text_copy(content_storage[i], disk_nodes[i].content,
+                      sizeof(content_storage[i]));
+        }
         nodes[i].name = name_storage[i];
         nodes[i].content = disk_nodes[i].type == VFS_FILE ? content_storage[i] : 0;
         nodes[i].parent = disk_nodes[i].type ? disk_nodes[i].parent : -1;
