@@ -49,6 +49,19 @@ typedef struct {
     size_t payload_size;
 } editek_udp_datagram_t;
 
+#define EDI_ARP_CACHE_CAPACITY 16u
+
+typedef struct {
+    uint32_t ipv4;
+    uint8_t mac[6];
+    uint8_t valid;
+} editek_arp_cache_entry_t;
+
+typedef struct {
+    editek_arp_cache_entry_t entries[EDI_ARP_CACHE_CAPACITY];
+    size_t count;
+} editek_arp_cache_t;
+
 typedef struct {
     uint16_t operation;
     uint8_t sender_mac[6];
@@ -95,6 +108,14 @@ uint16_t editek_udp_checksum_ipv4(uint32_t source, uint32_t destination,
 int editek_udp_parse_ipv4(uint32_t source, uint32_t destination,
                           const void *datagram, size_t datagram_size,
                           editek_udp_datagram_t *out);
+
+/* Fixed-size caller-owned ARP cache; a full cache rejects new entries. */
+void editek_arp_cache_init(editek_arp_cache_t *cache);
+int editek_arp_cache_update(editek_arp_cache_t *cache, uint32_t ipv4,
+                            const uint8_t mac[6]);
+int editek_arp_cache_lookup(const editek_arp_cache_t *cache, uint32_t ipv4,
+                            uint8_t mac_out[6]);
+int editek_arp_cache_remove(editek_arp_cache_t *cache, uint32_t ipv4);
 
 /* Parses Ethernet/IPv4 ARP requests and replies with validated field sizes. */
 int editek_arp_parse(const void *packet, size_t packet_size,

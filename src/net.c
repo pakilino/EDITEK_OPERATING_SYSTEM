@@ -159,6 +159,76 @@ int editek_udp_parse_ipv4(uint32_t source, uint32_t destination,
     return 1;
 }
 
+
+static int arp_cache_address_valid(uint32_t ipv4, const uint8_t mac[6]) {
+    if (!ipv4 || ipv4 == 0xFFFFFFFFu || !mac || (mac[0] & 1u) ||
+        (ipv4 >> 28) >= 0xEu)
+        return 0;
+    uint8_t any = 0u;
+    for (size_t i = 0; i < 6u; ++i) any |= mac[i];
+    return any != 0u;
+}
+
+void editek_arp_cache_init(editek_arp_cache_t *cache) {
+    if (!cache) return;
+    cache->count = 0u;
+    for (size_t i = 0; i < EDI_ARP_CACHE_CAPACITY; ++i) {
+        cache->entries[i].ipv4 = 0u;
+        cache->entries[i].valid = 0u;
+        for (size_t j = 0; j < 6u; ++j) cache->entries[i].mac[j] = 0u;
+    }
+}
+
+int editek_arp_cache_update(editek_arp_cache_t *cache, uint32_t ipv4,
+                            const uint8_t mac[6]) {
+    if (!cache || !arp_cache_address_valid(ipv4, mac)) return 0;
+    size_t free_slot = EDI_ARP_CACHE_CAPACITY;
+    for (size_t i = 0; i < EDI_ARP_CACHE_CAPACITY; ++i) {
+        editek_arp_cache_entry_t *entry = &cache->entries[i];
+        if (!entry->valid) {
+            if (free_slot == EDI_ARP_CACHE_CAPACITY) free_slot = i;
+            continue;
+        }
+        if (entry->ipv4 == ipv4) {
+            for (size_t j = 0; j < 6u; ++j) entry->mac[j] = mac[j];
+            return 1;
+        }
+    }
+    if (free_slot == EDI_ARP_CACHE_CAPACITY) return 0;
+    editek_arp_cache_entry_t *entry = &cache->entries[free_slot];
+    entry->ipv4 = ipv4;
+    for (size_t j = 0; j < 6u; ++j) entry->mac[j] = mac[j];
+    entry->valid = 1u;
+    ++cache->count;
+    return 1;
+}
+
+int editek_arp_cache_lookup(const editek_arp_cache_t *cache, uint32_t ipv4,
+                            uint8_t mac_out[6]) {
+    if (!cache || !ipv4 || !mac_out) return 0;
+    for (size_t i = 0; i < EDI_ARP_CACHE_CAPACITY; ++i) {
+        const editek_arp_cache_entry_t *entry = &cache->entries[i];
+        if (!entry->valid || entry->ipv4 != ipv4) continue;
+        for (size_t j = 0; j < 6u; ++j) mac_out[j] = entry->mac[j];
+        return 1;
+    }
+    return 0;
+}
+
+int editek_arp_cache_remove(editek_arp_cache_t *cache, uint32_t ipv4) {
+    if (!cache || !ipv4) return 0;
+    for (size_t i = 0; i < EDI_ARP_CACHE_CAPACITY; ++i) {
+        editek_arp_cache_entry_t *entry = &cache->entries[i];
+        if (!entry->valid || entry->ipv4 != ipv4) continue;
+        entry->valid = 0u;
+        entry->ipv4 = 0u;
+        for (size_t j = 0; j < 6u; ++j) entry->mac[j] = 0u;
+        if (cache->count) --cache->count;
+        return 1;
+    }
+    return 0;
+}
+
 int editek_arp_parse(const void *packet, size_t packet_size,
                      editek_arp_packet_t *out) {
     if (!packet || !out || packet_size < 28u) return 0;

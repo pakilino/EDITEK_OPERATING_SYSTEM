@@ -116,6 +116,43 @@ static void test_ethernet(void) {
     assert(!editek_ethernet_parse(frame, sizeof(frame), &parsed));
 }
 
+static void test_arp_cache(void) {
+    editek_arp_cache_t cache;
+    editek_arp_cache_init(&cache);
+    assert(cache.count == 0u);
+    const uint8_t mac1[] = {0x02,0,0,0,0,1};
+    const uint8_t mac2[] = {0x02,0,0,0,0,2};
+    const uint8_t multicast[] = {0x01,0,0,0,0,1};
+    const uint8_t zero[] = {0,0,0,0,0,0};
+    uint8_t found[6] = {0};
+    assert(editek_arp_cache_update(&cache, 0xC0000201u, mac1));
+    assert(cache.count == 1u);
+    assert(editek_arp_cache_lookup(&cache, 0xC0000201u, found));
+    assert(memcmp(found, mac1, sizeof(found)) == 0);
+    assert(editek_arp_cache_update(&cache, 0xC0000201u, mac2));
+    assert(cache.count == 1u);
+    assert(editek_arp_cache_lookup(&cache, 0xC0000201u, found));
+    assert(memcmp(found, mac2, sizeof(found)) == 0);
+    assert(!editek_arp_cache_update(&cache, 0u, mac1));
+    assert(!editek_arp_cache_update(&cache, 0xFFFFFFFFu, mac1));
+    assert(!editek_arp_cache_update(&cache, 0xE0000001u, mac1));
+    assert(!editek_arp_cache_update(&cache, 0xC0000202u, multicast));
+    assert(!editek_arp_cache_update(&cache, 0xC0000202u, zero));
+
+    for (uint32_t i = 1u; i < EDI_ARP_CACHE_CAPACITY; ++i) {
+        uint8_t mac[6] = {0x02,0,0,0,0,(uint8_t)(i+2u)};
+        assert(editek_arp_cache_update(&cache, 0xC0000300u + i, mac));
+    }
+    assert(cache.count == EDI_ARP_CACHE_CAPACITY);
+    assert(!editek_arp_cache_update(&cache, 0xC0000400u, mac1));
+    assert(editek_arp_cache_remove(&cache, 0xC0000201u));
+    assert(cache.count == EDI_ARP_CACHE_CAPACITY - 1u);
+    assert(!editek_arp_cache_lookup(&cache, 0xC0000201u, found));
+    assert(!editek_arp_cache_remove(&cache, 0xC0000201u));
+    assert(editek_arp_cache_update(&cache, 0xC0000400u, mac1));
+    assert(cache.count == EDI_ARP_CACHE_CAPACITY);
+}
+
 static void test_arp(void) {
     uint8_t packet[28] = {
         0x00,0x01, 0x08,0x00, 6,4, 0x00,0x01,
@@ -340,6 +377,7 @@ static void test_ipv4(void) {
 int main(void) {
     test_netdev();
     test_ethernet();
+    test_arp_cache();
     test_arp();
     test_tcp();
     test_icmpv4();
