@@ -407,6 +407,15 @@ static void test_slider(void) {
     key.key = 0x4Bu;
     assert(editek_ui_slider_handle_key(&slider, &key, 1));
     assert(slider.value == 50u);
+    key.key = 0x47u;
+    assert(editek_ui_slider_handle_key(&slider, &key, 1));
+    assert(slider.value == slider.minimum);
+    assert(!editek_ui_slider_handle_key(&slider, &key, 1));
+    key.key = 0x4Fu;
+    assert(editek_ui_slider_handle_key(&slider, &key, 1));
+    assert(slider.value == slider.maximum);
+    assert(!editek_ui_slider_handle_key(&slider, &key, 1));
+    slider.value = 50u;
     key.key = 0x4Du;
     slider.value = slider.maximum;
     assert(!editek_ui_slider_handle_key(&slider, &key, 1));

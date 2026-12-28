@@ -782,7 +782,7 @@ static inline int editek_ui_slider_handle_event(
     return changed;
 }
 
-/* Arrow keys adjust a focused slider by one value unit. */
+/* Arrow keys adjust by one; Home/End jump to the minimum/maximum. */
 static inline int editek_ui_slider_handle_key(
     editek_ui_slider_t *slider, const edi_window_event_t *event,
     int focused) {
@@ -791,6 +791,16 @@ static inline int editek_ui_slider_handle_key(
         event->type != EDI_WINDOW_EVENT_KEY ||
         event->buttons != EDI_KEY_STATE_DOWN)
         return 0;
+    if (event->key == 0x47u) {
+        int changed = slider->value != slider->minimum;
+        slider->value = slider->minimum;
+        return changed;
+    }
+    if (event->key == 0x4Fu) {
+        int changed = slider->value != slider->maximum;
+        slider->value = slider->maximum;
+        return changed;
+    }
     int decrease = event->key == 0x4Bu || event->key == 0x50u;
     int increase = event->key == 0x4Du || event->key == 0x48u;
     if (decrease) {

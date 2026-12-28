@@ -63,7 +63,7 @@ the application; they do not own the window or event loop.
   selection changes only when a pointer press and release target the same row,
   or when a focused group receives an arrow key (with wraparound).
 - Sliders map pointer position to a bounded unsigned range and support dragging;
-  focused sliders also respond to arrow keys in one-unit increments.
+  focused sliders also respond to arrow keys in one-unit increments and Home/End to jump to the minimum/maximum.
   drawing shows the filled range and thumb, while invalid ranges are rejected.
 - `editek_ui_focus_group_t` provides enabled-control Tab/Shift+Tab traversal. `editek_ui_focus_group_handle_key` handles Tab key-down; `editek_ui_focus_group_set` assigns focus to a specific enabled control (for example after a pointer click), and `editek_ui_focus_group_clear` removes focus. The application supplies whether Shift is held and routes the resulting index to its controls.
 - All controls draw through the existing window rectangle and text syscalls.
