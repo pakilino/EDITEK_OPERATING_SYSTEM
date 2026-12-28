@@ -102,6 +102,7 @@ int editek_process_reap(editek_process_manager_t *m,uint32_t pid) {
     p->exit_code=0; p->name[0]=0; p->state=EDI_PROCESS_UNUSED;
     p->capabilities=0;
     p->user_heap_base=0; p->user_heap_break=0; p->user_heap_limit=0;
+    p->app_data_root[0]=0;
     reset_file_descriptors(p);
     if(m->live_count) --m->live_count;
     return 1;
