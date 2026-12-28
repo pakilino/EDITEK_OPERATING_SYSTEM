@@ -75,6 +75,15 @@ Run the package creator tests with:
 The kernel-side package validation, FAT32 import, installation, process-load,
 and scheduler tests are also included in the GitHub Actions workflow.
 
+The QEMU integration test builds a separate FAT32 volume containing the Notepad
+`.EDP` package and imports it through the Applications-manager installation
+path. It launches the installed app through the manager, exercises keyboard
+input and save/load in its private app-data directory, verifies clipboard copy,
+and closes the app through its window-close event. A second boot verifies that
+the saved note persisted and repeats the package import and lifecycle checks.
+This test covers the supported virtual IDE/FAT32 path; it is not a claim of USB
+mass-storage or broad physical-hardware support.
+
 
 ## EDITEK application SDK starter
 
