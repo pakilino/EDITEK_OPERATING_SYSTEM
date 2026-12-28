@@ -1,6 +1,7 @@
 #include "app_package.h"
 #include "editekfs.h"
 #include "elf_loader.h"
+#include "heap.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -310,4 +311,113 @@ int editek_package_uninstall(const char *app_id) {
     for (size_t i = 0; i < child_count; ++i)
         if (!delete_node((unsigned)children[i])) return 0;
     return delete_node((unsigned)app_directory);
+}
+
+static int find_installed_executable(const char *app_id,
+                                     int *executable_node) {
+    int applications = -1;
+    if (!find_applications_directory(&applications) || applications < 0)
+        return 0;
+
+    int app_directory = -1;
+    for (unsigned i = 1; i < EDITEKFS_MAX_NODES; ++i) {
+        editekfs_node_t node;
+        if (!editekfs_read_node(i, &node)) return 0;
+        if (node.type && node.parent == applications &&
+            names_equal(node.name, app_id)) {
+            if (node.type != 1u || app_directory >= 0) return 0;
+            app_directory = (int)i;
+        }
+    }
+    if (app_directory < 0) return 0;
+
+    int manifest_node = -1;
+    for (unsigned i = 1; i < EDITEKFS_MAX_NODES; ++i) {
+        editekfs_node_t node;
+        if (!editekfs_read_node(i, &node)) return 0;
+        if (node.type && node.parent == app_directory &&
+            names_equal(node.name, EDI_PACKAGE_MANIFEST_NAME)) {
+            if (node.type != 2u || manifest_node >= 0) return 0;
+            manifest_node = (int)i;
+        }
+    }
+    if (manifest_node < 0) return 0;
+
+    editekfs_node_t manifest_file;
+    if (!editekfs_read_node((unsigned)manifest_node, &manifest_file) ||
+        manifest_file.file_size != sizeof(editek_package_manifest_t))
+        return 0;
+    editek_package_manifest_t manifest;
+    if (!editekfs_file_read((unsigned)manifest_node, 0, &manifest,
+                            sizeof(manifest)) ||
+        !manifest_valid(&manifest) ||
+        !names_equal(manifest.app_id, app_id))
+        return 0;
+
+    int found = -1;
+    for (unsigned i = 1; i < EDITEKFS_MAX_NODES; ++i) {
+        editekfs_node_t node;
+        if (!editekfs_read_node(i, &node)) return 0;
+        if (node.type == 2u && node.parent == app_directory &&
+            names_equal(node.name, manifest.executable_name)) {
+            if (found >= 0) return 0;
+            found = (int)i;
+        }
+    }
+    if (found < 0) return 0;
+    *executable_node = found;
+    return 1;
+}
+
+int editek_package_load(const char *app_id,
+                        editek_process_manager_t *processes,
+                        editek_process_t **process_out,
+                        editek_elf_loaded_image_t *image_out) {
+    if (!app_id || !processes || !processes->initialized ||
+        !process_out || !image_out ||
+        !valid_component(app_id, EDI_PACKAGE_APP_ID_MAX + 1u,
+                         EDI_PACKAGE_APP_ID_MAX, 1) ||
+        !editekfs_is_mounted())
+        return 0;
+
+    int executable_node = -1;
+    if (!find_installed_executable(app_id, &executable_node)) return 0;
+
+    editekfs_node_t executable;
+    if (!editekfs_read_node((unsigned)executable_node, &executable) ||
+        executable.type != 2u || !executable.file_size ||
+        executable.file_size > EDITEKFS_MAX_FILE_SIZE ||
+        executable.file_size > SIZE_MAX)
+        return 0;
+
+    size_t image_size = (size_t)executable.file_size;
+    void *image = kmalloc(image_size);
+    if (!image) return 0;
+    if (!editekfs_file_read((unsigned)executable_node, 0, image, image_size)) {
+        kfree(image);
+        return 0;
+    }
+
+    editek_process_t *process =
+        editek_process_create(processes, 0, app_id);
+    if (!process) {
+        kfree(image);
+        return 0;
+    }
+
+    editek_elf_loaded_image_t loaded;
+    const uint64_t user_stack_top = 0x00007FFFFFFF0000ULL;
+    int success = editek_elf_load(process, image, image_size,
+                                  user_stack_top, &loaded);
+    kfree(image);
+    if (!success) {
+        uint32_t pid = process->pid;
+        (void)editek_process_exit(process, -1);
+        (void)editek_process_reap(processes, pid);
+        return 0;
+    }
+
+    *process_out = process;
+    *image_out = loaded;
+    return 1;
 }
