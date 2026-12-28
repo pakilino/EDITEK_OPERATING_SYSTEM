@@ -22,6 +22,7 @@ typedef struct {
     uint32_t event_head;
     uint32_t event_count;
     int maximized;
+    int minimized;
     int restore_x;
     int restore_y;
     uint32_t restore_width;
@@ -111,6 +112,7 @@ void editek_window_manager_init(void) {
         windows[i].height = 0;
         windows[i].title[0] = 0;
         windows[i].maximized = 0;
+        windows[i].minimized = 0;
         windows[i].restore_x = 0;
         windows[i].restore_y = 0;
         windows[i].restore_width = 0;
@@ -162,6 +164,7 @@ int editek_window_create(uint32_t owner_pid, const char *title,
         windows[i].event_head = 0;
         windows[i].event_count = 0;
         windows[i].maximized = 0;
+        windows[i].minimized = 0;
         windows[i].restore_x = 0;
         windows[i].restore_y = 0;
         windows[i].restore_width = 0;
@@ -237,12 +240,14 @@ int editek_window_close(uint32_t owner_pid, int handle) {
     window->event_head = 0;
     window->event_count = 0;
     window->maximized = 0;
+    window->minimized = 0;
     if (was_focused) {
         focused_handle = 0;
         uint64_t highest = 0;
         int next = 0;
         for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i)
-            if (windows[i].used && windows[i].z_order > highest) {
+            if (windows[i].used && !windows[i].minimized &&
+                windows[i].z_order > highest) {
                 highest = windows[i].z_order;
                 next = windows[i].handle;
             }
@@ -285,6 +290,8 @@ int editek_window_get_snapshot(size_t index,
     snapshot->width = window->width;
     snapshot->height = window->height;
     snapshot->pixels = window->pixels;
+    snapshot->minimized = window->minimized;
+    snapshot->maximized = window->maximized;
     for (size_t j = 0; j < EDITEK_WINDOW_TITLE_MAX; ++j)
         snapshot->title[j] = window->title[j];
     return 1;
@@ -318,7 +325,7 @@ int editek_window_poll_event(uint32_t owner_pid, int handle,
 
 int editek_window_focus(int handle) {
     window_entry_t *window = find_handle(handle);
-    if (!window) return 0;
+    if (!window || window->minimized) return 0;
     if (focused_handle == handle) return 1;
     window_entry_t *old = find_handle(focused_handle);
     if (old) {
@@ -354,7 +361,7 @@ int editek_window_hit_test(int x, int y, int *part,
     int best_part = 0;
     for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
         window_entry_t *window = &windows[i];
-        if (!window->used) continue;
+        if (!window->used || window->minimized) continue;
         int frame_width = (int)window->width + 16;
         int frame_height = (int)window->height + 42;
         if (x < window->x || y < window->y ||
@@ -365,6 +372,10 @@ int editek_window_hit_test(int x, int y, int *part,
             if (x >= window->x + frame_width - 16 &&
                 y >= window->y + frame_height - 16)
                 best_part = 4;
+            else if (x >= window->x + frame_width - 72 &&
+                     x < window->x + frame_width - 56 &&
+                     y >= window->y + 7 && y < window->y + 23)
+                best_part = 6;
             else if (x >= window->x + frame_width - 48 &&
                      x < window->x + frame_width - 32 &&
                      y >= window->y + 7 && y < window->y + 23)
@@ -393,6 +404,57 @@ int editek_window_move(int handle, int x, int y) {
     window->y = y;
     redraw_requested = 1;
     return 1;
+}
+
+int editek_window_minimize(int handle) {
+    window_entry_t *window = find_handle(handle);
+    if (!window || window->minimized) return 0;
+    window->minimized = 1;
+    if (focused_handle == handle) {
+        uint64_t highest = 0;
+        int next = 0;
+        for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
+            if (!windows[i].used || windows[i].minimized ||
+                windows[i].z_order <= highest) continue;
+            highest = windows[i].z_order;
+            next = windows[i].handle;
+        }
+        if (next) (void)editek_window_focus(next);
+        else editek_window_clear_focus();
+    }
+    redraw_requested = 1;
+    return 1;
+}
+
+int editek_window_restore(int handle) {
+    window_entry_t *window = find_handle(handle);
+    if (!window) return 0;
+    window->minimized = 0;
+    if (!editek_window_focus(handle)) return 0;
+    redraw_requested = 1;
+    return 1;
+}
+
+int editek_window_taskbar_hit_test(int x, int y,
+                                   uint32_t screen_width,
+                                   uint32_t screen_height) {
+    uint32_t bar_height = screen_height < 300u ? 28u : 44u;
+    if (screen_width <= 450u || screen_height < bar_height) return 0;
+    int bar_top = (int)(screen_height - bar_height);
+    if (y < bar_top + 7 || y >= (int)screen_height - 7) return 0;
+    const int start_x = 360;
+    const int button_width = 110;
+    const int button_step = 116;
+    size_t index = 0;
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
+        editek_window_snapshot_t snapshot;
+        if (!editek_window_get_snapshot(index, &snapshot)) break;
+        int left = start_x + (int)index * button_step;
+        if (left + button_width > (int)screen_width - 90) break;
+        if (x >= left && x < left + button_width) return snapshot.handle;
+        ++index;
+    }
+    return 0;
 }
 
 int editek_window_toggle_maximize(int handle, uint32_t screen_width,
