@@ -439,6 +439,80 @@ static void dns_loopback_receive(editek_net_device_t *device,
                                     frame, frame_size));
 }
 
+static editek_net_stack_t dhcp_loopback_stack;
+static editek_udp_socket_table_t dhcp_loopback_sockets;
+static size_t dhcp_loopback_delivered;
+
+static int dhcp_loopback_socket_receive(uint32_t source_address,
+                                        uint16_t source_port,
+                                        const uint8_t *payload,
+                                        size_t payload_size, void *context) {
+    (void)context;
+    assert(source_address == 0u);
+    assert(source_port == 68u);
+    assert(payload_size == 249u);
+    assert(payload[0] == 1u && payload[1] == 1u && payload[2] == 6u);
+    assert(payload[236] == 99u && payload[239] == 99u);
+    assert(payload[240] == 53u && payload[242] == 1u);
+    ++dhcp_loopback_delivered;
+    return 1;
+}
+
+static int dhcp_loopback_udp_handler(editek_net_device_t *device,
+                                     const editek_ipv4_packet_t *ipv4,
+                                     const editek_udp_datagram_t *udp,
+                                     void *context) {
+    (void)device; (void)context;
+    return editek_udp_socket_dispatch(&dhcp_loopback_sockets, ipv4, udp);
+}
+
+static void dhcp_loopback_receive(editek_net_device_t *device,
+                                  const void *frame, size_t frame_size) {
+    assert(editek_net_stack_receive(&dhcp_loopback_stack, device,
+                                    frame, frame_size));
+}
+
+static void test_dhcp_discover_loopback(void) {
+    const uint8_t mac[6] = {0x02,0,0,0,0,3};
+    editek_net_device_t device = {0};
+    assert(editek_netdev_loopback_init(&device, "dhcplo0", mac, 1500u,
+                                       dhcp_loopback_receive));
+    editek_net_stack_init(&dhcp_loopback_stack, 0, 0, 0);
+    editek_net_stack_set_transport_handlers(&dhcp_loopback_stack, 0, 0,
+                                            dhcp_loopback_udp_handler);
+    editek_udp_socket_table_init(&dhcp_loopback_sockets);
+    assert(editek_udp_socket_bind(&dhcp_loopback_sockets, 67u,
+                                  dhcp_loopback_socket_receive, 0));
+    dhcp_loopback_delivered = 0u;
+
+    uint8_t dhcp[280] = {0};
+    size_t dhcp_size = 0u;
+    assert(editek_dhcp_build_discover(dhcp, sizeof(dhcp), 0x12345678u,
+                                      mac, &dhcp_size));
+    uint8_t udp[300] = {0};
+    size_t udp_size = 0u;
+    assert(editek_udp_build_ipv4(udp, sizeof(udp), 0u, 0xFFFFFFFFu,
+                                 68u, 67u, dhcp, dhcp_size, &udp_size));
+    uint8_t ip[340] = {0};
+    size_t ip_size = 0u;
+    assert(editek_ipv4_build_packet(ip, sizeof(ip), 0u, 0xFFFFFFFFu,
+                                    17u, 128u, 9u, 0u, udp, udp_size,
+                                    &ip_size));
+    editek_net_route_table_t routes;
+    editek_net_route_table_init(&routes);
+    editek_arp_cache_t cache;
+    editek_arp_cache_init(&cache);
+    uint8_t frame[512] = {0};
+    size_t frame_size = 0u;
+    assert(editek_net_send_ipv4(&device, &routes, &cache, 0xFFFFFFFFu,
+                                ip, ip_size, frame, sizeof(frame),
+                                &frame_size));
+    assert(dhcp_loopback_delivered == 1u);
+    assert(device.tx_packets == 1u && device.rx_packets == 1u);
+    assert(dhcp_loopback_stack.rx_udp == 1u);
+    assert(dhcp_loopback_stack.rx_dropped == 0u);
+}
+
 static void test_dns_over_udp_loopback(void) {
     const uint8_t mac[6] = {0x02,0,0,0,0,2};
     const uint32_t local_ip = 0xC000020Au;
@@ -1366,6 +1440,7 @@ int main(void) {
     test_dhcp_build();
     test_dhcp();
     test_udp_sockets();
+    test_dhcp_discover_loopback();
     test_dns_over_udp_loopback();
     test_net_transport_dispatch();
     test_net_loopback_integration();
