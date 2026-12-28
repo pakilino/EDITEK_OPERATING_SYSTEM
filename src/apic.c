@@ -183,18 +183,12 @@ int edi_apic_route_isa_irq(uint8_t irq, uint8_t vector) {
     if (!polarity) polarity = 1u; /* ISA conforming default: active high. */
     if (!trigger) trigger = 1u;   /* ISA conforming default: edge triggered. */
 
-    size_t controller = EDI_ACPI_MAX_IOAPICS;
+    size_t controller = 0;
     uint32_t pin = 0;
-    for (size_t i = 0; i < EDI_ACPI_MAX_IOAPICS; ++i) {
-        if (!ioapic_bases[i] || !ioapic_gsi_count[i]) continue;
-        if (gsi >= ioapic_gsi_base[i] &&
-            (uint64_t)gsi < (uint64_t)ioapic_gsi_base[i] + ioapic_gsi_count[i]) {
-            if (controller != EDI_ACPI_MAX_IOAPICS) return 0;
-            controller = i;
-            pin = gsi - ioapic_gsi_base[i];
-        }
-    }
-    if (controller == EDI_ACPI_MAX_IOAPICS) return 0;
+    if (!edi_apic_find_gsi_controller(ioapic_gsi_base, ioapic_gsi_count,
+                                      EDI_ACPI_MAX_IOAPICS, gsi,
+                                      &controller, &pin) ||
+        !ioapic_bases[controller]) return 0;
 
     uint64_t rflags;
     __asm__ volatile ("pushfq; popq %0; cli" : "=r"(rflags) :: "memory");
