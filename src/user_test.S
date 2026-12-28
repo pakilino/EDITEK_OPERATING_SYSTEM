@@ -154,6 +154,55 @@ editek_user_test_start:
     testq %rax,%rax
     jns .Luser_fail
 
+.Luser_remove_test:
+    cmpb $0,editek_user_test_remove_test_enabled(%rip)
+    je .Luser_file_test_done
+    leaq .Luser_root_path(%rip),%rdi
+    movq $9,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+    leaq .Luser_system_path(%rip),%rdi
+    movq $9,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+
+    leaq .Luser_remove_path(%rip),%rdi
+    movq $6,%rsi
+    movq $3,%rax
+    int $0x80
+    cmpq $3,%rax
+    jl .Luser_fail
+    movq %rax,%r12
+    leaq .Luser_remove_data(%rip),%rsi
+    movq $(.Luser_remove_data_end-.Luser_remove_data),%rdx
+    movq %r12,%rdi
+    movq $6,%rax
+    int $0x80
+    cmpq $(.Luser_remove_data_end-.Luser_remove_data),%rax
+    jne .Luser_fail
+    leaq .Luser_remove_path(%rip),%rdi
+    movq $9,%rax
+    int $0x80
+    testq %rax,%rax
+    jns .Luser_fail
+    movq %r12,%rdi
+    movq $5,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    leaq .Luser_remove_path(%rip),%rdi
+    movq $9,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+    leaq .Luser_mkdir_path(%rip),%rdi
+    movq $9,%rax
+    int $0x80
+    testq %rax,%rax
+    jne .Luser_fail
+
 .Luser_file_test_done:
     xorq %rdi,%rdi
     movq $2,%rax
@@ -174,6 +223,13 @@ editek_user_test_start:
     .asciz "/SYSTEM/SYSREAD.TMP"
 .Luser_system_path:
     .asciz "/SYSTEM"
+.Luser_root_path:
+    .asciz "/"
+.Luser_remove_path:
+    .asciz "/SYSTEM/SYSREMOVE.TMP"
+.Luser_remove_data:
+    .ascii "EDITEK USER REMOVE SYSCALL PASS\r\n"
+.Luser_remove_data_end:
 .Luser_mkdir_path:
     .asciz "/SYSTEM/USERDIR.TMP"
 .Luser_create_path:
@@ -196,6 +252,9 @@ editek_user_test_directory_test_enabled:
     .byte 1
 .global editek_user_test_mkdir_test_enabled
 editek_user_test_mkdir_test_enabled:
+    .byte 1
+.global editek_user_test_remove_test_enabled
+editek_user_test_remove_test_enabled:
     .byte 1
 editek_user_test_end:
 
