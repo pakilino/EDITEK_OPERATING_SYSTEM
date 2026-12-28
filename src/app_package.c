@@ -73,8 +73,62 @@ static int valid_display_text(const char *text, size_t capacity,
     return 1;
 }
 
+static int package_version_parse(const char *text, size_t capacity,
+                                  uint32_t parts[3]) {
+    if (!text || !parts) return 0;
+    size_t length = bounded_length(text, capacity);
+    if (!length || length >= capacity) return 0;
+    size_t cursor = 0u;
+    for (size_t component = 0u; component < 3u; ++component) {
+        size_t start = cursor;
+        uint64_t value = 0u;
+        while (cursor < length && text[cursor] >= '0' && text[cursor] <= '9') {
+            uint32_t digit = (uint32_t)(text[cursor] - '0');
+            if (value > (UINT32_MAX - digit) / 10u) return 0;
+            value = value * 10u + digit;
+            ++cursor;
+        }
+        if (cursor == start ||
+            (cursor - start > 1u && text[start] == '0'))
+            return 0;
+        parts[component] = (uint32_t)value;
+        if (component < 2u) {
+            if (cursor >= length || text[cursor] != '.') return 0;
+            ++cursor;
+        } else if (cursor != length) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int package_version_compare(const char *left, size_t left_capacity,
+                                   const char *right, size_t right_capacity,
+                                   int *comparison) {
+    if (!comparison) return 0;
+    uint32_t left_parts[3], right_parts[3];
+    if (!package_version_parse(left, left_capacity, left_parts) ||
+        !package_version_parse(right, right_capacity, right_parts))
+        return 0;
+    for (size_t i = 0u; i < 3u; ++i) {
+        if (left_parts[i] < right_parts[i]) {
+            *comparison = -1;
+            return 1;
+        }
+        if (left_parts[i] > right_parts[i]) {
+            *comparison = 1;
+            return 1;
+        }
+    }
+    *comparison = 0;
+    return 1;
+}
+
 static int manifest_valid(const editek_package_manifest_t *manifest) {
+    uint32_t version_parts[3];
     if (!manifest || (manifest->flags & ~EDI_PROCESS_CAP_ALL) ||
+        !package_version_parse(manifest->version, sizeof(manifest->version),
+                               version_parts) ||
         manifest->reserved ||
         !valid_component(manifest->app_id, sizeof(manifest->app_id),
                          EDI_PACKAGE_APP_ID_MAX, 1) ||
@@ -276,6 +330,35 @@ rollback_applications:
     return 0;
 }
 
+int editek_package_update_from_fat32(fat32_fs_t *source,
+                                      const fat32_dirent_t *file,
+                                      editek_package_install_result_t *out) {
+    if (!source || !source->mounted || !file ||
+        (file->attributes & 0x10u) || !file->size ||
+        file->size > EDITEKFS_MAX_FILE_SIZE +
+                     sizeof(editek_package_header_t) +
+                     sizeof(editek_package_manifest_t))
+        return 0;
+    size_t name_length = bounded_length(file->name, sizeof(file->name));
+    if (name_length < 4u) return 0;
+    char e = file->name[name_length - 3u];
+    char d = file->name[name_length - 2u];
+    char p = file->name[name_length - 1u];
+    if (file->name[name_length - 4u] != '.' ||
+        (e != 'E' && e != 'e') || (d != 'D' && d != 'd') ||
+        (p != 'P' && p != 'p'))
+        return 0;
+
+    size_t package_size = file->size;
+    void *package = kmalloc(package_size);
+    if (!package) return 0;
+    int read_ok = fat32_read_file(source, file, 0, package, package_size);
+    int updated = read_ok &&
+        editek_package_update(package, package_size, out);
+    kfree(package);
+    return updated;
+}
+
 int editek_package_install_from_fat32(fat32_fs_t *source,
                                       const fat32_dirent_t *file,
                                       editek_package_install_result_t *out) {
@@ -405,6 +488,130 @@ static int find_installed_executable(const char *app_id,
     if (found < 0) return 0;
     *executable_node = found;
     return 1;
+}
+
+static int find_installed_manifest_node(int app_directory) {
+    size_t count = vfs_child_count(app_directory);
+    for (size_t i = 0; i < count; ++i) {
+        int node = vfs_child_at(app_directory, i);
+        const vfs_node_t *entry = vfs_get(node);
+        if (entry && entry->type == VFS_FILE &&
+            names_equal(entry->name, EDI_PACKAGE_MANIFEST_NAME))
+            return node;
+    }
+    return -1;
+}
+
+int editek_package_update(const void *package, size_t package_size,
+                          editek_package_install_result_t *out) {
+    editek_package_info_t info;
+    if (!editekfs_is_mounted() ||
+        !editek_package_validate(package, package_size, &info))
+        return 0;
+
+    editek_package_manifest_t replacement_manifest;
+    const volatile uint8_t *manifest_source =
+        (const volatile uint8_t *)info.manifest;
+    volatile uint8_t *manifest_copy =
+        (volatile uint8_t *)&replacement_manifest;
+    for (size_t i = 0; i < sizeof(replacement_manifest); ++i)
+        manifest_copy[i] = manifest_source[i];
+    const char *app_id = replacement_manifest.app_id;
+    int applications = -1;
+    if (!find_applications_directory(&applications) || applications < 0)
+        return 0;
+
+    int app_directory = -1;
+    size_t count = vfs_child_count(applications);
+    for (size_t i = 0; i < count; ++i) {
+        int node = vfs_child_at(applications, i);
+        const vfs_node_t *entry = vfs_get(node);
+        if (entry && entry->type == VFS_DIRECTORY &&
+            names_equal(entry->name, app_id)) {
+            app_directory = node;
+            break;
+        }
+    }
+    if (app_directory < 0) return 0;
+
+    int old_executable = -1;
+    editek_package_manifest_t old_manifest;
+    if (!find_installed_executable(app_id, &old_executable, &old_manifest))
+        return 0;
+    int version_order = 0;
+    if (!package_version_compare(replacement_manifest.version,
+                                 sizeof(replacement_manifest.version),
+                                 old_manifest.version, sizeof(old_manifest.version),
+                                 &version_order) || version_order <= 0)
+        return 0;
+    int old_manifest_node = find_installed_manifest_node(app_directory);
+    if (old_manifest_node < 0 || !ensure_app_data_directory(app_id))
+        return 0;
+
+    static const char new_executable_name[] = ".EDITEK-NEW-EXE";
+    static const char new_manifest_name[] = ".EDITEK-NEW-MAN";
+    static const char old_executable_name[] = ".EDITEK-OLD-EXE";
+    static const char old_manifest_name[] = ".EDITEK-OLD-MAN";
+
+    int staged_executable = vfs_create_file(app_directory,
+                                             new_executable_name, "");
+    if (staged_executable < 0) return 0;
+    int staged_manifest = vfs_create_file(app_directory,
+                                           new_manifest_name, "");
+    if (staged_manifest < 0) {
+        (void)vfs_delete(staged_executable);
+        return 0;
+    }
+    if (vfs_write_binary_file(staged_executable, 0, info.executable,
+                              info.executable_size) != info.executable_size ||
+        vfs_write_binary_file(staged_manifest, 0, &replacement_manifest,
+                              sizeof(replacement_manifest)) !=
+            sizeof(replacement_manifest)) {
+        (void)vfs_delete(staged_manifest);
+        (void)vfs_delete(staged_executable);
+        return 0;
+    }
+
+    int old_executable_moved = 0;
+    int old_manifest_moved = 0;
+    int new_executable_promoted = 0;
+    int new_manifest_promoted = 0;
+
+    if (!vfs_rename(old_executable, old_executable_name)) goto rollback;
+    old_executable_moved = 1;
+    if (!vfs_rename(old_manifest_node, old_manifest_name)) goto rollback;
+    old_manifest_moved = 1;
+    if (!vfs_rename(staged_executable, replacement_manifest.executable_name))
+        goto rollback;
+    new_executable_promoted = 1;
+    if (!vfs_rename(staged_manifest, EDI_PACKAGE_MANIFEST_NAME))
+        goto rollback;
+    new_manifest_promoted = 1;
+
+    /* The replacement is active; stale backup cleanup is best-effort. */
+    (void)vfs_delete(old_manifest_node);
+    (void)vfs_delete(old_executable);
+    if (out) {
+        out->applications_directory = applications;
+        out->application_directory = app_directory;
+        out->executable_node = staged_executable;
+        out->manifest_node = staged_manifest;
+    }
+    return 1;
+
+rollback:
+    if (new_manifest_promoted)
+        (void)vfs_rename(staged_manifest, new_manifest_name);
+    if (new_executable_promoted)
+        (void)vfs_rename(staged_executable, new_executable_name);
+    if (old_manifest_moved)
+        (void)vfs_rename(old_manifest_node, EDI_PACKAGE_MANIFEST_NAME);
+    if (old_executable_moved)
+        (void)vfs_rename(old_executable,
+                         old_manifest.executable_name);
+    (void)vfs_delete(staged_manifest);
+    (void)vfs_delete(staged_executable);
+    return 0;
 }
 
 int editek_package_get_manifest(const char *app_id,

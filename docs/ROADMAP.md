@@ -26,13 +26,14 @@ The native application path now has:
 - Per-process file descriptor tables and VFS absolute-path lookup.
 - A shared 512-byte system clipboard with bounded SET/GET syscalls, SDK
   wrappers, invalid-pointer rejection, and a ring-3 QEMU round-trip test.
+- Scheduler context switches now preserve x87/MMX/SSE state with aligned FXSAVE/FXRSTOR buffers for managed threads and legacy tasks; host-side two-context XMM preservation is tested in CI, and the managed scheduler selftest now checks per-thread XMM isolation under timer preemption. SDK applications remain integer-only pending full kernel/QEMU SIMD execution validation.
 - A cooperative yield syscall and an installable native Notepad sample using
   the window, text-input, file, and clipboard APIs.
 - A per-process 64 MiB user heap with brk/sbrk SDK calls, guarded from the user
   stack and validated by a ring-3 allocation/write/shrink selftest.
 - An SDK allocator with aligned first-fit allocation, free-block reuse,
   splitting, coalescing, calloc, and realloc; the Notepad sample now uses it.
-- An initial native SDK UI control header with button drawing, window-local hit testing, hover/pressed/disabled states, and tested mouse press/release handling; broader widgets and accessibility remain future work.
+- A native SDK UI control header with buttons, checkboxes, bounded single-line text inputs, radio groups, sliders, and enabled-control focus traversal. Controls provide window-local hit testing, mouse press/release state, disabled handling, Enter/Space activation on key release with blur cancellation, wrapping arrow-key radio selection plus Home/End first/last selection, slider arrow-key adjustment plus Home/End minimum/maximum jumps, text editing/navigation, and bounded values; host-side regression tests cover keyboard, pointer, focus-loss, state, and bounds behavior. Automatic focus-to-control wiring, multi-line editing, menus, accessibility services, and a standard theme system remain future work.
 - A freestanding standard C runtime subset with malloc/free/calloc/realloc and
   common string and memory functions, covered by host-side regression tests.
 - Per-application capability manifests and syscall enforcement for file,
@@ -121,6 +122,8 @@ historical baseline while the active development branches continue to advance.
 - Clearly documented supported devices; never claim universal PC compatibility.
 
 ### Networking
+The networking foundation now includes a caller-owned fixed-size network-device registry with bounded Ethernet transmit/receive callbacks, defensive UDP socket dispatch that rejects invalid callback/payload state; Ethernet II, ARP, IPv4, ICMPv4, UDP, TCP, DHCP, and DNS packet parsing/construction, with an ARP endpoint that learns neighbors, answers requests for the local address, and expires stale cache entries through caller-driven timer ticks, and initiates ARP requests on cache misses and retries IPv4 sends after neighbor resolution; a native ICMP echo responder can queue replies until ARP resolution completes, including validation of every address in multi-address DHCP router and DNS options; a fixed-size ARP cache and IPv4 longest-prefix route table; static/DHCP configuration validation and a caller-driven DHCP DISCOVER/OFFER/REQUEST/ACK/NAK state machine with bounded exponential retransmission, timeout failure, lease-duration validation, clean restart after a matching NAK, and a UDP receive-handler adapter for network-stack integration; IPv4 Ethernet transmit and ARP request paths; ARP/IPv4 receive dispatch; and a synchronous software loopback test device. Host-side regression tests cover bounds, checksums, malformed packets, routing, and the loopback path. No physical Ethernet adapter driver is registered, so this is not a connectivity implementation.
+
 - Network-device abstraction and supported Ethernet adapter driver(s).
 - Wi-Fi support only for explicitly supported chipsets and firmware with legal redistribution.
 - Ethernet framing, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, routing, and socket API.

@@ -57,7 +57,13 @@ int editek_package_validate(const void *package, size_t package_size,
 /* Installs an application into /APPLICATIONS without formatting the volume. */
 int editek_package_install(const void *package, size_t package_size,
                            editek_package_install_result_t *out);
+/* Replaces an installed app's executable and manifest while preserving app data. */
+int editek_package_update(const void *package, size_t package_size,
+                          editek_package_install_result_t *out);
 int editek_package_install_from_fat32(fat32_fs_t *source,
+                                      const fat32_dirent_t *file,
+                                      editek_package_install_result_t *out);
+int editek_package_update_from_fat32(fat32_fs_t *source,
                                       const fat32_dirent_t *file,
                                       editek_package_install_result_t *out);
 /* Removes the application's files and directory from /APPLICATIONS. */

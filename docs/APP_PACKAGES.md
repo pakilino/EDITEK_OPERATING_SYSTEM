@@ -22,7 +22,7 @@ bounds, non-overlap, entry-point permissions, and W^X before mapping the image.
 Legacy ELF64 .EDX files remain loadable during the transition, but new SDK
 packages use native EDITEKX1 images.
 
-The package uses an FNV-1a 64-bit checksum to detect accidental corruption.
+Manifest versions use numeric major.minor.patch components. Updates must have a strictly newer version; same-version replacements and downgrades are rejected. The package uses an FNV-1a 64-bit checksum to detect accidental corruption.
 It is not a cryptographic publisher signature and does not prove who created
 the package. Signed packages and publisher trust are future work.
 
@@ -50,8 +50,17 @@ user address ranges, entry point, checksum, and W^X permissions before packaging
 
 The Applications window provides the package browser with F7. It scans
 detected FAT32 partition root directories for .EDP files. Select a package
-and press Enter to install it. Installed applications then appear in the
-Applications list opened with F6 and can be launched from there.
+and press Enter to install it. If the package ID is already installed, Enter
+replaces its executable and manifest through the staged update path while
+preserving the application's private data. Installed applications then appear
+in the Applications list opened with F6 and can be launched from there.
+
+The package manager accepts only strictly newer major.minor.patch versions when replacing an installed application's executable and
+manifest from a newly validated .EDP package. The replacement is staged in the
+application directory and renamed into place with rollback attempts if a rename
+fails. The application's `/USER/APPDATA/<app-id>` directory is preserved.
+The package format checksum detects accidental corruption but does not
+authenticate the publisher.
 
 Uninstall removes the installed application package but deliberately keeps
 `/USER/APPDATA/<app-id>` so personal documents are not deleted with the app.
@@ -173,26 +182,36 @@ exposed to applications yet.
 ## Native SDK UI controls
 
 The SDK includes `editek/ui.h`, a small reusable control layer for native
-applications. Its button control supports:
+applications. It provides buttons, checkboxes, bounded single-line text inputs,
+radio groups, sliders, and focus traversal:
 - Window-local hit testing with half-open bounds.
-- Normal, hover, pressed, and disabled visual states.
-- Left-button press tracking, including cancellation when the pointer is
-  released outside the control or the press began outside it.
+- Normal, hover, pressed, and disabled button states.
+- Mouse press/release tracking, including cancellation when the pointer is
+  released outside a control or the press began outside it.
+- Enter/Space keyboard activation for buttons and checkboxes.
+- Arrow-key selection for radio groups and bounded slider adjustment; Home/End jump to the first/last radio option or slider limit.
+- Tab/Shift+Tab traversal across caller-owned enabled controls.
+- Bounded text editing with Backspace, Delete, Left/Right, Home, and End.
 - Drawing through the native window rectangle and text syscalls.
 
 A typical application initializes a button, forwards mouse events from
-`editek_window_poll_event` to `editek_ui_button_handle_event`, redraws the
-control when its state changes, and calls `editek_window_present` after
-drawing. The helper does not own the event loop or window; applications remain
-in control of layout, focus, accessibility, and presentation.
+`editek_window_poll_event` to `editek_ui_button_handle_event`, forwards
+focused key events to `editek_ui_button_handle_key`, redraws the control when
+its state changes, and calls `editek_window_present` after drawing. Buttons
+and checkboxes support Enter/Space, radio groups support arrow-key selection,
+and sliders support arrow-key value adjustment. The focus-group helper
+provides wrapping traversal over caller-owned enabled controls. Applications
+remain responsible for connecting the focused index to each control, layout,
+accessibility, and presentation.
 
-Run the host-side hit-testing and event-state tests with:
+Run the host-side hit-testing, keyboard, focus, and event-state tests with:
 
     make test-sdk-ui
 
-This is an initial SDK control primitive, not yet a complete widget toolkit.
-Text fields, menus, scroll views, layout, accessibility services, and a
-standardized theme system remain future work.
+This is an initial SDK control layer, not yet a complete widget toolkit.
+Multi-line text editing, menus, scroll views, automatic focus-to-control
+wiring, accessibility services, and a standardized theme system remain future
+work.
 
 ## Native application windows and input events
 
@@ -364,5 +383,5 @@ The editor text-buffer operations and line-navigation behavior are covered by
 The complete binary layout and validation rules are specified in
 [`docs/EXECUTABLE_FORMAT.md`](EXECUTABLE_FORMAT.md).
 
-The current user-mode runtime is integer-only: SDK applications are compiled with x87, MMX, SSE, and SSE2 disabled until the kernel implements FPU/SIMD state preservation across thread switches. This avoids applications using processor state that the current scheduler does not yet save and restore.
+The kernel now saves and restores x87/MMX/SSE state across scheduler switches. SDK applications remain integer-only until end-to-end kernel/QEMU SIMD execution validation is completed and compiler flags are enabled.
 

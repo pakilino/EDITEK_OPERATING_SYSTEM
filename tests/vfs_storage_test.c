@@ -170,6 +170,37 @@ int main(void) {
     assert(editekfs_file_read(3, 0, short_text, 5u));
     assert(memcmp(short_text, "SHORT", 5u) == 0);
 
+    /* Inline binary files must retain bytes after embedded NULs on rename
+       and after a VFS remount. */
+    uint8_t inline_binary[136], inline_readback[136];
+    for (size_t i = 0; i < sizeof(inline_binary); ++i)
+        inline_binary[i] = (uint8_t)(i * 13u);
+    inline_binary[0] = 0u;
+    inline_binary[32] = 0u;
+    inline_binary[80] = 0u;
+    int inline_node = vfs_create_file(1, "PACKAGE.MF", "");
+    assert(inline_node > 0);
+    assert(vfs_write_binary_file(inline_node, 0, inline_binary,
+                                 sizeof(inline_binary)) ==
+           sizeof(inline_binary));
+    assert(vfs_rename(inline_node, "PACKAGE.NEW"));
+    memset(inline_readback, 0, sizeof(inline_readback));
+    assert(vfs_read_binary_file(inline_node, 0, inline_readback,
+                                sizeof(inline_readback)) ==
+           sizeof(inline_readback));
+    assert(memcmp(inline_binary, inline_readback,
+                  sizeof(inline_binary)) == 0);
+    vfs_init();
+    assert(vfs_attach_storage(&device));
+    inline_node = vfs_find_path("/DOCUMENTS/PACKAGE.NEW");
+    assert(inline_node > 0);
+    memset(inline_readback, 0, sizeof(inline_readback));
+    assert(vfs_read_binary_file(inline_node, 0, inline_readback,
+                                sizeof(inline_readback)) ==
+           sizeof(inline_readback));
+    assert(memcmp(inline_binary, inline_readback,
+                  sizeof(inline_binary)) == 0);
+
     /* A corrupt pair of directories must not create an endless parent chain. */
     memset(disk, 0, sizeof(disk));
     assert(editekfs_format(&device));

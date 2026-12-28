@@ -3,6 +3,7 @@
 #include "thread.h"
 #include "gdt.h"
 #include "sync.h"
+#include "fpu.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -16,6 +17,7 @@ typedef struct {
     uint64_t stack_physical;
     editek_task_entry_t entry;
     void *argument;
+    editek_fpu_state_t fpu_state;
     task_state_t state;
 } task_t;
 
@@ -28,11 +30,21 @@ static editek_thread_manager_t *managed_threads;
 static editek_thread_t *managed_current;
 static editek_thread_t *managed_pending_reap;
 static uint64_t *managed_bootstrap_rsp;
+static editek_fpu_state_t bootstrap_fpu_state;
 static int managed_switch_failed;
 static unsigned managed_cursor;
 static unsigned task_cursor;
 
-extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack);
+extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack,
+                                  void *old_fpu_state,
+                                  const void *new_fpu_state);
+static void scheduler_context_switch(uint64_t **old_stack,
+                                     uint64_t *new_stack,
+                                     editek_fpu_state_t *old_fpu,
+                                     const editek_fpu_state_t *new_fpu) {
+    editek_context_switch(old_stack, new_stack,
+                          old_fpu->bytes, new_fpu->bytes);
+}
 extern void *memset(void *destination,int value,size_t count);
 static void scheduler_yield_managed(void);
 static void managed_reap_pending(void);
@@ -257,8 +269,9 @@ static void scheduler_yield_managed_internal(int reap_dead) {
                 (unsigned)(previous - managed_threads->threads);
             managed_cursor = (previous_slot + 1u) % EDI_THREAD_MAX;
             managed_current = 0;
-            editek_context_switch((uint64_t **)&previous->saved_rsp,
-                                  managed_bootstrap_rsp);
+            scheduler_context_switch((uint64_t **)&previous->saved_rsp,
+                                  managed_bootstrap_rsp,
+                                  &previous->fpu_state, &bootstrap_fpu_state);
             return;
         }
         previous->state = EDI_THREAD_RUNNING;
@@ -294,7 +307,8 @@ static void scheduler_yield_managed_internal(int reap_dead) {
         if(preemptive_active && !managed_has_blocked_thread())
             preemptive_active=0;
         if(previous) {
-            editek_context_switch((uint64_t **)&previous->saved_rsp,managed_bootstrap_rsp);
+            scheduler_context_switch((uint64_t **)&previous->saved_rsp,managed_bootstrap_rsp,
+                                     &previous->fpu_state, &bootstrap_fpu_state);
             if(reap_dead) managed_reap_pending();
         }
         return;
@@ -321,9 +335,13 @@ static void scheduler_yield_managed_internal(int reap_dead) {
     managed_current=next;
     if(next==previous) return;
     if(previous)
-        editek_context_switch((uint64_t **)&previous->saved_rsp,(uint64_t *)(uintptr_t)next->saved_rsp);
+        scheduler_context_switch((uint64_t **)&previous->saved_rsp,
+                                  (uint64_t *)(uintptr_t)next->saved_rsp,
+                                  &previous->fpu_state, &next->fpu_state);
     else
-        editek_context_switch(&managed_bootstrap_rsp,(uint64_t *)(uintptr_t)next->saved_rsp);
+        scheduler_context_switch(&managed_bootstrap_rsp,
+                                  (uint64_t *)(uintptr_t)next->saved_rsp,
+                                  &bootstrap_fpu_state, &next->fpu_state);
     if(reap_dead) managed_reap_pending();
 }
 static void scheduler_yield_managed(void) {
@@ -361,6 +379,7 @@ int scheduler_init(void) {
     preemptive_active=0;
     managed_threads=0; managed_current=0; managed_pending_reap=0;
     managed_bootstrap_rsp=0; managed_cursor=0; task_cursor=0;
+    editek_fpu_state_capture(&bootstrap_fpu_state);
     return 1;
 }
 
@@ -391,6 +410,7 @@ int scheduler_create(editek_task_entry_t entry,void *argument) {
     tasks[slot].stack_physical=physical;
     tasks[slot].entry=entry;
     tasks[slot].argument=argument;
+    editek_fpu_state_init(&tasks[slot].fpu_state);
     tasks[slot].state=TASK_READY;
     ++created_tasks;
     return 1;
@@ -422,13 +442,19 @@ void scheduler_yield(void) {
     }
     if(next<0) {
         current_task=-1;
-        if(previous>=0) editek_context_switch(&tasks[previous].stack_pointer,bootstrap_stack_pointer);
+        if(previous>=0) scheduler_context_switch(&tasks[previous].stack_pointer,
+            bootstrap_stack_pointer, &tasks[previous].fpu_state,
+            &bootstrap_fpu_state);
         return;
     }
     tasks[next].state=TASK_RUNNING;
     current_task=next;
-    if(previous<0) editek_context_switch(&bootstrap_stack_pointer,tasks[next].stack_pointer);
-    else editek_context_switch(&tasks[previous].stack_pointer,tasks[next].stack_pointer);
+    if(previous<0) scheduler_context_switch(&bootstrap_stack_pointer,
+        tasks[next].stack_pointer, &bootstrap_fpu_state,
+        &tasks[next].fpu_state);
+    else scheduler_context_switch(&tasks[previous].stack_pointer,
+        tasks[next].stack_pointer, &tasks[previous].fpu_state,
+        &tasks[next].fpu_state);
 }
 
 uint64_t *scheduler_on_timer(uint64_t *frame) {
@@ -463,11 +489,15 @@ uint64_t *scheduler_on_timer(uint64_t *frame) {
         task_cursor=(unsigned)next;
         if (next==previous) return frame;
         if (previous>=0)
-            editek_context_switch(&tasks[previous].stack_pointer,
-                                  tasks[next].stack_pointer);
+            scheduler_context_switch(&tasks[previous].stack_pointer,
+                                  tasks[next].stack_pointer,
+                                  &tasks[previous].fpu_state,
+                                  &tasks[next].fpu_state);
         else
-            editek_context_switch(&bootstrap_stack_pointer,
-                                  tasks[next].stack_pointer);
+            scheduler_context_switch(&bootstrap_stack_pointer,
+                                  tasks[next].stack_pointer,
+                                  &bootstrap_fpu_state,
+                                  &tasks[next].fpu_state);
         /* This continuation runs only when this interrupted context is
            scheduled again; its original hardware frame is still on-stack. */
         return frame;
@@ -476,8 +506,10 @@ uint64_t *scheduler_on_timer(uint64_t *frame) {
     if (previous>=0 && bootstrap_stack_pointer) {
         current_task=-1;
         preemptive_active=0;
-        editek_context_switch(&tasks[previous].stack_pointer,
-                              bootstrap_stack_pointer);
+        scheduler_context_switch(&tasks[previous].stack_pointer,
+                              bootstrap_stack_pointer,
+                              &tasks[previous].fpu_state,
+                              &bootstrap_fpu_state);
         return frame;
     }
 

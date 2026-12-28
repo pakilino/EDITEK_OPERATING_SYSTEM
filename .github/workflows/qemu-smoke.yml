@@ -1,9 +1,7 @@
 name: EDITEK OS QEMU boot and persistence test
 
+# Manual only: ISO testing is intentionally deferred until the project owner requests it.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 jobs:

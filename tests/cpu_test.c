@@ -12,6 +12,8 @@ int main(void) {
     assert(strlen(info.vendor) == 12);
     assert(info.max_basic_leaf >= 1);
     assert(info.has_long_mode);
+    assert(!info.has_sse2 || info.has_sse);
+    assert(!info.has_avx || (info.has_xsave && info.has_sse));
     assert(info.physical_address_bits == 0 || info.physical_address_bits >= 32);
     assert(info.virtual_address_bits == 0 || info.virtual_address_bits >= 32);
     printf("EDITEK CPU TEST: PASS (%s, family %u, model %u)\n",
