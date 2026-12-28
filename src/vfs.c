@@ -24,8 +24,14 @@ static int persist_node(size_t id) {
         disk.parent = (int16_t)nodes[id].parent;
         text_copy(disk.name, nodes[id].name, sizeof(disk.name));
         text_copy(disk.content, nodes[id].content, sizeof(disk.content));
+        if (nodes[id].type == VFS_FILE) {
+            disk.file_size = disk_nodes[id].file_size;
+            disk.data_lba = disk_nodes[id].data_lba;
+            disk.data_sectors = disk_nodes[id].data_sectors;
+        }
     }
-    return editekfs_write_node((unsigned)id, &disk);
+    if (!editekfs_write_node((unsigned)id, &disk)) return 0;
+    return editekfs_read_node((unsigned)id, &disk_nodes[id]);
 }
 
 int vfs_attach_storage(block_device_t *device) {
@@ -248,10 +254,15 @@ int vfs_write_file(int node, const char *content) {
     text_copy(old_content, content_storage[node], sizeof(old_content));
     text_copy(content_storage[node], content, sizeof(content_storage[node]));
     nodes[node].content = content_storage[node];
-    if (!persist_node((size_t)node)) {
-        text_copy(content_storage[node], old_content, sizeof(old_content));
-        nodes[node].content = content_storage[node];
-        return 0;
+    if (storage_active) {
+        size_t length = text_length(content_storage[node]);
+        if (!editekfs_file_write((unsigned)node, content_storage[node], length) ||
+            !editekfs_read_node((unsigned)node, &disk_nodes[node])) {
+            text_copy(content_storage[node], old_content, sizeof(old_content));
+            nodes[node].content = content_storage[node];
+            return 0;
+        }
+        return 1;
     }
     return 1;
 }
