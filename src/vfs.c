@@ -364,6 +364,65 @@ size_t vfs_write_binary_file(int node, uint64_t offset,
     return length;
 }
 
+int vfs_file_size(int node, uint64_t *size) {
+    if (!size || node < 0 || (size_t)node >= node_count ||
+        nodes[node].type != VFS_FILE) return 0;
+    if (storage_active) {
+        editekfs_node_t metadata;
+        if (!editekfs_read_node((unsigned)node, &metadata)) return 0;
+        *size = metadata.file_size;
+    } else {
+        *size = text_length(nodes[node].content);
+    }
+    return 1;
+}
+
+int vfs_truncate_file(int node, uint64_t new_size) {
+    if (node <= 0 || (size_t)node >= node_count ||
+        nodes[node].type != VFS_FILE || new_size > (uint64_t)SIZE_MAX)
+        return 0;
+
+    if (storage_active) {
+        editekfs_node_t metadata;
+        if (!editekfs_read_node((unsigned)node, &metadata) ||
+            new_size > EDITEKFS_MAX_FILE_SIZE) return 0;
+        uint64_t old_size = metadata.file_size;
+        size_t retained = (size_t)(old_size < new_size ? old_size : new_size);
+        size_t allocation = new_size ? (size_t)new_size : 1u;
+        uint8_t *contents = (uint8_t *)kmalloc(allocation);
+        if (!contents) return 0;
+        int valid = !retained ||
+            editekfs_file_read((unsigned)node, 0, contents, retained);
+        if (valid && new_size > retained)
+            vfs_zero_bytes(contents + retained, (size_t)new_size - retained);
+        if (valid)
+            valid = editekfs_file_write((unsigned)node, contents,
+                                        (size_t)new_size);
+        if (valid)
+            valid = editekfs_read_node((unsigned)node, &disk_nodes[node]);
+        if (valid) {
+            vfs_zero_bytes((uint8_t *)content_storage[node], VFS_CONTENT_MAX);
+            size_t preview = new_size < VFS_CONTENT_MAX - 1u
+                ? (size_t)new_size : VFS_CONTENT_MAX - 1u;
+            if (preview)
+                vfs_copy_bytes((uint8_t *)content_storage[node],
+                               contents, preview);
+            nodes[node].content = content_storage[node];
+        }
+        kfree(contents);
+        return valid;
+    }
+
+    if (new_size > VFS_CONTENT_MAX - 1u) return 0;
+    size_t old_size = text_length(nodes[node].content);
+    if (new_size > old_size)
+        vfs_zero_bytes((uint8_t *)content_storage[node] + old_size,
+                       (size_t)new_size - old_size);
+    content_storage[node][(size_t)new_size] = 0;
+    nodes[node].content = content_storage[node];
+    return 1;
+}
+
 int vfs_create_directory(int parent, const char *name) {
     return allocate_node(parent, name, VFS_DIRECTORY, 0);
 }
