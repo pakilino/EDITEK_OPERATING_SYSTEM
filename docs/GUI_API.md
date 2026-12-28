@@ -22,7 +22,8 @@ int main(void) {
                                 0x00FFFFFF) < 0) return 1;
     if (editek_window_present(window) < 0) return 1;
 
-    /* Keep the application alive while its window should remain open. */
+    /* Continue the application's event loop here. Returning from the entry
+       point releases its windows automatically. */
     return 0;
 }
 ```
