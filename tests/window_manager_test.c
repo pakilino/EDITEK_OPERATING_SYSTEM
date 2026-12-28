@@ -80,7 +80,7 @@ int main(void) {
     assert(editek_window_move(second, 300, 200));
     assert(editek_window_hit_test(316, 242, &part, &window_x, &window_y) == second);
     assert(window_x == 300 && window_y == 200);
-    assert(editek_window_hit_test(411, 341, &part, &window_x, &window_y) == second);
+    assert(editek_window_hit_test(411, 301, &part, &window_x, &window_y) == second);
     assert(part == 4);
     assert(editek_window_request_close(second));
     assert(editek_window_poll_event(7, second, &event) == 1);
