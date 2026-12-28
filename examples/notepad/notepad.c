@@ -70,9 +70,12 @@ static void save_note(void) {
 }
 
 static void copy_note(void) {
-    int64_t copied = editek_clipboard_set(note, note_length);
-    status_text = copied == (int64_t)note_length
-        ? "Copied to system clipboard" : "Clipboard copy failed";
+    size_t amount = note_length > EDI_CLIPBOARD_MAX
+        ? EDI_CLIPBOARD_MAX : note_length;
+    int64_t copied = editek_clipboard_set(note, amount);
+    status_text = copied == (int64_t)amount
+        ? (note_length > amount ? "Copied first 512 bytes" :
+           "Copied to system clipboard") : "Clipboard copy failed";
 }
 
 static void paste_note(void) {
