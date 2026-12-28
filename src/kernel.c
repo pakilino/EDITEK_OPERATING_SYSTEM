@@ -605,8 +605,8 @@ static int file_manager_clipboard_selftest(void) {
     for (size_t i = 0; i < sizeof(old_clipboard_name); ++i)
         files_clipboard_name[i] = old_clipboard_name[i];
 
-    boot_diag(passed ? "EDITEK FILE MANAGER CLIPBOARD TEST: PASS\\r\\n"
-                     : "EDITEK FILE MANAGER CLIPBOARD TEST: FAIL\\r\\n");
+    boot_diag(passed ? "EDITEK FILE MANAGER CLIPBOARD TEST: PASS\r\n"
+                     : "EDITEK FILE MANAGER CLIPBOARD TEST: FAIL\r\n");
     return passed;
 }
 #endif
