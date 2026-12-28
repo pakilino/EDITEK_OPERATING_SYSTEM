@@ -24,6 +24,7 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
                                       uint64_t code_address,
                                       uint64_t stack_top);
 void editek_syscall_test_reset(void);
+void editek_syscall_test_require_file(int required);
 int editek_syscall_test_passed(void);
 
 #endif
