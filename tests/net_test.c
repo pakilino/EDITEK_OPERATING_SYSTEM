@@ -1,5 +1,6 @@
 #include "net.h"
 #include "netdev.h"
+#include "net_route.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -29,6 +30,43 @@ static void test_netdev_receive(editek_net_device_t *device,
     assert(frame != 0);
     assert(frame_size >= EDI_ETHERNET_HEADER_SIZE);
     ++netdev_rx_count;
+}
+
+static void test_net_routes(void) {
+    const uint8_t mac[] = {0x02,0xAA,0xBB,0xCC,0xDD,0x01};
+    editek_net_device_t device = {0};
+    assert(editek_netdev_init(&device, "route0", mac, 1500u, 0,
+                              test_netdev_transmit, test_netdev_receive));
+    editek_net_route_table_t table;
+    editek_net_route_table_init(&table);
+    assert(table.count == 0u);
+    assert(editek_net_route_add(&table, 0u, 0u, 0xC0000201u, 100u,
+                                &device));
+    assert(editek_net_route_add(&table, 0xC0000200u, 24u, 0u, 50u,
+                                &device));
+    assert(editek_net_route_add(&table, 0xC0000205u, 32u, 0u, 200u,
+                                &device));
+    assert(editek_net_route_add(&table, 0xC0000000u, 16u, 0xC0000201u, 10u,
+                                &device));
+    assert(table.count == 4u);
+    const editek_net_route_t *route =
+        editek_net_route_lookup(&table, 0xC0000205u);
+    assert(route && route->prefix_length == 32u);
+    route = editek_net_route_lookup(&table, 0xC0000209u);
+    assert(route && route->prefix_length == 24u);
+    route = editek_net_route_lookup(&table, 0xC0000301u);
+    assert(route && route->prefix_length == 16u);
+    route = editek_net_route_lookup(&table, 0x08080808u);
+    assert(route && route->prefix_length == 0u);
+    assert(!editek_net_route_add(&table, 0u, 33u, 0u, 0u, &device));
+    assert(!editek_net_route_add(&table, 0u, 24u, 0xE0000001u, 0u,
+                                 &device));
+    assert(!editek_net_route_add(&table, 0u, 24u, 0u, 0u, 0));
+    assert(editek_net_route_remove(&table, 0xC0000200u, 24u, &device));
+    assert(table.count == 3u);
+    route = editek_net_route_lookup(&table, 0xC0000209u);
+    assert(route && route->prefix_length == 16u);
+    assert(!editek_net_route_remove(&table, 0xC0000200u, 24u, &device));
 }
 
 static void test_netdev(void) {
@@ -375,6 +413,7 @@ static void test_ipv4(void) {
 }
 
 int main(void) {
+    test_net_routes();
     test_netdev();
     test_ethernet();
     test_arp_cache();
