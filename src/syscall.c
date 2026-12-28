@@ -619,7 +619,7 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         return;
     }
     uint64_t number=frame->rax;
-    if (process->termination_requested && number != EDITEK_SYS_EXIT) {
+    if (process->termination_requested) {
         editek_window_close_process(process->pid);
         (void)scheduler_exit_current(process->exit_code);
         for (;;) __asm__ volatile("cli; hlt");
