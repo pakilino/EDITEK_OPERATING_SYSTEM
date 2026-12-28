@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edipack edxpack test-edxpack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-notepad-editor test-sdk test-sdk-heap test-sdk-string test-sdk-ui test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager test-net qemu-storage-test
+.PHONY: all clean edipack edxpack test-edxpack test-edipack example-hello example-hello-package example-notepad example-notepad-package test-notepad-package test-notepad-editor test-sdk test-sdk-heap test-sdk-string test-sdk-ui test-app-package test-fat32 test-apic-routes test-acpi test-elf-loader check-tools test-thread test-fpu-context test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-window-manager test-net qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -212,6 +212,10 @@ test-pci:
 	/tmp/editek-pci-test
 	rm -f /tmp/editek-pci-test
 
+test-fpu-context: | $(BUILD)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src tests/fpu_context_switch_test.c src/fpu.c src/context_switch.S -o $(BUILD)/fpu-context-test
+	$(BUILD)/fpu-context-test
+
 test-thread:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/paging.c src/address_space.c src/process.c src/thread.c src/fpu.c tests/thread_test.c -o /tmp/editek-thread-test
 	/tmp/editek-thread-test
@@ -228,7 +232,7 @@ test-fat32:
 	rm -f /tmp/editek-fat32-test
 
 test-app-package:
-	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/fat32.c src/vfs.c src/paging.c src/address_space.c src/process.c src/thread.c src/elf_loader.c src/app_package.c tests/app_package_test.c -o /tmp/editek-app-package-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/fat32.c src/vfs.c src/paging.c src/address_space.c src/process.c src/thread.c src/fpu.c src/elf_loader.c src/app_package.c tests/app_package_test.c -o /tmp/editek-app-package-test
 	/tmp/editek-app-package-test
 	rm -f /tmp/editek-app-package-test
 

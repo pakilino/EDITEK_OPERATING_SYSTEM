@@ -44,6 +44,9 @@ jobs:
       - name: Run thread lifecycle and stack ownership tests
         run: make test-thread
 
+      - name: Run x87 and SSE context-switch tests
+        run: make test-fpu-context
+
       - name: Run GDT and TSS validation tests
         run: make test-gdt
 
