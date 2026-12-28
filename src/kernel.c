@@ -512,6 +512,100 @@ static int qemu_string_equal(const char *left, const char *right) {
     return *left == *right;
 }
 
+static int qemu_bytes_equal(const uint8_t *left, const char *right,
+                            size_t length) {
+    if (!left || !right) return 0;
+    for (size_t i = 0; i < length; ++i)
+        if (left[i] != (uint8_t)right[i]) return 0;
+    return 1;
+}
+
+static int qemu_send_scan_code(uint32_t code) {
+    return editek_window_dispatch_key(code) &&
+           editek_window_dispatch_key(code | 0x80u);
+}
+
+static int qemu_send_control_scan_code(uint32_t code) {
+    return editek_window_dispatch_key(0x1Du) &&
+           editek_window_dispatch_key(code) &&
+           editek_window_dispatch_key(code | 0x80u) &&
+           editek_window_dispatch_key(0x9Du);
+}
+
+static int qemu_wait_window_queue_empty(uint32_t pid, int handle) {
+    uint64_t start = editek_timer_ticks();
+    while (editek_timer_ticks() - start < 1000u) {
+        editek_window_event_t event;
+        int result = editek_window_peek_event(pid, handle, &event);
+        if (result == 0) return 1;
+        if (result < 0) return 0;
+        __asm__ volatile("pause");
+    }
+    return 0;
+}
+
+static int qemu_find_notepad_window(uint32_t pid, int *handle_out) {
+    if (!pid || !handle_out) return 0;
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
+        editek_window_snapshot_t snapshot;
+        if (editek_window_get_snapshot(i, &snapshot) &&
+            snapshot.owner_pid == pid &&
+            qemu_string_equal(snapshot.title, "EDITEK Notepad")) {
+            *handle_out = snapshot.handle;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int qemu_wait_notepad_window(editek_process_t *process, int *handle_out) {
+    if (!process || !handle_out) return 0;
+    uint64_t start = editek_timer_ticks();
+    while (editek_timer_ticks() - start < 1000u) {
+        if (qemu_find_notepad_window(process->pid, handle_out)) return 1;
+        if (process->state == EDI_PROCESS_EXITED ||
+            process->state == EDI_PROCESS_UNUSED)
+            return 0;
+        __asm__ volatile("pause");
+    }
+    return 0;
+}
+
+static int qemu_wait_file_contents(const char *path, const char *expected,
+                                   size_t expected_length) {
+    uint64_t start = editek_timer_ticks();
+    while (editek_timer_ticks() - start < 1000u) {
+        int node = vfs_find_path(path);
+        uint64_t size = 0;
+        if (node >= 0 && vfs_file_size(node, &size) &&
+            size == expected_length) {
+            uint8_t bytes[32];
+            if (expected_length <= sizeof(bytes) &&
+                vfs_read_binary_file(node, 0, bytes, expected_length) ==
+                    expected_length &&
+                qemu_bytes_equal(bytes, expected, expected_length))
+                return 1;
+        }
+        __asm__ volatile("pause");
+    }
+    return 0;
+}
+
+static int qemu_wait_clipboard_contents(const char *expected,
+                                        size_t expected_length) {
+    uint64_t start = editek_timer_ticks();
+    uint8_t bytes[32];
+    while (editek_timer_ticks() - start < 1000u) {
+        size_t length = editek_syscall_test_clipboard_snapshot(
+            bytes, sizeof(bytes));
+        if (length == expected_length &&
+            qemu_bytes_equal(bytes, expected, expected_length))
+            return 1;
+        __asm__ volatile("pause");
+    }
+    return 0;
+}
+
 extern const uint8_t editek_qemu_notepad_package_start[];
 extern const uint8_t editek_qemu_notepad_package_end[];
 
