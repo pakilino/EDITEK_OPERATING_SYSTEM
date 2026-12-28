@@ -239,3 +239,12 @@ is 64 MiB per process. `editek_brk(NULL)` queries the current break;
 the previous break after a successful adjustment. Newly committed pages are
 user-writable and non-executable. The API returns `(void *)-1` for invalid
 requests or allocation failure.
+
+
+### SDK heap allocator
+
+The SDK provides `editek_malloc`, `editek_free`, `editek_calloc`, and
+`editek_realloc`. The allocator obtains aligned memory from the process user
+heap, reuses freed blocks, splits large free blocks, and coalesces adjacent
+free blocks. Its allocator metadata is process-local; the underlying heap is
+bounded by the per-process limit and allocation failure returns `NULL`.
