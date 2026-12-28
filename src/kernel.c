@@ -798,9 +798,9 @@ static void scan_external_packages(void) {
 #ifdef EDITEK_QEMU_STORAGE_TEST
         boot_diag("EDITEK APP SCAN: FAT32 MOUNT PASS\r\n");
 #endif
-        fat32_dirent_t entries[64];
+        fat32_dirent_t entries[32];
         size_t count = 0;
-        if (!fat32_list_root(&filesystem, entries, 64u, &count)) {
+        if (!fat32_list_root(&filesystem, entries, 32u, &count)) {
 #ifdef EDITEK_QEMU_STORAGE_TEST
             boot_diag("EDITEK APP SCAN: ROOT LIST FAIL\r\n");
 #endif
