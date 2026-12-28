@@ -518,6 +518,12 @@ static void test_arp_endpoint(void) {
                                            resolved_mac, &request_sent));
     assert(request_sent == 1 && endpoint.tx_requests == 1u);
     assert(device.tx_packets == 1u);
+    assert(editek_net_arp_endpoint_resolve(&endpoint, 0xC0000201u,
+                                           resolved_mac, &request_sent));
+    assert(request_sent == 0);
+    for (size_t i = 0; i < 6u; ++i) assert(resolved_mac[i] == local_mac[i]);
+    assert(!editek_net_arp_endpoint_resolve(&endpoint, 0u,
+                                            resolved_mac, &request_sent));
     editek_arp_packet_t request;
     assert(editek_arp_parse(captured_frame + EDI_ETHERNET_HEADER_SIZE,
                             captured_frame_size - EDI_ETHERNET_HEADER_SIZE,
@@ -585,7 +591,7 @@ static void test_arp_endpoint(void) {
     assert(editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
     assert(endpoint.rx_requests == 2u && endpoint.rx_replies == 1u &&
            endpoint.tx_replies == 1u && endpoint.tx_requests == 1u);
-    assert(device.tx_packets == 1u);
+    assert(device.tx_packets == 2u);
 
     editek_net_device_t other = {0};
     assert(!editek_net_arp_endpoint_handle(&other, &reply, &endpoint));
