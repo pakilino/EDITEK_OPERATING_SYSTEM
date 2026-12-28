@@ -1165,8 +1165,8 @@ cleanup:
     if (created_test_file && test_file >= 0) (void)vfs_delete(test_file);
     if (created_system_directory) (void)vfs_delete(system_directory);
     if (ok) boot_diag(file_test_enabled
-        ? "EDITEK USER FILE SYSCALL TEST: PASS\\r\\n"
-        : "EDITEK USER FILE SYSCALL TEST: SKIPPED\\r\\n");
+        ? "EDITEK USER FILE SYSCALL TEST: PASS\r\n"
+        : "EDITEK USER FILE SYSCALL TEST: SKIPPED\r\n");
     return ok;
 }
 
