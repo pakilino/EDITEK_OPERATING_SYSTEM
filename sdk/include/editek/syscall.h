@@ -27,6 +27,7 @@
 #define EDI_SYS_CLIPBOARD_SET 20u
 #define EDI_SYS_CLIPBOARD_GET 21u
 #define EDI_SYS_YIELD 22u
+#define EDI_SYS_BRK 23u
 #define EDI_CLIPBOARD_MAX 512u
 
 #define EDI_WINDOW_EVENT_FOCUS 1u
@@ -194,6 +195,23 @@ static inline int editek_window_poll_event(int handle,
 /* Clipboard data is a shared, bounded byte buffer; it is not NUL-terminated. */
 static inline int editek_yield(void) {
     return (int)editek_syscall3(EDI_SYS_YIELD, 0, 0, 0);
+}
+
+/* A null request queries the current break; invalid requests return (void *)-1. */
+static inline void *editek_brk(void *new_break) {
+    int64_t result = editek_syscall3(EDI_SYS_BRK,
+        (uint64_t)(uintptr_t)new_break, 0, 0);
+    return result < 0 ? (void *)(uintptr_t)-1 : (void *)(uintptr_t)result;
+}
+
+static inline void *editek_sbrk(size_t increment) {
+    void *current = editek_brk(0);
+    if (current == (void *)(uintptr_t)-1) return current;
+    uintptr_t old_break = (uintptr_t)current;
+    if (increment > UINTPTR_MAX - old_break) return (void *)(uintptr_t)-1;
+    void *next = editek_brk((void *)(old_break + increment));
+    if (next == (void *)(uintptr_t)-1) return next;
+    return (void *)old_break;
 }
 
 static inline int64_t editek_clipboard_set(const void *data, size_t length) {
