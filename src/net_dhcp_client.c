@@ -56,6 +56,9 @@ int editek_dhcp_client_start(editek_dhcp_client_t *client) {
     if (!client || (client->state != EDI_DHCP_CLIENT_IDLE &&
                     client->state != EDI_DHCP_CLIENT_FAILED))
         return 0;
+    client->offered_address = 0u;
+    client->server_identifier = 0u;
+    client->state = EDI_DHCP_CLIENT_SELECTING;
     uint8_t dhcp[280];
     size_t dhcp_size = 0u;
     if (!editek_dhcp_build_discover(dhcp, sizeof(dhcp),
@@ -65,9 +68,6 @@ int editek_dhcp_client_start(editek_dhcp_client_t *client) {
         client->state = EDI_DHCP_CLIENT_FAILED;
         return 0;
     }
-    client->offered_address = 0u;
-    client->server_identifier = 0u;
-    client->state = EDI_DHCP_CLIENT_SELECTING;
     return 1;
 }
 
@@ -89,6 +89,7 @@ int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
         if (reply.message_type != 2u || !reply.has_subnet_mask) return 0;
         client->offered_address = reply.offered_address;
         client->server_identifier = reply.server_identifier;
+        client->state = EDI_DHCP_CLIENT_REQUESTING;
         uint8_t dhcp[280];
         size_t dhcp_size = 0u;
         if (!editek_dhcp_build_request(dhcp, sizeof(dhcp),
@@ -101,7 +102,6 @@ int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
             client->state = EDI_DHCP_CLIENT_FAILED;
             return 0;
         }
-        client->state = EDI_DHCP_CLIENT_REQUESTING;
         return 1;
     }
 
