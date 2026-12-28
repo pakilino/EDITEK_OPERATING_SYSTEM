@@ -2376,7 +2376,7 @@ void kmain(void) {
                             editek_window_clear_focus();
                         }
                     }
-                    if (!user_window_dragging)
+                    if (!user_window_dragging && !user_window_resizing)
                         (void)editek_window_dispatch_mouse(mouse_x, mouse_y,
                                                            buttons);
                     if (!user_window_handled && window_dragging &&
