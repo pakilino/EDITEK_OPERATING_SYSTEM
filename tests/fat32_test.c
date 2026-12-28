@@ -7,9 +7,6 @@
 #define TEST_SECTORS 128u
 static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 
-static uint16_t le16(const uint8_t *p) {
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-}
 static void put16(uint8_t *p, uint16_t value) {
     p[0] = (uint8_t)value; p[1] = (uint8_t)(value >> 8);
 }
