@@ -24,6 +24,8 @@ typedef struct {
     uint32_t text_color;
     uint32_t state;
     uint32_t enabled;
+    uint32_t mouse_down;
+    uint32_t armed;
 } editek_ui_button_t;
 
 static inline void editek_ui_button_init(editek_ui_button_t *button,
@@ -43,6 +45,8 @@ static inline void editek_ui_button_init(editek_ui_button_t *button,
     button->text_color = 0x00FFFFFFu;
     button->state = EDI_UI_BUTTON_NORMAL;
     button->enabled = 1u;
+    button->mouse_down = 0u;
+    button->armed = 0u;
 }
 
 static inline int editek_ui_button_contains(const editek_ui_button_t *button,
@@ -64,18 +68,25 @@ static inline int editek_ui_button_handle_event(
         return 0;
     if (!button->enabled) {
         button->state = EDI_UI_BUTTON_DISABLED;
+        button->mouse_down = 0u;
+        button->armed = 0u;
         return 0;
     }
 
     int inside = editek_ui_button_contains(button, event->x, event->y);
     int left_down = (event->buttons & EDI_UI_MOUSE_LEFT_BUTTON) != 0;
     if (left_down) {
-        button->state = inside ? EDI_UI_BUTTON_PRESSED
-                               : EDI_UI_BUTTON_NORMAL;
+        if (!button->mouse_down)
+            button->armed = inside ? 1u : 0u;
+        button->mouse_down = 1u;
+        button->state = button->armed && inside
+            ? EDI_UI_BUTTON_PRESSED : EDI_UI_BUTTON_NORMAL;
         return 0;
     }
 
-    int clicked = button->state == EDI_UI_BUTTON_PRESSED && inside;
+    int clicked = button->mouse_down && button->armed && inside;
+    button->mouse_down = 0u;
+    button->armed = 0u;
     button->state = inside ? EDI_UI_BUTTON_HOVER : EDI_UI_BUTTON_NORMAL;
     return clicked;
 }
@@ -84,7 +95,8 @@ static inline int editek_ui_button_handle_event(
 static inline int editek_ui_button_draw(int handle,
                                          const editek_ui_button_t *button) {
     if (handle <= 0 || !button || !button->label ||
-        !button->width || !button->height)
+        !button->width || !button->height ||
+        button->x > UINT32_MAX - 8u)
         return -1;
 
     uint32_t color = button->normal_color;
