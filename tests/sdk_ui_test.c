@@ -28,6 +28,16 @@ static void test_button(void) {
     assert(!editek_ui_button_handle_event(&button, &key));
     assert(button.state == EDI_UI_BUTTON_NORMAL);
 
+    edi_window_event_t activate = {
+        EDI_WINDOW_EVENT_KEY, 0, 0, 0x39u, EDI_KEY_STATE_DOWN
+    };
+    assert(!editek_ui_button_handle_key(&button, &activate, 0));
+    assert(editek_ui_button_handle_key(&button, &activate, 1));
+    assert(button.state == EDI_UI_BUTTON_PRESSED);
+    button.enabled = 0u;
+    assert(!editek_ui_button_handle_key(&button, &activate, 1));
+    button.enabled = 1u;
+
     edi_window_event_t down = mouse_event(20, 25, EDI_UI_MOUSE_LEFT_BUTTON);
     edi_window_event_t held = mouse_event(30, 30, EDI_UI_MOUSE_LEFT_BUTTON);
     edi_window_event_t up = mouse_event(30, 30, 0u);
@@ -89,6 +99,15 @@ static void test_checkbox(void) {
 
     edi_window_event_t key = {EDI_WINDOW_EVENT_KEY, 20, 20, 0x1Eu, 1u};
     assert(!editek_ui_checkbox_handle_event(&checkbox, &key));
+    assert(!checkbox.checked);
+
+    edi_window_event_t activate = {
+        EDI_WINDOW_EVENT_KEY, 0, 0, 0x1Cu, EDI_KEY_STATE_DOWN
+    };
+    assert(!editek_ui_checkbox_handle_key(&checkbox, &activate, 0));
+    assert(editek_ui_checkbox_handle_key(&checkbox, &activate, 1));
+    assert(checkbox.checked);
+    assert(editek_ui_checkbox_handle_key(&checkbox, &activate, 1));
     assert(!checkbox.checked);
 
     edi_window_event_t down = mouse_event(20, 24, EDI_UI_MOUSE_LEFT_BUTTON);
@@ -265,6 +284,21 @@ static void test_radio_group(void) {
     assert(!editek_ui_radio_group_contains(&group, -1, 25, &index));
     assert(!editek_ui_radio_group_contains(&group, 20, -1, &index));
 
+    edi_window_event_t key = {
+        EDI_WINDOW_EVENT_KEY, 0, 0, 0x50u, EDI_KEY_STATE_DOWN
+    };
+    assert(!editek_ui_radio_group_handle_key(&group, &key, 0));
+    assert(editek_ui_radio_group_handle_key(&group, &key, 1));
+    assert(group.selected == 2u);
+    assert(editek_ui_radio_group_handle_key(&group, &key, 1));
+    assert(group.selected == 0u);
+    key.key = 0x48u;
+    assert(editek_ui_radio_group_handle_key(&group, &key, 1));
+    assert(group.selected == 2u);
+    group.enabled = 0u;
+    assert(!editek_ui_radio_group_handle_key(&group, &key, 1));
+    group.enabled = 1u;
+
     edi_window_event_t down = mouse_event(20, 45, EDI_UI_MOUSE_LEFT_BUTTON);
     edi_window_event_t up = mouse_event(20, 45, 0u);
     assert(!editek_ui_radio_group_handle_event(&group, &down));
@@ -336,6 +370,26 @@ static void test_slider(void) {
     assert(editek_ui_slider_value_at(&slider, 109) == 100u);
     assert(editek_ui_slider_value_at(&slider, -1) == 0u);
     assert(editek_ui_slider_value_at(&slider, 500) == 100u);
+
+    edi_window_event_t key = {
+        EDI_WINDOW_EVENT_KEY, 0, 0, 0x4Du, EDI_KEY_STATE_DOWN
+    };
+    assert(!editek_ui_slider_handle_key(&slider, &key, 0));
+    assert(editek_ui_slider_handle_key(&slider, &key, 1));
+    assert(slider.value == 51u);
+    key.key = 0x4Bu;
+    assert(editek_ui_slider_handle_key(&slider, &key, 1));
+    assert(slider.value == 50u);
+    key.key = 0x4Du;
+    slider.value = slider.maximum;
+    assert(!editek_ui_slider_handle_key(&slider, &key, 1));
+    slider.value = slider.minimum;
+    key.key = 0x4Bu;
+    assert(!editek_ui_slider_handle_key(&slider, &key, 1));
+    slider.enabled = 0u;
+    key.key = 0x4Du;
+    assert(!editek_ui_slider_handle_key(&slider, &key, 1));
+    slider.enabled = 1u;
 
     edi_window_event_t down = mouse_event(35, 20, EDI_UI_MOUSE_LEFT_BUTTON);
     edi_window_event_t held = mouse_event(100, 20, EDI_UI_MOUSE_LEFT_BUTTON);
