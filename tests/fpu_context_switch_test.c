@@ -11,7 +11,6 @@ extern void editek_context_switch(uint64_t **old_stack, uint64_t *new_stack,
 static editek_fpu_state_t main_fpu __attribute__((aligned(16)));
 static editek_fpu_state_t worker_a_fpu __attribute__((aligned(16)));
 static editek_fpu_state_t worker_b_fpu __attribute__((aligned(16)));
-static uint8_t main_stack[8192] __attribute__((aligned(16)));
 static uint8_t worker_a_stack[8192] __attribute__((aligned(16)));
 static uint8_t worker_b_stack[8192] __attribute__((aligned(16)));
 static uint64_t *main_rsp;
