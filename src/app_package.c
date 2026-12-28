@@ -152,6 +152,19 @@ static int names_equal(const char *a, const char *b) {
     return a[i] == b[i];
 }
 
+static int find_applications_directory(int *directory) {
+    if (!directory) return 0;
+    int node = vfs_find_path("/APPLICATIONS");
+    if (node < 0) {
+        *directory = -1;
+        return 1;
+    }
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || entry->type != VFS_DIRECTORY) return 0;
+    *directory = node;
+    return 1;
+}
+
 int editek_package_install(const void *package, size_t package_size,
                            editek_package_install_result_t *out) {
     editek_package_info_t info;
