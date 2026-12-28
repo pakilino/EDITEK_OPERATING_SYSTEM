@@ -17,6 +17,7 @@
 #include "syscall.h"
 #include "elf_loader.h"
 #include "app_package.h"
+#include "executable_format.h"
 #include "window_manager.h"
 #include "acpi.h"
 #include "apic.h"
@@ -1903,34 +1904,6 @@ cleanup:
 }
 
 #ifdef EDITEK_QEMU_STORAGE_TEST
-typedef struct __attribute__((packed)) {
-    uint8_t ident[16];
-    uint16_t type;
-    uint16_t machine;
-    uint32_t version;
-    uint64_t entry;
-    uint64_t program_header_offset;
-    uint64_t section_header_offset;
-    uint32_t flags;
-    uint16_t header_size;
-    uint16_t program_header_size;
-    uint16_t program_header_count;
-    uint16_t section_header_size;
-    uint16_t section_header_count;
-    uint16_t section_name_index;
-} qemu_smoke_elf_header_t;
-
-typedef struct __attribute__((packed)) {
-    uint32_t type;
-    uint32_t flags;
-    uint64_t offset;
-    uint64_t virtual_address;
-    uint64_t physical_address;
-    uint64_t file_size;
-    uint64_t memory_size;
-    uint64_t alignment;
-} qemu_smoke_program_header_t;
-
 static void qemu_smoke_zero(void *buffer, size_t length) {
     uint8_t *bytes = (uint8_t *)buffer;
     for (size_t i = 0; i < length; ++i) bytes[i] = 0;
@@ -1979,7 +1952,10 @@ static int qemu_package_launch_selftest(void) {
     }
 
     const size_t message_size = sizeof(message) - 1u;
-    const size_t executable_size = 4096u + 64u + message_size;
+    const size_t payload_offset =
+        (sizeof(editek_executable_header_t) +
+         sizeof(editek_executable_segment_t) + 15u) & ~15u;
+    const size_t executable_size = payload_offset + 64u + message_size;
     const size_t package_size = sizeof(editek_package_header_t) +
         sizeof(editek_package_manifest_t) + executable_size;
     uint8_t *package = (uint8_t *)kmalloc(package_size);
@@ -2020,33 +1996,29 @@ static int qemu_package_launch_selftest(void) {
     qemu_smoke_copy_text(manifest->executable_name,
                          sizeof(manifest->executable_name), "SMOKE.EDX");
 
-    qemu_smoke_elf_header_t *elf =
-        (qemu_smoke_elf_header_t *)executable;
-    elf->ident[0] = 0x7Fu;
-    elf->ident[1] = 'E';
-    elf->ident[2] = 'L';
-    elf->ident[3] = 'F';
-    elf->ident[4] = 2u;
-    elf->ident[5] = 1u;
-    elf->ident[6] = 1u;
-    elf->type = 2u;
-    elf->machine = 62u;
-    elf->version = 1u;
-    elf->entry = 0x400000u;
-    elf->program_header_offset = sizeof(*elf);
-    elf->header_size = sizeof(*elf);
-    elf->program_header_size = sizeof(qemu_smoke_program_header_t);
-    elf->program_header_count = 1u;
+    editek_executable_header_t *native =
+        (editek_executable_header_t *)executable;
+    for (size_t i = 0; i < 8u; ++i)
+        native->magic[i] = (uint8_t)EDI_EXECUTABLE_MAGIC[i];
+    native->version = EDI_EXECUTABLE_VERSION;
+    native->architecture = EDI_EXECUTABLE_ARCH_X86_64;
+    native->header_size = sizeof(*native);
+    native->segment_count = 1u;
+    native->entry = 0x400000u;
+    native->image_size = executable_size;
+    native->segment_table_offset = sizeof(*native);
+    native->payload_offset = payload_offset;
 
-    qemu_smoke_program_header_t *program =
-        (qemu_smoke_program_header_t *)(executable + sizeof(*elf));
-    program->type = 1u;
-    program->flags = 5u;
-    program->offset = 4096u;
-    program->virtual_address = 0x400000u;
-    program->file_size = 64u + message_size;
-    program->memory_size = 4096u;
-    program->alignment = 4096u;
+    editek_executable_segment_t *segment =
+        (editek_executable_segment_t *)(executable +
+            native->segment_table_offset);
+    segment->virtual_address = 0x400000u;
+    segment->file_offset = payload_offset;
+    segment->file_size = 64u + message_size;
+    segment->memory_size = 4096u;
+    segment->flags = EDI_EXECUTABLE_FLAG_READ |
+                     EDI_EXECUTABLE_FLAG_EXEC;
+    segment->alignment = EDI_EXECUTABLE_PAGE_SIZE;
 
     uint8_t code[64];
     qemu_smoke_zero(code, sizeof(code));
@@ -2072,12 +2044,14 @@ static int qemu_package_launch_selftest(void) {
         kfree(package);
         return 0;
     }
-    uint8_t *code_destination = executable + 4096u;
+    uint8_t *code_destination = executable + payload_offset;
     for (size_t i = 0; i < sizeof(code); ++i)
         code_destination[i] = code[i];
     for (size_t i = 0; i < message_size; ++i)
         code_destination[64u + i] = (uint8_t)message[i];
 
+    native->checksum = editek_executable_checksum(executable,
+                                                   executable_size);
     package_header->checksum = qemu_smoke_package_hash(
         (const uint8_t *)manifest, sizeof(*manifest),
         executable, executable_size);
