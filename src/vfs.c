@@ -1,4 +1,5 @@
 #include "vfs.h"
+#include <string.h>
 #include "editekfs.h"
 #include "heap.h"
 
