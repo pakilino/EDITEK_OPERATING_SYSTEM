@@ -16,6 +16,7 @@
 #define EDITEK_SYS_REMOVE 9u
 #define EDITEK_SYS_SEEK 10u
 #define EDITEK_SYS_TRUNCATE 11u
+#define EDITEK_SYS_RENAME 12u
 #define EDITEK_OPEN_READ  1u
 #define EDITEK_OPEN_WRITE 2u
 #define EDITEK_OPEN_CREATE 4u
@@ -46,6 +47,7 @@ void editek_syscall_test_require_create(int required);
 void editek_syscall_test_require_directory(int required);
 void editek_syscall_test_require_mkdir(int required);
 void editek_syscall_test_require_remove(int required);
+void editek_syscall_test_require_rename(int required);
 int editek_syscall_test_passed(void);
 
 #endif

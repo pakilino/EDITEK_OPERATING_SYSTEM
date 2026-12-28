@@ -42,6 +42,7 @@ int vfs_rename(int node, const char *name);
 int vfs_write_file(int node, const char *content);
 size_t vfs_read_file(int node, char *buffer, size_t capacity);
 int vfs_move(int node, int new_parent);
+int vfs_move_rename(int node, int new_parent, const char *new_name);
 int vfs_copy_file(int node, int new_parent, const char *new_name);
 int vfs_delete(int node);
 

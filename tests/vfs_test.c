@@ -81,7 +81,13 @@ int main(void) {
     assert(folder >= 0);
     assert(vfs_move(folder, docs));
     assert(vfs_parent(folder) == docs);
-    assert(!vfs_move(docs, folder)); /* reject directory cycles */
+    assert(vfs_move_rename(folder, system, "MOVED_DIR"));
+    assert(vfs_parent(folder) == system);
+    assert(strcmp(vfs_get(folder)->name, "MOVED_DIR") == 0);
+    assert(!vfs_move_rename(system, folder, "CYCLE")); /* reject cycles */
+    assert(!vfs_move_rename(folder, system, "WELCOME.TXT")); /* reject collision */
+    assert(vfs_parent(folder) == system);
+    assert(strcmp(vfs_get(folder)->name, "MOVED_DIR") == 0);
 
     assert(vfs_delete(copied));
     assert(vfs_get(copied) == NULL);

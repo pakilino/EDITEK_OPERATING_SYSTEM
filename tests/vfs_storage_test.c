@@ -79,7 +79,7 @@ int main(void) {
     assert(memcmp(full_contents, "SURVIVES RESTART + APPEND", 25u) == 0);
     assert(memcmp(full_contents + 25u, binary_suffix,
                   sizeof(binary_suffix)) == 0);
-    assert(vfs_rename(created, "RENAMED.TXT"));
+    assert(vfs_move_rename(created, 0, "RENAMED.TXT"));
     assert(vfs_write_file(created, "UPDATED ON DISK"));
     assert(vfs_delete(start));
 
@@ -88,8 +88,8 @@ int main(void) {
     assert(vfs_attach_storage(&device));
     docs = vfs_child_at(0, 0);
     assert(docs == 1);
-    assert(vfs_child_count(docs) == 1);
-    created = vfs_child_at(docs, 0);
+    assert(vfs_child_count(docs) == 0);
+    created = vfs_find_path("/RENAMED.TXT");
     assert(created >= 0);
     assert(strcmp(vfs_get(created)->name, "RENAMED.TXT") == 0);
     assert(vfs_read_file(created, text, sizeof(text)) == 15);
