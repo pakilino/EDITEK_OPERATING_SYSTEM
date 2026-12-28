@@ -7,6 +7,61 @@ static uint32_t read_be32(const uint8_t *p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
            ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
+
+int editek_dns_build_a_query(void *buffer, size_t capacity,
+                             uint16_t transaction_id, const char *name,
+                             size_t *packet_size_out) {
+    if (!buffer || !name || !packet_size_out) return 0;
+    size_t name_length = 0u;
+    while (name_length <= EDI_DNS_NAME_MAX && name[name_length])
+        ++name_length;
+    if (!name_length || name_length > EDI_DNS_NAME_MAX ||
+        name[0] == '.' || name[name_length - 1u] == '.')
+        return 0;
+
+    size_t wire_length = 1u;
+    size_t label_length = 0u;
+    for (size_t i = 0; i < name_length; ++i) {
+        char ch = name[i];
+        if (ch == '.') {
+            if (!label_length || label_length > 63u) return 0;
+            wire_length += 1u;
+            label_length = 0u;
+        } else {
+            uint8_t c = (uint8_t)ch;
+            if (c < 0x21u || c > 0x7Eu) return 0;
+            ++label_length;
+            if (label_length > 63u) return 0;
+            ++wire_length;
+        }
+    }
+    if (!label_length || wire_length > 255u ||
+        capacity < 12u + wire_length + 4u)
+        return 0;
+
+    uint8_t *bytes = (uint8_t *)buffer;
+    for (size_t i = 0; i < 12u; ++i) bytes[i] = 0u;
+    write_be16(bytes, transaction_id);
+    write_be16(bytes + 2, 0x0100u);
+    write_be16(bytes + 4, 1u);
+    size_t offset = 12u;
+    size_t start = 0u;
+    for (size_t i = 0; i <= name_length; ++i) {
+        if (i != name_length && name[i] != '.') continue;
+        size_t length = i - start;
+        bytes[offset++] = (uint8_t)length;
+        for (size_t j = start; j < i; ++j)
+            bytes[offset++] = (uint8_t)name[j];
+        start = i + 1u;
+    }
+    bytes[offset++] = 0u;
+    write_be16(bytes + offset, 1u);
+    write_be16(bytes + offset + 2u, 1u);
+    offset += 4u;
+    *packet_size_out = offset;
+    return 1;
+}
+
 static int dns_name_decode(const uint8_t *packet, size_t packet_size,
                            size_t start, char *out, size_t capacity,
                            size_t *consumed) {

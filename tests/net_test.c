@@ -35,6 +35,34 @@ static void test_netdev_receive(editek_net_device_t *device,
     ++netdev_rx_count;
 }
 
+static void test_dns_build(void) {
+    uint8_t packet[64] = {0};
+    size_t size = 0u;
+    assert(editek_dns_build_a_query(packet, sizeof(packet), 0x1234u,
+                                    "www.example.com", &size));
+    assert(size == 33u);
+    assert(packet[0] == 0x12u && packet[1] == 0x34u);
+    assert(packet[2] == 0x01u && packet[3] == 0x00u);
+    assert(packet[4] == 0u && packet[5] == 1u);
+    assert(packet[12] == 3u);
+    assert(packet[29] == 0u && packet[30] == 1u);
+    assert(packet[31] == 0u && packet[32] == 1u);
+    size_t unchanged = size;
+    assert(!editek_dns_build_a_query(packet, 32u, 0x1234u,
+                                     "www.example.com", &size));
+    assert(size == unchanged);
+    assert(!editek_dns_build_a_query(packet, sizeof(packet), 0x1234u,
+                                     ".example.com", &size));
+    assert(!editek_dns_build_a_query(packet, sizeof(packet), 0x1234u,
+                                     "example..com", &size));
+    assert(!editek_dns_build_a_query(packet, sizeof(packet), 0x1234u,
+                                     "example.com.", &size));
+    assert(!editek_dns_build_a_query(packet, sizeof(packet), 0x1234u,
+                                     "a b.example", &size));
+    assert(!editek_dns_build_a_query(packet, sizeof(packet), 0x1234u,
+                                     0, &size));
+}
+
 static void test_dns(void) {
     uint8_t packet[64] = {
         0x12,0x34, 0x81,0x80, 0,1, 0,1, 0,0, 0,0,
@@ -818,6 +846,7 @@ static void test_ipv4(void) {
 }
 
 int main(void) {
+    test_dns_build();
     test_dns();
     test_dhcp();
     test_net_config();
