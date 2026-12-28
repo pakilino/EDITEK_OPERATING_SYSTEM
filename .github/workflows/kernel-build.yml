@@ -80,6 +80,9 @@ jobs:
       - name: Run EDITEK package builder tests
         run: make test-edipack
 
+      - name: Build and verify EDITEK SDK Hello application
+        run: make test-sdk
+
       - name: Run partition table and bounds tests
         run: make test-partition
 
