@@ -1940,7 +1940,7 @@ void kmain(void) {
     boot_diag("EDITEK USER MODE SYSCALL TEST: PASS\r\n");
 #ifdef EDITEK_QEMU_STORAGE_TEST
     if (!qemu_package_launch_selftest()) {
-        boot_diag("EDITEK INSTALLED PACKAGE TEST: FAIL\\r\\n");
+        boot_diag("EDITEK INSTALLED PACKAGE TEST: FAIL\r\n");
         halt_forever();
     }
 #endif
