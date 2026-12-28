@@ -96,6 +96,8 @@ static inline int editek_ui_button_draw(int handle,
                                          const editek_ui_button_t *button) {
     if (handle <= 0 || !button || !button->label ||
         !button->width || !button->height ||
+        button->x > UINT32_MAX - button->width ||
+        button->y > UINT32_MAX - button->height ||
         button->x > UINT32_MAX - 8u)
         return -1;
 
