@@ -2245,58 +2245,108 @@ static int qemu_package_launch_selftest(void) {
     }
     boot_diag("EDITEK NOTEPAD RUNTIME: PACKAGE INSTALLED\r\n");
 
+    static const char notepad_path[] =
+        "/USER/APPDATA/notepad/NOTES.TXT";
+    static const char note_text[] = "hello";
     editek_process_t *notepad_process = 0;
-    if (!editek_package_start("notepad", &kernel_process_manager,
-                              &kernel_thread_manager, &notepad_process) ||
-        !notepad_process) {
+    __asm__ volatile("cli" ::: "memory");
+    int notepad_started = editek_package_start(
+        "notepad", &kernel_process_manager, &kernel_thread_manager,
+        &notepad_process);
+    int old_note_removed = 1;
+    if (notepad_started) {
+        int old_note = vfs_find_path(notepad_path);
+        if (old_note >= 0) old_note_removed = vfs_delete(old_note);
+    }
+    __asm__ volatile("sti" ::: "memory");
+    if (!notepad_started || !notepad_process || !old_note_removed) {
         boot_diag("EDITEK NOTEPAD RUNTIME: LAUNCH FAIL\r\n");
         return 0;
     }
+
     uint32_t notepad_pid = notepad_process->pid;
-    start_ticks = editek_timer_ticks();
-    while (!editek_window_count_for_process(notepad_pid) &&
-           notepad_process->state != EDI_PROCESS_EXITED &&
-           editek_timer_ticks() - start_ticks < 1000u)
-        __asm__ volatile("pause");
-    if (!editek_window_count_for_process(notepad_pid)) {
+    int notepad_handle = -1;
+    if (!qemu_wait_notepad_window(notepad_process, &notepad_handle) ||
+        !editek_window_focus(notepad_handle)) {
         boot_diag("EDITEK NOTEPAD RUNTIME: WINDOW CREATE FAIL\r\n");
-        return 0;
-    }
-    int notepad_title_found = 0;
-    for (size_t wi = 0; wi < EDITEK_WINDOW_MAX; ++wi) {
-        editek_window_snapshot_t snapshot;
-        if (editek_window_get_snapshot(wi, &snapshot) &&
-            snapshot.owner_pid == notepad_pid &&
-            qemu_string_equal(snapshot.title, "EDITEK Notepad"))
-            notepad_title_found = 1;
-    }
-    if (!notepad_title_found) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: WINDOW TITLE FAIL\r\n");
         return 0;
     }
     boot_diag("EDITEK NOTEPAD RUNTIME: WINDOW CREATED\r\n");
 
-    if (!editek_process_request_exit(notepad_process, -9)) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: EXIT REQUEST FAIL\r\n");
+    if (!qemu_send_scan_code(0x23u) ||  /* h */
+        !qemu_send_scan_code(0x12u) ||  /* e */
+        !qemu_send_scan_code(0x26u) ||  /* l */
+        !qemu_send_scan_code(0x26u) ||  /* l */
+        !qemu_send_scan_code(0x18u) ||  /* o */
+        !qemu_wait_window_queue_empty(notepad_pid, notepad_handle) ||
+        !qemu_send_control_scan_code(0x1Fu) ||
+        !qemu_wait_window_queue_empty(notepad_pid, notepad_handle) ||
+        !qemu_wait_file_contents(notepad_path, note_text,
+                                 sizeof(note_text) - 1u)) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: FILE SAVE FAIL\r\n");
         return 0;
     }
-    boot_diag("EDITEK NOTEPAD RUNTIME: EXIT REQUESTED\r\n");
+    boot_diag("EDITEK NOTEPAD RUNTIME: FILE SAVE PASS\r\n");
+
+    if (!editek_process_request_exit(notepad_process, -9)) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: FIRST EXIT REQUEST FAIL\r\n");
+        return 0;
+    }
     start_ticks = editek_timer_ticks();
     while (notepad_process->state != EDI_PROCESS_EXITED &&
            notepad_process->state != EDI_PROCESS_UNUSED &&
            editek_timer_ticks() - start_ticks < 1000u)
         __asm__ volatile("pause");
-    int notepad_exited =
+    int first_notepad_exited =
         notepad_process->state == EDI_PROCESS_EXITED &&
         notepad_process->exit_code == -9;
-    size_t remaining_windows =
-        editek_window_count_for_process(notepad_pid);
+    size_t first_windows = editek_window_count_for_process(notepad_pid);
     scheduler_reap_exited_processes();
-    if (!notepad_exited || notepad_process->state != EDI_PROCESS_UNUSED ||
-        remaining_windows != 0u) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: CLEAN EXIT FAIL\r\n");
+    if (!first_notepad_exited ||
+        notepad_process->state != EDI_PROCESS_UNUSED || first_windows) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: FIRST CLEAN EXIT FAIL\r\n");
         return 0;
     }
+
+    notepad_process = 0;
+    if (!editek_package_start("notepad", &kernel_process_manager,
+                              &kernel_thread_manager, &notepad_process) ||
+        !notepad_process) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: RELOAD LAUNCH FAIL\r\n");
+        return 0;
+    }
+    uint32_t reload_pid = notepad_process->pid;
+    int reload_handle = -1;
+    if (!qemu_wait_notepad_window(notepad_process, &reload_handle) ||
+        !editek_window_focus(reload_handle) ||
+        !qemu_send_control_scan_code(0x2Eu) ||
+        !qemu_wait_window_queue_empty(reload_pid, reload_handle) ||
+        !qemu_wait_clipboard_contents(note_text, sizeof(note_text) - 1u)) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: FILE LOAD FAIL\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK NOTEPAD RUNTIME: FILE LOAD PASS\r\n");
+
+    if (!editek_process_request_exit(notepad_process, -10)) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND EXIT REQUEST FAIL\r\n");
+        return 0;
+    }
+    start_ticks = editek_timer_ticks();
+    while (notepad_process->state != EDI_PROCESS_EXITED &&
+           notepad_process->state != EDI_PROCESS_UNUSED &&
+           editek_timer_ticks() - start_ticks < 1000u)
+        __asm__ volatile("pause");
+    int second_notepad_exited =
+        notepad_process->state == EDI_PROCESS_EXITED &&
+        notepad_process->exit_code == -10;
+    size_t second_windows = editek_window_count_for_process(reload_pid);
+    scheduler_reap_exited_processes();
+    if (!second_notepad_exited ||
+        notepad_process->state != EDI_PROCESS_UNUSED || second_windows) {
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND CLEAN EXIT FAIL\r\n");
+        return 0;
+    }
+
     boot_diag("EDITEK NOTEPAD RUNTIME TEST: PASS\r\n");
     if (!editek_package_uninstall("notepad")) {
         boot_diag("EDITEK NOTEPAD RUNTIME: UNINSTALL FAIL\r\n");
