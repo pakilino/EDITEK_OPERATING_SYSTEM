@@ -121,7 +121,7 @@ historical baseline while the active development branches continue to advance.
 - Clearly documented supported devices; never claim universal PC compatibility.
 
 ### Networking
-The first protocol primitives now include bounds-checked Ethernet II frame parsing and IPv4 header/length/checksum validation with host-side regression tests. This is not yet a network-device driver, packet transmission path, or connectivity implementation.
+The networking foundation now includes a caller-owned fixed-size network-device registry with bounded Ethernet transmit/receive callbacks, plus bounds-checked Ethernet II, ARP, IPv4, ICMPv4, UDP, and TCP parsing/checksum primitives with host-side regression tests. No hardware adapter driver is registered yet, so this is not a connectivity implementation.
 
 - Network-device abstraction and supported Ethernet adapter driver(s).
 - Wi-Fi support only for explicitly supported chipsets and firmware with legal redistribution.
