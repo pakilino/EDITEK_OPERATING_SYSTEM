@@ -546,6 +546,27 @@ static int qemu_wait_window_queue_empty(uint32_t pid, int handle) {
     return 0;
 }
 
+static editek_process_t *qemu_launch_notepad_from_app_manager(void) {
+    int directory = applications_vfs_directory();
+    if (directory < 0) return 0;
+    size_t count = vfs_child_count(directory);
+    for (size_t i = 0; i < count; ++i) {
+        int node = vfs_child_at(directory, i);
+        const vfs_node_t *entry = vfs_get(node);
+        if (!entry || entry->type != VFS_DIRECTORY ||
+            !qemu_string_equal(entry->name, "notepad"))
+            continue;
+        apps_selected = (int)i;
+        apps_import_mode = 0;
+        applications_launch_selected();
+        if (apps_last_started_process &&
+            qemu_string_equal(apps_status, "APPLICATION STARTED"))
+            return apps_last_started_process;
+        return 0;
+    }
+    return 0;
+}
+
 static int qemu_find_notepad_window(uint32_t pid, int *handle_out) {
     if (!pid || !handle_out) return 0;
     for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
