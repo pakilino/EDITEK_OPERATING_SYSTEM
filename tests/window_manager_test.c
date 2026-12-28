@@ -130,7 +130,7 @@ int main(void) {
     assert(editek_window_poll_event(7, second, &event) == 1);
     assert(event.type == EDITEK_WINDOW_EVENT_BLUR);
     int part = 0, window_x = 0, window_y = 0;
-    assert(editek_window_hit_test(110, 130, &part, &window_x, &window_y) == second);
+    assert(editek_window_hit_test(200, 150, &part, &window_x, &window_y) == second);
     assert(part == 3 && window_x == 94 && window_y == 88);
     assert(editek_window_move(second, 300, 200));
     assert(editek_window_hit_test(316, 242, &part, &window_x, &window_y) == second);
