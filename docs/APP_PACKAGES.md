@@ -322,3 +322,6 @@ forced termination mechanism.
 
 The editor text-buffer operations and line-navigation behavior are covered by
 `make test-notepad-editor`.
+
+The complete binary layout and validation rules are specified in
+[`docs/EXECUTABLE_FORMAT.md`](EXECUTABLE_FORMAT.md).
