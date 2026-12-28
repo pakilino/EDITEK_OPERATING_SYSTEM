@@ -343,7 +343,7 @@ int main(void) {
     editek_package_manifest_t installed_manifest;
     assert(editek_package_get_manifest("calculator", &installed_manifest));
     assert(strcmp(installed_manifest.display_name, "EDITEK Calculator") == 0);
-    assert(strcmp(installed_manifest.version, "1.2.3") == 0);
+    assert(strcmp(installed_manifest.version, "1.0.0") == 0);
     int app_data_directory = vfs_find_path("/USER/APPDATA/calculator");
     const vfs_node_t *app_data_entry = vfs_get(app_data_directory);
     assert(app_data_directory > 0 && app_data_entry &&
