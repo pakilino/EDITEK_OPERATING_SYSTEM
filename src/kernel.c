@@ -1012,7 +1012,7 @@ static void draw_user_windows(struct limine_framebuffer *fb) {
     uint64_t pitch = fb->pitch / 4u;
     for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
         editek_window_snapshot_t window;
-        if (!editek_window_get_snapshot(i, &window)) continue;
+        if (!editek_window_get_snapshot(i, &window) || window.minimized) continue;
         uint64_t frame_width = (uint64_t)window.width + 16u;
         uint64_t frame_height = (uint64_t)window.height + 42u;
         int x = window.x;
@@ -1037,6 +1037,12 @@ static void draw_user_windows(struct limine_framebuffer *fb) {
              frame_width - 4u, 28u, rgb(fb, 35, 108, 190));
         draw_text(fb, x + 10, y + 10, window.title,
                   rgb(fb, 248, 250, 255), 1);
+        rect(pixels, pitch, fb->width, fb->height,
+             x + (int)frame_width - 72, y + 7, 16, 16,
+             rgb(fb, 74, 91, 112));
+        rect(pixels, pitch, fb->width, fb->height,
+             x + (int)frame_width - 68, y + 14, 8, 2,
+             rgb(fb, 235, 240, 248));
         rect(pixels, pitch, fb->width, fb->height,
              x + (int)frame_width - 48, y + 7, 16, 16,
              rgb(fb, 74, 91, 112));
@@ -1068,10 +1074,35 @@ static void draw_user_windows(struct limine_framebuffer *fb) {
     }
 }
 
+static void draw_user_window_taskbar(struct limine_framebuffer *fb) {
+    uint32_t bar_height = fb->height < 300u ? 28u : 44u;
+    int bar_top = (int)(fb->height - bar_height);
+    int index = 0;
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
+        editek_window_snapshot_t window;
+        if (!editek_window_get_snapshot(i, &window)) break;
+        int left = 360 + index * 116;
+        if (left + 110 > (int)fb->width - 90) break;
+        uint32_t color = window.handle == editek_window_focused_handle()
+            ? rgb(fb, 45, 93, 150) : rgb(fb, 34, 54, 82);
+        rect((volatile uint32_t *)fb->address, fb->pitch / 4u,
+             fb->width, fb->height, left, bar_top + 7, 110,
+             bar_height - 14u, color);
+        draw_text(fb, left + 7, bar_top + (int)(bar_height / 2u) - 3,
+                  window.title, rgb(fb, 245, 248, 252), 1);
+        if (window.minimized)
+            rect((volatile uint32_t *)fb->address, fb->pitch / 4u,
+                 fb->width, fb->height, left + 8, bar_top + (int)bar_height - 10,
+                 14, 2, rgb(fb, 130, 157, 190));
+        ++index;
+    }
+}
+
 static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
     desktop(fb);
     if(app) draw_app_window(fb,app);
     draw_user_windows(fb);
+    draw_user_window_taskbar(fb);
     if(menu_open) draw_start_menu(fb);
     draw_cursor(fb,mx,my);
 }
@@ -2350,17 +2381,28 @@ void kmain(void) {
                         user_window_resizing = 0;
                     }
                     if ((buttons & 1u) && !(previous_buttons & 1u)) {
-                        int part = 0, window_x = 0, window_y = 0;
-                        int handle = editek_window_hit_test(mouse_x, mouse_y,
-                                                            &part,
-                                                            &window_x,
-                                                            &window_y);
-                        if (handle > 0) {
+                        int taskbar_handle = editek_window_taskbar_hit_test(
+                            mouse_x, mouse_y, (uint32_t)fb->width,
+                            (uint32_t)fb->height);
+                        if (taskbar_handle > 0) {
+                            (void)editek_window_restore(taskbar_handle);
+                            user_window_handled = 1;
+                            window_dragging = 0;
+                        } else if (mouse_y < (int)fb->height -
+                                   (fb->height < 300u ? 28 : 44)) {
+                            int part = 0, window_x = 0, window_y = 0;
+                            int handle = editek_window_hit_test(mouse_x, mouse_y,
+                                                                &part,
+                                                                &window_x,
+                                                                &window_y);
+                            if (handle > 0) {
                             (void)editek_window_focus(handle);
                             user_window_handled = 1;
                             window_dragging = 0;
                             if (part == 1) {
                                 (void)editek_window_request_close(handle);
+                            } else if (part == 6) {
+                                (void)editek_window_minimize(handle);
                             } else if (part == 5) {
                                 (void)editek_window_toggle_maximize(
                                     handle, (uint32_t)fb->width,
@@ -2382,8 +2424,9 @@ void kmain(void) {
                                     break;
                                 }
                             }
-                        } else {
-                            editek_window_clear_focus();
+                            } else {
+                                editek_window_clear_focus();
+                            }
                         }
                     }
                     if (!user_window_dragging && !user_window_resizing)
