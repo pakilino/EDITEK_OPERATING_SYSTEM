@@ -1036,7 +1036,8 @@ static editek_semaphore_t managed_preempt_sem;
 static void managed_quantum_worker(void *argument) {
     (void)argument;
     ++managed_quantum_count;
-    (void)scheduler_on_timer(0);
+    uint64_t target = editek_timer_ticks() + 3u;
+    while (editek_timer_ticks() < target) __asm__ volatile("pause");
     ++managed_quantum_count;
 }
 static void managed_preempt_worker_a(void *argument) {
