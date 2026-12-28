@@ -128,6 +128,9 @@ jobs:
             cat build/qemu-serial.log
             exit 1
           fi
+          echo "----- QEMU serial output -----"
+          cat build/qemu-serial.log
+          echo "------------------------------"
           grep -q "EDITEK MANAGED PREEMPTION TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER MODE SYSCALL TEST: PASS" build/qemu-serial.log
           grep -q "EDITEK USER FILE SYSCALL TEST: PASS" build/qemu-serial.log
