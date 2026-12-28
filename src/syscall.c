@@ -23,6 +23,7 @@ extern const uint8_t editek_user_test_end[];
 extern int scheduler_exit_current(int32_t code);
 
 static volatile uint32_t test_pid_seen;
+static volatile uint32_t test_yield_seen;
 static volatile uint32_t test_write_seen;
 static volatile uint32_t test_exit_seen;
 static volatile uint32_t test_open_seen;
@@ -535,6 +536,12 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         frame->rax=process->pid;
         return;
     }
+    if(number==EDITEK_SYS_YIELD) {
+        test_yield_seen=1;
+        scheduler_yield();
+        frame->rax=0;
+        return;
+    }
     if(number==EDITEK_SYS_WRITE) {
         uint64_t address=frame->rdi,length=frame->rsi;
         uint8_t buffer[EDITEK_USER_WRITE_MAX+1u];
@@ -669,7 +676,7 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
 }
 
 void editek_syscall_test_reset(void) {
-    test_pid_seen=0; test_write_seen=0; test_exit_seen=0;
+    test_pid_seen=0; test_yield_seen=0; test_write_seen=0; test_exit_seen=0;
     test_open_seen=0; test_read_seen=0; test_close_seen=0;
     test_write_file_seen=0; test_create_seen=0;
     test_file_required=0; test_create_required=0;
@@ -709,7 +716,7 @@ void editek_syscall_test_require_window(int required) {
     test_window_required = required != 0;
 }
 int editek_syscall_test_passed(void) {
-    return test_pid_seen && test_write_seen && test_exit_seen &&
+    return test_pid_seen && test_yield_seen && test_write_seen && test_exit_seen &&
            (!test_file_required ||
             (test_open_seen && test_read_seen && test_write_file_seen &&
              test_close_seen && test_seek_seen && test_truncate_seen)) &&
