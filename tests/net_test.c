@@ -404,6 +404,28 @@ static void test_net_transport_dispatch(void) {
     for (size_t i = 0; i < ip_size; ++i) frame[14u+i] = ip[i];
     assert(!editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
     assert(stack.rx_dropped == 1u);
+
+    assert(editek_tcp_build_ipv4(payload, sizeof(payload),
+                                 0xC0000201u, 0xC000020Au,
+                                 1234u, 443u, 1u, 0u, 0x10u,
+                                 4096u, 0u, 0, 0u, &payload_size));
+    payload[17] ^= 0x01u;
+    assert(editek_ipv4_build_packet(ip, sizeof(ip), 0xC0000201u,
+                                    0xC000020Au, 6u, 64u, 5u, 0u,
+                                    payload, payload_size, &ip_size));
+    for (size_t i = 0; i < ip_size; ++i) frame[14u+i] = ip[i];
+    assert(!editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
+    assert(stack.rx_dropped == 2u);
+
+    assert(editek_icmpv4_build_echo(payload, sizeof(payload), 8u, 1u, 2u,
+                                    0, 0u, &payload_size));
+    payload[3] ^= 0x01u;
+    assert(editek_ipv4_build_packet(ip, sizeof(ip), 0xC0000201u,
+                                    0xC000020Au, 1u, 64u, 6u, 0u,
+                                    payload, payload_size, &ip_size));
+    for (size_t i = 0; i < ip_size; ++i) frame[14u+i] = ip[i];
+    assert(!editek_net_stack_receive(&stack, &device, frame, sizeof(frame)));
+    assert(stack.rx_dropped == 3u);
 }
 
 static void test_net_loopback_integration(void) {
