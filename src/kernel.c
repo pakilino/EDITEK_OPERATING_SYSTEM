@@ -2439,16 +2439,16 @@ static int qemu_package_launch_selftest(void) {
         notepad_process->exit_code == 0;
     size_t second_windows = editek_window_count_for_process(reload_pid);
     if (!second_notepad_exited) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND PROCESS DID NOT EXIT\\r\\n");
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND PROCESS DID NOT EXIT\r\n");
         return 0;
     }
     scheduler_reap_exited_processes();
     if (notepad_process->state != EDI_PROCESS_UNUSED) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND PROCESS REAP FAIL\\r\\n");
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND PROCESS REAP FAIL\r\n");
         return 0;
     }
     if (second_windows) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND WINDOW LEAK\\r\\n");
+        boot_diag("EDITEK NOTEPAD RUNTIME: SECOND WINDOW LEAK\r\n");
         return 0;
     }
 
@@ -2457,14 +2457,14 @@ static int qemu_package_launch_selftest(void) {
         boot_diag("EDITEK NOTEPAD RUNTIME: UNINSTALL FAIL\r\n");
         return 0;
     }
-    boot_diag("EDITEK NOTEPAD RUNTIME: UNINSTALLED\\r\\n");
+    boot_diag("EDITEK NOTEPAD RUNTIME: UNINSTALLED\r\n");
     if (!qemu_file_contents_match(notepad_path, note_text,
                                   sizeof(note_text) - 1u)) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVATION FAIL\\r\\n");
+        boot_diag("EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVATION FAIL\r\n");
         return 0;
     }
-    boot_diag("EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVED\\r\\n");
-    boot_diag("EDITEK INSTALLED PACKAGE TEST: PASS\\r\\n");
+    boot_diag("EDITEK NOTEPAD RUNTIME: PRIVATE DATA PRESERVED\r\n");
+    boot_diag("EDITEK INSTALLED PACKAGE TEST: PASS\r\n");
     return 1;
 }
 #endif
@@ -2714,13 +2714,13 @@ void kmain(void) {
     editek_cpu_report(&cpu_info);
     if (cpu_info.has_nx) {
         if (!editek_cpu_enable_nx(&cpu_info)) {
-            boot_diag("EDITEK BOOT ERROR: FAILED TO ENABLE CPU NX PROTECTION\\r\\n");
+            boot_diag("EDITEK BOOT ERROR: FAILED TO ENABLE CPU NX PROTECTION\r\n");
             halt_forever();
         }
-        boot_diag("EDITEK MEMORY: NX PAGE PROTECTION ENABLED\\r\\n");
+        boot_diag("EDITEK MEMORY: NX PAGE PROTECTION ENABLED\r\n");
     } else {
         vmm_set_nx_enabled(0);
-        boot_diag("EDITEK MEMORY WARNING: CPU DOES NOT SUPPORT NX\\r\\n");
+        boot_diag("EDITEK MEMORY WARNING: CPU DOES NOT SUPPORT NX\r\n");
     }
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
         boot_diag("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\r\n");
@@ -2759,19 +2759,19 @@ void kmain(void) {
         const void *rsdp = rsdp_request.response->address;
         if (rsdp && edi_acpi_discover(rsdp, acpi_phys_map,
                                       (void *)(uintptr_t)hhdm->offset, &acpi)) {
-            boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\\r\\n" : "EDITEK ACPI: RSDT VALIDATED\\r\\n");
-            boot_diag("EDITEK ACPI: MADT DISCOVERED\\r\\n");
-            boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\\r\\n" : "EDITEK ACPI: FADT NOT PRESENT\\r\\n");
+            boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\r\n" : "EDITEK ACPI: RSDT VALIDATED\r\n");
+            boot_diag("EDITEK ACPI: MADT DISCOVERED\r\n");
+            boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\r\n" : "EDITEK ACPI: FADT NOT PRESENT\r\n");
             uint64_t tsc_hz = tsc_frequency_request.response
                 ? tsc_frequency_request.response->frequency : 0;
             if (cpu_info.has_apic && edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
-                boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\\r\\n");
-                boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\\r\\n");
+                boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\r\n");
+                boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\r\n");
             } else {
-                boot_diag("EDITEK APIC: INITIALIZATION UNAVAILABLE - PIC/PIT FALLBACK\\r\\n");
+                boot_diag("EDITEK APIC: INITIALIZATION UNAVAILABLE - PIC/PIT FALLBACK\r\n");
             }
-        } else boot_diag("EDITEK ACPI: INVALID OR UNSUPPORTED TABLES - PIC FALLBACK\\r\\n");
-    } else boot_diag("EDITEK ACPI: RSDP NOT PROVIDED - PIC FALLBACK\\r\\n");
+        } else boot_diag("EDITEK ACPI: INVALID OR UNSUPPORTED TABLES - PIC FALLBACK\r\n");
+    } else boot_diag("EDITEK ACPI: RSDP NOT PROVIDED - PIC FALLBACK\r\n");
     if (!kernel_heap_init(&kernel_address_space)) {
         boot_diag("EDITEK BOOT ERROR: KERNEL HEAP INITIALIZATION FAILED\r\n");
         halt_forever();
@@ -2782,10 +2782,10 @@ void kmain(void) {
                                 kernel_activate_address_space, 0) ||
         !editek_process_manager_init(&kernel_process_manager, &kernel_address_spaces) ||
         !editek_thread_manager_init(&kernel_thread_manager, &kernel_process_manager)) {
-        boot_diag("EDITEK BOOT ERROR: PROCESS/ADDRESS-SPACE MANAGER INITIALIZATION FAILED\\r\\n");
+        boot_diag("EDITEK BOOT ERROR: PROCESS/ADDRESS-SPACE MANAGER INITIALIZATION FAILED\r\n");
         halt_forever();
     }
-    boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\\r\\n");
+    boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\r\n");
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
@@ -2837,12 +2837,12 @@ void kmain(void) {
         boot_diag("EDITEK SCHEDULER TEST: FAIL\r\n");
         halt_forever();
     }
-    boot_diag("EDITEK THREAD SCHEDULER TEST: BEGIN\\r\\n");
+    boot_diag("EDITEK THREAD SCHEDULER TEST: BEGIN\r\n");
     if (!managed_thread_selftest()) {
-        boot_diag("EDITEK THREAD SCHEDULER TEST: FAIL\\r\\n");
+        boot_diag("EDITEK THREAD SCHEDULER TEST: FAIL\r\n");
         halt_forever();
     }
-    boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\\r\\n");
+    boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\r\n");
     boot_diag("EDITEK BLOCKING SYNC TEST: BEGIN\r\n");
     if (!managed_sync_selftest()) {
         boot_diag("EDITEK BLOCKING SYNC TEST: FAIL\r\n");
