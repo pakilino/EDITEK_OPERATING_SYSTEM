@@ -552,8 +552,29 @@ int vfs_copy_file(int node, int new_parent, const char *new_name) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type != VFS_FILE || new_parent < 0 ||
         (size_t)new_parent >= node_count ||
-        nodes[new_parent].type != VFS_DIRECTORY) return -1;
-    return vfs_create_file(new_parent, new_name, nodes[node].content);
+        nodes[new_parent].type != VFS_DIRECTORY ||
+        !valid_name(new_name) ||
+        !name_available(new_parent, new_name, -1)) return -1;
+
+    uint64_t file_size = 0;
+    if (!vfs_file_size(node, &file_size) || file_size > (uint64_t)SIZE_MAX)
+        return -1;
+    size_t bytes = (size_t)file_size;
+    uint8_t *contents = (uint8_t *)kmalloc(bytes ? bytes : 1u);
+    if (!contents) return -1;
+    if (bytes && vfs_read_binary_file(node, 0, contents, bytes) != bytes) {
+        kfree(contents);
+        return -1;
+    }
+
+    int copy = vfs_create_file(new_parent, new_name, "");
+    if (copy >= 0 && bytes &&
+        vfs_write_binary_file(copy, 0, contents, bytes) != bytes) {
+        (void)vfs_delete(copy);
+        copy = -1;
+    }
+    kfree(contents);
+    return copy;
 }
 
 int vfs_delete(int node) {
