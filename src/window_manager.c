@@ -110,6 +110,14 @@ void editek_window_manager_init(void) {
         windows[i].width = 0;
         windows[i].height = 0;
         windows[i].title[0] = 0;
+        windows[i].maximized = 0;
+        windows[i].restore_x = 0;
+        windows[i].restore_y = 0;
+        windows[i].restore_width = 0;
+        windows[i].restore_height = 0;
+        windows[i].z_order = 0;
+        windows[i].event_head = 0;
+        windows[i].event_count = 0;
     }
     next_handle = 1;
     next_z_order = 1;
