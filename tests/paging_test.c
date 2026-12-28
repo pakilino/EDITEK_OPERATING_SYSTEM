@@ -67,10 +67,16 @@ static void test_lower_half_tables_are_reclaimed(void) {
                           physical_to_virtual, invalidate));
     assert(vmm_map_page(&space, 0x400000, 0x23456000,
                         VMM_PAGE_USER | VMM_PAGE_WRITABLE));
+    assert(vmm_map_page(&space, 0x401000, 0x23457000,
+                        VMM_PAGE_USER | VMM_PAGE_WRITABLE));
     assert(used_pages(&memory) == 4);
     assert(vmm_unmap_page(&space, 0x400000));
-    assert(used_pages(&memory) == 1);
+    assert(used_pages(&memory) == 4); /* sibling mapping keeps the tables */
+    assert(vmm_translate(&space, 0x401000, 0, 0));
+    assert(vmm_unmap_page(&space, 0x401000));
+    assert(used_pages(&memory) == 1); /* last leaf releases all three tables */
     assert(!vmm_translate(&space, 0x400000, 0, 0));
+    assert(!vmm_translate(&space, 0x401000, 0, 0));
 }
 
 static void test_allocation_failure_rolls_back(void) {
@@ -128,6 +134,7 @@ int main(void) {
                          physical_address, 0));
 
     assert(vmm_unmap_page(&space, virtual_address));
+    assert(used_pages(&memory) == 4); /* shared upper-half tables stay intact */
     assert(!vmm_translate(&space, virtual_address, &translated, &flags));
 
     vmm_set_nx_enabled(1);
