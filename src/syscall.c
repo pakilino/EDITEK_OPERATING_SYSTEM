@@ -21,6 +21,9 @@ extern int scheduler_exit_current(int32_t code);
 static volatile uint32_t test_pid_seen;
 static volatile uint32_t test_write_seen;
 static volatile uint32_t test_exit_seen;
+static volatile uint32_t test_open_seen;
+static volatile uint32_t test_read_seen;
+static volatile uint32_t test_close_seen;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
                                uint64_t length) {
@@ -121,6 +124,7 @@ static int64_t syscall_open(editek_process_t *process,
         file->node = node;
         file->flags = EDI_FD_READ;
         file->offset = 0;
+        test_open_seen = 1;
         return (int64_t)(EDI_PROCESS_FD_BASE + i);
     }
     return -24; /* EMFILE */
@@ -140,6 +144,7 @@ static int64_t syscall_read(editek_process_t *process, uint64_t descriptor,
     if (read && !copy_to_user(process, user_buffer, buffer, read))
         return -1;
     file->offset += read;
+    if (read) test_read_seen = 1;
     return (int64_t)read;
 }
 
@@ -151,6 +156,7 @@ static int64_t syscall_close(editek_process_t *process,
     file->node = -1;
     file->flags = 0;
     file->offset = 0;
+    test_close_seen = 1;
     return 0;
 }
 
@@ -232,7 +238,9 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
 
 void editek_syscall_test_reset(void) {
     test_pid_seen=0; test_write_seen=0; test_exit_seen=0;
+    test_open_seen=0; test_read_seen=0; test_close_seen=0;
 }
 int editek_syscall_test_passed(void) {
-    return test_pid_seen && test_write_seen && test_exit_seen;
+    return test_pid_seen && test_write_seen && test_exit_seen &&
+           test_open_seen && test_read_seen && test_close_seen;
 }
