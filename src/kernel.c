@@ -522,6 +522,7 @@ static void applications_install_selected(void) {
     disk_vfs_ready = 1;
     files_directory = 0;
     files_selected = 0;
+    files_scroll = 0;
     files_preview = -1;
     apps_selected = 0;
     apps_scroll_offset = 0;
@@ -1115,17 +1116,19 @@ static int user_mode_syscall_selftest(void) {
     int system_directory = vfs_find_path("/SYSTEM");
     int created_system_directory = 0;
     int test_file = -1;
+    int created_test_file = 0;
     int ok = 0;
     if (system_directory < 0) {
         system_directory = vfs_create_directory(0, "SYSTEM");
         created_system_directory = system_directory >= 0;
     }
     if (system_directory < 0) goto cleanup;
-    int stale_test_file = vfs_find_path("/SYSTEM/SYSREAD.TMP");
-    if (stale_test_file >= 0 && !vfs_delete(stale_test_file))
-        goto cleanup;
-    test_file = vfs_create_file(system_directory, "SYSREAD.TMP",
-                                "EDITEK USER FILE SYSCALL PASS");
+    test_file = vfs_find_path("/SYSTEM/SYSREAD.TMP");
+    if (test_file < 0) {
+        test_file = vfs_create_file(system_directory, "SYSREAD.TMP",
+                                    "EDITEK USER FILE SYSCALL PASS");
+        created_test_file = test_file >= 0;
+    }
     if (test_file < 0) goto cleanup;
 
     if (!scheduler_init()) goto cleanup;
@@ -1155,7 +1158,7 @@ static int user_mode_syscall_selftest(void) {
     if (!editek_process_reap(&kernel_process_manager, process->pid)) ok = 0;
 
 cleanup:
-    if (test_file >= 0) (void)vfs_delete(test_file);
+    if (created_test_file && test_file >= 0) (void)vfs_delete(test_file);
     if (created_system_directory) (void)vfs_delete(system_directory);
     return ok;
 }
