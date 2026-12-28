@@ -61,14 +61,13 @@ the application; they do not own the window or event loop.
   selection changes only when a pointer press and release target the same row.
 - Sliders map pointer position to a bounded unsigned range and support dragging;
   drawing shows the filled range and thumb, while invalid ranges are rejected.
+- `editek_ui_focus_group_t` provides enabled-control Tab/Shift+Tab traversal; applications use its focused index to route focus and can update the enabled mask as controls change.
 - All controls draw through the existing window rectangle and text syscalls.
   The application must call `editek_window_present` after drawing.
 - Host-side hit-testing, editing, bounds, and event-state tests run with
   `make test-sdk-ui`.
 
-These are foundational controls, not a complete widget toolkit. Multi-line text
-editing, menus, layout, tab-based focus navigation, accessibility, and a standard
-theme system remain future work.
+These are foundational controls, not a complete widget toolkit. Multi-line text editing, menus, layout, automatic focus-to-control wiring, accessibility, and a standard theme system remain future work.
 
 Resizing, blocking event waits, and shared-memory surfaces also remain future
 milestones. The current API is a native drawing and input foundation, not yet
