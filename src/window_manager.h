@@ -66,6 +66,7 @@ int editek_window_poll_event(uint32_t owner_pid, int handle,
 int editek_window_dispatch_key(uint32_t key);
 int editek_window_dispatch_mouse(int x, int y, uint32_t buttons);
 int editek_window_focus(int handle);
+void editek_window_clear_focus(void);
 int editek_window_hit_test(int x, int y, int *part,
                            int *window_x, int *window_y);
 int editek_window_move(int handle, int x, int y);
