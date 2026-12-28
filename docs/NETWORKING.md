@@ -1,0 +1,34 @@
+# EDITEK Networking Foundation
+
+## Current implementation
+
+The initial network module is a protocol-parsing foundation in `src/net.c`
+with public declarations in `src/net.h`.
+
+- Ethernet II parsing checks the 14-byte header boundary, copies source and
+  destination MAC addresses, reads the EtherType in network byte order, and
+  exposes the bounded payload view. IEEE 802.3 length-field frames are not
+  interpreted as Ethernet II.
+- IPv4 parsing validates the version, Internet Header Length, total packet
+  length, and one's-complement header checksum. It exposes the validated
+  header fields and a payload view limited to the IPv4 total length.
+- Host-side regression tests cover short frames, unsupported length-field
+  frames, valid IPv4 headers, options, odd-length checksum input, and malformed
+  lengths/checksums. Run them with `make test-net`.
+
+The parser functions do not allocate memory or take ownership of packet
+buffers. The returned payload pointers refer to the caller's original input
+buffer and remain valid only while that buffer remains valid.
+
+## Not implemented yet
+
+This foundation is not a functioning network stack. EDITEK OS still needs:
+
+- A network-device interface and supported Ethernet adapter driver.
+- Receive/transmit queues, interrupt or polling integration, and packet-buffer
+  ownership rules.
+- ARP, ICMP, UDP, TCP, DHCP, DNS, routing, and socket APIs.
+- Network configuration and diagnostics in Settings.
+- Connectivity tests against a documented emulator or physical adapter.
+
+No Ethernet or internet connectivity is claimed by the current parser tests.

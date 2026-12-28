@@ -106,4 +106,4 @@ Initial target: x86-64 PCs. BIOS and UEFI boot paths are included in the ISO, bu
 
 Third-party components must be reviewed for license compatibility before inclusion. EDITEK-specific code will use a clearly documented project license. Do not use this prototype on production machines or important data.
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the unified completion requirements.
+See [docs/NETWORKING.md](docs/NETWORKING.md) for the current network-protocol foundation and [docs/ROADMAP.md](docs/ROADMAP.md) for the unified completion requirements.
