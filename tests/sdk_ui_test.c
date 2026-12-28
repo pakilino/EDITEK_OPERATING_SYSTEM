@@ -32,11 +32,18 @@ static void test_button(void) {
         EDI_WINDOW_EVENT_KEY, 0, 0, 0x39u, EDI_KEY_STATE_DOWN
     };
     assert(!editek_ui_button_handle_key(&button, &activate, 0));
-    assert(editek_ui_button_handle_key(&button, &activate, 1));
+    assert(!editek_ui_button_handle_key(&button, &activate, 1));
     assert(button.state == EDI_UI_BUTTON_PRESSED);
+    assert(!editek_ui_button_handle_key(&button, &activate, 1));
+    activate.buttons = EDI_KEY_STATE_UP;
+    assert(editek_ui_button_handle_key(&button, &activate, 1));
+    assert(button.state == EDI_UI_BUTTON_NORMAL);
+    activate.buttons = EDI_KEY_STATE_DOWN;
+    assert(!editek_ui_button_handle_key(&button, &activate, 1));
+    edi_window_event_t blur = {EDI_WINDOW_EVENT_BLUR, 0, 0, 0u, 0u};
+    assert(!editek_ui_button_handle_key(&button, &blur, 0));
     activate.buttons = EDI_KEY_STATE_UP;
     assert(!editek_ui_button_handle_key(&button, &activate, 0));
-    assert(button.state == EDI_UI_BUTTON_NORMAL);
     activate.buttons = EDI_KEY_STATE_DOWN;
     button.enabled = 0u;
     assert(!editek_ui_button_handle_key(&button, &activate, 1));
@@ -109,16 +116,19 @@ static void test_checkbox(void) {
         EDI_WINDOW_EVENT_KEY, 0, 0, 0x1Cu, EDI_KEY_STATE_DOWN
     };
     assert(!editek_ui_checkbox_handle_key(&checkbox, &activate, 0));
+    assert(!editek_ui_checkbox_handle_key(&checkbox, &activate, 1));
+    assert(!checkbox.checked);
+    assert(!editek_ui_checkbox_handle_key(&checkbox, &activate, 1));
+    activate.buttons = EDI_KEY_STATE_UP;
     assert(editek_ui_checkbox_handle_key(&checkbox, &activate, 1));
     assert(checkbox.checked);
+    activate.buttons = EDI_KEY_STATE_DOWN;
     assert(!editek_ui_checkbox_handle_key(&checkbox, &activate, 1));
+    edi_window_event_t blur = {EDI_WINDOW_EVENT_BLUR, 0, 0, 0u, 0u};
+    assert(!editek_ui_checkbox_handle_key(&checkbox, &blur, 0));
     activate.buttons = EDI_KEY_STATE_UP;
     assert(!editek_ui_checkbox_handle_key(&checkbox, &activate, 0));
-    activate.buttons = EDI_KEY_STATE_DOWN;
-    assert(editek_ui_checkbox_handle_key(&checkbox, &activate, 1));
-    assert(!checkbox.checked);
-    activate.buttons = EDI_KEY_STATE_UP;
-    assert(!editek_ui_checkbox_handle_key(&checkbox, &activate, 1));
+    assert(checkbox.checked);
     activate.buttons = EDI_KEY_STATE_DOWN;
 
     edi_window_event_t down = mouse_event(20, 24, EDI_UI_MOUSE_LEFT_BUTTON);
