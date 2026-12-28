@@ -61,8 +61,10 @@ uninstall on both the first and second boot.
 Current import limitations:
 
 - FAT32 is read-only.
-- Only root-directory 8.3 filenames are enumerated.
-- Nested directories and long filenames are not supported.
+- Only root-directory entries are enumerated.
+- Printable-ASCII FAT32 long filenames and their 8.3 aliases are supported;
+  unsupported UTF-16 characters fall back to the short alias.
+- Nested directories are not searched yet.
 - Package discovery uses the existing ATA storage driver; USB mass storage is
   not yet implemented.
 
