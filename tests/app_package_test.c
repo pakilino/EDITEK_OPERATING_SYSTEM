@@ -128,6 +128,8 @@ static void test_load_installed_application(void) {
     assert(editek_package_load("calculator", &processes, &process, &loaded));
     assert(process && process->state == EDI_PROCESS_CREATED);
     assert(process->capabilities == EDI_PROCESS_CAP_ALL);
+    assert(strcmp(process->app_data_root,
+                  "/USER/APPDATA/calculator") == 0);
     assert(loaded.entry == 0x400000u);
     assert(loaded.stack_top == 0x00007FFFFFFF0000ULL);
 
@@ -338,6 +340,12 @@ int main(void) {
            installed.application_directory);
     assert(vfs_find_path("/APPLICATIONS/calculator/CALC.EDX") ==
            installed.executable_node);
+    int app_data_directory = vfs_find_path("/USER/APPDATA/calculator");
+    const vfs_node_t *app_data_entry = vfs_get(app_data_directory);
+    assert(app_data_directory > 0 && app_data_entry &&
+           app_data_entry->type == VFS_DIRECTORY);
+    int app_data_file = vfs_create_file(app_data_directory, "NOTE.TXT", "");
+    assert(app_data_file > 0);
 
     editekfs_node_t node;
     assert(editekfs_read_node((unsigned)installed.executable_node, &node));
@@ -364,6 +372,8 @@ int main(void) {
     assert(editek_package_uninstall("calculator"));
     assert(!editek_package_uninstall("calculator"));
     assert(vfs_find_path("/APPLICATIONS/calculator") < 0);
+    assert(vfs_find_path("/USER/APPDATA/calculator") == app_data_directory);
+    assert(vfs_find_path("/USER/APPDATA/calculator/NOTE.TXT") == app_data_file);
     assert(editekfs_read_node((unsigned)installed.application_directory, &node));
     assert(node.type == 0);
     assert(editekfs_read_node((unsigned)installed.executable_node, &node));
