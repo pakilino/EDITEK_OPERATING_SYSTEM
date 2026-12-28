@@ -34,6 +34,8 @@ static int next_handle = 1;
 static uint64_t next_z_order = 1;
 static int focused_handle;
 static int redraw_requested;
+static int keyboard_shift_down;
+static int keyboard_caps_lock;
 
 static const uint8_t *window_glyph(char ch) {
     static const uint8_t blank[7] = {0,0,0,0,0,0,0};
@@ -125,6 +127,8 @@ void editek_window_manager_init(void) {
     next_z_order = 1;
     focused_handle = 0;
     redraw_requested = 0;
+    keyboard_shift_down = 0;
+    keyboard_caps_lock = 0;
 }
 
 int editek_window_create(uint32_t owner_pid, const char *title,
@@ -539,11 +543,90 @@ int editek_window_request_close(int handle) {
     return push_event(window, &event);
 }
 
-int editek_window_dispatch_key(uint32_t key) {
+static char key_to_ascii(uint32_t code) {
+    static const char normal[128] = {
+        [0x02]='1',[0x03]='2',[0x04]='3',[0x05]='4',[0x06]='5',
+        [0x07]='6',[0x08]='7',[0x09]='8',[0x0A]='9',[0x0B]='0',
+        [0x0C]='-',[0x0D]='=',[0x0E]='\b',[0x0F]='\t',
+        [0x10]='q',[0x11]='w',[0x12]='e',[0x13]='r',[0x14]='t',
+        [0x15]='y',[0x16]='u',[0x17]='i',[0x18]='o',[0x19]='p',
+        [0x1A]='[',[0x1B]=']',[0x1C]='\n',
+        [0x1E]='a',[0x1F]='s',[0x20]='d',[0x21]='f',[0x22]='g',
+        [0x23]='h',[0x24]='j',[0x25]='k',[0x26]='l',
+        [0x27]=';',[0x28]=39,[0x29]=96,[0x2B]=92,
+        [0x2C]='z',[0x2D]='x',[0x2E]='c',[0x2F]='v',[0x30]='b',
+        [0x31]='n',[0x32]='m',[0x33]=',',[0x34]='.',[0x35]='/',
+        [0x39]=' '
+    };
+    static const char shifted[128] = {
+        [0x02]='!',[0x03]='@',[0x04]='#',[0x05]='
+
+int editek_window_dispatch_mouse(int x, int y, uint32_t buttons) {
     window_entry_t *window = find_handle(focused_handle);
     if (!window) return 0;
-    editek_window_event_t event = {EDITEK_WINDOW_EVENT_KEY, 0, 0, key, 0};
+    int local_x = x - (window->x + 8);
+    int local_y = y - (window->y + 34);
+    if (local_x < 0 || local_y < 0 ||
+        (uint32_t)local_x >= window->width ||
+        (uint32_t)local_y >= window->height) return 0;
+    editek_window_event_t event = {
+        EDITEK_WINDOW_EVENT_MOUSE, local_x, local_y, 0, buttons
+    };
     return push_event(window, &event);
+}
+
+int editek_window_take_redraw_request(void) {
+    int requested = redraw_requested;
+    redraw_requested = 0;
+    return requested;
+}
+,[0x06]='%',
+        [0x07]='^',[0x08]='&',[0x09]='*',[0x0A]='(',[0x0B]=')',
+        [0x0C]='_',[0x0D]='+',[0x0E]='\b',[0x0F]='\t',
+        [0x10]='Q',[0x11]='W',[0x12]='E',[0x13]='R',[0x14]='T',
+        [0x15]='Y',[0x16]='U',[0x17]='I',[0x18]='O',[0x19]='P',
+        [0x1A]='{',[0x1B]='}',[0x1C]='\n',
+        [0x1E]='A',[0x1F]='S',[0x20]='D',[0x21]='F',[0x22]='G',
+        [0x23]='H',[0x24]='J',[0x25]='K',[0x26]='L',
+        [0x27]=':',[0x28]='"',[0x29]='~',[0x2B]='|',
+        [0x2C]='Z',[0x2D]='X',[0x2E]='C',[0x2F]='V',[0x30]='B',
+        [0x31]='N',[0x32]='M',[0x33]='<',[0x34]='>',[0x35]='?',
+        [0x39]=' '
+    };
+    if (code >= 128u) return 0;
+    char value = keyboard_shift_down ? shifted[code] : normal[code];
+    if (value >= 'a' && value <= 'z' && keyboard_caps_lock)
+        value = (char)(value - 'a' + 'A');
+    else if (value >= 'A' && value <= 'Z' && keyboard_caps_lock)
+        value = (char)(value - 'A' + 'a');
+    return value;
+}
+
+int editek_window_dispatch_key(uint32_t key) {
+    window_entry_t *window = find_handle(focused_handle);
+    if (!window || window->minimized) return 0;
+    uint32_t code = key & 0x7Fu;
+    int released = (key & 0x80u) != 0;
+    if (code == 0x2Au || code == 0x36u)
+        keyboard_shift_down = !released;
+    if (code == 0x3Au && !released)
+        keyboard_caps_lock = !keyboard_caps_lock;
+
+    editek_window_event_t event = {
+        EDITEK_WINDOW_EVENT_KEY, 0, 0, code, released ? 0u : 1u
+    };
+    int queued = push_event(window, &event);
+    if (!released) {
+        char character = key_to_ascii(code);
+        if (character) {
+            editek_window_event_t text = {
+                EDITEK_WINDOW_EVENT_TEXT, 0, 0,
+                (uint32_t)(uint8_t)character, 0
+            };
+            (void)push_event(window, &text);
+        }
+    }
+    return queued;
 }
 
 int editek_window_dispatch_mouse(int x, int y, uint32_t buttons) {
