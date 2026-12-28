@@ -15,11 +15,19 @@ int main(void) {
     assert(docs >= 0);
     int welcome = vfs_child_at(docs, 0);
     assert(welcome >= 0);
+    assert(vfs_find_path("/DOCUMENTS/WELCOME.TXT") == welcome);
+    assert(vfs_find_path("/SYSTEM/README.TXT") >= 0);
+    assert(vfs_find_path("DOCUMENTS/WELCOME.TXT") == -1);
+    assert(vfs_find_path("/DOCUMENTS/../SYSTEM") == -1);
+    assert(vfs_find_path("/DOCUMENTS/") == docs);
 
     char contents[ VFS_CONTENT_MAX ];
     size_t length = vfs_read_file(welcome, contents, sizeof(contents));
     assert(length > 0);
     assert(strstr(contents, "WELCOME TO EDITEK OS") != NULL);
+    char binary_contents[32] = {0};
+    assert(vfs_read_binary_file(welcome, 0, binary_contents, 8u) == 8u);
+    assert(memcmp(binary_contents, "WELCOME ", 8u) == 0);
 
     assert(vfs_write_file(welcome, "PERSISTENCE TEST CONTENT"));
     memset(contents, 0, sizeof(contents));
