@@ -45,7 +45,7 @@ int editek_dhcp_client_start(editek_dhcp_client_t *client);
 /* Retransmits DISCOVER/REQUEST on bounded exponential backoff; caller supplies monotonic ms. */
 int editek_dhcp_client_tick(editek_dhcp_client_t *client, uint64_t now_ms);
 
-/* Processes a parsed UDP datagram; sends REQUEST on OFFER and applies ACK. */
+/* Processes OFFER/ACK/NAK datagrams; sends REQUEST, applies ACK, or fails on matching NAK. */
 int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
                                        const editek_ipv4_packet_t *ipv4,
                                        const editek_udp_datagram_t *udp);

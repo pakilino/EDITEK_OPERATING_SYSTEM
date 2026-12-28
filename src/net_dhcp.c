@@ -123,7 +123,6 @@ int editek_dhcp_parse_reply(const void *packet, size_t packet_size,
     editek_dhcp_reply_t parsed = {0};
     parsed.transaction_id = expected_transaction_id;
     parsed.offered_address = read_be32(bytes + 16);
-    if (!ipv4_unicast(parsed.offered_address)) return 0;
 
     size_t offset = 240u;
     int ended = 0;
@@ -182,9 +181,15 @@ int editek_dhcp_parse_reply(const void *packet, size_t packet_size,
         offset += length;
     }
     if (!ended || !has_type || !has_server ||
-        (parsed.message_type != 2u && parsed.message_type != 5u) ||
+        (parsed.message_type != 2u && parsed.message_type != 5u &&
+         parsed.message_type != 6u) ||
         !ipv4_unicast(parsed.server_identifier))
         return 0;
+    if (parsed.message_type == 6u) {
+        if (parsed.offered_address != 0u) return 0;
+    } else if (!ipv4_unicast(parsed.offered_address)) {
+        return 0;
+    }
     if (parsed.has_subnet_mask) {
         uint32_t mask = parsed.subnet_mask;
         int saw_zero = 0;
