@@ -13,6 +13,14 @@ typedef enum {
     EDI_DHCP_CLIENT_FAILED
 } editek_dhcp_client_state_t;
 
+typedef enum {
+    EDI_DHCP_LEASE_PHASE_NONE = 0,
+    EDI_DHCP_LEASE_PHASE_ACTIVE,
+    EDI_DHCP_LEASE_PHASE_RENEWAL_DUE,
+    EDI_DHCP_LEASE_PHASE_REBINDING_DUE,
+    EDI_DHCP_LEASE_PHASE_EXPIRED
+} editek_dhcp_lease_phase_t;
+
 typedef struct {
     editek_net_device_t *device;
     const editek_net_route_table_t *routes;
@@ -23,6 +31,12 @@ typedef struct {
     uint32_t offered_address;
     uint32_t server_identifier;
     uint32_t lease_seconds;
+    uint32_t renewal_seconds;
+    uint32_t rebinding_seconds;
+    uint64_t lease_deadline_ms;
+    uint64_t renewal_deadline_ms;
+    uint64_t rebinding_deadline_ms;
+    editek_dhcp_lease_phase_t lease_phase;
     uint64_t now_ms;
     uint64_t retry_deadline_ms;
     uint8_t retry_count;
@@ -32,7 +46,7 @@ typedef struct {
     size_t last_frame_size;
 } editek_dhcp_client_t;
 
-/* Initializes a caller-owned client; lease renewal is not included. */
+/* Initializes a caller-owned client and lease timing state. */
 int editek_dhcp_client_init(editek_dhcp_client_t *client,
                             editek_net_device_t *device,
                             const editek_net_route_table_t *routes,
@@ -45,7 +59,7 @@ int editek_dhcp_client_init(editek_dhcp_client_t *client,
 /* Sends DHCPDISCOVER and moves the client to SELECTING. */
 int editek_dhcp_client_start(editek_dhcp_client_t *client);
 
-/* Retransmits DISCOVER/REQUEST on bounded exponential backoff; caller supplies monotonic ms. */
+/* Advances retransmission and lease phase/expiry timers using monotonic ms. */
 int editek_dhcp_client_tick(editek_dhcp_client_t *client, uint64_t now_ms);
 
 /* Processes OFFER/ACK/NAK datagrams; sends REQUEST, applies ACK, or fails on matching NAK. */

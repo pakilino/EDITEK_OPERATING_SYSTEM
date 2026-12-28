@@ -175,6 +175,16 @@ int editek_dhcp_parse_reply(const void *packet, size_t packet_size,
             parsed.lease_seconds = read_be32(value);
             parsed.has_lease = 1u;
             break;
+        case 58:
+            if (parsed.has_renewal || length != 4u) return 0;
+            parsed.renewal_seconds = read_be32(value);
+            parsed.has_renewal = 1u;
+            break;
+        case 59:
+            if (parsed.has_rebinding || length != 4u) return 0;
+            parsed.rebinding_seconds = read_be32(value);
+            parsed.has_rebinding = 1u;
+            break;
         default:
             break;
         }
@@ -215,6 +225,20 @@ int editek_dhcp_parse_reply(const void *packet, size_t packet_size,
         (!ipv4_unicast(parsed.dns_primary) ||
          (parsed.dns_secondary && !ipv4_unicast(parsed.dns_secondary))))
         return 0;
+    if (parsed.message_type == 5u && parsed.has_lease) {
+        if (parsed.lease_seconds < 3u) {
+            if (parsed.has_renewal || parsed.has_rebinding) return 0;
+        } else {
+            uint32_t renewal = parsed.has_renewal
+                ? parsed.renewal_seconds : parsed.lease_seconds / 2u;
+            uint32_t rebinding = parsed.has_rebinding
+                ? parsed.rebinding_seconds
+                : (uint32_t)(((uint64_t)parsed.lease_seconds * 7u) / 8u);
+            if (!renewal || renewal >= rebinding ||
+                rebinding >= parsed.lease_seconds)
+                return 0;
+        }
+    }
     *out = parsed;
     return 1;
 }

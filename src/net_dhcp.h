@@ -13,11 +13,15 @@ typedef struct {
     uint32_t dns_primary;
     uint32_t dns_secondary;
     uint32_t lease_seconds;
+    uint32_t renewal_seconds;
+    uint32_t rebinding_seconds;
     uint8_t message_type;
     uint8_t has_subnet_mask;
     uint8_t has_router;
     uint8_t has_dns;
     uint8_t has_lease;
+    uint8_t has_renewal;
+    uint8_t has_rebinding;
 } editek_dhcp_reply_t;
 
 /* Builds a DHCPDISCOVER with a bounded parameter request list. */

@@ -131,7 +131,7 @@ static size_t build_dhcp_server_reply(uint8_t *packet, size_t capacity,
                                         uint32_t xid,
                                         const uint8_t client_mac[6],
                                         uint8_t message_type) {
-    if (!packet || capacity < 280u) return 0u;
+    if (!packet || capacity < 300u) return 0u;
     for (size_t i = 0; i < capacity; ++i) packet[i] = 0u;
     packet[0] = 2u; packet[1] = 1u; packet[2] = 6u;
     packet[4] = (uint8_t)(xid >> 24);
@@ -155,6 +155,10 @@ static size_t build_dhcp_server_reply(uint8_t *packet, size_t capacity,
     packet[p++] = 8u; packet[p++] = 8u; packet[p++] = 8u; packet[p++] = 8u;
     packet[p++] = 51u; packet[p++] = 4u;
     packet[p++] = 0u; packet[p++] = 0u; packet[p++] = 14u; packet[p++] = 16u;
+    packet[p++] = 58u; packet[p++] = 4u;
+    packet[p++] = 0u; packet[p++] = 0u; packet[p++] = 7u; packet[p++] = 8u;
+    packet[p++] = 59u; packet[p++] = 4u;
+    packet[p++] = 0u; packet[p++] = 0u; packet[p++] = 12u; packet[p++] = 78u;
     packet[p++] = 255u;
     return p;
 }
@@ -220,7 +224,7 @@ static void test_dhcp_client_state_machine(void) {
     assert(captured_frame[0] == 0xFFu && captured_frame[6] == mac[0]);
     assert(captured_frame[12] == 0x08u && captured_frame[13] == 0u);
 
-    uint8_t reply_bytes[280] = {0};
+    uint8_t reply_bytes[300] = {0};
     size_t reply_size = build_dhcp_server_reply(reply_bytes,
                                                 sizeof(reply_bytes),
                                                 0x87654321u, mac, 2u);
@@ -345,6 +349,12 @@ static void test_dhcp_client_state_machine(void) {
     assert(editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
     assert(client.state == EDI_DHCP_CLIENT_BOUND);
     assert(client.lease_seconds == 3600u);
+    assert(client.renewal_seconds == 1800u);
+    assert(client.rebinding_seconds == 3150u);
+    assert(client.renewal_deadline_ms == 1800000u);
+    assert(client.rebinding_deadline_ms == 3150000u);
+    assert(client.lease_deadline_ms == 3600000u);
+    assert(client.lease_phase == EDI_DHCP_LEASE_PHASE_ACTIVE);
     assert(config.dhcp_enabled == 1u);
     assert(config.address == 0xC000022Cu);
     assert(config.netmask == 0xFFFFFF00u);
@@ -353,6 +363,16 @@ static void test_dhcp_client_state_machine(void) {
     assert(config.dns_secondary == 0x08080808u);
     assert(config.dhcp_enabled && editek_net_config_valid(&config));
     assert(!editek_dhcp_client_start(&client));
+    assert(editek_dhcp_client_tick(&client, 1799999u));
+    assert(client.lease_phase == EDI_DHCP_LEASE_PHASE_ACTIVE);
+    assert(editek_dhcp_client_tick(&client, 1800000u));
+    assert(client.lease_phase == EDI_DHCP_LEASE_PHASE_RENEWAL_DUE);
+    assert(editek_dhcp_client_tick(&client, 3150000u));
+    assert(client.lease_phase == EDI_DHCP_LEASE_PHASE_REBINDING_DUE);
+    assert(!editek_dhcp_client_tick(&client, 3600000u));
+    assert(client.state == EDI_DHCP_CLIENT_FAILED);
+    assert(client.lease_phase == EDI_DHCP_LEASE_PHASE_EXPIRED);
+    assert(!config.dhcp_enabled && config.address == 0u);
 }
 
 static void test_dhcp_build(void) {

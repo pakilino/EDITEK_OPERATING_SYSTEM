@@ -76,6 +76,12 @@ int editek_dhcp_client_init(editek_dhcp_client_t *client,
     client->offered_address = 0u;
     client->server_identifier = 0u;
     client->lease_seconds = 0u;
+    client->renewal_seconds = 0u;
+    client->rebinding_seconds = 0u;
+    client->lease_deadline_ms = 0u;
+    client->renewal_deadline_ms = 0u;
+    client->rebinding_deadline_ms = 0u;
+    client->lease_phase = EDI_DHCP_LEASE_PHASE_NONE;
     client->now_ms = 0u;
     client->retry_deadline_ms = 0u;
     client->retry_count = 0u;
@@ -93,6 +99,13 @@ int editek_dhcp_client_start(editek_dhcp_client_t *client) {
     client->offered_address = 0u;
     client->server_identifier = 0u;
     client->lease_seconds = 0u;
+    client->renewal_seconds = 0u;
+    client->rebinding_seconds = 0u;
+    client->lease_deadline_ms = 0u;
+    client->renewal_deadline_ms = 0u;
+    client->rebinding_deadline_ms = 0u;
+    client->lease_phase = EDI_DHCP_LEASE_PHASE_NONE;
+    *client->configuration = (editek_net_config_t){0};
     client->state = EDI_DHCP_CLIENT_SELECTING;
     uint8_t dhcp[280];
     size_t dhcp_size = 0u;
@@ -150,6 +163,13 @@ int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
         client->offered_address = 0u;
         client->server_identifier = 0u;
         client->lease_seconds = 0u;
+        client->renewal_seconds = 0u;
+        client->rebinding_seconds = 0u;
+        client->lease_deadline_ms = 0u;
+        client->renewal_deadline_ms = 0u;
+        client->rebinding_deadline_ms = 0u;
+        client->lease_phase = EDI_DHCP_LEASE_PHASE_NONE;
+        *client->configuration = (editek_net_config_t){0};
         client->retry_deadline_ms = 0u;
         client->retry_count = 0u;
         client->state = EDI_DHCP_CLIENT_FAILED;
@@ -175,6 +195,25 @@ int editek_dhcp_client_handle_datagram(editek_dhcp_client_t *client,
     }
     *client->configuration = configuration;
     client->lease_seconds = reply.lease_seconds;
+    if (reply.lease_seconds >= 3u) {
+        client->renewal_seconds = reply.has_renewal
+            ? reply.renewal_seconds : reply.lease_seconds / 2u;
+        client->rebinding_seconds = reply.has_rebinding
+            ? reply.rebinding_seconds
+            : (uint32_t)(((uint64_t)reply.lease_seconds * 7u) / 8u);
+    } else {
+        client->renewal_seconds = 0u;
+        client->rebinding_seconds = 0u;
+    }
+    client->renewal_deadline_ms = dhcp_deadline(
+        client->now_ms, (uint64_t)client->renewal_seconds * 1000u);
+    client->rebinding_deadline_ms = dhcp_deadline(
+        client->now_ms, (uint64_t)client->rebinding_seconds * 1000u);
+    client->lease_deadline_ms = reply.lease_seconds == UINT32_MAX
+        ? UINT64_MAX
+        : dhcp_deadline(client->now_ms,
+                        (uint64_t)reply.lease_seconds * 1000u);
+    client->lease_phase = EDI_DHCP_LEASE_PHASE_ACTIVE;
     client->state = EDI_DHCP_CLIENT_BOUND;
     client->retry_deadline_ms = 0u;
     client->retry_count = 0u;
@@ -193,9 +232,26 @@ int editek_dhcp_client_udp_handler(editek_net_device_t *device,
 int editek_dhcp_client_tick(editek_dhcp_client_t *client, uint64_t now_ms) {
     if (!client) return 0;
     client->now_ms = now_ms;
-    if (client->state == EDI_DHCP_CLIENT_IDLE ||
-        client->state == EDI_DHCP_CLIENT_BOUND)
+    if (client->state == EDI_DHCP_CLIENT_IDLE)
         return 1;
+    if (client->state == EDI_DHCP_CLIENT_BOUND) {
+        if (client->lease_deadline_ms != UINT64_MAX &&
+            now_ms >= client->lease_deadline_ms) {
+            *client->configuration = (editek_net_config_t){0};
+            client->lease_phase = EDI_DHCP_LEASE_PHASE_EXPIRED;
+            client->state = EDI_DHCP_CLIENT_FAILED;
+            return 0;
+        }
+        if (client->rebinding_deadline_ms &&
+            now_ms >= client->rebinding_deadline_ms)
+            client->lease_phase = EDI_DHCP_LEASE_PHASE_REBINDING_DUE;
+        else if (client->renewal_deadline_ms &&
+                 now_ms >= client->renewal_deadline_ms)
+            client->lease_phase = EDI_DHCP_LEASE_PHASE_RENEWAL_DUE;
+        else
+            client->lease_phase = EDI_DHCP_LEASE_PHASE_ACTIVE;
+        return 1;
+    }
     if (client->state != EDI_DHCP_CLIENT_SELECTING &&
         client->state != EDI_DHCP_CLIENT_REQUESTING)
         return 0;

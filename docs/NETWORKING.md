@@ -18,7 +18,8 @@ The network layer currently includes:
 - IPv4 packet construction/parsing and ICMPv4, UDP, and TCP packet
   construction/parsing with their applicable checksums and bounds.
 - DHCP discovery/offer/request/acknowledgement state transitions, validated
-  lease configuration, and bounded retransmission backoff.
+  lease configuration, bounded retransmission backoff, parsing of renewal and
+  rebinding timers, and lease-expiry enforcement.
 - DNS query construction and bounded A-response parsing.
 - A 16-entry ARP cache with timestamped updates, explicit expiration, and
   lookup-by-age.
@@ -83,6 +84,8 @@ rejected rather than overwriting the pending packet.
 - The ICMP echo responder supports one pending reply at a time.
 - TCP packet parsing exists, but a full TCP connection/socket implementation
   is not available.
+- DHCP exposes T1/T2 renewal and rebinding deadlines and expires a lease, but
+  automatic DHCPREQUEST renewal/rebinding transmission is not yet implemented.
 - DHCP and DNS protocol/client primitives do not by themselves provide
   general Internet connectivity.
 - Settings integration and connectivity validation on a documented emulator
