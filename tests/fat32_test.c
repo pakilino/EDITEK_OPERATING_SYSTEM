@@ -105,7 +105,9 @@ int main(void) {
     assert(!fat32_read_file(&fs, &entries[0], 0, recovered,
                             sizeof(recovered)));
 
-    /* Root directory cycles are rejected as well. */
+    /* Root directory cycles are rejected when the cluster has no end marker. */
+    for (size_t offset = 32u; offset < BLOCKDEV_SECTOR_SIZE; offset += 32u)
+        disk[2][offset] = 0xE5u;
     fat_entry(2u, 2u);
     assert(!fat32_list_root(&fs, entries, 4u, &count));
 
