@@ -336,6 +336,7 @@ typedef struct {
     fat32_dirent_t file;
 } external_package_t;
 static external_package_t external_packages[EDITEK_MAX_EXTERNAL_PACKAGES];
+static fat32_dirent_t external_scan_entries[32];
 static size_t external_package_count;
 static int apps_import_mode;
 static int disk_vfs_ready;
@@ -797,25 +798,24 @@ static void scan_fat32_directory_tree(fat32_fs_t *filesystem,
         if (visited_count >= EDITEK_MAX_FAT32_SCAN_DIRECTORIES) break;
         visited[visited_count++] = cluster;
 
-        fat32_dirent_t entries[32];
         size_t count = 0;
-        if (!fat32_list_directory(filesystem, cluster, entries, 32u,
-                                  &count))
+        if (!fat32_list_directory(filesystem, cluster, external_scan_entries,
+                                  32u, &count))
             continue;
 #ifdef EDITEK_QEMU_STORAGE_TEST
         boot_diag("EDITEK APP SCAN: DIRECTORY LIST PASS\r\n");
 #endif
         for (size_t i = 0; i < count &&
              external_package_count < EDITEK_MAX_EXTERNAL_PACKAGES; ++i) {
-            if (entries[i].attributes & 0x10u) {
-                uint32_t child_cluster = entries[i].first_cluster;
+            if (external_scan_entries[i].attributes & 0x10u) {
+                uint32_t child_cluster = external_scan_entries[i].first_cluster;
                 if (child_cluster >= 2u &&
                     child_cluster <= filesystem->max_cluster &&
                     pending_count < EDITEK_MAX_FAT32_SCAN_DIRECTORIES)
                     pending[pending_count++] = child_cluster;
                 continue;
             }
-            if (!package_extension_edp(entries[i].name)) continue;
+            if (!package_extension_edp(external_scan_entries[i].name)) continue;
 #ifdef EDITEK_QEMU_STORAGE_TEST
             boot_diag("EDITEK APP SCAN: EDP FILE FOUND\r\n");
 #endif
@@ -824,10 +824,12 @@ static void scan_fat32_directory_tree(fat32_fs_t *filesystem,
             package->partition_index = partition_index;
             for (size_t character = 0;
                  character <= FAT32_NAME_MAX; ++character)
-                package->file.name[character] = entries[i].name[character];
-            package->file.attributes = entries[i].attributes;
-            package->file.first_cluster = entries[i].first_cluster;
-            package->file.size = entries[i].size;
+                package->file.name[character] =
+                    external_scan_entries[i].name[character];
+            package->file.attributes = external_scan_entries[i].attributes;
+            package->file.first_cluster =
+                external_scan_entries[i].first_cluster;
+            package->file.size = external_scan_entries[i].size;
             ++external_package_count;
         }
     }
