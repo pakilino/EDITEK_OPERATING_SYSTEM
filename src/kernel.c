@@ -911,6 +911,7 @@ static editek_process_t *task_process_at(size_t index) {
 }
 
 static void task_move_selection(int direction) {
+    task_exit_confirm = 0;
     size_t count = task_process_count();
     if (!count) {
         task_selected = 0;
@@ -940,7 +941,8 @@ static const char *task_state_name(const editek_process_t *process) {
     }
 }
 
-static const char *task_status = "E REQUESTS APPLICATION EXIT";
+static const char *task_status = "UP DOWN SELECT  E REQUEST EXIT";
+static int task_exit_confirm;
 static void task_request_exit_selected(void) {
     editek_process_t *process =
         task_process_count() ? task_process_at((size_t)task_selected) : 0;
@@ -2794,6 +2796,9 @@ void kmain(void) {
             } else if (active_app==6 && apps_uninstall_confirm) {
                 apps_uninstall_confirm=0;
                 apps_status="UNINSTALL CANCELLED";
+            } else if (active_app==7 && task_exit_confirm) {
+                task_exit_confirm=0;
+                task_status="EXIT REQUEST CANCELLED";
             } else if(menu_open) menu_open=0;
             else if(active_app) active_app=0;
         }
@@ -2839,7 +2844,18 @@ void kmain(void) {
         if(active_app==7) {
             if (key==0x48) task_move_selection(-1);
             if (key==0x50) task_move_selection(1);
-            if (key==0x12) task_request_exit_selected(); /* E requests exit */
+            if (key==0x12) {
+                if (!task_process_count()) task_status="NO APPLICATION SELECTED";
+                else if (task_exit_confirm) task_status="PRESS ENTER TO CONFIRM EXIT";
+                else {
+                    task_exit_confirm=1;
+                    task_status="ENTER CONFIRM EXIT  ESC CANCEL";
+                }
+            }
+            if (key==0x1C && task_exit_confirm) {
+                task_request_exit_selected();
+                task_exit_confirm=0;
+            }
         }
         if(active_app==6) {
             if (key==0x48) applications_move_selection(-1);
