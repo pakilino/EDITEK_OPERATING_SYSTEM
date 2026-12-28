@@ -26,6 +26,8 @@ The native application path now has:
 - Per-process file descriptor tables and VFS absolute-path lookup.
 - A shared 512-byte system clipboard with bounded SET/GET syscalls, SDK
   wrappers, invalid-pointer rejection, and a ring-3 QEMU round-trip test.
+- A cooperative yield syscall and an installable native Notepad sample using
+  the window, text-input, file, and clipboard APIs.
 - Native user-mode windows with process-owned pixel surfaces, rectangle/text
   drawing, presentation, focus/key/mouse/close/resize events, title-bar
   dragging, bottom-right pointer resizing, and focus-aware z-order.

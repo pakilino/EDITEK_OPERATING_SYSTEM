@@ -216,3 +216,15 @@ which may be shorter than the stored data when the supplied capacity is smaller.
 The data is not NUL-terminated. Passing a zero-length SET clears the clipboard.
 Invalid application-memory buffers are rejected, and a failed operation does
 not consume or alter the existing clipboard contents.
+
+
+### Cooperative scheduling and the Notepad sample
+
+Native applications can call `editek_yield()` when they have no events to
+process. This voluntarily gives the scheduler an opportunity to run another
+thread instead of busy-spinning.
+
+The repository includes an installable `EDITEK Notepad` sample package. It
+creates a native window, accepts text events, saves and loads `/NOTES.TXT`,
+and uses Ctrl+C/Ctrl+V with the shared clipboard. Ctrl+S saves, Ctrl+O opens,
+and Alt+F4 or Ctrl+W requests orderly application closure.
