@@ -613,9 +613,6 @@ static int qemu_wait_clipboard_contents(const char *expected,
     return 0;
 }
 
-extern const uint8_t editek_qemu_notepad_package_start[];
-extern const uint8_t editek_qemu_notepad_package_end[];
-
 static int file_manager_clipboard_selftest(void) {
     static const char expected[] = "FILE MANAGER CLIPBOARD TEST";
     int system = vfs_find_path("/SYSTEM");
@@ -957,6 +954,27 @@ static editek_process_t *qemu_launch_notepad_from_app_manager(void) {
             qemu_string_equal(apps_status, "APPLICATION STARTED")) {
             boot_diag("EDITEK APPLICATION MANAGER: NOTEPAD LAUNCH PASS\r\n");
             return apps_last_started_process;
+        }
+        return 0;
+    }
+    return 0;
+}
+#endif
+
+#ifdef EDITEK_QEMU_STORAGE_TEST
+static int qemu_install_notepad_from_external_fat32(void) {
+    scan_external_packages();
+    for (size_t i = 0; i < external_package_count; ++i) {
+        if (!qemu_string_equal(external_packages[i].file.name,
+                               "NOTEPAD.EDP"))
+            continue;
+        apps_selected = (int)i;
+        apps_import_mode = 1;
+        applications_install_selected();
+        if (qemu_string_equal(apps_status,
+                              "PACKAGE INSTALLED SUCCESSFULLY")) {
+            boot_diag("EDITEK APPLICATION MANAGER: PACKAGE IMPORT PASS\\r\\n");
+            return 1;
         }
         return 0;
     }
@@ -2275,14 +2293,8 @@ static int qemu_package_launch_selftest(void) {
         boot_diag("EDITEK NOTEPAD RUNTIME: OLD PACKAGE CLEANUP FAIL\r\n");
         return 0;
     }
-    size_t notepad_package_size =
-        (size_t)(editek_qemu_notepad_package_end -
-                 editek_qemu_notepad_package_start);
-    editek_package_install_result_t notepad_install;
-    if (!notepad_package_size ||
-        !editek_package_install(editek_qemu_notepad_package_start,
-                                notepad_package_size, &notepad_install)) {
-        boot_diag("EDITEK NOTEPAD RUNTIME: PACKAGE INSTALL FAIL\r\n");
+    if (!qemu_install_notepad_from_external_fat32()) {
+        boot_diag("EDITEK APPLICATION MANAGER: PACKAGE IMPORT FAIL\\r\\n");
         return 0;
     }
     boot_diag("EDITEK NOTEPAD RUNTIME: PACKAGE INSTALLED\r\n");
