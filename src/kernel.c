@@ -783,7 +783,9 @@ static int apps_selected = 0;
 static int apps_scroll_offset = 0;
 static const char *apps_status = "SELECT AN APPLICATION AND PRESS ENTER";
 static int apps_uninstall_confirm;
+#ifdef EDITEK_QEMU_STORAGE_TEST
 static editek_process_t *apps_last_started_process;
+#endif
 
 static int app_text_equal(const char *a, const char *b) {
     size_t i = 0;
@@ -935,7 +937,9 @@ static void applications_move_selection(int direction) {
 }
 static void applications_launch_selected(void) {
     apps_uninstall_confirm = 0;
+#ifdef EDITEK_QEMU_STORAGE_TEST
     apps_last_started_process = 0;
+#endif
     if (apps_import_mode) {
         applications_install_selected();
         return;
@@ -949,7 +953,9 @@ static void applications_launch_selected(void) {
     editek_process_t *process = 0;
     if (editek_package_start(entry->name, &kernel_process_manager,
                              &kernel_thread_manager, &process)) {
+#ifdef EDITEK_QEMU_STORAGE_TEST
         apps_last_started_process = process;
+#endif
         apps_status = "APPLICATION STARTED";
     } else {
         apps_status = "APPLICATION COULD NOT START";
