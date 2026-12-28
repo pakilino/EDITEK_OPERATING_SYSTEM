@@ -177,7 +177,7 @@ static void test_dhcp_client_state_machine(void) {
     uint8_t reply_bytes[280] = {0};
     size_t reply_size = build_dhcp_server_reply(reply_bytes,
                                                 sizeof(reply_bytes),
-                                                0x12345678u, mac, 2u);
+                                                0x87654321u, mac, 2u);
     assert(reply_size);
     uint8_t udp_bytes[300] = {0};
     size_t udp_size = 0u;
@@ -193,6 +193,16 @@ static void test_dhcp_client_state_machine(void) {
         .destination = 0xFFFFFFFFu,
         .protocol = 17u
     };
+    assert(!editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
+    assert(client.state == EDI_DHCP_CLIENT_SELECTING);
+    reply_size = build_dhcp_server_reply(reply_bytes, sizeof(reply_bytes),
+                                         0x12345678u, mac, 2u);
+    assert(editek_udp_build_ipv4(udp_bytes, sizeof(udp_bytes),
+                                 0xC0000201u, 0xFFFFFFFFu,
+                                 67u, 68u, reply_bytes, reply_size,
+                                 &udp_size));
+    assert(editek_udp_parse_ipv4(0xC0000201u, 0xFFFFFFFFu,
+                                 udp_bytes, udp_size, &udp));
     assert(editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
     assert(client.state == EDI_DHCP_CLIENT_REQUESTING);
     assert(device.tx_packets == 2u);
@@ -202,6 +212,16 @@ static void test_dhcp_client_state_machine(void) {
     reply_size = build_dhcp_server_reply(reply_bytes, sizeof(reply_bytes),
                                          0x12345678u, mac, 5u);
     assert(reply_size);
+    reply_bytes[19] = 45u;
+    assert(editek_udp_build_ipv4(udp_bytes, sizeof(udp_bytes),
+                                 0xC0000201u, 0xFFFFFFFFu,
+                                 67u, 68u, reply_bytes, reply_size,
+                                 &udp_size));
+    assert(editek_udp_parse_ipv4(0xC0000201u, 0xFFFFFFFFu,
+                                 udp_bytes, udp_size, &udp));
+    assert(!editek_dhcp_client_handle_datagram(&client, &ipv4, &udp));
+    assert(client.state == EDI_DHCP_CLIENT_REQUESTING);
+    reply_bytes[19] = 44u;
     assert(editek_udp_build_ipv4(udp_bytes, sizeof(udp_bytes),
                                  0xC0000201u, 0xFFFFFFFFu,
                                  67u, 68u, reply_bytes, reply_size,
