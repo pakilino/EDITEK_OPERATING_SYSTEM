@@ -114,7 +114,8 @@ int editek_package_validate(const void *package, size_t package_size,
         (const editek_package_manifest_t *)(bytes + header->manifest_offset);
     const uint8_t *executable = bytes + header->executable_offset;
     editek_elf_image_info_t executable_info;
-    if (!valid_manifest(manifest) ||
+    if (memcmp(executable, EDI_EXECUTABLE_MAGIC, 8) != 0 ||
+        !valid_manifest(manifest) ||
         header->checksum != editek_package_checksum(
             manifest, header->manifest_size,
             executable, (size_t)header->executable_size) ||
