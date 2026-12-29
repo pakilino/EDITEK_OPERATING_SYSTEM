@@ -138,7 +138,14 @@ editek_process_t *scheduler_current_process(void) {
     return managed_current ? managed_current->owner : 0;
 }
 int scheduler_exit_current(int32_t code) {
-    if(!managed_current || !managed_threads) return 0;
+    uint64_t interrupt_flags;
+    __asm__ volatile("pushfq; popq %0; cli"
+                     : "=r"(interrupt_flags) :: "memory");
+    if(!managed_current || !managed_threads) {
+        if(interrupt_flags & (1ULL << 9))
+            __asm__ volatile("sti" ::: "memory");
+        return 0;
+    }
     editek_thread_t *exiting=managed_current;
     editek_process_t *owner=exiting->owner;
     int another_live_thread=0;
@@ -153,11 +160,15 @@ int scheduler_exit_current(int32_t code) {
             }
         }
     }
-    if(!editek_thread_exit(exiting,code)) return 0;
+    if(!editek_thread_exit(exiting,code)) {
+        if(interrupt_flags & (1ULL << 9))
+            __asm__ volatile("sti" ::: "memory");
+        return 0;
+    }
     if(owner && !another_live_thread)
         (void)editek_process_exit(owner,code);
     managed_pending_reap=exiting;
-    scheduler_yield_managed();
+    scheduler_yield_managed_internal(1);
     for(;;) __asm__ volatile("cli; hlt");
 }
 
