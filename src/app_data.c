@@ -106,3 +106,45 @@ int editek_app_file_delete(const char *application_id, const char *name) {
     const vfs_node_t *entry = vfs_get(node);
     return entry && entry->type == VFS_FILE && vfs_delete(node);
 }
+
+int editek_app_file_list(const char *application_id,
+                         editek_app_file_entry_t *entries,
+                         size_t capacity, size_t *entry_count) {
+    if (entry_count) *entry_count = 0;
+    if (!entry_count || !entries || !capacity ||
+        capacity > EDI_APP_FILE_LIST_MAX ||
+        !editek_app_data_root_ensure(application_id))
+        return 0;
+
+    char root_path[7u + EDI_APP_DATA_NAME_MAX + 1u];
+    build_root_path(application_id, root_path);
+    int directory = vfs_find_path(root_path);
+    const vfs_node_t *root = vfs_get(directory);
+    if (!root || root->type != VFS_DIRECTORY) return 0;
+
+    size_t required = 0;
+    size_t children = vfs_child_count(directory);
+    for (size_t i = 0; i < children; ++i) {
+        int child = vfs_child_at(directory, i);
+        const vfs_node_t *node = vfs_get(child);
+        if (node && node->type == VFS_FILE) ++required;
+    }
+    *entry_count = required;
+    if (required > capacity) return 0;
+
+    size_t output = 0;
+    for (size_t i = 0; i < children; ++i) {
+        int child = vfs_child_at(directory, i);
+        const vfs_node_t *node = vfs_get(child);
+        if (!node || node->type != VFS_FILE) continue;
+        if (!safe_component(node->name)) return 0;
+        size_t length = app_text_length(node->name);
+        if (length > EDI_APP_DATA_NAME_MAX) return 0;
+        for (size_t j = 0; j <= length; ++j)
+            entries[output].name[j] = node->name[j];
+        entries[output].size = (uint64_t)node->size;
+        ++output;
+    }
+    *entry_count = output;
+    return 1;
+}
