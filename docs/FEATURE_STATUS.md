@@ -81,6 +81,7 @@ No manual boot result is recorded here for #1930 or #1933. Do not infer one from
 - APIC routing tests cover unique I/O APIC GSI ranges, gaps, overlapping ranges, null inputs, and 32-bit upper-bound arithmetic. The APIC initialization path now retains each I/O APIC's MADT-provided GSI base instead of assuming it is zero.
 - CPU discovery host tests reject a null output pointer and verify that the unsupported-NX path disables NX page mappings without executing privileged MSR instructions.
 - GDT/TSS host tests inspect the loaded descriptor table contents, code/data segment descriptors, 64-bit TSS descriptor base/limit, I/O-map offset, and kernel-stack alignment/canonical-address policy. The privileged LGDT/LTR instructions themselves are stubbed in host tests.
+- Source-contract tests inspect syscall and exception assembly save/restore order, stack alignment, dispatch/return sequence, user-entry selectors, all 32 exception-vector stubs, hardware-error-code classification, and common exception-frame cleanup. Clang static analysis is run over GDT/TSS, IDT/interrupt, syscall, and scheduler C sources by an existing workflow-invoked Makefile target. These checks do not execute privileged transitions or prove hardware interrupt delivery.
 - The complete branch passed [workflow #1961](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52542124055), including all 48 workflow steps. This is host/build/ISO-packaging evidence only.
 
 ## P0 gaps still requiring engineering work
