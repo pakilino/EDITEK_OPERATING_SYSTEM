@@ -22,6 +22,7 @@
 #include "apic.h"
 #include "window_manager.h"
 #include "app_window_manager.h"
+static editek_process_manager_t kernel_process_manager;
 #include "taskbar.h"
 #include "installer_flow.h"
 #include "app_package.h"
@@ -1482,7 +1483,6 @@ static int preemptive_scheduler_selftest(void) {
     return preempt_test_a>0 && preempt_test_b==1 && !preempt_test_failed &&
            scheduler_all_done();
 }
-static editek_process_manager_t kernel_process_manager;
 static editek_thread_manager_t kernel_thread_manager;
 static uint32_t desktop_process_id;
 
@@ -1733,7 +1733,6 @@ static int scheduler_selftest(void) {
 
 static vmm_space_t kernel_address_space;
 static editek_as_manager_t kernel_address_spaces;
-static editek_process_manager_t kernel_process_manager;
 static editek_thread_manager_t kernel_thread_manager;
 
 /* The address-space manager uses this only when a process address space is
