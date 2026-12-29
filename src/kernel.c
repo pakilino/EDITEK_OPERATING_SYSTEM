@@ -378,6 +378,7 @@ static char files_key_char(int key) {
     if (key == 0x0C) return '-';
     return 0;
 }
+static int files_is_elf_node(const vfs_node_t *entry);
 static void files_finish_input(int save) {
     int selected = vfs_child_at(files_directory, (size_t)files_selected);
     int result = 0;
@@ -969,7 +970,7 @@ static int launch_user_app_from_vfs(int node_id) {
     context->entry = loaded.entry;
     context->stack_top = loaded.stack_top;
     __asm__ volatile("cli" ::: "memory");
-    int thread_created = scheduler_create_thread(
+    editek_thread_t *thread_created = scheduler_create_thread(
         process->pid, "user-application", user_app_thread_entry, context);
     __asm__ volatile("sti" ::: "memory");
     if (!thread_created) {
