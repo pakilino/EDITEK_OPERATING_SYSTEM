@@ -4,7 +4,7 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/thread.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/editekfs.c src/partition.c src/sync.c src/pci.c src/syscall.c src/elf_loader.c src/acpi.c src/apic.c src/window_manager.c src/taskbar.c src/installer_flow.c src/app_package.c src/fat32.c
+C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/thread.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/editekfs.c src/partition.c src/sync.c src/pci.c src/syscall.c src/elf_loader.c src/acpi.c src/apic.c src/window_manager.c src/taskbar.c src/installer_flow.c src/app_package.c src/app_data.c src/fat32.c
 ASM_SOURCES := src/interrupt_stubs.S src/context_switch.S src/gdt_load.S src/syscall_entry.S src/user_test.S
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(C_SOURCES)) \
            $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
@@ -207,3 +207,8 @@ sdk-hello: $(BUILD)/HELLO.EDP
 	test -s $(BUILD)/hello.elf
 	test -s $(BUILD)/HELLO.EDX
 	test -s $(BUILD)/HELLO.EDP
+
+test-app-data:
+	clang -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/vfs.c src/app_data.c tests/app_data_test.c -o /tmp/editek-app-data-test
+	/tmp/editek-app-data-test
+	rm -f /tmp/editek-app-data-test
