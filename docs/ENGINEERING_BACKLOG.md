@@ -7,7 +7,7 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 - Preserve the last known-good bootable commit and keep experimental work on reviewable branches.
 - Verify repository code and CI evidence before changing a feature's status.
 - Every feature change must include focused host tests where practical, negative/error-path coverage, and an integration test when it crosses a kernel/service boundary.
-- A successful build or boot smoke test proves only the checks actually run; it does not prove full feature usability.
+- A successful build or host-side test proves only the checks actually run; it does not prove full feature usability.
 - Keep ISO generation in CI. Defer user-led ISO installation/manual testing until the consolidated acceptance gate is ready.
 - Do not merge a change solely because it compiles. Require its relevant checks to pass and review the diff for scope and safety.
 
@@ -23,9 +23,9 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 
 ### P0.2 Establish a feature-level CI matrix
 - [ ] Inventory existing workflow jobs and their exact assertions.
-- [ ] Separate compile, host-unit, static-analysis, QEMU boot, storage, application, and persistence results.
+- [ ] Separate compile, host-unit, static-analysis, and ISO-artifact creation results. Do not add CI jobs that boot or test generated ISOs.
 - [ ] Make logs and failure diagnostics available as workflow artifacts.
-- [ ] Add timeouts and deterministic cleanup for emulator and disk-image tests.
+- [ ] Add timeouts and deterministic cleanup for host-side test processes and artifact packaging.
 - [ ] Ensure a failed required job fails the overall workflow.
 
 **Acceptance:** CI summary makes it clear which capability was tested and which was not; no broad "OS passed" claim is based only on compilation.
@@ -37,7 +37,7 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 - [ ] Add diagnostic tests for invalid pointers, invalid syscall arguments, and unrecoverable faults.
 - [ ] Document currently supported CPU/platform assumptions.
 
-**Acceptance:** focused tests cover success and rejection paths; QEMU logs identify the failure source without relying on ambiguous text parsing.
+**Acceptance:** focused tests cover success and rejection paths; Host-test output identifies the failure source without relying on ambiguous text parsing.
 
 ## Priority 1 — Complete the application-facing desktop foundation
 
@@ -57,7 +57,7 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 - [ ] Add keyboard-only navigation for desktop, Start menu, taskbar, and dialogs.
 - [ ] Test multiple simultaneous native applications and window cleanup on process exit.
 
-**Acceptance:** QEMU integration tests demonstrate multiple windows, correct focus/input routing, redraw, and clean application exit.
+**Acceptance:** host-side state and event tests cover window lifecycle, focus/input routing, and cleanup. The owner performs later interactive ISO validation.
 
 ### P1.3 Core desktop applications
 - [ ] Complete file manager operations against the real VFS/storage services.
@@ -74,10 +74,10 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 - [ ] Audit block-device bounds, partial I/O, timeout, and error handling.
 - [ ] Validate partition parsing against malformed and out-of-range GPT/MBR inputs.
 - [ ] Test filesystem allocation, directory traversal, rename/move/delete, and metadata consistency.
-- [ ] Test interrupted writes, full-disk behavior, remount, and reboot persistence.
+- [ ] Test interrupted writes, full-disk behavior, remount, and persistence using host-side mock block devices.
 - [ ] Add explicit confirmation and safety checks to destructive disk operations.
 
-**Acceptance:** disposable-disk QEMU tests prove file operations survive reboot and malformed media cannot cause out-of-bounds access or unintended writes.
+**Acceptance:** host-side storage tests cover persistence, corruption, malformed media, and write failures without booting an ISO. The owner performs later manual disk/ISO validation.
 
 ### P2.2 Native package lifecycle
 - [ ] Document the executable and package formats, ABI, versioning, and compatibility policy.
@@ -106,7 +106,7 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 - [ ] Validate malformed packets, timeouts, retransmission, and resource exhaustion.
 - [ ] Use secure protocols for applications that exchange sensitive data.
 
-**Acceptance:** QEMU network tests demonstrate address configuration, DNS resolution, and real data transfer; protocol error paths are covered.
+**Acceptance:** host-side protocol tests cover address configuration, DNS parsing, data transfer, and error paths. Hardware/network integration is validated separately by the owner.
 
 ## Priority 4 — Security, installation, and release readiness
 
@@ -121,11 +121,11 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 ### P4.2 Installer, updates, and recovery
 - [ ] Build a separate installer/recovery environment.
 - [ ] Require explicit target-disk selection and data-loss confirmation.
-- [ ] Validate installation and boot configuration on disposable BIOS and UEFI virtual disks.
+- [ ] Document owner-led installation and boot-configuration checks on disposable BIOS and UEFI virtual disks; do not run them in CI.
 - [ ] Add signed update metadata, integrity checks, rollback, and rescue documentation.
 - [ ] Test backup/restore and failed-update recovery.
 
-**Acceptance:** complete install/update/recovery scenarios pass on disposable virtual disks with no writes to host disks.
+**Acceptance:** host-side tests cover installer state, migration validation, and rollback. The owner later validates installation/recovery on disposable virtual disks.
 
 ### P4.3 Release gate
 - [ ] Run the complete automated matrix on a clean commit.
@@ -139,7 +139,7 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 
 1. Reconcile documentation and establish a commit-linked feature/CI matrix.
 2. Finish and validate the native SDK controls and desktop input/focus behavior.
-3. Harden storage and package lifecycle using disposable QEMU disks.
+3. Complete native executable/package lifecycle with host-side format, manifest, and storage tests.
 4. Expand hardware discovery and add the first explicitly supported network device.
 5. Complete isolation, installer/recovery, and the unified release gate.
 
