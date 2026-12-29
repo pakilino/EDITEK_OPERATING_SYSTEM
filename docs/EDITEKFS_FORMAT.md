@@ -29,7 +29,7 @@ Files of up to 160 bytes are stored inline in the node record. The explicit file
 
 Larger files store their first 160 bytes as a display preview in the node record and store the complete byte stream in a contiguous extent beginning at or after LBA 66. The final sector is zero-padded. Reads accept an offset and length and return the exact number of bytes read. New and rewritten files carry a per-file FNV-1a payload checksum in the node's formerly reserved fields; the marker and checksum are covered by the node metadata checksum. A checksummed read verifies the complete file even when the caller requests only a range. This detects corruption outside the requested range at the cost of reading the complete file for each read call.
 
-The allocator uses first-fit contiguous extents and scans the node table to avoid overlap. It does not yet use a bitmap or support fragmented multi-extent files. A write can fail if no sufficiently large contiguous run exists even when the total free-sector count is larger than the requested file.
+The allocator uses best-fit contiguous extents: it sorts the bounded node-table extents, chooses the smallest free run that can hold the file, and preserves larger runs for later large files. It still does not support fragmented multi-extent files, so a write can fail if no single contiguous run is large enough even when total free-sector count is larger than the request. Best-fit reduces avoidable fragmentation but does not eliminate external fragmentation.
 
 ## Update ordering and failure behavior
 
