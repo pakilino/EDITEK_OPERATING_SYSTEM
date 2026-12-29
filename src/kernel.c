@@ -515,6 +515,18 @@ static int focus_next_app_window(int current_app) {
     return app_for_window(chosen->id);
 }
 
+static int focus_topmost_app_window(void) {
+    const edi_window_t *top = NULL;
+    for (size_t i = 0; i < EDI_WM_MAX_WINDOWS; ++i) {
+        const edi_window_t *candidate = &desktop_window_manager.windows[i];
+        if (!candidate->used || !candidate->visible || candidate->minimized ||
+            !app_for_window(candidate->id)) continue;
+        if (!top || candidate->z_order > top->z_order) top = candidate;
+    }
+    if (!top || !edi_wm_focus(&desktop_window_manager, top->id)) return 0;
+    return app_for_window(top->id);
+}
+
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
     const edi_window_t *window = edi_wm_get(&desktop_window_manager,
                                              window_for_app(app));
@@ -1474,7 +1486,9 @@ void kmain(void) {
                             int wx=active_window ? (int)active_window->x : 0;
                             int wy=active_window ? (int)active_window->y : 0;
                             if(mouse_x>=wx+ww-34 && mouse_x<=wx+ww-10 &&
-                               mouse_y>=wy+5 && mouse_y<=wy+30) { close_app_window(active_app); active_app=0; window_dragging=0; }
+                               mouse_y>=wy+5 && mouse_y<=wy+30) { close_app_window(active_app);
+                                active_app=focus_topmost_app_window();
+                                window_dragging=0; }
                             else if(mouse_x>=wx+ww-88 && mouse_x<=wx+ww-64 &&
                                     mouse_y>=wy+5 && mouse_y<=wy+30) {
                                 if (active_window && active_window->maximized)
@@ -1489,7 +1503,7 @@ void kmain(void) {
                                     mouse_y>=wy+5 && mouse_y<=wy+30) {
                                 (void)edi_wm_minimize(&desktop_window_manager,
                                                       window_for_app(active_app));
-                                active_app=0;
+                                active_app=focus_topmost_app_window();
                                 window_dragging=0;
                             }
                             else if(mouse_x>=wx+ww-18 && mouse_x<=wx+ww-2 &&
@@ -1528,6 +1542,7 @@ void kmain(void) {
                                 if(active_app) menu_open=0;
                             }
                         } else {
+                            active_app = 0;
                             uint64_t barh=fb->height<300?28:44;
                             if(mouse_y >= (int)fb->height-(int)barh) {
                                 if(mouse_x>=8 && mouse_x<=76) menu_open=1;
@@ -1558,7 +1573,10 @@ void kmain(void) {
                 installer_confirm=0;
                 installer_status="INSTALLATION CANCELLED";
             } else if(menu_open) menu_open=0;
-            else if(active_app) { close_app_window(active_app); active_app=0; }
+            else if(active_app) {
+                close_app_window(active_app);
+                active_app=focus_topmost_app_window();
+            }
         }
         if (active_app==5 && !disk_vfs_ready && storage_partition_count) {
             if (key==0x48 && !installer_confirm) {
