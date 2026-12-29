@@ -25,6 +25,7 @@
 #include "taskbar.h"
 #include "installer_flow.h"
 #include "app_package.h"
+#include "app_data.h"
 
 /* EDITEK OS framebuffer desktop shell.
  * Application windows are tracked by the native window manager; input,
@@ -1403,6 +1404,7 @@ static int app_vfs_read(void *context, int node_id, uint64_t offset,
 static editek_process_t *app_process_create(void *context,uint32_t parent,
                                              const char *name) {
     (void)context;
+    if (!editek_app_data_root_ensure(name)) return 0;
     return editek_process_create(&kernel_process_manager,parent,name);
 }
 static int app_elf_load(void *context,editek_process_t *process,
@@ -1438,6 +1440,12 @@ static int launch_user_app_from_vfs(int node_id) {
     const vfs_node_t *file=vfs_get(node_id);
     if(!file||file->type!=VFS_FILE||!files_is_executable_node(file)||
        !desktop_process_id) return 0;
+    const vfs_node_t *parent = vfs_get(file->parent);
+    const vfs_node_t *grandparent = parent ? vfs_get(parent->parent) : 0;
+    const char *process_name = file->name;
+    if (parent && grandparent && grandparent->type == VFS_DIRECTORY &&
+        files_name_equal(grandparent->name, "APPLICATIONS"))
+        process_name = parent->name;
 
     editek_app_launch_ops_t operations={0};
     operations.allocate=app_heap_allocate;
@@ -1453,7 +1461,7 @@ static int launch_user_app_from_vfs(int node_id) {
         .parent_pid=desktop_process_id,
         .max_image_size=EDITEK_MAX_EXECUTABLE_SIZE,
         .stack_top=EDITEK_USER_STACK_TOP,
-        .process_name="EDITEK APPLICATION",
+        .process_name=process_name,
         .thread_name="user-application",
         .thread_entry=user_app_thread_entry
     };
