@@ -26,6 +26,8 @@ typedef struct {
 void vfs_init(void);
 int vfs_attach_storage(block_device_t *device);
 int vfs_root(void);
+int vfs_find_path(const char *absolute_path);
+int vfs_find_path(const char *absolute_path);
 int vfs_parent(int node);
 size_t vfs_child_count(int directory);
 int vfs_child_at(int directory, size_t index);

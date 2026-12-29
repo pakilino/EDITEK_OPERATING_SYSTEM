@@ -1,4 +1,5 @@
 #include "app_package.h"
+#include "app_data.h"
 #include "elf_loader.h"
 #include "executable_format.h"
 #include "paging.h"
@@ -140,6 +141,9 @@ static void test_install_get_manifest_and_uninstall(void) {
     editek_package_manifest_t manifest;
     assert(editek_package_get_manifest("calculator", &manifest));
     assert(strcmp(manifest.display_name, "EDITEK Calculator") == 0);
+    static const char private_note[] = "keep app data after uninstall";
+    assert(editek_app_file_write("calculator", "note.txt", private_note,
+                                 sizeof(private_note) - 1u));
     assert(!editek_package_install(package, size, NULL));
     int extra = vfs_create_file_data(installed.application_directory,
                                      "CUSTOM.TXT", "keep", 4u);
@@ -151,6 +155,12 @@ static void test_install_get_manifest_and_uninstall(void) {
     assert(editek_package_uninstall("calculator"));
     assert(!editek_package_get_manifest("calculator", &manifest));
     assert(!editek_package_uninstall("calculator"));
+    char private_readback[64] = {0};
+    size_t private_bytes = 0;
+    assert(editek_app_file_read("calculator", "note.txt", private_readback,
+                                sizeof(private_readback), &private_bytes));
+    assert(private_bytes == sizeof(private_note) - 1u);
+    assert(memcmp(private_readback, private_note, private_bytes) == 0);
 
     int applications = find_named_child(vfs_root(), "APPLICATIONS");
     assert(applications >= 0 && vfs_child_count(applications) == 0);

@@ -81,6 +81,9 @@ jobs:
       - name: Run host-side VFS regression tests
         run: make test-vfs
 
+      - name: Run per-application private data isolation tests
+        run: make test-app-data
+
       - name: Run block-device boundary tests
         run: make test-blockdev
 

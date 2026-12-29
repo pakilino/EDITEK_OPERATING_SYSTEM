@@ -3,6 +3,8 @@
 #include "paging.h"
 #include "scheduler.h"
 #include "app_window_manager.h"
+#include "app_data.h"
+#include "vfs.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -214,6 +216,49 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         frame->rax=0;
         scheduler_yield();
         test_yield_seen=1;
+        return;
+    }
+    if (number == EDITEK_SYS_FILE_READ) {
+        char name[VFS_NAME_MAX + 1u];
+        uint8_t buffer[EDITEK_SYS_FILE_IO_MAX];
+        uint64_t capacity = frame->rdx;
+        size_t bytes_read = 0;
+        if (!process || !capacity || capacity > EDITEK_SYS_FILE_IO_MAX ||
+            !copy_user_string(process, frame->rdi, name, sizeof(name)) ||
+            !editek_app_file_read(process->name, name, buffer,
+                                  (size_t)capacity, &bytes_read) ||
+            (bytes_read && !copy_to_user_bytes(process, frame->rsi,
+                                               buffer, bytes_read))) {
+            frame->rax = (uint64_t)(int64_t)-1;
+            return;
+        }
+        frame->rax = bytes_read;
+        return;
+    }
+    if (number == EDITEK_SYS_FILE_WRITE) {
+        char name[VFS_NAME_MAX + 1u];
+        uint8_t buffer[EDITEK_SYS_FILE_IO_MAX];
+        uint64_t length = frame->rdx;
+        if (!process || !length || length > EDITEK_SYS_FILE_IO_MAX ||
+            !copy_user_string(process, frame->rdi, name, sizeof(name)) ||
+            !copy_user_bytes(process, buffer, frame->rsi, (size_t)length) ||
+            !editek_app_file_write(process->name, name, buffer,
+                                   (size_t)length)) {
+            frame->rax = (uint64_t)(int64_t)-1;
+            return;
+        }
+        frame->rax = length;
+        return;
+    }
+    if (number == EDITEK_SYS_FILE_DELETE) {
+        char name[VFS_NAME_MAX + 1u];
+        if (!process ||
+            !copy_user_string(process, frame->rdi, name, sizeof(name)) ||
+            !editek_app_file_delete(process->name, name)) {
+            frame->rax = (uint64_t)(int64_t)-1;
+            return;
+        }
+        frame->rax = 0;
         return;
     }
     if(number==EDITEK_SYS_WINDOW_CREATE) {

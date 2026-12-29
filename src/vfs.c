@@ -193,6 +193,46 @@ int vfs_child_at(int directory, size_t index) {
     return -1;
 }
 
+int vfs_find_path(const char *path) {
+    if (!path || path[0] != '/') return -1;
+    size_t length = text_length(path);
+    if (!length || length > 255u) return -1;
+    if (length == 1u) return vfs_root();
+    int current = vfs_root();
+    size_t position = 1u;
+    while (position < length) {
+        size_t start = position;
+        while (position < length && path[position] != '/') ++position;
+        size_t segment_length = position - start;
+        if (!segment_length || segment_length > VFS_NAME_MAX ||
+            (segment_length == 1u && path[start] == '.') ||
+            (segment_length == 2u && path[start] == '.' &&
+             path[start + 1u] == '.'))
+            return -1;
+        const vfs_node_t *directory = vfs_get(current);
+        if (!directory || directory->type != VFS_DIRECTORY) return -1;
+        int found = -1;
+        for (size_t i = 0; i < vfs_child_count(current); ++i) {
+            int child = vfs_child_at(current, i);
+            const vfs_node_t *entry = vfs_get(child);
+            if (!entry || !entry->name) continue;
+            size_t name_length = text_length(entry->name);
+            if (name_length != segment_length) continue;
+            size_t j = 0;
+            while (j < segment_length &&
+                   entry->name[j] == path[start + j]) ++j;
+            if (j == segment_length) { found = child; break; }
+        }
+        if (found < 0) return -1;
+        current = found;
+        if (position < length) {
+            ++position;
+            if (position == length) return -1;
+        }
+    }
+    return current;
+}
+
 const vfs_node_t *vfs_get(int node) {
     if (node < 0 || (size_t)node >= node_count ||
         nodes[node].type == VFS_UNUSED) return 0;
