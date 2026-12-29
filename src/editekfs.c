@@ -562,12 +562,24 @@ static int v1_nodes_equal_name(const fs_v1_node_sector_t *a,
            bytes_equal(a->name, b->name, a_length);
 }
 
+static int same_block_device_name(const char *a, const char *b) {
+    if (!a || !b) return 0;
+    while (*a && *b && *a == *b) { ++a; ++b; }
+    return *a == *b;
+}
+
 int editekfs_migrate_v1(block_device_t *source,
                         block_device_t *destination) {
     static const uint8_t expected_magic[8] = {'E','D','I','T','E','K','F','S'};
     fs_v1_super_t super __attribute__((aligned(2)));
     if (!source || !destination || source == destination ||
-        !source->read || !destination->write || !destination->flush ||
+        (source->context == destination->context &&
+         source->sector_count == destination->sector_count &&
+         source->read == destination->read &&
+         source->write == destination->write &&
+         same_block_device_name(source->name, destination->name)) ||
+        !source->read || !destination->read ||
+        !destination->write || !destination->flush ||
         destination->sector_count < (uint64_t)FS_DATA_LBA + 1u ||
         source->sector_count < (uint64_t)FS_NODE_LBA + EDITEKFS_MAX_NODES ||
         !blockdev_read(source, FS_SUPER_LBA, 1, &super))
