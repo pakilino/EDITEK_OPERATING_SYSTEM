@@ -55,8 +55,8 @@ static int copy_user_bytes(editek_process_t *process,uint8_t *destination,
 
 static int user_range_writable(editek_process_t *process,
                                  uint64_t address, size_t length) {
-    if (!process || !length || address >= USER_TOP ||
-        (uint64_t)length > USER_TOP - address)
+    if (!process || !length || address >= EDITEK_USER_TOP ||
+        (uint64_t)length > EDITEK_USER_TOP - address)
         return 0;
     for (size_t i = 0; i < length; ++i) {
         uint64_t physical = 0, flags = 0;
@@ -82,10 +82,10 @@ static int copy_to_user_bytes(editek_process_t *process, uint64_t destination,
             process->address_space.vmm.phys_to_virt;
         if (!map) return 0;
         uint8_t *mapped = (uint8_t *)map(
-            process->address_space.vmm.phys_to_virt_context,
-            physical & ~0xFFFULL);
+            process->address_space.vmm.context,
+            physical & EDITEK_PAGE_MASK);
         if (!mapped) return 0;
-        mapped[physical & 0xFFFu] = source[i];
+        mapped[physical & (VMM_PAGE_SIZE - 1u)] = source[i];
     }
     return 1;
 }
