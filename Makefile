@@ -179,7 +179,7 @@ test-edipack: $(BUILD)/edipack
 	python3 tests/edipack_test.py $(BUILD)/edipack
 
 test-app-package:
-	clang -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/vfs.c src/paging.c src/address_space.c src/elf_loader.c src/fat32.c src/app_package.c tests/app_package_test.c -o /tmp/editek-app-package-test
+	clang -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/vfs.c src/paging.c src/address_space.c src/elf_loader.c src/fat32.c src/app_data.c src/app_package.c tests/app_package_test.c -o /tmp/editek-app-package-test
 	/tmp/editek-app-package-test
 	rm -f /tmp/editek-app-package-test
 
