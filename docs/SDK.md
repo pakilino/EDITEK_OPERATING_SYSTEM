@@ -29,6 +29,7 @@ Include `<editek/syscall.h>` and use the `editek_window_*` wrappers to create a 
 Run:
 
     make sdk-hello
+make sdk-window-demo
 
 This produces:
 
