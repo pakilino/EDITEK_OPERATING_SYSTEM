@@ -27,6 +27,8 @@ jobs:
         run: make test-window-manager
       - name: Run application window manager tests
         run: make test-app-window-manager
+      - name: Run native SDK keyboard translation tests
+        run: make test-sdk-keyboard
 
       - name: Run taskbar slot and window routing tests
         run: make test-taskbar
