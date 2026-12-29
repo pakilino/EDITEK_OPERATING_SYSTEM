@@ -523,26 +523,68 @@ static int files_import_fat32_packages(void) {
         return 0;
     }
     static fat32_dirent_t entries[64];
+    static uint32_t directory_queue[64];
     size_t found = 0, installed = 0, failed = 0;
-    for (size_t volume_index = 0; volume_index < storage_partition_count; ++volume_index) {
+
+    for (size_t volume_index = 0;
+         volume_index < storage_partition_count; ++volume_index) {
         fat32_fs_t *volume = &fat32_volumes[volume_index];
         if (!volume->mounted) continue;
-        size_t count = 0;
-        if (!fat32_list_root(volume, entries, 64u, &count)) {
-            ++failed;
-            continue;
-        }
-        for (size_t i = 0; i < count; ++i) {
-            const fat32_dirent_t *entry = &entries[i];
-            if (entry->attributes & 0x10u) continue;
-            size_t length = 0;
-            while (length < sizeof(entry->name) && entry->name[length]) ++length;
-            if (!files_has_edp_extension(entry->name, length)) continue;
-            ++found;
-            if (editek_package_install_from_fat32(volume, entry, NULL)) ++installed;
-            else ++failed;
+
+        size_t directory_count = 1u;
+        size_t directory_index = 0u;
+        directory_queue[0] = volume->root_cluster;
+
+        while (directory_index < directory_count) {
+            uint32_t directory_cluster =
+                directory_queue[directory_index++];
+            size_t count = 0;
+            if (!fat32_list_directory(volume, directory_cluster, entries,
+                                      64u, &count)) {
+                ++failed;
+                continue;
+            }
+
+            for (size_t i = 0; i < count; ++i) {
+                const fat32_dirent_t *entry = &entries[i];
+                if (entry->attributes & 0x10u) {
+                    if (entry->first_cluster < 2u ||
+                        entry->first_cluster > volume->max_cluster) {
+                        ++failed;
+                        continue;
+                    }
+                    int already_queued = 0;
+                    for (size_t queued = 0; queued < directory_count;
+                         ++queued) {
+                        if (directory_queue[queued] == entry->first_cluster) {
+                            already_queued = 1;
+                            break;
+                        }
+                    }
+                    if (!already_queued) {
+                        if (directory_count < 64u)
+                            directory_queue[directory_count++] =
+                                entry->first_cluster;
+                        else
+                            ++failed;
+                    }
+                    continue;
+                }
+
+                size_t length = 0;
+                while (length < sizeof(entry->name) &&
+                       entry->name[length])
+                    ++length;
+                if (!files_has_edp_extension(entry->name, length)) continue;
+                ++found;
+                if (editek_package_install_from_fat32(volume, entry, NULL))
+                    ++installed;
+                else
+                    ++failed;
+            }
         }
     }
+
     if (installed) {
         files_open_applications_directory();
         files_status = "PACKAGES IMPORTED - APPLICATIONS OPEN";
@@ -551,7 +593,7 @@ static int files_import_fat32_packages(void) {
         files_status = "NO NEW PACKAGES - CHECK DUPLICATES OR STORAGE";
         boot_diag("EDITEK PACKAGE IMPORT: NO INSTALLS\r\n");
     } else {
-        files_status = "NO .EDP PACKAGES IN FAT32 ROOT";
+        files_status = "NO .EDP PACKAGES IN FAT32 VOLUMES";
         boot_diag("EDITEK PACKAGE IMPORT: NO PACKAGE FILES FOUND\r\n");
     }
     (void)failed;
