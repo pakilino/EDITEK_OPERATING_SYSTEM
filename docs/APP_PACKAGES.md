@@ -26,7 +26,7 @@ The executable filename defaults to the uppercased application ID plus .EDX. Use
 
 ## Install from the Files application
 
-When an .EDP package is already present in an EDITEKFS-visible directory, select it in Files and press Enter. Files validates and installs the package under /APPLICATIONS/<app-id>/. The original package file is left in place. The package installer is not yet a graphical package browser, and importing packages directly from USB/FAT32 media is not implemented.
+When an .EDP package is already present in an EDITEKFS-visible directory, select it in Files and press Enter. Files validates and installs the package under /APPLICATIONS/<app-id>/. The original package file is left in place. The package installer is not yet a graphical package browser. A read-only FAT32 API can supply a root-directory .EDP file to the installer, but automatic partition discovery/mounting and a Files/Installer import UI are not implemented.
 
 ## Kernel-side package API
 
@@ -38,7 +38,7 @@ The kernel package API provides:
 - Rollback of partially created VFS nodes when installation fails.
 - Manifest lookup and uninstall of the package's files.
 
-The installer writes through the VFS binary-safe APIs. When EDITEKFS storage is mounted, file data is persisted by the filesystem. Without persistent storage, the current RAM-only VFS imposes a small per-file limit and installations are volatile. A graphical package browser, update/rollback flow, publisher signatures, per-app capability grants, and private application data are not yet implemented.
+The installer writes through the VFS binary-safe APIs. The optional FAT32 import API reads a package from a caller-mounted FAT32 root entry before invoking the same installer. When EDITEKFS storage is mounted, file data is persisted by the filesystem. Without persistent storage, the current RAM-only VFS imposes a small per-file limit and installations are volatile. A graphical package browser, update/rollback flow, publisher signatures, per-app capability grants, and private application data are not yet implemented.
 
 ## Tests
 
