@@ -20,6 +20,7 @@
 #include "apic.h"
 #include "window_manager.h"
 #include "taskbar.h"
+#include "installer_flow.h"
 
 /* EDITEK OS framebuffer desktop shell.
  * Application windows are tracked by the native window manager; input,
@@ -341,12 +342,8 @@ typedef struct {
 } files_window_state_t;
 
 typedef struct {
-    int selected;
     int confirm;
-    int scroll;
-    int migration_mode; /* 0 normal, 1 source, 2 destination, 3 confirm */
-    int migration_source;
-    int migration_destination;
+    edi_installer_flow_t flow;
     const char *status;
 } installer_window_state_t;
 
@@ -362,8 +359,9 @@ static desktop_app_state_t desktop_app_state[6] = {
         .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT"
     }},
     [5] = {.installer = {
-        .selected = 0, .confirm = 0, .scroll = 0, .migration_mode = 0,
-        .migration_source = -1, .migration_destination = -1,
+        .confirm = 0,
+        .flow = {.mode = EDI_INSTALLER_FLOW_NORMAL, .selected = 0,
+                 .scroll = 0, .source = -1, .destination = -1},
         .status = "SELECT A TARGET PARTITION"
     }}
 };
@@ -376,12 +374,12 @@ static desktop_app_state_t desktop_app_state[6] = {
 #define files_input desktop_app_state[1].files.input
 #define files_input_length desktop_app_state[1].files.input_length
 #define files_status desktop_app_state[1].files.status
-#define installer_selected desktop_app_state[5].installer.selected
+#define installer_selected desktop_app_state[5].installer.flow.selected
 #define installer_confirm desktop_app_state[5].installer.confirm
-#define installer_scroll desktop_app_state[5].installer.scroll
-#define installer_migration_mode desktop_app_state[5].installer.migration_mode
-#define installer_migration_source desktop_app_state[5].installer.migration_source
-#define installer_migration_destination desktop_app_state[5].installer.migration_destination
+#define installer_scroll desktop_app_state[5].installer.flow.scroll
+#define installer_migration_mode desktop_app_state[5].installer.flow.mode
+#define installer_migration_source desktop_app_state[5].installer.flow.source
+#define installer_migration_destination desktop_app_state[5].installer.flow.destination
 #define installer_status desktop_app_state[5].installer.status
 
 #define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
@@ -562,12 +560,8 @@ static void reset_app_window_state(int app) {
         files_input[0] = 0;
         files_status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT";
     } else if (app == 5) {
-        installer_selected = 0;
         installer_confirm = 0;
-        installer_scroll = 0;
-        installer_migration_mode = 0;
-        installer_migration_source = -1;
-        installer_migration_destination = -1;
+        edi_installer_flow_reset(&desktop_app_state[5].installer.flow);
         installer_status = "SELECT A TARGET PARTITION";
     }
 }
@@ -783,12 +777,12 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             } else {
                 draw_text(fb,x+20,y+82,"SELECT TARGET PARTITION",muted,1);
             }
-            size_t visible = storage_partition_count < 3u
-                ? storage_partition_count : 3u;
-            size_t first = installer_scroll < 0 ? 0u : (size_t)installer_scroll;
-            if (first + visible > storage_partition_count)
-                first = storage_partition_count > visible
-                    ? storage_partition_count - visible : 0u;
+            size_t visible = storage_partition_count <
+                    EDI_INSTALLER_FLOW_VISIBLE_ROWS
+                ? storage_partition_count : EDI_INSTALLER_FLOW_VISIBLE_ROWS;
+            size_t first = edi_installer_flow_first_visible(
+                &desktop_app_state[5].installer.flow,
+                storage_partition_count);
             for (size_t i=0; i<visible; ++i) {
                 size_t index = first + i;
                 int row_y=y+112+(int)i*28;
@@ -1711,10 +1705,10 @@ static void desktop_task(void *argument) {
         if (key==0x39 && !active_app) menu_open=!menu_open;
         if (key==0x01) {
             if (active_app==1 && files_mode) files_finish_input(0);
-            else if (active_app==5 && installer_migration_mode) {
-                installer_migration_mode=0;
-                installer_migration_source=-1;
-                installer_migration_destination=-1;
+            else if (active_app==5 &&
+                     installer_migration_mode!=EDI_INSTALLER_FLOW_NORMAL) {
+                edi_installer_flow_cancel(
+                    &desktop_app_state[5].installer.flow);
                 installer_status="MIGRATION CANCELLED";
             } else if (active_app==5 && installer_confirm) {
                 installer_confirm=0;
@@ -1726,50 +1720,49 @@ static void desktop_task(void *argument) {
             }
         }
         if (active_app==5 && !disk_vfs_ready && storage_partition_count) {
-            if (key==0x48 && !installer_confirm && installer_migration_mode!=3) {
-                if (installer_selected > 0) --installer_selected;
-                if (installer_selected < installer_scroll)
-                    installer_scroll = installer_selected;
+            if (key==0x48 && !installer_confirm &&
+                installer_migration_mode!=EDI_INSTALLER_FLOW_CONFIRM) {
+                edi_installer_flow_move(&desktop_app_state[5].installer.flow,
+                                        storage_partition_count, -1);
                 installer_status="PARTITION SELECTED";
             }
-            if (key==0x50 && !installer_confirm && installer_migration_mode!=3) {
-                if ((size_t)(installer_selected+1) < storage_partition_count)
-                    ++installer_selected;
-                if (installer_selected >= installer_scroll + 3)
-                    installer_scroll = installer_selected - 2;
+            if (key==0x50 && !installer_confirm &&
+                installer_migration_mode!=EDI_INSTALLER_FLOW_CONFIRM) {
+                edi_installer_flow_move(&desktop_app_state[5].installer.flow,
+                                        storage_partition_count, 1);
                 installer_status="PARTITION SELECTED";
             }
-            if (key==0x32 && !installer_confirm && installer_migration_mode==0) {
-                installer_migration_mode=1;
-                installer_migration_source=-1;
-                installer_migration_destination=-1;
-                installer_scroll=0;
-                installer_selected=0;
+            if (key==0x32 && !installer_confirm &&
+                installer_migration_mode==EDI_INSTALLER_FLOW_NORMAL) {
+                edi_installer_flow_begin(&desktop_app_state[5].installer.flow);
                 installer_status="SELECT A LEGACY V1 SOURCE";
             }
             if (key==0x1C) {
-                if (installer_migration_mode==1) {
-                    if ((size_t)installer_selected < storage_partition_count &&
-                        editekfs_is_v1(&storage_partitions[installer_selected].device)) {
-                        installer_migration_source=installer_selected;
-                        installer_migration_mode=2;
-                        installer_selected=0;
-                        installer_scroll=0;
+                if (installer_migration_mode==EDI_INSTALLER_FLOW_SOURCE) {
+                    int is_v1 = installer_selected >= 0 &&
+                        (size_t)installer_selected < storage_partition_count &&
+                        editekfs_is_v1(&storage_partitions[installer_selected].device);
+                    if (edi_installer_flow_select_source(
+                            &desktop_app_state[5].installer.flow,
+                            storage_partition_count, is_v1)) {
                         installer_status="SELECT A DIFFERENT V2 DESTINATION";
                     } else {
                         installer_status="SELECTED PARTITION IS NOT A V1 VOLUME";
                     }
-                } else if (installer_migration_mode==2) {
-                    if ((size_t)installer_selected >= storage_partition_count) {
-                        installer_status="INVALID DESTINATION";
-                    } else if (installer_selected==installer_migration_source) {
-                        installer_status="DESTINATION MUST BE DIFFERENT";
-                    } else {
-                        installer_migration_destination=installer_selected;
-                        installer_migration_mode=3;
+                } else if (installer_migration_mode==EDI_INSTALLER_FLOW_DESTINATION) {
+                    if (edi_installer_flow_select_destination(
+                            &desktop_app_state[5].installer.flow,
+                            storage_partition_count)) {
                         installer_status="CONFIRM DESTINATION FORMATTING";
+                    } else {
+                        installer_status="DESTINATION MUST BE DIFFERENT";
                     }
-                } else if (installer_migration_mode==3) {
+                } else if (installer_migration_mode==EDI_INSTALLER_FLOW_CONFIRM) {
+                    if (!edi_installer_flow_can_confirm(
+                            &desktop_app_state[5].installer.flow,
+                            storage_partition_count)) {
+                        installer_status="INVALID MIGRATION SELECTION";
+                    } else {
                     installer_status="MIGRATING LEGACY V1 VOLUME";
                     if (editekfs_migrate_v1(
                             &storage_partitions[installer_migration_source].device,
@@ -1783,18 +1776,20 @@ static void desktop_task(void *argument) {
                             files_preview=-1;
                             files_status="V1 DATA MIGRATED - V2 STORAGE READY";
                             installer_status="MIGRATION COMPLETE";
-                            installer_migration_mode=0;
-                            installer_migration_source=-1;
-                            installer_migration_destination=-1;
+                            edi_installer_flow_reset(
+                                &desktop_app_state[5].installer.flow);
                             open_app_window(fb,1);
                             active_app=1;
                         } else {
                             installer_status="MIGRATION DONE - VFS MOUNT FAILED";
-                            installer_migration_mode=0;
+                            edi_installer_flow_reset(
+                                &desktop_app_state[5].installer.flow);
                         }
                     } else {
                         installer_status="MIGRATION FAILED - SOURCE PRESERVED";
-                        installer_migration_mode=0;
+                        edi_installer_flow_reset(
+                            &desktop_app_state[5].installer.flow);
+                    }
                     }
                 } else if (!installer_confirm) {
                     installer_confirm=1;
@@ -1860,7 +1855,7 @@ static void desktop_task(void *argument) {
         if(key==0x3C) { open_app_window(fb,2); active_app=2; menu_open=0; } /* F2 opens Settings */
         if(key==0x3D) { open_app_window(fb,3); active_app=3; menu_open=0; } /* F3 opens About */
         if(key==0x3E) { open_app_window(fb,4); active_app=4; menu_open=0; } /* F4 opens Diagnostics */
-        if(key==0x3F) { open_app_window(fb,5); active_app=5; menu_open=0; installer_confirm=0; installer_scroll=0; installer_migration_mode=0; } /* F5 opens Installer */
+        if(key==0x3F) { open_app_window(fb,5); active_app=5; menu_open=0; installer_confirm=0; edi_installer_flow_reset(&desktop_app_state[5].installer.flow); } /* F5 opens Installer */
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
         reap_exited_user_processes();
         scheduler_yield();
