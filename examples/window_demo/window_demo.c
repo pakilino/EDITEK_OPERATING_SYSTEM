@@ -39,6 +39,12 @@ int main(void) {
             (void)editek_window_draw_text(window, 12u, 80u,
                                           "KEYBOARD INPUT RECEIVED",
                                           0x00FFFFFFu);
+            char typed[2] = {
+                editek_keycode_to_ascii(event.code, event.modifiers), 0
+            };
+            if (typed[0])
+                (void)editek_window_draw_text(window, 12u, 104u,
+                                              typed, 0x00A8D8FFu);
             (void)editek_window_present(window);
         }
     }
