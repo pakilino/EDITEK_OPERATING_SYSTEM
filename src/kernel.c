@@ -391,7 +391,9 @@ static void files_finish_input(int save) {
     } else if (save && files_mode == 3) {
         result = vfs_rename(selected, files_input);
     } else if (save && files_mode == 4) {
-        result = vfs_write_file(files_preview, files_input);
+        const vfs_node_t *target = vfs_get(files_preview);
+        if (target && target->size <= VFS_CONTENT_MAX)
+            result = vfs_write_file(files_preview, files_input);
     }
     files_status = !save ? "INPUT CANCELLED" :
                    result ? "CHANGES SAVED" : "OPERATION FAILED - CHECK NAME OR CAPACITY";
@@ -546,7 +548,10 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             const vfs_node_t *entry = vfs_get(files_preview);
             draw_text(fb,x+20,y+82,entry ? entry->name : "FILE",muted,1);
             draw_text(fb,x+20,y+112,"BACKSPACE RETURNS  E EDIT FILE",muted,1);
-            if (entry && entry->content) {
+            if (entry && entry->size > VFS_CONTENT_MAX) {
+                draw_text(fb,x+20,y+148,"BINARY DATA - TEXT PREVIEW DISABLED",muted,1);
+                draw_text(fb,x+20,y+174,"ELF APP LAUNCH IS NOT WIRED UP YET",muted,1);
+            } else if (entry && entry->content) {
                 draw_text(fb,x+20,y+148,entry->content,white,1);
             } else {
                 draw_text(fb,x+20,y+148,"EMPTY FILE",muted,1);
@@ -571,6 +576,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                           (int)i==files_selected ? white : muted,1);
                 if (entry && entry->type == VFS_DIRECTORY)
                     draw_text(fb,x+(int)ww-92,row_y,"FOLDER",muted,1);
+                else if (entry && entry->size > VFS_CONTENT_MAX)
+                    draw_text(fb,x+(int)ww-92,row_y,"BINARY",muted,1);
                 else
                     draw_text(fb,x+(int)ww-92,row_y,"FILE",muted,1);
             }
