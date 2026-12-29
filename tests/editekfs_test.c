@@ -138,6 +138,11 @@ static void test_extents_and_failed_replacement(block_device_t *device) {
     assert(!((a.data_lba < b.data_lba + b.data_sectors) &&
              (b.data_lba < a.data_lba + a.data_sectors)));
 
+    editekfs_node_t overlapping = b;
+    overlapping.data_lba = a.data_lba;
+    overlapping.data_sectors = a.data_sectors;
+    assert(!editekfs_write_node(8, &overlapping));
+
     /* Fail after one new sector is written: old metadata and data stay live. */
     writes_before_failure = 1;
     assert(!editekfs_write_file(7, replacement, sizeof(replacement)));
