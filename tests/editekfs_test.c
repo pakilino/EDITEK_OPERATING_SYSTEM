@@ -401,6 +401,46 @@ static void test_v1_migration_rejects_corruption_and_preserves_source(void) {
     assert(migration_destination_disk[1][0] == 0x5Au);
     migration_source_disk[4][20] = saved;
 
+    /* A destination must be readable as well as writable before formatting. */
+    block_device_t write_only_destination = destination;
+    write_only_destination.read = NULL;
+    assert(!editekfs_migrate_v1(&source, &write_only_destination));
+    assert(migration_destination_disk[1][0] == 0x5Au);
+
+    /* Aliases of the same backing volume are rejected. */
+    block_device_t source_alias = source;
+    assert(!editekfs_migrate_v1(&source, &source_alias));
+    assert(migration_destination_disk[1][0] == 0x5Au);
+
+    /* Parent cycles and duplicate sibling names are rejected pre-format. */
+    test_make_v1_volume(migration_source_disk);
+    test_v1_node_sector_t bad_node;
+    memcpy(&bad_node, migration_source_disk[3], sizeof(bad_node));
+    bad_node.parent = 3;
+    bad_node.checksum = test_v1_checksum(&bad_node);
+    memcpy(migration_source_disk[3], &bad_node, sizeof(bad_node));
+    assert(!editekfs_migrate_v1(&source, &destination));
+    assert(migration_destination_disk[1][0] == 0x5Au);
+
+    test_make_v1_volume(migration_source_disk);
+    memset(&bad_node, 0, sizeof(bad_node));
+    bad_node.magic = 0x45444E31u;
+    bad_node.type = 2;
+    bad_node.parent = 1;
+    memcpy(bad_node.name, "WELCOME.TXT", sizeof("WELCOME.TXT"));
+    memcpy(bad_node.content, "DUPLICATE", sizeof("DUPLICATE"));
+    bad_node.checksum = test_v1_checksum(&bad_node);
+    memcpy(migration_source_disk[2 + 5], &bad_node, sizeof(bad_node));
+    assert(!editekfs_migrate_v1(&source, &destination));
+    assert(migration_destination_disk[1][0] == 0x5Au);
+
+    /* Destination capacity is checked before any formatting writes. */
+    block_device_t too_small_destination = destination;
+    too_small_destination.sector_count = 66u;
+    assert(!editekfs_migrate_v1(&source, &too_small_destination));
+    assert(migration_destination_disk[1][0] == 0x5Au);
+
+    test_make_v1_volume(migration_source_disk);
     /* A destination write failure cannot damage the validated v1 source. */
     writes_before_failure = 0;
     assert(!editekfs_migrate_v1(&source, &destination));
