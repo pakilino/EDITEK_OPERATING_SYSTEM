@@ -131,6 +131,7 @@ typedef struct {
     unsigned alloc_calls, free_calls, exit_calls, reap_calls, create_calls;
     unsigned fail_alloc_at;
     int read_failure, short_read, load_failure, thread_failure, process_failure;
+    int bad_loaded_metadata;
     uint8_t image[8192];
     size_t image_size;
     editek_process_t process;
@@ -184,6 +185,10 @@ static int fake_launch_load_image(void *context, editek_process_t *process,
     loaded->entry = info.entry;
     loaded->stack_top = stack_top;
     loaded->segment_count = info.segment_count;
+    if (fake->bad_loaded_metadata == 1) loaded->entry = 0;
+    if (fake->bad_loaded_metadata == 2) loaded->stack_top = 0;
+    if (fake->bad_loaded_metadata == 3)
+        loaded->segment_count = EDI_ELF_MAX_LOAD_SEGMENTS + 1u;
     return 1;
 }
 static int fake_launch_create_thread(void *context, uint32_t process_id,
@@ -497,6 +502,25 @@ static void test_app_launch_rolls_back_load_and_thread_failures(void) {
     assert(fake.free_calls==2 && fake.exit_calls==1 && fake.reap_calls==1);
 }
 
+
+static void test_app_launch_rejects_incomplete_loaded_metadata(void) {
+    for (int bad = 1; bad <= 3; ++bad) {
+        fake_launch_context_t fake;
+        editek_app_launch_ops_t ops;
+        editek_app_launch_config_t config={0};
+        uint32_t pid=99;
+        setup_launch_ops(&fake,&ops,&config);
+        make_valid_image(fake.image,sizeof(fake.image));
+        fake.image_size=sizeof(fake.image);
+        fake.bad_loaded_metadata=bad;
+        assert(!editek_app_launch(&ops,&config,7,fake.image_size,&pid));
+        assert(pid==0);
+        assert(fake.free_calls==1);
+        assert(fake.create_calls==0);
+        assert(fake.exit_calls==1 && fake.reap_calls==1);
+    }
+}
+
 static void test_app_launch_rejects_bad_sizes_before_allocation(void) {
     fake_launch_context_t fake;
     editek_app_launch_ops_t ops;
@@ -522,6 +546,7 @@ int main(void) {
     test_app_launch_success_and_context_transfer();
     test_app_launch_read_and_process_failures();
     test_app_launch_rolls_back_load_and_thread_failures();
+    test_app_launch_rejects_incomplete_loaded_metadata();
     test_app_launch_rejects_bad_sizes_before_allocation();
     return 0;
 }
