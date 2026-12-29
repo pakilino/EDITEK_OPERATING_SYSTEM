@@ -348,6 +348,16 @@ int main(void) {
     test_process.user_heap_base = 0x500000u;
     test_process.user_heap_break = 0x500000u;
     test_process.user_heap_limit = 0x540000u;
+
+    /* Reject corrupted heap metadata before mapping or unmapping pages. */
+    test_process.user_heap_break = 0x541000u;
+    frame = valid_frame(EDITEK_SYS_BRK);
+    frame.rdi = 0u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+    assert(heap_mapped_count == 0u);
+    test_process.user_heap_break = test_process.user_heap_base;
+
     frame = valid_frame(EDITEK_SYS_BRK);
     frame.rdi = 0;
     editek_syscall_dispatch(&frame);
