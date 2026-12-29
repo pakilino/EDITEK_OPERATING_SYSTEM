@@ -276,7 +276,7 @@ $(BUILD)/NOTEPAD.EDX: $(BUILD)/notepad.elf $(BUILD)/edxpack
 	$(BUILD)/edxpack $< $@
 
 $(BUILD)/NOTEPAD.EDP: $(BUILD)/NOTEPAD.EDX $(BUILD)/edipack
-	$(BUILD)/edipack --id notepad --name "EDITEK Notepad" --version 1.0.0 --permissions window,file-read,file-write --executable $(BUILD)/NOTEPAD.EDX --output $@
+	$(BUILD)/edipack --id notepad --name "EDITEK Notepad" --version 1.0.0 --permissions window,file-read,file-write,clipboard-read,clipboard-write --executable $(BUILD)/NOTEPAD.EDX --output $@
 
 sdk-notepad: $(BUILD)/NOTEPAD.EDP
 	test -s $(BUILD)/notepad.elf
