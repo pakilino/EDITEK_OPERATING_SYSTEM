@@ -6,6 +6,9 @@
 
 #define TEST_SECTORS 128u
 static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
+static uint8_t app_payload[1800];
+static uint8_t app_output[1800];
+static uint8_t app_replacement[900];
 
 void boot_diag(const char *message) { (void)message; }
 
@@ -61,6 +64,21 @@ int main(void) {
     assert(vfs_write_file(created, "UPDATED ON DISK"));
     assert(vfs_delete(start));
 
+    for (size_t i = 0; i < sizeof(app_payload); ++i)
+        app_payload[i] = (uint8_t)((i * 41u) ^ (i >> 3));
+    int app = vfs_create_file_data(docs, "APP.ELF", app_payload,
+                                   sizeof(app_payload));
+    assert(app >= 0);
+    assert(vfs_get(app)->size == sizeof(app_payload));
+    size_t bytes_read = 0;
+    memset(app_output, 0, sizeof(app_output));
+    assert(vfs_read_file_data(app, 0, app_output, sizeof(app_output),
+                              &bytes_read));
+    assert(bytes_read == sizeof(app_payload));
+    assert(memcmp(app_output, app_payload, sizeof(app_payload)) == 0);
+    assert(vfs_rename(app, "APP2.ELF"));
+    assert(vfs_move(app, 0));
+
     /* Reinitialize the RAM VFS and reload the same disk image. */
     vfs_init();
     assert(vfs_attach_storage(&device));
@@ -72,6 +90,24 @@ int main(void) {
     assert(strcmp(vfs_get(created)->name, "RENAMED.TXT") == 0);
     assert(vfs_read_file(created, text, sizeof(text)) == 15);
     assert(strcmp(text, "UPDATED ON DISK") == 0);
+    assert(vfs_get(app) && strcmp(vfs_get(app)->name, "APP2.ELF") == 0);
+    assert(vfs_parent(app) == 0);
+    assert(vfs_get(app)->size == sizeof(app_payload));
+    memset(app_output, 0, sizeof(app_output));
+    assert(vfs_read_file_data(app, 0, app_output, sizeof(app_output),
+                              &bytes_read));
+    assert(bytes_read == sizeof(app_payload));
+    assert(memcmp(app_output, app_payload, sizeof(app_payload)) == 0);
+    for (size_t i = 0; i < sizeof(app_replacement); ++i)
+        app_replacement[i] = (uint8_t)(0xF0u ^ i);
+    assert(vfs_write_file_data(app, app_replacement, sizeof(app_replacement)));
+    assert(vfs_get(app)->size == sizeof(app_replacement));
+    memset(app_output, 0, sizeof(app_output));
+    assert(vfs_read_file_data(app, 0, app_output, sizeof(app_output),
+                              &bytes_read));
+    assert(bytes_read == sizeof(app_replacement));
+    assert(memcmp(app_output, app_replacement, sizeof(app_replacement)) == 0);
+    assert(vfs_copy_file(app, docs, "APP-COPY.ELF") == -1);
     assert(vfs_get(2) == 0);
     return 0;
 }
