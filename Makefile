@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo test-installer-flow test-taskbar test-window-manager test-app-window-manager test-sdk-keyboard test-sdk-heap test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo sdk-notepad test-installer-flow test-taskbar test-window-manager test-app-window-manager test-sdk-keyboard test-sdk-heap test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -252,4 +252,24 @@ sdk-window-demo: $(BUILD)/WINDOW_DEMO.EDP
 	test -s $(BUILD)/window_demo.elf
 	test -s $(BUILD)/WINDOW_DEMO.EDX
 	test -s $(BUILD)/WINDOW_DEMO.EDP
+
+$(BUILD)/notepad.o: examples/notepad/notepad.c sdk/include/editek/syscall.h sdk/include/editek/stdlib.h | $(BUILD)
+	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-sse2 -mno-mmx -mno-80387 -fno-asynchronous-unwind-tables -fno-unwind-tables -I sdk/include -c $< -o $@
+
+$(BUILD)/notepad_start.o: sdk/runtime/start.S | $(BUILD)
+	$(CC) --target=x86_64-elf -ffreestanding -fno-pic -fno-pie -mno-red-zone -c $< -o $@
+
+$(BUILD)/notepad.elf: $(BUILD)/notepad.o $(BUILD)/notepad_start.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o sdk/linker.ld
+	$(LD) -nostdlib -static -z max-page-size=0x1000 -T sdk/linker.ld -o $@ $(BUILD)/notepad_start.o $(BUILD)/notepad.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o
+
+$(BUILD)/NOTEPAD.EDX: $(BUILD)/notepad.elf $(BUILD)/edxpack
+	$(BUILD)/edxpack $< $@
+
+$(BUILD)/NOTEPAD.EDP: $(BUILD)/NOTEPAD.EDX $(BUILD)/edipack
+	$(BUILD)/edipack --id notepad --name "EDITEK Notepad" --version 1.0.0 --permissions window,file-read,file-write --executable $(BUILD)/NOTEPAD.EDX --output $@
+
+sdk-notepad: $(BUILD)/NOTEPAD.EDP
+	test -s $(BUILD)/notepad.elf
+	test -s $(BUILD)/NOTEPAD.EDX
+	test -s $(BUILD)/NOTEPAD.EDP
 
