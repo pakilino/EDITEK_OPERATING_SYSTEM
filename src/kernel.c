@@ -904,6 +904,86 @@ static int preemptive_scheduler_selftest(void) {
 }
 static editek_process_manager_t kernel_process_manager;
 static editek_thread_manager_t kernel_thread_manager;
+static uint32_t desktop_process_id;
+
+#define EDITEK_USER_STACK_TOP 0x00007FFFFFFF0000ULL
+#define EDITEK_MAX_EXECUTABLE_SIZE (64u * 1024u * 1024u)
+
+typedef struct {
+    uint64_t entry;
+    uint64_t stack_top;
+} user_app_context_t;
+
+static void user_app_thread_entry(void *argument) {
+    user_app_context_t *context = (user_app_context_t *)argument;
+    if (!context) return;
+    uint64_t entry = context->entry;
+    uint64_t stack_top = context->stack_top;
+    kfree(context);
+    editek_enter_user_mode(entry, stack_top);
+}
+
+static int launch_user_app_from_vfs(int node_id) {
+    const vfs_node_t *file = vfs_get(node_id);
+    if (!file || file->type != VFS_FILE || !files_is_elf_node(file) ||
+        file->size < 64u || file->size > EDITEK_MAX_EXECUTABLE_SIZE ||
+        !desktop_process_id) return 0;
+
+    uint8_t *image = (uint8_t *)kmalloc(file->size);
+    if (!image) return 0;
+    size_t bytes_read = 0;
+    if (!vfs_read_file_data(node_id, 0, image, file->size, &bytes_read) ||
+        bytes_read != file->size) {
+        kfree(image);
+        return 0;
+    }
+
+    editek_process_t *process = editek_process_create(
+        &kernel_process_manager, desktop_process_id, "EDITEK APPLICATION");
+    if (!process) {
+        kfree(image);
+        return 0;
+    }
+
+    editek_elf_loaded_image_t loaded;
+    if (!editek_elf_load(process, image, file->size,
+                         EDITEK_USER_STACK_TOP, &loaded)) {
+        kfree(image);
+        (void)editek_process_exit(process, -1);
+        (void)editek_process_reap(&kernel_process_manager, process->pid);
+        return 0;
+    }
+    kfree(image);
+
+    user_app_context_t *context =
+        (user_app_context_t *)kmalloc(sizeof(*context));
+    if (!context) {
+        (void)editek_process_exit(process, -1);
+        (void)editek_process_reap(&kernel_process_manager, process->pid);
+        return 0;
+    }
+    context->entry = loaded.entry;
+    context->stack_top = loaded.stack_top;
+    if (!scheduler_create_thread(process->pid, "user-application",
+                                 user_app_thread_entry, context)) {
+        kfree(context);
+        (void)editek_process_exit(process, -1);
+        (void)editek_process_reap(&kernel_process_manager, process->pid);
+        return 0;
+    }
+    return 1;
+}
+
+static void reap_exited_user_processes(void) {
+    for (size_t i = 0; i < EDI_PROCESS_MAX; ++i) {
+        editek_process_t *process = &kernel_process_manager.processes[i];
+        if (process->state == EDI_PROCESS_EXITED &&
+            process->pid != desktop_process_id) {
+            uint32_t pid = process->pid;
+            (void)editek_process_reap(&kernel_process_manager, pid);
+        }
+    }
+}
 static volatile uint32_t managed_preempt_test_a;
 static volatile uint32_t managed_preempt_test_b;
 static volatile uint32_t managed_preempt_test_failed;
