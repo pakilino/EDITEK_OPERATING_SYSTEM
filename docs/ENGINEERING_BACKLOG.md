@@ -42,6 +42,7 @@ The default branch includes the framebuffer desktop and native window manager, p
 
 ### P0.3 Kernel safety and diagnostics audit
 - [ ] Complete the exception/IDT/GDT/TSS initialization-order and error-path audit, including owner validation of privileged transition paths.
+- [ ] Specifically audit the `int 0x80` syscall entry path: it enables interrupts before dispatch, so nested timer preemption, per-thread TSS `RSP0`, saved register frames, and return-to-user state need an explicit reentrancy/error-path review and focused tests.
 - [ ] Validate interrupt acknowledgement and spurious-interrupt delivery on supported controllers. Host tests now verify IDT gate registration and GSI-range selection, but cannot prove real controller delivery.
 - [x] Add bounds/overflow tests for physical and virtual memory allocation and mapping, including VMM allocation rollback.
 - [x] Add host-side GDT/TSS descriptor-layout and stack-policy tests, plus IDT gate registration tests.
