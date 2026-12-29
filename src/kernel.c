@@ -2001,6 +2001,9 @@ static void desktop_task(void *argument) {
             }
         }
         static int keyboard_extended_prefix;
+        static uint32_t keyboard_modifier_keys;
+        static uint32_t keyboard_caps_lock;
+        static int keyboard_caps_lock_down;
         int key=keyboard_read();
         if (key == 0xE0) {
             keyboard_extended_prefix = 1;
@@ -2011,8 +2014,39 @@ static void desktop_task(void *argument) {
             int released = (key & 0x80) != 0;
             uint32_t key_code = (uint32_t)(key & 0x7F) |
                                 (extended ? 0x100u : 0u);
-            int routed = editek_window_post_key_event(key_code, released);
-            if (routed || released || extended) key = -1;
+            uint32_t base_code = key_code & 0xFFu;
+            uint32_t modifier_key = 0;
+            if (!extended && base_code == 0x2Au) modifier_key = 1u;
+            else if (!extended && base_code == 0x36u) modifier_key = 2u;
+            else if (base_code == 0x1Du) modifier_key = extended ? 8u : 4u;
+            else if (base_code == 0x38u) modifier_key = extended ? 32u : 16u;
+            if (modifier_key) {
+                if (released) keyboard_modifier_keys &= ~modifier_key;
+                else keyboard_modifier_keys |= modifier_key;
+            }
+            if (!extended && base_code == 0x3Au) {
+                if (released) keyboard_caps_lock_down = 0;
+                else if (!keyboard_caps_lock_down) {
+                    keyboard_caps_lock ^= 1u;
+                    keyboard_caps_lock_down = 1;
+                }
+            }
+
+            uint32_t modifiers = 0;
+            if (keyboard_modifier_keys & (1u | 2u))
+                modifiers |= EDITEK_KEY_MOD_SHIFT;
+            if (keyboard_modifier_keys & (4u | 8u))
+                modifiers |= EDITEK_KEY_MOD_CTRL;
+            if (keyboard_modifier_keys & (16u | 32u))
+                modifiers |= EDITEK_KEY_MOD_ALT;
+            if (keyboard_caps_lock)
+                modifiers |= EDITEK_KEY_MOD_CAPS_LOCK;
+
+            int routed = editek_window_post_key_event(key_code, released,
+                                                       modifiers);
+            if (routed || released || extended || modifier_key ||
+                (!extended && base_code == 0x3Au))
+                key = -1;
         }
         if (key==0x0F && !files_mode && !menu_open) {
             int next_app = focus_next_app_window(active_app);
