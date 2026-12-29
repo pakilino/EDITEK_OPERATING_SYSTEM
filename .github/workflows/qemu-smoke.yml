@@ -101,7 +101,7 @@ jobs:
           else:
               sys.exit("Kernel reported neither mouse IRQ routing nor polling fallback")
 
-          client.sendall(b"mouse_move 10 10\\n")
+          client.sendall(b"mouse_move 10 10\n")
           while time.time() < deadline:
               try:
                   data = open(log, encoding="utf-8", errors="ignore").read()
