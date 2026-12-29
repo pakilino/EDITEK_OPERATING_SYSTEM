@@ -9,13 +9,13 @@ size_t edi_taskbar_capacity(uint32_t screen_width) {
 }
 
 int edi_taskbar_app_at(const edi_window_manager_t *manager,
-                       const uint32_t app_window_ids[6],
+                       const uint32_t app_window_ids[7],
                        uint32_t screen_width, uint32_t x) {
     if (!manager || !app_window_ids || x < EDI_TASKBAR_START_X ||
         x >= screen_width) return 0;
     size_t capacity = edi_taskbar_capacity(screen_width);
     size_t slot = 0;
-    for (int app = 1; app <= 5; ++app) {
+    for (int app = 1; app <= 6; ++app) {
         uint32_t id = app_window_ids[app];
         if (!id || !edi_wm_get(manager, id)) continue;
         if (slot >= capacity) return 0;
