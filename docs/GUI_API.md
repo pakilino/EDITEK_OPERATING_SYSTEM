@@ -41,7 +41,7 @@ int main(void) {
 - Surface colors use `0x00RRGGBB`.
 - Drawing supports filled rectangles and a compact 5×7 text font.
 - Window handles are scoped to the creating process. Other processes cannot draw into or close those windows.
-- Windows are composited over the built-in desktop when presented. The most recently created, presented, or clicked window receives focus and is drawn above older windows.
+- Windows are composited over the built-in desktop when presented. The most recently created or clicked window receives focus and is drawn above older windows; presenting updated content does not steal focus.
 - `editek_window_poll_event(handle, &event)` retrieves queued key, mouse-move, mouse-button, and close-request events. Keyboard codes are raw PS/2 set-1 make scancodes; mouse coordinates are relative to the window's client area.
 - Each window has a 16-event queue. When full, the oldest event is discarded so new input remains responsive.
 - Clicking the title-bar close control sends a close-request event; the application must close its own window. Closing a window or exiting its owner process releases its surface.
