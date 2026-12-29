@@ -39,6 +39,24 @@ int main(void) {
     assert(snapshot.pixels[79u * snapshot.width + 119u] == 0x00AA5500u);
     editek_window_release_snapshot(handle);
 
+    assert(editek_window_focus_at(80, 80) == handle);
+    assert(editek_window_focus_at(5, 5) == 0);
+    assert(editek_window_focus_at(80, 80) == handle);
+    for (uint32_t key = 0; key < 20u; ++key)
+        assert(editek_window_post_key_event(key));
+    for (uint32_t key = 4u; key < 20u; ++key) {
+        editek_window_event_t event;
+        assert(editek_window_poll_event(1, handle, &event) == 1);
+        assert(event.type == EDITEK_WINDOW_EVENT_KEY_DOWN);
+        assert(event.code == key);
+    }
+    editek_window_event_t event;
+    assert(editek_window_poll_event(1, handle, &event) == 0);
+    assert(editek_window_focus_at(80, 80) == handle);
+    assert(editek_window_post_mouse_event(190, 80, 1u, 1));
+    assert(editek_window_poll_event(1, handle, &event) == 1);
+    assert(event.type == EDITEK_WINDOW_EVENT_CLOSE_REQUEST);
+
     assert(!editek_window_close(2, handle));
     assert(editek_window_close(1, handle));
     assert(editek_window_take_redraw_request());
@@ -47,6 +65,13 @@ int main(void) {
     int first = editek_window_create(7, "One", 100, 70);
     int second = editek_window_create(7, "Two", 100, 70);
     assert(first > 0 && second > 0 && first != second);
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(snapshot.handle == first);
+    editek_window_release_snapshot(first);
+    assert(editek_window_get_snapshot(1, &snapshot));
+    assert(snapshot.handle == second);
+    editek_window_release_snapshot(second);
+    assert(editek_window_focus_at(100, 100) == second);
     editek_window_close_process(7);
     assert(!editek_window_get_snapshot(0, &snapshot));
     assert(editek_window_take_redraw_request());

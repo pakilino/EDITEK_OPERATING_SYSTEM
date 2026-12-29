@@ -41,7 +41,8 @@ int editek_as_translate(const editek_address_space_t *space,
         (virtual_address >= 0x600000 && virtual_address < 0x601000))
         return 0;
     *physical_address = virtual_address;
-    *flags = VMM_PAGE_USER | VMM_PAGE_WRITABLE;
+    *flags = VMM_PAGE_USER |
+        (virtual_address >= 0x401000u ? VMM_PAGE_WRITABLE : 0u);
     return 1;
 }
 
@@ -182,6 +183,51 @@ int main(void) {
     frame.rsi = 0x600000u; /* unmapped user rectangle */
     editek_syscall_dispatch(&frame);
     assert((int64_t)frame.rax == -1);
+
+    /* Key and close-request events are copied back to writable user memory. */
+    assert(editek_window_post_key_event(0x1Eu));
+    frame = valid_frame(EDITEK_SYS_WINDOW_POLL_EVENT);
+    frame.rdi = (uint64_t)window_handle;
+    frame.rsi = 0x600000u; /* unmapped destination must not consume the event */
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+    frame = valid_frame(EDITEK_SYS_WINDOW_POLL_EVENT);
+    frame.rdi = (uint64_t)window_handle;
+    frame.rsi = 0x400000u; /* read-only code page is not a valid output */
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_WINDOW_POLL_EVENT);
+    frame.rdi = (uint64_t)window_handle;
+    frame.rsi = 0x402100u;
+    test_process.pid = 43u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+    test_process.pid = 42u;
+    frame = valid_frame(EDITEK_SYS_WINDOW_POLL_EVENT);
+    frame.rdi = (uint64_t)window_handle;
+    frame.rsi = 0x402100u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 1u);
+    editek_window_event_t event;
+    memcpy(&event, user_data_page + 256u, sizeof(event));
+    assert(event.type == EDITEK_WINDOW_EVENT_KEY_DOWN);
+    assert(event.code == 0x1Eu);
+
+    assert(editek_window_post_mouse_event(190, 80, 1u, 1));
+    frame = valid_frame(EDITEK_SYS_WINDOW_POLL_EVENT);
+    frame.rdi = (uint64_t)window_handle;
+    frame.rsi = 0x402100u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 1u);
+    memcpy(&event, user_data_page + 256u, sizeof(event));
+    assert(event.type == EDITEK_WINDOW_EVENT_CLOSE_REQUEST);
+
+    frame = valid_frame(EDITEK_SYS_WINDOW_POLL_EVENT);
+    frame.rdi = (uint64_t)window_handle;
+    frame.rsi = 0x402100u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 0u);
 
     frame = valid_frame(EDITEK_SYS_WINDOW_CLOSE);
     frame.rdi = (uint64_t)window_handle;

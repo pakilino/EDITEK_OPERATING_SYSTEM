@@ -49,6 +49,16 @@ editek_user_test_start:
     int $0x80
     testq %rax,%rax
     jne .Luser_fail
+
+    subq $32,%rsp
+    movq %r15,%rdi
+    movq %rsp,%rsi
+    movq $9,%rax
+    int $0x80
+    addq $32,%rsp
+    testq %rax,%rax
+    jne .Luser_fail
+
     movq %r15,%rdi
     movq $8,%rax
     int $0x80
