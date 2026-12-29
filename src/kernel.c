@@ -566,9 +566,11 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             const vfs_node_t *entry = vfs_get(files_preview);
             draw_text(fb,x+20,y+82,entry ? entry->name : "FILE",muted,1);
             draw_text(fb,x+20,y+112,"BACKSPACE RETURNS  E EDIT FILE",muted,1);
-            if (entry && entry->size > VFS_CONTENT_MAX) {
+            if (files_is_elf_node(entry)) {
+                draw_text(fb,x+20,y+148,"ELF EXECUTABLE",white,1);
+                draw_text(fb,x+20,y+174,"PRESS ENTER TO LAUNCH",muted,1);
+            } else if (entry && entry->size > VFS_CONTENT_MAX) {
                 draw_text(fb,x+20,y+148,"BINARY DATA - TEXT PREVIEW DISABLED",muted,1);
-                draw_text(fb,x+20,y+174,"ELF APP LAUNCH IS NOT WIRED UP YET",muted,1);
             } else if (entry && entry->content) {
                 draw_text(fb,x+20,y+148,entry->content,white,1);
             } else {
@@ -594,6 +596,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                           (int)i==files_selected ? white : muted,1);
                 if (entry && entry->type == VFS_DIRECTORY)
                     draw_text(fb,x+(int)ww-92,row_y,"FOLDER",muted,1);
+                else if (files_is_elf_node(entry))
+                    draw_text(fb,x+(int)ww-92,row_y,"ELF APP",muted,1);
                 else if (entry && entry->size > VFS_CONTENT_MAX)
                     draw_text(fb,x+(int)ww-92,row_y,"BINARY",muted,1);
                 else
