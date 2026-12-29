@@ -343,6 +343,9 @@ typedef struct {
 typedef struct {
     int selected;
     int confirm;
+    int migration_mode; /* 0 normal, 1 source, 2 destination, 3 confirm */
+    int migration_source;
+    int migration_destination;
     const char *status;
 } installer_window_state_t;
 
@@ -358,7 +361,9 @@ static desktop_app_state_t desktop_app_state[6] = {
         .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT"
     }},
     [5] = {.installer = {
-        .selected = 0, .confirm = 0, .status = "SELECT A TARGET PARTITION"
+        .selected = 0, .confirm = 0, .migration_mode = 0,
+        .migration_source = -1, .migration_destination = -1,
+        .status = "SELECT A TARGET PARTITION"
     }}
 };
 
@@ -372,6 +377,9 @@ static desktop_app_state_t desktop_app_state[6] = {
 #define files_status desktop_app_state[1].files.status
 #define installer_selected desktop_app_state[5].installer.selected
 #define installer_confirm desktop_app_state[5].installer.confirm
+#define installer_migration_mode desktop_app_state[5].installer.migration_mode
+#define installer_migration_source desktop_app_state[5].installer.migration_source
+#define installer_migration_destination desktop_app_state[5].installer.migration_destination
 #define installer_status desktop_app_state[5].installer.status
 
 #define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
@@ -554,6 +562,9 @@ static void reset_app_window_state(int app) {
     } else if (app == 5) {
         installer_selected = 0;
         installer_confirm = 0;
+        installer_migration_mode = 0;
+        installer_migration_source = -1;
+        installer_migration_destination = -1;
         installer_status = "SELECT A TARGET PARTITION";
     }
 }
@@ -692,13 +703,40 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         } else if (!storage_partition_count) {
             draw_text(fb,x+20,y+92,"NO SUPPORTED PARTITIONS FOUND",muted,1);
             draw_text(fb,x+20,y+126,"CHECK DISK CONNECTION AND DRIVER",muted,1);
+        } else if (installer_migration_mode == 3) {
+            draw_text(fb,x+20,y+82,"COPY LEGACY V1 TO NEW V2",white,1);
+            draw_text(fb,x+20,y+112,"DESTINATION WILL BE FORMATTED",muted,1);
+            char source_number[3] = {
+                (char)('0'+(installer_migration_source+1)/10),
+                (char)('0'+(installer_migration_source+1)%10),0
+            };
+            char destination_number[3] = {
+                (char)('0'+(installer_migration_destination+1)/10),
+                (char)('0'+(installer_migration_destination+1)%10),0
+            };
+            draw_text(fb,x+20,y+146,"SOURCE PARTITION",muted,1);
+            draw_text(fb,x+180,y+146,source_number,white,1);
+            draw_text(fb,x+20,y+172,"DESTINATION PARTITION",muted,1);
+            draw_text(fb,x+180,y+172,destination_number,white,1);
+            draw_text(fb,x+20,y+206,"ENTER CONFIRM  ESC CANCEL",muted,1);
         } else if (installer_confirm) {
             draw_text(fb,x+20,y+82,"WARNING: PARTITION WILL BE ERASED",white,1);
             draw_text(fb,x+20,y+112,"TARGET PARTITION",muted,1);
             draw_text(fb,x+20,y+136,"PARTITION",white,2);
             draw_text(fb,x+20,y+172,"ENTER CONFIRM  ESC CANCEL",muted,1);
         } else {
-            draw_text(fb,x+20,y+82,"SELECT TARGET PARTITION",muted,1);
+            if (installer_migration_mode == 1)
+                draw_text(fb,x+20,y+82,"SELECT LEGACY V1 SOURCE",muted,1);
+            else if (installer_migration_mode == 2) {
+                draw_text(fb,x+20,y+82,"SELECT SEPARATE V2 DESTINATION",muted,1);
+                char source_number[3] = {
+                    (char)('0'+(installer_migration_source+1)/10),
+                    (char)('0'+(installer_migration_source+1)%10),0
+                };
+                draw_text(fb,x+230,y+82,source_number,white,1);
+            } else {
+                draw_text(fb,x+20,y+82,"SELECT TARGET PARTITION",muted,1);
+            }
             size_t visible = storage_partition_count < 5u ? storage_partition_count : 5u;
             for (size_t i=0; i<visible; ++i) {
                 int row_y=y+112+(int)i*28;
@@ -712,7 +750,12 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 else
                     draw_text(fb,x+(int)ww-110,row_y,"MBR",muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER SELECT",muted,1);
+            if (installer_migration_mode == 1)
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER CHECK SOURCE",muted,1);
+            else if (installer_migration_mode == 2)
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER CHOOSE DESTINATION",muted,1);
+            else
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER FORMAT  M MIGRATE V1",muted,1);
         }
         draw_text(fb,x+20,y+(int)wh-28,installer_status,muted,1);
     } else {
@@ -1607,7 +1650,12 @@ static void desktop_task(void *argument) {
         if (key==0x39 && !active_app) menu_open=!menu_open;
         if (key==0x01) {
             if (active_app==1 && files_mode) files_finish_input(0);
-            else if (active_app==5 && installer_confirm) {
+            else if (active_app==5 && installer_migration_mode) {
+                installer_migration_mode=0;
+                installer_migration_source=-1;
+                installer_migration_destination=-1;
+                installer_status="MIGRATION CANCELLED";
+            } else if (active_app==5 && installer_confirm) {
                 installer_confirm=0;
                 installer_status="INSTALLATION CANCELLED";
             } else if(menu_open) menu_open=0;
@@ -1617,16 +1665,70 @@ static void desktop_task(void *argument) {
             }
         }
         if (active_app==5 && !disk_vfs_ready && storage_partition_count) {
-            if (key==0x48 && !installer_confirm) {
+            if (key==0x48 && !installer_confirm && installer_migration_mode!=3) {
                 if (installer_selected > 0) --installer_selected;
                 installer_status="PARTITION SELECTED";
             }
-            if (key==0x50 && !installer_confirm) {
-                if ((size_t)(installer_selected+1) < storage_partition_count) ++installer_selected;
+            if (key==0x50 && !installer_confirm && installer_migration_mode!=3) {
+                if ((size_t)(installer_selected+1) < storage_partition_count)
+                    ++installer_selected;
                 installer_status="PARTITION SELECTED";
             }
+            if (key==0x32 && !installer_confirm && installer_migration_mode==0) {
+                installer_migration_mode=1;
+                installer_migration_source=-1;
+                installer_migration_destination=-1;
+                installer_status="SELECT A LEGACY V1 SOURCE";
+            }
             if (key==0x1C) {
-                if (!installer_confirm) {
+                if (installer_migration_mode==1) {
+                    if ((size_t)installer_selected < storage_partition_count &&
+                        editekfs_is_v1(&storage_partitions[installer_selected].device)) {
+                        installer_migration_source=installer_selected;
+                        installer_migration_mode=2;
+                        installer_selected=0;
+                        installer_status="SELECT A DIFFERENT V2 DESTINATION";
+                    } else {
+                        installer_status="SELECTED PARTITION IS NOT A V1 VOLUME";
+                    }
+                } else if (installer_migration_mode==2) {
+                    if ((size_t)installer_selected >= storage_partition_count) {
+                        installer_status="INVALID DESTINATION";
+                    } else if (installer_selected==installer_migration_source) {
+                        installer_status="DESTINATION MUST BE DIFFERENT";
+                    } else {
+                        installer_migration_destination=installer_selected;
+                        installer_migration_mode=3;
+                        installer_status="CONFIRM DESTINATION FORMATTING";
+                    }
+                } else if (installer_migration_mode==3) {
+                    installer_status="MIGRATING LEGACY V1 VOLUME";
+                    if (editekfs_migrate_v1(
+                            &storage_partitions[installer_migration_source].device,
+                            &storage_partitions[installer_migration_destination].device)) {
+                        vfs_init();
+                        if (vfs_attach_storage(
+                                &storage_partitions[installer_migration_destination].device)) {
+                            disk_vfs_ready=1;
+                            files_directory=0;
+                            files_selected=0;
+                            files_preview=-1;
+                            files_status="V1 DATA MIGRATED - V2 STORAGE READY";
+                            installer_status="MIGRATION COMPLETE";
+                            installer_migration_mode=0;
+                            installer_migration_source=-1;
+                            installer_migration_destination=-1;
+                            open_app_window(fb,1);
+                            active_app=1;
+                        } else {
+                            installer_status="MIGRATION DONE - VFS MOUNT FAILED";
+                            installer_migration_mode=0;
+                        }
+                    } else {
+                        installer_status="MIGRATION FAILED - SOURCE PRESERVED";
+                        installer_migration_mode=0;
+                    }
+                } else if (!installer_confirm) {
                     installer_confirm=1;
                     installer_status="CONFIRM TO FORMAT SELECTED PARTITION";
                 } else if ((size_t)installer_selected < storage_partition_count) {
@@ -1641,7 +1743,8 @@ static void desktop_task(void *argument) {
                             files_status="INSTALLATION COMPLETE - DISK STORAGE READY";
                             installer_status="INSTALLATION COMPLETE";
                             installer_confirm=0;
-                            open_app_window(fb,1); active_app=1;
+                            open_app_window(fb,1);
+                            active_app=1;
                         } else {
                             installer_status="INSTALL FAILED - FILESYSTEM VERIFY ERROR";
                             installer_confirm=0;
@@ -1689,7 +1792,7 @@ static void desktop_task(void *argument) {
         if(key==0x3C) { open_app_window(fb,2); active_app=2; menu_open=0; } /* F2 opens Settings */
         if(key==0x3D) { open_app_window(fb,3); active_app=3; menu_open=0; } /* F3 opens About */
         if(key==0x3E) { open_app_window(fb,4); active_app=4; menu_open=0; } /* F4 opens Diagnostics */
-        if(key==0x3F) { open_app_window(fb,5); active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
+        if(key==0x3F) { open_app_window(fb,5); active_app=5; menu_open=0; installer_confirm=0; installer_migration_mode=0; } /* F5 opens Installer */
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
         reap_exited_user_processes();
         scheduler_yield();
