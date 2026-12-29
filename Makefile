@@ -154,7 +154,9 @@ test-elf-loader:
 test-acpi:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/acpi.c tests/acpi_test.c -o /tmp/editek-acpi-test
 	/tmp/editek-acpi-test
-	rm -f /tmp/editek-acpi-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/apic_route_test.c -o /tmp/editek-apic-route-test
+	/tmp/editek-apic-route-test
+	rm -f /tmp/editek-acpi-test /tmp/editek-apic-route-test
 
 test-sdk-heap: | $(BUILD)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I sdk/include tests/sdk_heap_test.c sdk/heap.c -o $(BUILD)/sdk-heap-test
