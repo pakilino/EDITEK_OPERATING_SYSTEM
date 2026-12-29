@@ -67,6 +67,8 @@ int main(void) {
     assert(captured_limit == 4095u);
     for (unsigned i = 0; i < 32; ++i)
         assert_gate(i, 0x8E, (uintptr_t)dummy_handler);
+    for (unsigned i = 0; i < 32; ++i)
+        assert(captured_idt[i].ist == (i == 8u ? 1u : 0u));
 
     assert_gate(32, 0x8E, (uintptr_t)editek_irq0_stub);
     assert_gate(0x40, 0x8E, (uintptr_t)editek_apic_timer_stub);
