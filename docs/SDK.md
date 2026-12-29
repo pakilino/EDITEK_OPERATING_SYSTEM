@@ -10,9 +10,18 @@ Include `<editek/syscall.h>`.
 - `editek_write(buffer, length)` — write up to 128 bytes to the kernel diagnostic output.
 - `editek_yield()` — yield the current thread to the scheduler.
 - `editek_exit(code)` — request process exit.
+- `editek_window_create(title, width, height)` — create a process-owned off-screen window.
+- `editek_window_fill_rect(handle, rect)` — fill a clipped rectangle.
+- `editek_window_draw_text(handle, x, y, text, color)` — draw compact 5×7 text.
+- `editek_window_present(handle)` — request desktop composition.
+- `editek_window_close(handle)` — close the calling process's window.
 - Low-level `editek_syscall0/1/2` helpers expose the current syscall register ABI.
 
-The current SDK does not yet expose file, window, event, graphics, networking, or dynamic-memory APIs. It does not provide a C standard library. The sample is integer-only because the kernel does not yet promise complete user-mode FPU/SSE context management.
+The current SDK does not yet expose file, keyboard/mouse event, networking, or dynamic-memory APIs, and it does not provide a C standard library. Window drawing is limited to filled rectangles and compact text; there is no user-mode event loop, resize/drag API, or full widget toolkit. The sample is integer-only because the kernel does not yet promise complete user-mode FPU/SSE context management.
+
+## Native window surfaces
+
+Include `<editek/syscall.h>` and use the `editek_window_*` wrappers to create a process-owned surface, draw into it, and present it. The API limits dimensions and validates user pointers; windows are automatically closed when their owning process exits. See [GUI_API.md](GUI_API.md) for a complete example and current limits.
 
 ## Build the Hello application
 

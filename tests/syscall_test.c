@@ -1,9 +1,11 @@
 #include "syscall.h"
 #include "address_space.h"
 #include "paging.h"
+#include "app_window_manager.h"
 
 #include <assert.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define USER_TOP 0x0000800000000000ULL
@@ -12,17 +14,22 @@ static editek_process_t test_process;
 static uint8_t user_code_page[4096];
 static uint8_t user_next_page[4096];
 static uint8_t user_stack_page[4096];
+static uint8_t user_data_page[4096];
 static char diagnostic_output[160];
 static unsigned yield_count;
 
 const uint8_t editek_user_test_start[] = {0x90};
 const uint8_t editek_user_test_end[] = {0x90, 0x90};
 
+void *kmalloc(size_t size) { return malloc(size); }
+void kfree(void *pointer) { free(pointer); }
+
 static void *mock_phys_to_virt(void *context, uint64_t physical) {
     (void)context;
     if (physical == 0x400000) return user_code_page;
     if (physical == 0x401000) return user_next_page;
     if (physical == 0x700000) return user_stack_page;
+    if (physical == 0x402000) return user_data_page;
     return NULL;
 }
 
@@ -85,6 +92,8 @@ int main(void) {
     memset(user_code_page, 0, sizeof(user_code_page));
     memset(user_next_page, 0, sizeof(user_next_page));
     memset(user_stack_page, 0, sizeof(user_stack_page));
+    memset(user_data_page, 0, sizeof(user_data_page));
+    editek_window_manager_init();
     memset(diagnostic_output, 0, sizeof(diagnostic_output));
     yield_count = 0;
 
@@ -125,6 +134,61 @@ int main(void) {
     frame.rip = 0x600000; /* unmapped user instruction pointer */
     editek_syscall_dispatch(&frame);
     assert((int64_t)frame.rax == -1);
+
+    /* Native window syscalls validate and copy all user-owned arguments. */
+    memcpy(user_data_page, "Test App", 9u);
+    editek_window_rect_t rect = {0u, 0u, 120u, 80u, 0x00112233u};
+    memcpy(user_data_page + 64u, &rect, sizeof(rect));
+    memcpy(user_data_page + 192u, "Hello", 6u);
+    editek_window_text_t text_args = {
+        8u, 8u, 0x00FFFFFFu, 0u,
+        (const char *)(uintptr_t)0x4020C0u
+    };
+    memcpy(user_data_page + 128u, &text_args, sizeof(text_args));
+
+    frame = valid_frame(EDITEK_SYS_WINDOW_CREATE);
+    frame.rdi = 0x402000u;
+    frame.rsi = 120u;
+    frame.rdx = 80u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax > 0);
+    int window_handle = (int)frame.rax;
+
+    frame = valid_frame(EDITEK_SYS_WINDOW_FILL_RECT);
+    frame.rdi = (uint64_t)window_handle;
+    frame.rsi = 0x402040u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 0);
+
+    frame = valid_frame(EDITEK_SYS_WINDOW_DRAW_TEXT);
+    frame.rdi = (uint64_t)window_handle;
+    frame.rsi = 0x402080u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 0);
+
+    frame = valid_frame(EDITEK_SYS_WINDOW_PRESENT);
+    frame.rdi = (uint64_t)window_handle;
+    test_process.pid = 43u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+    test_process.pid = 42u;
+    frame = valid_frame(EDITEK_SYS_WINDOW_PRESENT);
+    frame.rdi = (uint64_t)window_handle;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 0);
+
+    frame = valid_frame(EDITEK_SYS_WINDOW_FILL_RECT);
+    frame.rdi = (uint64_t)window_handle;
+    frame.rsi = 0x600000u; /* unmapped user rectangle */
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_WINDOW_CLOSE);
+    frame.rdi = (uint64_t)window_handle;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 0);
+    editek_window_snapshot_t snapshot;
+    assert(!editek_window_get_snapshot(0, &snapshot));
 
     frame = valid_frame(99);
     editek_syscall_dispatch(&frame);
