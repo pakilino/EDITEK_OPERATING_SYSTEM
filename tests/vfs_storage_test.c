@@ -108,6 +108,6 @@ int main(void) {
     assert(bytes_read == sizeof(app_replacement));
     assert(memcmp(app_output, app_replacement, sizeof(app_replacement)) == 0);
     assert(vfs_copy_file(app, docs, "APP-COPY.ELF") == -1);
-    assert(vfs_get(2) == 0);
+    assert(vfs_get(start) == vfs_get(app));
     return 0;
 }
