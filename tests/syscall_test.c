@@ -53,6 +53,18 @@ int editek_as_map_owned(editek_address_space_t *space,
     return 1;
 }
 
+/* Process capability tests link process.c without exercising address-space setup. */
+int editek_as_create(editek_as_manager_t *manager,
+                     editek_address_space_t *space) {
+    (void)manager; (void)space;
+    return 0;
+}
+
+int editek_as_destroy(editek_address_space_t *space) {
+    (void)space;
+    return 0;
+}
+
 editek_process_t *scheduler_current_process(void) {
     return &test_process;
 }
