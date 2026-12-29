@@ -58,3 +58,6 @@ The kernel copies the validated manifest grants to the new process and checks th
 - `file-write` permits creating, replacing, and deleting files in that private data area.
 
 The Hello sample requests file read/write. The Window Demo requests window access. These grants are a first least-privilege boundary; user accounts, publisher authentication, and a full permission-management UI remain future work.
+
+
+The manifest-to-process grant operation is centralized and host-tested: a valid installed manifest copies only its validated capability bits to a new process. If the manifest is missing or invalid, the process remains at the default zero-capability state.
