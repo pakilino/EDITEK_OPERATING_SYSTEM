@@ -1035,6 +1035,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
 static void draw_user_windows(struct limine_framebuffer *fb) {
     volatile uint32_t *pixels = (volatile uint32_t *)fb->address;
     uint64_t pitch = fb->pitch / 4u;
+    static uint32_t row_pixels[640];
     for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
         editek_window_snapshot_t window;
         if (!editek_window_get_snapshot(i, &window)) continue;
@@ -1074,16 +1075,21 @@ static void draw_user_windows(struct limine_framebuffer *fb) {
         for (uint32_t row = 0; row < window.height; ++row) {
             uint64_t screen_y = (uint64_t)y + 34u + row;
             if (screen_y >= fb->height) break;
+            uint64_t lock_flags = editek_window_snapshot_lock();
+            for (uint32_t col = 0; col < window.width; ++col)
+                row_pixels[col] = window.pixels[(size_t)row *
+                                                 window.width + col];
+            editek_window_snapshot_unlock(lock_flags);
             for (uint32_t col = 0; col < window.width; ++col) {
                 uint64_t screen_x = (uint64_t)x + 8u + col;
                 if (screen_x >= fb->width) break;
-                uint32_t color = window.pixels[(size_t)row *
-                                                window.width + col];
+                uint32_t color = row_pixels[col];
                 pixels[screen_y * pitch + screen_x] =
                     rgb(fb, (uint8_t)(color >> 16),
                         (uint8_t)(color >> 8), (uint8_t)color);
             }
         }
+        editek_window_release_snapshot(window.handle);
     }
 }
 
