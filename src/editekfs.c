@@ -375,6 +375,13 @@ int editekfs_copy_file(unsigned source_node, unsigned destination_node) {
         destination.file_size || destination.data_sectors || destination.data_lba)
         return 0;
 
+    /* Do not propagate corrupted payload bytes into a second file. */
+    if (source.data_checksum_magic == EDITEKFS_DATA_CHECKSUM_MAGIC) {
+        size_t verified_bytes = 0;
+        if (!editekfs_read_file(source_node, 0, 0, 0, &verified_bytes))
+            return 0;
+    }
+
     bytes_copy(&updated, &destination, sizeof(updated));
     updated.file_size = source.file_size;
     updated.data_checksum = source.data_checksum;
