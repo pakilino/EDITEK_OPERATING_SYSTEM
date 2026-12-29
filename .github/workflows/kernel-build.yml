@@ -105,6 +105,8 @@ jobs:
 
       - name: Build and validate native SDK Hello application package
         run: make sdk-hello
+      - name: Build and validate native SDK Window Demo package
+        run: make sdk-window-demo
 
       - name: Build freestanding kernel
         run: make
@@ -150,4 +152,14 @@ jobs:
             build/hello.elf
             build/HELLO.EDX
             build/HELLO.EDP
+          if-no-files-found: error
+
+      - name: Upload native EDITEK Window Demo application package
+        uses: actions/upload-artifact@v4
+        with:
+          name: editek-native-window-demo-application
+          path: |
+            build/window_demo.elf
+            build/WINDOW_DEMO.EDX
+            build/WINDOW_DEMO.EDP
           if-no-files-found: error
