@@ -328,24 +328,57 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
 
 static void desktop(struct limine_framebuffer *fb, int active_app);
 
-/* File manager state; VFS can use RAM fallback or a mounted EDITEKFS volume. */
-static int files_directory = 0;
-static int files_selected = 0;
-static int files_preview = -1;
-static int files_scroll = 0;
-static int files_mode = 0; /* 1 folder, 2 file, 3 rename, 4 edit file */
-static char files_input[VFS_CONTENT_MAX];
-static size_t files_input_length = 0;
-static const char *files_status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT";
+/* Built-in application state is kept with its owning window slot. */
+typedef struct {
+    int directory;
+    int selected;
+    int preview;
+    int scroll;
+    int mode; /* 1 folder, 2 file, 3 rename, 4 edit file */
+    char input[VFS_CONTENT_MAX];
+    size_t input_length;
+    const char *status;
+} files_window_state_t;
+
+typedef struct {
+    int selected;
+    int confirm;
+    const char *status;
+} installer_window_state_t;
+
+typedef struct {
+    files_window_state_t files;
+    installer_window_state_t installer;
+} desktop_app_state_t;
+
+static desktop_app_state_t desktop_app_state[6] = {
+    [1] = {.files = {
+        .directory = 0, .selected = 0, .preview = -1, .scroll = 0,
+        .mode = 0, .input = {0}, .input_length = 0,
+        .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT"
+    }},
+    [5] = {.installer = {
+        .selected = 0, .confirm = 0, .status = "SELECT A TARGET PARTITION"
+    }}
+};
+
+#define files_directory desktop_app_state[1].files.directory
+#define files_selected desktop_app_state[1].files.selected
+#define files_preview desktop_app_state[1].files.preview
+#define files_scroll desktop_app_state[1].files.scroll
+#define files_mode desktop_app_state[1].files.mode
+#define files_input desktop_app_state[1].files.input
+#define files_input_length desktop_app_state[1].files.input_length
+#define files_status desktop_app_state[1].files.status
+#define installer_selected desktop_app_state[5].installer.selected
+#define installer_confirm desktop_app_state[5].installer.confirm
+#define installer_status desktop_app_state[5].installer.status
 
 #define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
 static partition_blockdev_t storage_partitions[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
 static size_t storage_partition_count;
 static int disk_vfs_ready;
-static int installer_selected;
-static int installer_confirm;
-static const char *installer_status = "SELECT A TARGET PARTITION";
 
 static void files_clamp_selection(void);
 static void files_begin_input(int mode, const char *initial) {
@@ -508,11 +541,29 @@ static int open_app_window(struct limine_framebuffer *fb, int app) {
            edi_wm_focus(&desktop_window_manager, id);
 }
 
+static void reset_app_window_state(int app) {
+    if (app == 1) {
+        files_directory = 0;
+        files_selected = 0;
+        files_preview = -1;
+        files_scroll = 0;
+        files_mode = 0;
+        files_input_length = 0;
+        files_input[0] = 0;
+        files_status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT";
+    } else if (app == 5) {
+        installer_selected = 0;
+        installer_confirm = 0;
+        installer_status = "SELECT A TARGET PARTITION";
+    }
+}
+
 static void close_app_window(int app) {
     uint32_t id = window_for_app(app);
     if (!id) return;
     (void)edi_wm_destroy(&desktop_window_manager, id);
     app_window_ids[app] = 0;
+    reset_app_window_state(app);
 }
 
 static int focus_next_app_window(int current_app) {
