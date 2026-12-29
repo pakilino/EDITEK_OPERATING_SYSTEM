@@ -130,6 +130,7 @@ test-syscall-frame:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/syscall_frame_test.c -o /tmp/editek-syscall-frame-test
 	/tmp/editek-syscall-frame-test
 	rm -f /tmp/editek-syscall-frame-test
+	python3 tests/syscall_entry_asm_test.py
 
 test-sync:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/sync.c tests/sync_test.c -o /tmp/editek-sync-test
