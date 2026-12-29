@@ -166,6 +166,53 @@ void vfs_init(void) {
 
 int vfs_root(void) { return 0; }
 
+/* Resolve a bounded absolute path without accepting traversal components. */
+int vfs_find_path(const char *absolute_path) {
+    if (!absolute_path || absolute_path[0] != '/') return -1;
+    if (absolute_path[1] == 0) return vfs_root();
+
+    int current = vfs_root();
+    size_t position = 1;
+    while (absolute_path[position]) {
+        char component[VFS_NAME_MAX + 1];
+        size_t length = 0;
+        while (absolute_path[position] && absolute_path[position] != '/') {
+            if (length >= VFS_NAME_MAX) return -1;
+            component[length++] = absolute_path[position++];
+        }
+        component[length] = 0;
+        if (!valid_name(component) ||
+            (length == 1u && component[0] == '.') ||
+            (length == 2u && component[0] == '.' && component[1] == '.'))
+            return -1;
+
+        const vfs_node_t *parent = vfs_get(current);
+        if (!parent || parent->type != VFS_DIRECTORY) return -1;
+        int found = -1;
+        size_t count = vfs_child_count(current);
+        for (size_t i = 0; i < count; ++i) {
+            int child = vfs_child_at(current, i);
+            const vfs_node_t *entry = vfs_get(child);
+            if (entry && entry->type != VFS_UNUSED &&
+                text_equal(entry->name, component)) {
+                found = child;
+                break;
+            }
+        }
+        if (found < 0) return -1;
+        current = found;
+
+        if (absolute_path[position] == '/') {
+            ++position;
+            if (!absolute_path[position]) {
+                const vfs_node_t *last = vfs_get(current);
+                return last && last->type == VFS_DIRECTORY ? current : -1;
+            }
+        }
+    }
+    return current;
+}
+
 int vfs_parent(int node) {
     if (node < 0 || (size_t)node >= node_count ||
         nodes[node].type == VFS_UNUSED) return -1;
