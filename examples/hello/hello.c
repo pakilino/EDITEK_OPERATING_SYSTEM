@@ -1,5 +1,5 @@
 #include <editek/syscall.h>
-#include <editek/stdlib.h>
+#include <stdlib.h>
 
 static volatile uint64_t application_calls = 1u;
 
@@ -14,11 +14,11 @@ int main(void) {
     if (editek_yield() < 0) return 3;
 
     static const char saved[] = "Hello from the private app data directory.\n";
-    char *loaded = (char *)editek_malloc(sizeof(saved));
+    char *loaded = (char *)malloc(sizeof(saved));
     if (!loaded) return 4;
     if (editek_file_write("hello.txt", saved, sizeof(saved) - 1u) !=
         (int64_t)(sizeof(saved) - 1u)) {
-        editek_free(loaded);
+        free(loaded);
         return 5;
     }
     if (editek_file_read("hello.txt", loaded, sizeof(saved)) !=
