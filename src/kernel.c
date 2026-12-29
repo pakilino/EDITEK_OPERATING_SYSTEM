@@ -703,13 +703,40 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         } else if (!storage_partition_count) {
             draw_text(fb,x+20,y+92,"NO SUPPORTED PARTITIONS FOUND",muted,1);
             draw_text(fb,x+20,y+126,"CHECK DISK CONNECTION AND DRIVER",muted,1);
+        } else if (installer_migration_mode == 3) {
+            draw_text(fb,x+20,y+82,"COPY LEGACY V1 TO NEW V2",white,1);
+            draw_text(fb,x+20,y+112,"DESTINATION WILL BE FORMATTED",muted,1);
+            char source_number[3] = {
+                (char)('0'+(installer_migration_source+1)/10),
+                (char)('0'+(installer_migration_source+1)%10),0
+            };
+            char destination_number[3] = {
+                (char)('0'+(installer_migration_destination+1)/10),
+                (char)('0'+(installer_migration_destination+1)%10),0
+            };
+            draw_text(fb,x+20,y+146,"SOURCE PARTITION",muted,1);
+            draw_text(fb,x+180,y+146,source_number,white,1);
+            draw_text(fb,x+20,y+172,"DESTINATION PARTITION",muted,1);
+            draw_text(fb,x+180,y+172,destination_number,white,1);
+            draw_text(fb,x+20,y+206,"ENTER CONFIRM  ESC CANCEL",muted,1);
         } else if (installer_confirm) {
             draw_text(fb,x+20,y+82,"WARNING: PARTITION WILL BE ERASED",white,1);
             draw_text(fb,x+20,y+112,"TARGET PARTITION",muted,1);
             draw_text(fb,x+20,y+136,"PARTITION",white,2);
             draw_text(fb,x+20,y+172,"ENTER CONFIRM  ESC CANCEL",muted,1);
         } else {
-            draw_text(fb,x+20,y+82,"SELECT TARGET PARTITION",muted,1);
+            if (installer_migration_mode == 1)
+                draw_text(fb,x+20,y+82,"SELECT LEGACY V1 SOURCE",muted,1);
+            else if (installer_migration_mode == 2) {
+                draw_text(fb,x+20,y+82,"SELECT SEPARATE V2 DESTINATION",muted,1);
+                char source_number[3] = {
+                    (char)('0'+(installer_migration_source+1)/10),
+                    (char)('0'+(installer_migration_source+1)%10),0
+                };
+                draw_text(fb,x+230,y+82,source_number,white,1);
+            } else {
+                draw_text(fb,x+20,y+82,"SELECT TARGET PARTITION",muted,1);
+            }
             size_t visible = storage_partition_count < 5u ? storage_partition_count : 5u;
             for (size_t i=0; i<visible; ++i) {
                 int row_y=y+112+(int)i*28;
@@ -723,7 +750,12 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 else
                     draw_text(fb,x+(int)ww-110,row_y,"MBR",muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER SELECT",muted,1);
+            if (installer_migration_mode == 1)
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER CHECK SOURCE",muted,1);
+            else if (installer_migration_mode == 2)
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER CHOOSE DESTINATION",muted,1);
+            else
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER FORMAT  M MIGRATE V1",muted,1);
         }
         draw_text(fb,x+20,y+(int)wh-28,installer_status,muted,1);
     } else {
