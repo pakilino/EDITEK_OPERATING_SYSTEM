@@ -10,6 +10,9 @@
 static uint8_t pages[PAGE_COUNT][4096];
 static int used[PAGE_COUNT];
 static int allocation_budget = -1;
+static int fail_process_stack_translation;
+static unsigned failure_test_allocations;
+static uint64_t fail_translate_physical;
 
 static uint64_t alloc_page(void *context) {
     (void)context;
@@ -19,7 +22,11 @@ static uint64_t alloc_page(void *context) {
         if (!used[i]) {
             used[i] = 1;
             memset(pages[i], 0, sizeof(pages[i]));
-            return (uint64_t)i * 4096u;
+            uint64_t physical = (uint64_t)i * 4096u;
+            if (fail_process_stack_translation &&
+                ++failure_test_allocations == 2u)
+                fail_translate_physical = physical;
+            return physical;
         }
     }
     return 0;
@@ -34,6 +41,7 @@ static void free_page(void *context, uint64_t physical) {
 
 static void *phys_to_virt(void *context, uint64_t physical) {
     (void)context;
+    if (physical == fail_translate_physical) return NULL;
     unsigned index = (unsigned)(physical / 4096u);
     return index < PAGE_COUNT && used[index] ? pages[index] : NULL;
 }
@@ -76,6 +84,18 @@ int main(void) {
     allocation_budget = -1;
     assert(editek_process_count(&manager) == 0);
     assert(allocated_page_count() == pages_before_failed_create);
+
+    /* Fail translation of the process kernel stack after its address space
+       has been created; both allocations must be released. */
+    unsigned pages_before_failed_stack_map = allocated_page_count();
+    failure_test_allocations = 0;
+    fail_translate_physical = 0;
+    fail_process_stack_translation = 1;
+    assert(!editek_process_create(&manager, 0, "stack-map-failure"));
+    fail_process_stack_translation = 0;
+    fail_translate_physical = 0;
+    assert(editek_process_count(&manager) == 0);
+    assert(allocated_page_count() == pages_before_failed_stack_map);
 
     assert(!editek_process_create(NULL, 0, "invalid"));
     assert(!editek_process_create(&manager, 0, NULL));
