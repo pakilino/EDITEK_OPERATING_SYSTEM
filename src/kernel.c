@@ -2169,11 +2169,15 @@ static void desktop_task(void *argument) {
                 (EDITEK_KEY_MOD_CTRL | EDITEK_KEY_MOD_SHIFT))
                 task_manager_shortcut = 1;
 
-            int routed = editek_window_post_key_event(key_code, released,
-                                                       modifiers);
-            if (routed || released || extended || modifier_key ||
-                (!extended && base_code == 0x3Au))
+            if (task_manager_shortcut) {
                 key = -1;
+            } else {
+                int routed = editek_window_post_key_event(key_code, released,
+                                                           modifiers);
+                if (routed || released || extended || modifier_key ||
+                    (!extended && base_code == 0x3Au))
+                    key = -1;
+            }
         }
         if (task_manager_shortcut) {
             (void)open_app_window(fb,6);
