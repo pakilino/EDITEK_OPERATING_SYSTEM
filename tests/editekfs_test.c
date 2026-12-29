@@ -51,6 +51,7 @@ static uint32_t test_node_checksum(const test_node_sector_t *node) {
 static uint8_t disk[MOCK_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static int writes_before_failure = -1;
 static int reads_before_failure = -1;
+static int flushes_before_failure = -1;
 
 static int mock_read(block_device_t *device, uint64_t lba,
                      uint32_t count, void *buffer) {
@@ -74,6 +75,8 @@ static int mock_write(block_device_t *device, uint64_t lba,
 
 static int mock_flush(block_device_t *device) {
     (void)device;
+    if (flushes_before_failure == 0) return 0;
+    if (flushes_before_failure > 0) --flushes_before_failure;
     return 1;
 }
 
@@ -258,6 +261,34 @@ static void test_extents_and_failed_replacement(block_device_t *device) {
     assert(memcmp(short_out, short_data, sizeof(short_data)) == 0);
 }
 
+static void test_data_flush_failure_preserves_previous_file(void) {
+    static uint8_t original[700];
+    static uint8_t replacement[900];
+    static uint8_t output[900];
+    editekfs_node_t node = {0};
+    for (size_t i = 0; i < sizeof(original); ++i)
+        original[i] = (uint8_t)(i * 13u + 7u);
+    memset(replacement, 0xD3, sizeof(replacement));
+    node.type = 2;
+    node.parent = 0;
+    memcpy(node.name, "FLUSH.BIN", sizeof("FLUSH.BIN"));
+    assert(editekfs_write_node(10, &node));
+    assert(editekfs_write_file(10, original, sizeof(original)));
+
+    flushes_before_failure = 0;
+    assert(!editekfs_write_file(10, replacement, sizeof(replacement)));
+    flushes_before_failure = -1;
+
+    size_t read = 0;
+    memset(output, 0, sizeof(output));
+    assert(editekfs_read_file(10, 0, output, sizeof(output), &read));
+    assert(read == sizeof(original));
+    assert(memcmp(output, original, sizeof(original)) == 0);
+
+    memset(&node, 0, sizeof(node));
+    assert(editekfs_write_node(10, &node));
+}
+
 static void test_capacity_and_version_rejection(block_device_t *device) {
     static uint8_t too_large[(MOCK_SECTORS - 66u + 1u) * BLOCKDEV_SECTOR_SIZE];
     memset(too_large, 0xA7, sizeof(too_large));
@@ -301,6 +332,7 @@ int main(void) {
     test_install_tree(&device);
     test_binary_multisector_roundtrip(&device);
     test_extents_and_failed_replacement(&device);
+    test_data_flush_failure_preserves_previous_file();
     test_capacity_and_version_rejection(&device);
     return 0;
 }
