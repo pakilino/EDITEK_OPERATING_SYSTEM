@@ -1545,6 +1545,7 @@ static int build_user_test_elf(editek_process_t *process){
 static int user_mode_syscall_selftest(void) {
     if(!scheduler_init()) return 0;
     editek_syscall_test_reset();
+    editek_syscall_test_require_window(1);
     user_yield_worker_ran=0;
     editek_process_t *process=editek_process_create(&kernel_process_manager,0,"user-syscall-test");
     if(!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
