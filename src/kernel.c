@@ -1405,7 +1405,13 @@ static editek_process_t *app_process_create(void *context,uint32_t parent,
                                              const char *name) {
     (void)context;
     if (!editek_app_data_root_ensure(name)) return 0;
-    return editek_process_create(&kernel_process_manager,parent,name);
+    editek_process_t *process =
+        editek_process_create(&kernel_process_manager,parent,name);
+    if (!process) return 0;
+    editek_package_manifest_t manifest;
+    if (editek_package_get_manifest(name, &manifest))
+        process->capabilities = manifest.flags;
+    return process;
 }
 static int app_elf_load(void *context,editek_process_t *process,
                         const void *image,size_t size,uint64_t stack_top,
