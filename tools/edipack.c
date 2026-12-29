@@ -17,7 +17,7 @@ _Static_assert(sizeof(editek_executable_segment_t) == 40u, "EDX segment ABI");
 static void usage(const char *program) {
     fprintf(stderr,
         "Usage: %s --id APP_ID --name DISPLAY_NAME --version VERSION "
-        "--executable FILE.EDX --output FILE.EDP [--executable-name NAME.EDX] "
+        "--executable FILE.EDX --output FILE.EDP [--executable-name NAME.EDX]\n",
         program);
 }
 
