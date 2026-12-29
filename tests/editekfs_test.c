@@ -8,11 +8,14 @@
 
 static uint8_t disk[MOCK_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static int writes_before_failure = -1;
+static int reads_before_failure = -1;
 
 static int mock_read(block_device_t *device, uint64_t lba,
                      uint32_t count, void *buffer) {
     (void)device;
     if (lba > MOCK_SECTORS || count > MOCK_SECTORS - lba) return 0;
+    if (reads_before_failure == 0) return 0;
+    if (reads_before_failure > 0) --reads_before_failure;
     memcpy(buffer, &disk[lba][0], (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
 }
@@ -113,6 +116,11 @@ static void test_binary_multisector_roundtrip(block_device_t *device) {
     assert(editekfs_read_file(7, 0, output, sizeof(output), &read));
     assert(read == sizeof(payload));
     assert(memcmp(output, payload, sizeof(payload)) == 0);
+
+    /* Metadata read succeeds, then the payload-sector read is forced to fail. */
+    reads_before_failure = 1;
+    assert(!editekfs_read_file(7, 0, output, sizeof(output), &read));
+    reads_before_failure = -1;
 }
 
 static void test_extents_and_failed_replacement(block_device_t *device) {
@@ -179,6 +187,13 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     memcpy(&disk[1][8], &old_version, sizeof(old_version));
     assert(!editekfs_mount(device));
     memcpy(&disk[1][8], &saved_version, sizeof(saved_version));
+    assert(editekfs_mount(device));
+
+    /* A corrupted extent field invalidates the node checksum and mount. */
+    uint8_t saved_extent_byte = disk[2u + 8u][40];
+    disk[2u + 8u][40] ^= 0x01u;
+    assert(!editekfs_mount(device));
+    disk[2u + 8u][40] = saved_extent_byte;
     assert(editekfs_mount(device));
 }
 
