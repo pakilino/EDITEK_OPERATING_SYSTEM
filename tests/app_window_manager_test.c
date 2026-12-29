@@ -74,6 +74,8 @@ int main(void) {
     assert(editek_window_post_mouse_event(400, 350, 1u, 0));
     assert(editek_window_get_snapshot(0, &snapshot));
     assert(snapshot.width == 202 && snapshot.height == 172);
+    assert(snapshot.pixels[79u * snapshot.width + 119u] == 0x00AA5500u);
+    assert(snapshot.pixels[171u * snapshot.width + 201u] == 0x00182438u);
     editek_window_release_snapshot(handle);
     assert(editek_window_post_mouse_event(400, 350, 0u, 1));
     assert(editek_window_poll_event(1, handle, &event) == 1);
