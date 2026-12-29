@@ -302,7 +302,12 @@ int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
                 if (entry.size && (entry.first_cluster < 2u ||
                                    entry.first_cluster > fs->max_cluster))
                     return 0;
-                entries[*count] = entry;
+                fat32_dirent_t *destination = &entries[*count];
+                copy_bytes(destination->name, entry.name,
+                           sizeof(destination->name));
+                destination->attributes = entry.attributes;
+                destination->first_cluster = entry.first_cluster;
+                destination->size = entry.size;
                 ++*count;
                 reset_lfn(long_name, &lfn_expected, &lfn_checksum,
                           &lfn_valid);
