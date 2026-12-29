@@ -152,7 +152,7 @@ test-acpi:
 	rm -f /tmp/editek-acpi-test
 
 test-sdk-string: | $(BUILD)
-	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I sdk/include tests/sdk_string_test.c sdk/string.c -o $(BUILD)/sdk-string-test
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -fno-builtin -I sdk/include tests/sdk_string_test.c sdk/string.c -o $(BUILD)/sdk-string-test
 	$(BUILD)/sdk-string-test
 
 test-sdk-heap: | $(BUILD)
