@@ -30,7 +30,7 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Framebuffer-based graphical desktop prototype.
 - Basic polled keyboard and mouse input.
 - Native window-manager core integrated into the framebuffer desktop: window focus/z-order, hit testing, move/resize, minimize, maximize/restore, and close.
-- Process-owned native application windows: user processes can create bounded off-screen surfaces, draw filled rectangles and compact text, present them to the framebuffer compositor, and poll focused keyboard/mouse/close-request events; handles are owner-scoped and cleaned up on process exit. Key-up events, keyboard layout translation, mouse-wheel input, and interactive app-window movement/resizing remain incomplete.
+- Process-owned native application windows: user processes can create bounded off-screen surfaces, draw filled rectangles and compact text, present them to the framebuffer compositor, and poll focused keyboard/mouse/close-request events; handles are owner-scoped and cleaned up on process exit. Key-up events, keyboard layout translation, mouse-wheel input, and interactive app-window resizing remains incomplete.
 - Native SDK includes a Window Demo package that exercises window creation, drawing, keyboard/mouse event polling, and close requests.
 - Prototype Start menu and built-in Files, Settings, About, Diagnostics, and Installer windows.
 - Binary-safe VFS operations and EDITEKFS v2 persistent storage, including payload checksums, bounded file extents, and v1-to-v2 copy migration.
