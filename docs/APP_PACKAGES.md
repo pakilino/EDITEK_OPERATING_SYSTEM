@@ -5,10 +5,10 @@ EDITEK package files use the .EDP extension. Version 1 is a fixed-layout contain
 ## Package layout
 
 - 64-byte header: magic EDITEKP1, format version, x86-64 architecture, manifest range, executable range, total package size, and FNV-1a 64-bit checksum.
-- 136-byte manifest: application ID, display name, version string, executable filename, and reserved flags.
+- 136-byte manifest: application ID, display name, version string, executable filename, and manifest capability flags.
 - Native EDITEKX1 executable payload.
 
-The manifest fields are bounded, NUL-terminated ASCII strings. Application IDs and filenames reject path separators, dot-directory components, and unsupported characters. Package v1 requires reserved capability flags to be zero. The checksum detects accidental corruption; it is not a cryptographic signature and does not authenticate a publisher.
+The manifest fields are bounded, NUL-terminated ASCII strings. Application IDs and filenames reject path separators, dot-directory components, and unsupported characters. Package v1 permits only the defined capability bits; unknown bits are rejected. A zero bitmask grants no optional capabilities. The checksum detects accidental corruption; it is not a cryptographic signature and does not authenticate a publisher.
 
 The executable payload must be a valid native EDITEKX1 v1 image. The package validator checks the package layout and checksum, then delegates segment, address-range, permission, and executable-entry validation to the native executable loader.
 
