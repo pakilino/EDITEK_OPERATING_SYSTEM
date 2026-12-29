@@ -1869,7 +1869,13 @@ static void desktop_task(void *argument) {
                     }
                     if (!(buttons&1u)) window_dragging=0;
                     if((buttons&1u) && !(previous_buttons&1u)) {
-                        int32_t hit_id = menu_open ? -1 :
+                        int user_window_hit = menu_open ? 0 :
+                            editek_window_focus_at(mouse_x, mouse_y);
+                        if (user_window_hit) {
+                            active_app = 0;
+                            window_dragging = 0;
+                        }
+                        int32_t hit_id = (menu_open || user_window_hit) ? -1 :
                             edi_wm_hit_test(&desktop_window_manager,
                                             (uint32_t)mouse_x,
                                             (uint32_t)mouse_y);
@@ -1934,6 +1940,8 @@ static void desktop_task(void *argument) {
                                       mouse_y>=wy+75 && mouse_y<wy+140) {
                                 files_preview=-1;
                             }
+                        } else if(user_window_hit) {
+                            /* The focused user window receives pointer events. */
                         } else if(menu_open) {
                             uint64_t mh=fb->height<330?fb->height-70:280;
                             int my0=(int)fb->height-(int)mh-52;
@@ -1967,17 +1975,24 @@ static void desktop_task(void *argument) {
                             }
                         }
                     }
+                    editek_window_post_mouse_event(mouse_x, mouse_y,
+                        buttons, buttons != previous_buttons);
                     previous_buttons=buttons;
                     redraw(fb,menu_open,active_app,mouse_x,mouse_y);
                 }
             }
         }
         int key=keyboard_read();
+        if (key >= 0 && editek_window_post_key_event((uint32_t)key))
+            key = -1;
         if (key==0x0F && !files_mode && !menu_open) {
             int next_app = focus_next_app_window(active_app);
             if (next_app) active_app = next_app;
         }
-        if (key==0x39 && !active_app) menu_open=!menu_open;
+        if (key==0x39 && !active_app) {
+            menu_open=!menu_open;
+            if (menu_open) (void)editek_window_focus_at(-1, -1);
+        }
         if (key==0x01) {
             if (active_app==1 && files_uninstall_pending) {
                 files_uninstall_pending = 0;
