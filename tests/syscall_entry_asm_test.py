@@ -17,13 +17,13 @@ def fail(message: str) -> None:
     raise SystemExit(1)
 
 
-def function_body(source: str, label: str, next_label: str) -> str:
+def function_body(source: str, label: str, end_marker: str) -> str:
     start = source.find(f"{label}:")
     if start < 0:
         fail(f"missing {label} entry label")
-    end = source.find(f"{next_label}:", start + len(label) + 1)
+    end = source.find(end_marker, start + len(label) + 1)
     if end < 0:
-        fail(f"missing {next_label} boundary label")
+        fail(f"missing {end_marker} boundary marker")
     return source[start:end]
 
 
@@ -38,10 +38,8 @@ def instructions(body: str) -> list[str]:
 
 
 source = SOURCE.read_text(encoding="utf-8")
-syscall = function_body(source, "editek_syscall_stub", ".size editek_syscall_stub")
-user_entry = source[source.find("editek_enter_user_mode:"):]
-if not user_entry:
-    fail("missing editek_enter_user_mode")
+syscall = function_body(source, "editek_syscall_stub", ".size editek_syscall_stub,")
+user_entry = function_body(source, "editek_enter_user_mode", ".size editek_enter_user_mode,")
 
 ops = instructions(syscall)
 expected_pushes = [
