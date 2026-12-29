@@ -74,12 +74,13 @@ No manual boot result is recorded here for #1930 or #1933. Do not infer one from
 - IDT host tests verify the configured exception gates, timer/input vectors, syscall privilege level, and APIC spurious vector.
 - PMM host tests cover HHDM conversion bounds, invalid/empty maps, and arithmetic overflow cases.
 - VMM host tests cover root validation, invalid physical addresses and flags, canonical-address edges, invalid unmaps, and rollback of intermediate page-table allocations after forced allocation exhaustion.
+- APIC routing tests cover unique I/O APIC GSI ranges, gaps, overlapping ranges, null inputs, and 32-bit upper-bound arithmetic. The APIC initialization path now retains each I/O APIC's MADT-provided GSI base instead of assuming it is zero.
 - CPU discovery host tests reject a null output pointer.
 - The complete branch passed [workflow #1961](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52542124055), including all 48 workflow steps. This is host/build/ISO-packaging evidence only.
 
 ## P0 gaps still requiring engineering work
 
-- End-to-end interrupt behavior tests, including controller acknowledgement and spurious-interrupt handling on supported hardware/virtual-machine configurations.
+- End-to-end interrupt behavior tests, including controller acknowledgement and spurious-interrupt delivery on supported hardware/virtual-machine configurations. The IDT gate and GSI-range selection are host-tested, but actual controller delivery remains unverified.
 - Runtime exception/fault-path validation beyond the serial page-fault address diagnostic and host-side structure tests.
 - Complete GDT/TSS and exception initialization/error-path audit.
 - A more precise supported CPU/platform contract based on actual owner-validated hardware and virtual-machine targets.
