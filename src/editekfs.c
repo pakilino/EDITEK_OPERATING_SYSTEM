@@ -1,5 +1,6 @@
 #include "editekfs.h"
 #include <stdint.h>
+#include <stddef.h>
 
 #define FS_SUPER_LBA 1u
 #define FS_NODE_LBA  2u
@@ -27,9 +28,11 @@ typedef struct __attribute__((packed)) {
     uint32_t data_sectors;
     uint8_t content[EDITEKFS_CONTENT_MAX];
     uint32_t checksum;
+    uint32_t data_checksum;
+    uint32_t data_checksum_magic;
     uint8_t reserved[512u - 4u - 1u - 2u -
                      (EDITEKFS_NAME_MAX + 1u) - 8u - 8u - 4u -
-                     EDITEKFS_CONTENT_MAX - 4u];
+                     EDITEKFS_CONTENT_MAX - 12u];
 } fs_node_sector_t;
 
 _Static_assert(sizeof(fs_super_t) == 512u, "EDITEKFS superblock must be one sector");
@@ -62,16 +65,35 @@ static int valid_text(const char *s, size_t cap) {
     for (size_t i = 0; i < cap; ++i) if (s[i] == 0) return 1;
     return 0;
 }
+static uint32_t checksum_bytes(uint32_t hash,
+                                  const uint8_t *bytes, size_t length) {
+    for (size_t i = 0; i < length; ++i) {
+        hash ^= bytes[i];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+static uint32_t file_data_checksum(const void *data, size_t size) {
+    const uint8_t *bytes = (const uint8_t *)data;
+    uint32_t hash = 2166136261u;
+    if (!bytes && size) return 0;
+    return checksum_bytes(hash, bytes, size);
+}
+
 static uint32_t checksum(const fs_node_sector_t *node) {
     const uint8_t *p = (const uint8_t *)node;
-    uint32_t h = 2166136261u;
-    const size_t end = sizeof(*node) - sizeof(node->checksum) -
-                       sizeof(node->reserved);
-    for (size_t i = 0; i < end; ++i) {
-        h ^= p[i];
-        h *= 16777619u;
+    uint32_t hash = checksum_bytes(2166136261u, p,
+                                   offsetof(fs_node_sector_t, checksum));
+    /* Zero marker means an older v2 node without payload-integrity metadata. */
+    if (node->data_checksum_magic == EDITEKFS_DATA_CHECKSUM_MAGIC) {
+        hash = checksum_bytes(hash, (const uint8_t *)&node->data_checksum,
+                              sizeof(node->data_checksum));
+        hash = checksum_bytes(hash,
+                              (const uint8_t *)&node->data_checksum_magic,
+                              sizeof(node->data_checksum_magic));
     }
-    return h;
+    return hash;
 }
 static int extent_in_data_area(uint64_t lba, uint32_t sectors) {
     if (!sectors || lba < mounted_super.data_start_lba) return 0;
@@ -172,10 +194,13 @@ int editekfs_read_node(unsigned node, editekfs_node_t *out) {
         sector.parent < -1 || sector.parent >= (int16_t)EDITEKFS_MAX_NODES ||
         sector.name[0] == 0 ||
         !valid_text(sector.name, sizeof(sector.name)) ||
+        (sector.data_checksum_magic != 0 &&
+         sector.data_checksum_magic != EDITEKFS_DATA_CHECKSUM_MAGIC) ||
         sector.checksum != checksum(&sector)) return 0;
 
     if (sector.type == 1u) {
-        if (sector.file_size || sector.data_lba || sector.data_sectors) return 0;
+        if (sector.file_size || sector.data_lba || sector.data_sectors ||
+            sector.data_checksum || sector.data_checksum_magic) return 0;
     } else if (sector.file_size <= EDITEKFS_CONTENT_MAX) {
         if (sector.data_lba || sector.data_sectors) return 0;
     } else {
@@ -194,6 +219,8 @@ int editekfs_read_node(unsigned node, editekfs_node_t *out) {
     out->file_size = sector.file_size;
     out->data_lba = sector.data_lba;
     out->data_sectors = sector.data_sectors;
+    out->data_checksum = sector.data_checksum;
+    out->data_checksum_magic = sector.data_checksum_magic;
     return 1;
 }
 
@@ -212,12 +239,19 @@ int editekfs_write_node(unsigned node, const editekfs_node_t *value) {
         normalized.file_size = bounded_text_length(normalized.content,
                                                      sizeof(normalized.content));
     if (normalized.type == 1u &&
-        (normalized.file_size || normalized.data_lba || normalized.data_sectors))
+        (normalized.file_size || normalized.data_lba || normalized.data_sectors ||
+         normalized.data_checksum || normalized.data_checksum_magic))
         return 0;
     if (normalized.type == 2u) {
         if (normalized.file_size <= EDITEKFS_CONTENT_MAX) {
             if (normalized.data_lba || normalized.data_sectors) return 0;
+            normalized.data_checksum =
+                file_data_checksum(normalized.content, (size_t)normalized.file_size);
+            normalized.data_checksum_magic = EDITEKFS_DATA_CHECKSUM_MAGIC;
         } else {
+            if (normalized.data_checksum_magic != 0 &&
+                normalized.data_checksum_magic != EDITEKFS_DATA_CHECKSUM_MAGIC)
+                return 0;
             if (normalized.file_size > UINT64_MAX - (BLOCKDEV_SECTOR_SIZE - 1u))
                 return 0;
             uint64_t required = (normalized.file_size + BLOCKDEV_SECTOR_SIZE - 1u) /
@@ -249,6 +283,8 @@ int editekfs_write_node(unsigned node, const editekfs_node_t *value) {
         sector.data_lba = normalized.data_lba;
         sector.data_sectors = normalized.data_sectors;
         bytes_copy(sector.content, normalized.content, sizeof(sector.content));
+        sector.data_checksum = normalized.data_checksum;
+        sector.data_checksum_magic = normalized.data_checksum_magic;
         sector.checksum = checksum(&sector);
     }
     if (!blockdev_write(mounted_device, FS_NODE_LBA + node, 1, &sector))
@@ -292,6 +328,8 @@ int editekfs_write_file(unsigned node, const void *data, size_t size) {
     bytes_copy(&updated, &current, sizeof(updated));
     bytes_zero(updated.content, sizeof(updated.content));
     updated.file_size = size;
+    updated.data_checksum = file_data_checksum(data, size);
+    updated.data_checksum_magic = EDITEKFS_DATA_CHECKSUM_MAGIC;
     updated.data_lba = 0;
     updated.data_sectors = 0;
     size_t preview = size < sizeof(updated.content) ? size : sizeof(updated.content);
@@ -339,6 +377,8 @@ int editekfs_copy_file(unsigned source_node, unsigned destination_node) {
 
     bytes_copy(&updated, &destination, sizeof(updated));
     updated.file_size = source.file_size;
+    updated.data_checksum = source.data_checksum;
+    updated.data_checksum_magic = source.data_checksum_magic;
     updated.data_lba = 0;
     updated.data_sectors = 0;
     bytes_copy(updated.content, source.content, sizeof(updated.content));
