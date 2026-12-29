@@ -16,6 +16,9 @@ EDITEK OS remains an experimental operating-system prototype, not a finished or 
 - Block-device boundary and error-path tests.
 - EDITEKFS on-disk filesystem unit tests.
 - GPT/partition bounds tests.
+- Read-only FAT32 geometry, cluster-chain, active-FAT, and printable-ASCII long-filename tests.
+- EDITEKP1 package validation, install/uninstall, and FAT32 package-import tests.
+- Native SDK Hello ELF-to-EDX-to-EDP build and format validation.
 - Host-side ATA PIO storage logic and EDITEKFS persistence regression tests.
 - VFS host-side regression tests.
 
@@ -32,6 +35,8 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Native EDITEKX1 (.EDX) executables can be produced from the supported static ELF64 toolchain input and launched from Files; legacy static ELF64 files remain a compatibility path. EDITEKP1 (.EDP) packages have a host-side builder, kernel-side validation and VFS install/uninstall APIs, and a basic Files workflow: Enter installs an already-visible .EDP package, F7 imports .EDP files from mounted FAT32 root directories, A opens installed applications, and U plus Enter confirms uninstall.
 - Cooperative user-thread yield, validated syscall dispatch, and process/thread lifecycle foundations.
 - Installer migration flow with separate source/destination selection and explicit confirmation.
+- Read-only FAT32 root-directory reader with validated printable-ASCII long filenames; F7 imports .EDP packages from mounted ATA partitions.
+- Minimal native application SDK for getpid/write/yield/exit; `make sdk-hello` builds a sample .EDX executable and .EDP package.
 - ATA PIO storage path for the supported legacy IDE development target, plus serial boot diagnostics.
 
 ### Not yet complete
@@ -41,7 +46,7 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Complete USB/HID and broad hardware driver support.
 - Network stack, supported network adapters, and Wi-Fi.
 - User accounts, permissions, and process isolation.
-- Complete application package manager, signed packages, dynamic linking, and Windows PE/`.exe` compatibility. The current launcher supports only the documented static ELF64 subset.
+- Complete graphical package browser, package update/rollback, publisher signatures, per-app capability enforcement, dynamic linking, and Windows PE/`.exe` compatibility. The current launcher supports native EDITEKX1 and the documented static ELF64 compatibility subset; the SDK currently exposes only the small syscall set documented in `docs/SDK.md`.
 - Production-grade installer, updater, recovery environment, and backup/restore. The current installer work covers a guarded v1-to-v2 filesystem migration path, not the complete release installer.
 - Owner-led interactive VirtualBox and physical-hardware validation at a later stage.
 
@@ -72,7 +77,7 @@ make
 
 The output is `build/editek-kernel.elf`.
 
-The GitHub Actions workflow runs host-side checks, builds the bootable ISO, and uploads the artifact. It does not boot or test the ISO. Download artifacts only from successful workflow runs; ISO testing is reserved for the owner.
+The GitHub Actions workflow runs host-side checks, builds the bootable ISO, and uploads the ISO artifact plus a separate native Hello application package artifact. It does not boot or test the ISO. Download artifacts only from successful workflow runs; ISO testing is reserved for the owner.
 
 ## Boot testing
 
