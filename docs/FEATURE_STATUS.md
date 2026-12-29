@@ -46,8 +46,10 @@ The workflow also builds and validates the kernel and packages a BIOS/UEFI ISO. 
 ## Manually tested by the owner
 
 - The owner reported that the ISO from #1931, built from the #1781 source commit on `rebuild/from-1781`, booted and displayed a good desktop.
+- The owner subsequently confirmed #1933, #1994, #1996, and #2003 as good desktop builds in the development conversation. These are owner-reported results, not CI boot-test evidence.
+- #2005 was reported as the last successful build workflow at the time, but no separate owner confirmation that its ISO booted to a good desktop is recorded here.
 
-No manual boot result is recorded here for #1930 or #1933. Do not infer one from successful CI.
+Do not infer manual boot success for any other build from a successful workflow or ISO packaging.
 
 ## Incomplete
 
@@ -100,3 +102,10 @@ No manual boot result is recorded here for #1930 or #1933. Do not infer one from
 - Workflows [#2073](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52591969154) and [#2074](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52591976648) completed successfully with all 48 workflow steps. They include the assembly source-contract checks and Clang static analysis.
 - Workflow [#2077](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595208235) is the first run containing the boot-initialization-order check and completed successfully. Follow-up runs [#2079](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595325135), [#2080](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595333000), [#2081](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595351651), [#2082](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595360796), [#2083](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595558371), [#2084](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595564588), and [#2085](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595570255) also completed successfully, each with all 48 steps. PR #115 remains unmerged and is 85 commits ahead / 2 behind current main; the divergence needs review before any merge.
 - These checks inspect source structure and host-side behavior only. They do not execute privileged transitions, boot the ISO, prove controller delivery/EOI behavior, or validate nested hardware timer preemption. The owner remains responsible for later ISO boot and hardware validation.
+
+
+## Latest repository evidence refresh (2026-12-29)
+
+- Workflows [#2083](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595558371), [#2084](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595564588), [#2085](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595570255), [#2086](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52596052741), [#2087](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52596060780), and [#2088](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52596074840) completed successfully with all 48 steps.
+- The two commits by which `main` advanced beyond the PR base add and then remove the same APIC route test file; the net change is zero files. This is branch-history divergence, not a missing lasting source change. PR #115 remains unmerged and unrebased pending review.
+- Host-side checks and ISO packaging remain distinct from owner boot validation and hardware interrupt testing.
