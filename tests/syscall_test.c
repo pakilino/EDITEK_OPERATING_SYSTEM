@@ -106,6 +106,27 @@ int main(void) {
     editek_syscall_dispatch(&frame);
     assert(frame.rax == 42);
 
+    /* Optional services are denied until the package grants capabilities. */
+    memcpy(user_data_page + 0x300u, "note.txt", sizeof("note.txt"));
+    memcpy(user_data_page + 0x400u, "OK", 2u);
+    memcpy(user_data_page + 0x600u, "No Capability", sizeof("No Capability"));
+    frame = valid_frame(EDITEK_SYS_FILE_WRITE);
+    frame.rdi = 0x402300u;
+    frame.rsi = 0x402400u;
+    frame.rdx = 2u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_WINDOW_CREATE);
+    frame.rdi = 0x402600u;
+    frame.rsi = 120u;
+    frame.rdx = 80u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    test_process.capabilities = EDI_PROCESS_CAP_ALL;
+
+
     /* WRITE crosses a user-page boundary; both pages must be validated. */
     const char message[] = "EDITEK-HELLO";
     memcpy(user_code_page + 4088, message, 8);
