@@ -12,6 +12,7 @@ Include `<editek/syscall.h>`.
 - `editek_file_read(name, buffer, capacity)` — read a file from the application's private data directory.
 - `editek_file_write(name, buffer, length)` — create or replace a file in the application's private data directory.
 - `editek_file_delete(name)` — remove a file from the application's private data directory.
+- `editek_file_list(entries, capacity)` — enumerate regular files in the application's private data directory; each `edi_file_entry_t` contains a filename and byte size.
 - `editek_exit(code)` — request process exit.
 - `editek_window_create(title, width, height)` — create a process-owned off-screen window.
 - `editek_window_fill_rect(handle, rect)` — fill a clipped rectangle.
@@ -22,7 +23,7 @@ Include `<editek/syscall.h>`.
 - `editek_keycode_to_ascii(event.code, event.modifiers)` — translate common US set-1 key-down codes to ASCII, including Shift/Caps Lock and Ctrl-letter control codes.
 - Low-level `editek_syscall0/1/2` helpers expose the current syscall register ABI.
 
-The private-file calls are sandboxed to `/HOME/<application-id>/`, accept a single filename component, and transfer at most 512 bytes per call. Package uninstall removes the installed executable and manifest but preserves this private data directory. The SDK still does not expose directory enumeration, file descriptors, networking, or dynamic-memory APIs, and it does not provide a C standard library. Window drawing is limited to filled rectangles and compact text. Input events expose raw PS/2 set-1 make/break scancodes and mouse events; the helper translates common US-layout keys to ASCII, but Pause/Break sequence decoding, configurable layouts, Unicode input, and mouse-wheel support are not implemented. Title-bar dragging and bounded corner resizing are desktop-managed; applications cannot set custom resize constraints. The sample is integer-only because the kernel does not yet promise complete user-mode FPU/SSE context management.
+The private-file calls are sandboxed to `/HOME/<application-id>/`, accept a single filename component, and transfer at most 512 bytes per call. Package uninstall removes the installed executable and manifest but preserves this private data directory. The SDK supports single-level private-file enumeration, but does not yet expose directory creation, file descriptors, networking, or dynamic-memory APIs, and it does not provide a C standard library. Window drawing is limited to filled rectangles and compact text. Input events expose raw PS/2 set-1 make/break scancodes and mouse events; the helper translates common US-layout keys to ASCII, but Pause/Break sequence decoding, configurable layouts, Unicode input, and mouse-wheel support are not implemented. Title-bar dragging and bounded corner resizing are desktop-managed; applications cannot set custom resize constraints. The sample is integer-only because the kernel does not yet promise complete user-mode FPU/SSE context management.
 
 ## Native window surfaces
 
