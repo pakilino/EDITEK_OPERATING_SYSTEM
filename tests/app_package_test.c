@@ -149,8 +149,88 @@ static void test_install_get_manifest_and_uninstall(void) {
     assert(applications >= 0 && vfs_child_count(applications) == 0);
 }
 
+
+#define FAT_TEST_SECTORS 128u
+static uint8_t fat_test_disk[FAT_TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
+
+static void fat_put16(uint8_t *p, uint16_t value) {
+    p[0] = (uint8_t)value; p[1] = (uint8_t)(value >> 8);
+}
+static void fat_put32(uint8_t *p, uint32_t value) {
+    p[0] = (uint8_t)value; p[1] = (uint8_t)(value >> 8);
+    p[2] = (uint8_t)(value >> 16); p[3] = (uint8_t)(value >> 24);
+}
+static int fat_disk_read(block_device_t *device, uint64_t lba,
+                         uint32_t count, void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= FAT_TEST_SECTORS ||
+        count > FAT_TEST_SECTORS - lba) return 0;
+    memcpy(buffer, &fat_test_disk[lba][0],
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int fat_disk_write(block_device_t *device, uint64_t lba,
+                          uint32_t count, const void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= FAT_TEST_SECTORS ||
+        count > FAT_TEST_SECTORS - lba) return 0;
+    memcpy(&fat_test_disk[lba][0], buffer,
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int fat_disk_flush(block_device_t *device) {
+    (void)device; return 1;
+}
+static void fat_make_volume(const uint8_t *package, size_t package_size) {
+    assert(package_size <= BLOCKDEV_SECTOR_SIZE);
+    memset(fat_test_disk, 0, sizeof(fat_test_disk));
+    uint8_t *boot = fat_test_disk[0];
+    fat_put16(boot + 11, 512u);
+    boot[13] = 1u;
+    fat_put16(boot + 14, 1u);
+    boot[16] = 1u;
+    fat_put32(boot + 32, FAT_TEST_SECTORS);
+    fat_put32(boot + 36, 1u);
+    fat_put32(boot + 44, 2u);
+    boot[510] = 0x55u; boot[511] = 0xAAu;
+    fat_put32(&fat_test_disk[1][2u * 4u], 0x0FFFFFFFu);
+    fat_put32(&fat_test_disk[1][3u * 4u], 0x0FFFFFFFu);
+    uint8_t *entry = fat_test_disk[2];
+    memcpy(entry, "CALC    EDP", 11u);
+    entry[11] = 0x20u;
+    fat_put16(entry + 20, 0u);
+    fat_put16(entry + 26, 3u);
+    fat_put32(entry + 28, (uint32_t)package_size);
+    memcpy(fat_test_disk[3], package, package_size);
+}
+
+static void test_install_from_fat32(void) {
+    uint8_t package[512];
+    size_t package_size = make_package(package, sizeof(package));
+    fat_make_volume(package, package_size);
+    block_device_t device = {
+        "fat32-package-test", FAT_TEST_SECTORS,
+        fat_disk_read, fat_disk_write, fat_disk_flush, NULL
+    };
+    fat32_fs_t filesystem = {0};
+    assert(fat32_mount(&filesystem, &device));
+    fat32_dirent_t entries[4];
+    size_t count = 0;
+    assert(fat32_list_root(&filesystem, entries, 4u, &count));
+    assert(count == 1u && strcmp(entries[0].name, "CALC.EDP") == 0);
+
+    vfs_init();
+    editek_package_install_result_t installed;
+    assert(editek_package_install_from_fat32(&filesystem, &entries[0],
+                                              &installed));
+    editek_package_manifest_t manifest;
+    assert(editek_package_get_manifest("calculator", &manifest));
+    assert(strcmp(manifest.version, "1.0.0") == 0);
+}
+
 int main(void) {
     test_package_validation_and_rejection();
     test_install_get_manifest_and_uninstall();
+    test_install_from_fat32();
     return 0;
 }

@@ -86,6 +86,9 @@ jobs:
       - name: Run partition table and bounds tests
         run: make test-partition
 
+      - name: Run read-only FAT32 geometry and file-chain tests
+        run: make test-fat32
+
       - name: Run ELF64 executable loader validation tests
         run: make test-elf-loader
 
