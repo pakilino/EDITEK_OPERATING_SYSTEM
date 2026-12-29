@@ -261,6 +261,23 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         frame->rax = 0;
         return;
     }
+    if (number == EDITEK_SYS_FILE_LIST) {
+        editek_app_file_entry_t entries[EDITEK_SYS_FILE_LIST_MAX];
+        size_t entry_count = 0;
+        uint64_t capacity = frame->rsi;
+        if (!process || !frame->rdi || !capacity ||
+            capacity > EDITEK_SYS_FILE_LIST_MAX ||
+            !editek_app_file_list(process->name, entries,
+                                  (size_t)capacity, &entry_count) ||
+            (entry_count && !copy_to_user_bytes(
+                process, frame->rdi, (const uint8_t *)entries,
+                entry_count * sizeof(entries[0])))) {
+            frame->rax = (uint64_t)(int64_t)-1;
+            return;
+        }
+        frame->rax = entry_count;
+        return;
+    }
     if(number==EDITEK_SYS_WINDOW_CREATE) {
         frame->rax=(uint64_t)syscall_window_create(process, frame->rdi,
                                                    frame->rsi, frame->rdx);
