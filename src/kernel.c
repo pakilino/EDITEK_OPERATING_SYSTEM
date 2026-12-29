@@ -23,6 +23,7 @@
 #include "window_manager.h"
 #include "app_window_manager.h"
 static editek_process_manager_t kernel_process_manager;
+static uint32_t desktop_process_id;
 #include "taskbar.h"
 #include "installer_flow.h"
 #include "app_package.h"
@@ -733,6 +734,8 @@ static edi_window_manager_t desktop_window_manager;
 static uint32_t app_window_ids[7];
 static int task_selected;
 static int task_scroll_offset;
+static int task_exit_confirm;
+static const char *task_status = "UP/DOWN SELECT  E REQUEST EXIT";
 
 static int app_for_window(uint32_t window_id) {
     for (int app = 1; app <= 6; ++app)
@@ -786,6 +789,8 @@ static void reset_app_window_state(int app) {
     } else if (app == 6) {
         task_selected = 0;
         task_scroll_offset = 0;
+        task_exit_confirm = 0;
+        task_status = "UP/DOWN SELECT  E REQUEST EXIT";
     }
 }
 
@@ -855,6 +860,8 @@ static editek_process_t *task_process_at(size_t index) {
 }
 
 static void task_move_selection(int direction) {
+    task_exit_confirm = 0;
+    task_status = "UP/DOWN SELECT  E REQUEST EXIT";
     size_t count = task_process_count();
     if (!count) {
         task_selected = 0;
@@ -871,8 +878,11 @@ static void task_move_selection(int direction) {
         task_scroll_offset = task_selected - 3;
 }
 
-static const char *task_state_name(editek_process_state_t state) {
-    switch (state) {
+static const char *task_state_name(const editek_process_t *process) {
+    if (!process) return "UNKNOWN";
+    if (process->state == EDI_PROCESS_EXITED) return "EXITED";
+    if (process->termination_requested) return "STOPPING";
+    switch (process->state) {
         case EDI_PROCESS_CREATED: return "CREATED";
         case EDI_PROCESS_READY: return "READY";
         case EDI_PROCESS_RUNNING: return "RUNNING";
@@ -880,6 +890,28 @@ static const char *task_state_name(editek_process_state_t state) {
         case EDI_PROCESS_EXITED: return "EXITED";
         default: return "UNKNOWN";
     }
+}
+
+static void task_request_exit_selected(void) {
+    editek_process_t *process = task_process_count()
+        ? task_process_at((size_t)task_selected) : NULL;
+    if (!process) {
+        task_status = "NO APPLICATION SELECTED";
+        return;
+    }
+    if (process->pid == desktop_process_id) {
+        task_status = "SYSTEM DESKTOP CANNOT BE STOPPED";
+        return;
+    }
+    if (process->termination_requested) {
+        task_status = "PROCESS ALREADY STOPPING";
+        return;
+    }
+    if (!editek_process_request_exit(process, -1)) {
+        task_status = "EXIT REQUEST FAILED";
+        return;
+    }
+    task_status = "EXIT REQUESTED - WAITING FOR NEXT SYSCALL";
 }
 
 static void draw_partition_details(struct limine_framebuffer *fb,
@@ -1122,7 +1154,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                           (int)index == task_selected ? white : muted,1);
                 draw_text(fb,x+88,row_y,process->name,
                           (int)index == task_selected ? white : muted,1);
-                draw_text(fb,x+300,row_y,task_state_name(process->state),muted,1);
+                draw_text(fb,x+300,row_y,task_state_name(process),muted,1);
                 draw_text(fb,x+(int)ww-92,row_y,heap_text,muted,1);
             }
             editek_process_t *selected = task_process_at((size_t)task_selected);
@@ -1134,7 +1166,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+204,y+250,selected->name,muted,1);
             }
         }
-        draw_text(fb,x+20,y+(int)wh-28,"UP/DOWN SELECT  CTRL+SHIFT+ESC TASK MANAGER",muted,1);
+        draw_text(fb,x+20,y+(int)wh-28,task_status,muted,1);
     } else {
         draw_text(fb,x+20,y+52,"RECENT BOOT EVENTS",white,1);
         draw_text(fb,x+20,y+70,"VOLATILE LOG - CLEARED ON REBOOT",muted,1);
@@ -1484,7 +1516,6 @@ static int preemptive_scheduler_selftest(void) {
            scheduler_all_done();
 }
 static editek_thread_manager_t kernel_thread_manager;
-static uint32_t desktop_process_id;
 
 #define EDITEK_USER_STACK_TOP 0x00007FFFFFFF0000ULL
 #define EDITEK_MAX_EXECUTABLE_SIZE (64u * 1024u * 1024u)
@@ -2078,7 +2109,11 @@ static void desktop_task(void *argument) {
                                 int index=task_scroll_offset+row;
                                 size_t count=task_process_count();
                                 if(row>=0 && row<4 && index>=0 &&
-                                   (size_t)index<count) task_selected=index;
+                                   (size_t)index<count) {
+                                    task_selected=index;
+                                    task_exit_confirm=0;
+                                    task_status="UP/DOWN SELECT  E REQUEST EXIT";
+                                }
                             }
                         } else if(user_window_hit) {
                             /* The focused user window receives pointer events. */
@@ -2091,6 +2126,7 @@ static void desktop_task(void *argument) {
                                 else if(mouse_y>=my0+158 && mouse_y<=my0+192) { open_app_window(fb,3); active_app=3; }
                                 else if(mouse_y>=my0+194 && mouse_y<=my0+226) { open_app_window(fb,5); active_app=5; }
                                 else if(mouse_y>=my0+228 && mouse_y<=my0+258) { open_app_window(fb,4); active_app=4; }
+                                else if(mh>=310u && mouse_y>=my0+264 && mouse_y<=my0+296) { open_app_window(fb,6); active_app=6; }
                                 if(active_app) menu_open=0;
                             }
                         } else {
@@ -2188,6 +2224,19 @@ static void desktop_task(void *argument) {
         if (active_app==6) {
             if (key==0x48) task_move_selection(-1);
             if (key==0x50) task_move_selection(1);
+            if (key==0x12) {
+                if (!task_process_count()) task_status="NO APPLICATION SELECTED";
+                else if (task_exit_confirm)
+                    task_status="PRESS ENTER TO CONFIRM EXIT";
+                else {
+                    task_exit_confirm=1;
+                    task_status="ENTER CONFIRM EXIT  ESC CANCEL";
+                }
+            }
+            if (key==0x1C && task_exit_confirm) {
+                task_request_exit_selected();
+                task_exit_confirm=0;
+            }
         }
         if (key==0x0F && !files_mode && !menu_open) {
             int next_app = focus_next_app_window(active_app);
@@ -2211,8 +2260,15 @@ static void desktop_task(void *argument) {
             } else if (active_app==5 && installer_confirm) {
                 installer_confirm=0;
                 installer_status="INSTALLATION CANCELLED";
+            } else if (active_app==6 && task_exit_confirm) {
+                task_exit_confirm=0;
+                task_status="EXIT REQUEST CANCELLED";
             } else if(menu_open) menu_open=0;
             else if(active_app) {
+                if (active_app==6) {
+                    task_exit_confirm=0;
+                    task_status="UP/DOWN SELECT  E REQUEST EXIT";
+                }
                 close_app_window(active_app);
                 active_app=focus_topmost_app_window();
             }
