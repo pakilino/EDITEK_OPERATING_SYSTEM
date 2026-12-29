@@ -9,9 +9,12 @@
 
 static uint8_t pages[PAGE_COUNT][4096];
 static int used[PAGE_COUNT];
+static int allocation_budget = -1;
 
 static uint64_t alloc_page(void *context) {
     (void)context;
+    if (allocation_budget == 0) return 0;
+    if (allocation_budget > 0) --allocation_budget;
     for (unsigned i = 1; i < PAGE_COUNT; ++i) {
         if (!used[i]) {
             used[i] = 1;
@@ -64,6 +67,16 @@ int main(void) {
 
     editek_process_manager_t manager;
     assert(editek_process_manager_init(&manager, &spaces));
+
+    /* Fail the kernel-stack allocation after the address-space root succeeds.
+       The partially created address space must be destroyed without a leak. */
+    unsigned pages_before_failed_create = allocated_page_count();
+    allocation_budget = 1;
+    assert(!editek_process_create(&manager, 0, "allocation-failure"));
+    allocation_budget = -1;
+    assert(editek_process_count(&manager) == 0);
+    assert(allocated_page_count() == pages_before_failed_create);
+
     assert(!editek_process_create(NULL, 0, "invalid"));
     assert(!editek_process_create(&manager, 0, NULL));
     assert(!editek_process_create(&manager, 0, ""));
