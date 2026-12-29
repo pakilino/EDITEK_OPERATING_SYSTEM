@@ -211,11 +211,11 @@ void editek_timer_init(void) {
     if (edi_apic_timer_start()) {
         port_out8(0x21, 0xFF);
         port_out8(0xA1, 0xFF);
-        boot_diag("EDITEK APIC TIMER: 100 HZ ENABLED\\r\\n");
+        boot_diag("EDITEK APIC TIMER: 100 HZ ENABLED\r\n");
         __asm__ volatile ("sti");
         return;
     }
-    boot_diag("EDITEK APIC TIMER: UNAVAILABLE - USING PIT FALLBACK\\r\\n");
+    boot_diag("EDITEK APIC TIMER: UNAVAILABLE - USING PIT FALLBACK\r\n");
     port_out8(0x20, 0x11); port_out8(0xA0, 0x11);
     port_out8(0x21, 0x20); port_out8(0xA1, 0x28);
     port_out8(0x21, 0x04); port_out8(0xA1, 0x02);
