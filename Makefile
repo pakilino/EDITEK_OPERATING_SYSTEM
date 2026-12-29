@@ -119,7 +119,7 @@ test-interrupt-idt:
 
 test-p0-static-analysis:
 	@echo "EDITEK P0 STATIC ANALYSIS: GDT/TSS, IDT/interrupt, syscall, scheduler"
-	$(CC) -std=c11 -Wall -Wextra -Werror -I src --analyze -Xanalyzer -analyzer-output=text src/gdt.c src/interrupts.c src/syscall.c src/scheduler.c
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src -I vendor/limine --analyze -Xanalyzer -analyzer-output=text src/gdt.c src/interrupts.c src/syscall.c src/scheduler.c
 
 test-interrupt-frame: test-interrupt-idt test-p0-static-analysis
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/interrupt_frame_test.c -o /tmp/editek-interrupt-frame-test
