@@ -7,6 +7,11 @@ void boot_diag(const char *message) { (void)message; }
 
 int main(void) {
     assert(!editek_cpu_detect(0));
+    assert(!editek_cpu_enable_nx(0));
+    editek_cpu_info_t unsupported_nx = {0};
+    vmm_set_nx_enabled(1);
+    assert(!editek_cpu_enable_nx(&unsupported_nx));
+    assert(!vmm_nx_enabled());
     editek_cpu_info_t info;
     assert(editek_cpu_detect(&info));
     assert(info.vendor[0] != '\0');
