@@ -56,3 +56,8 @@ The sample writes a short message, saves and reads back `hello.txt` in its priva
 ### Heap allocator
 
 The native SDK provides `editek_malloc`, `editek_free`, `editek_calloc`, and `editek_realloc`. The process-local allocator uses 16-byte aligned blocks, reuses freed blocks, splits larger blocks, and coalesces adjacent free blocks. It obtains memory from the bounded per-process `brk`/ `sbrk` heap; allocation failure returns `NULL`. This is a small allocator, not a complete hosted C runtime.
+
+
+### Freestanding C library subset
+
+The SDK also exports the standard names `malloc`, `free`, `calloc`, `realloc`, `abs`, and `atoi`, plus `memcpy`, `memmove`, `memset`, `memcmp`, `strlen`, `strcmp`, `strncmp`, `strcpy`, `strncpy`, `strcat`, `strchr`, and `strrchr`. These are a small freestanding subset; they do not imply full ISO C library or POSIX compatibility.
