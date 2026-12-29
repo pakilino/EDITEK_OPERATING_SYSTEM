@@ -4,9 +4,9 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 
 ## Current verified snapshot
 
-The default branch contains a native framebuffer window-manager core; binary-safe VFS and EDITEKFS v2 storage with checksums, bounded extents, best-fit allocation, and v1-to-v2 copy migration; a guarded installer migration flow; process/thread and syscall foundations; and a limited Files-to-user-process launch path. The kernel accepts the native EDITEKX1 v1 executable format and a static ELF64 compatibility subset. A host-side edxpack tool converts supported static ELF64 toolchain output into .EDX files.
+The default branch contains a native framebuffer window-manager core; binary-safe VFS and EDITEKFS v2 storage with checksums, bounded extents, best-fit allocation, and v1-to-v2 copy migration; a guarded installer migration flow; process/thread and syscall foundations; and a limited Files-to-user-process launch path. The kernel accepts native EDITEKX1 v1 executables and a static ELF64 compatibility subset. Host-side edxpack and edipack tools create .EDX executables and .EDP application packages. The kernel validates packages and installs their executable and manifest under /APPLICATIONS/<app-id>; Files can install an already-visible .EDP package when selected.
 
-The current native launcher does not provide a complete application package manager, dynamic linking, signed package verification, or Windows PE/.exe compatibility. The ring-3 runtime self-test is compiled into the kernel but is not executed by CI.
+The current package workflow does not yet provide external USB/FAT32 package import, a full application manager, update/rollback, signed publisher verification, per-app capability enforcement, dynamic linking, or Windows PE/.exe compatibility. The ring-3 runtime self-test is compiled into the kernel but is not executed by CI.
 
 **ISO policy:** GitHub Actions runs host-side tests, builds the freestanding kernel, creates a BIOS/UEFI ISO, and uploads the artifact with a SHA-256 sidecar. CI must not boot or test generated ISO files. ISO testing, installation, and interactive validation are reserved for the owner’s later manual testing.
 
