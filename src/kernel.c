@@ -430,6 +430,7 @@ static char files_key_char(int key) {
 }
 static int files_is_executable_node(const vfs_node_t *entry);
 static int files_is_package_node(const vfs_node_t *entry);
+static int files_is_package_manifest_node(const vfs_node_t *entry);
 static void files_open_applications_directory(void);
 static void files_finish_input(int save) {
     int selected = vfs_child_at(files_directory, (size_t)files_selected);
@@ -442,11 +443,14 @@ static void files_finish_input(int save) {
         created_node = vfs_create_file(files_directory, files_input, "NEW EDITEK TEXT FILE.");
         result = created_node >= 0;
     } else if (save && files_mode == 3) {
-        result = vfs_rename(selected, files_input);
+        const vfs_node_t *target = vfs_get(selected);
+        if (target && !files_is_package_manifest_node(target))
+            result = vfs_rename(selected, files_input);
     } else if (save && files_mode == 4) {
         const vfs_node_t *target = vfs_get(files_preview);
         if (target && target->size <= VFS_CONTENT_MAX &&
-            !files_is_executable_node(target) && !files_is_package_node(target))
+            !files_is_executable_node(target) && !files_is_package_node(target) &&
+            !files_is_package_manifest_node(target))
             result = vfs_write_file(files_preview, files_input);
     }
     files_status = !save ? "INPUT CANCELLED" :
@@ -618,6 +622,11 @@ static int files_name_equal(const char *left, const char *right) {
     size_t i = 0;
     while (left && right && left[i] && right[i] && left[i] == right[i]) ++i;
     return left && right && left[i] == right[i];
+}
+
+static int files_is_package_manifest_node(const vfs_node_t *entry) {
+    return entry && entry->type == VFS_FILE && entry->name &&
+           files_name_equal(entry->name, EDI_PACKAGE_MANIFEST_FILE);
 }
 
 static void files_open_applications_directory(void) {
@@ -2207,11 +2216,18 @@ static void desktop_task(void *argument) {
                 if(files_preview<0 && key==0x32) {
                     int id=vfs_child_at(files_directory,(size_t)files_selected);
                     const vfs_node_t *entry=vfs_get(id);
-                    if(entry) files_begin_input(3,entry->name);
+                    if (entry && !files_is_package_manifest_node(entry))
+                        files_begin_input(3,entry->name);
+                    else
+                        files_status = "PACKAGE MANIFEST IS PROTECTED";
                 }
                 if(files_preview<0 && key==0x20) {
                     int id=vfs_child_at(files_directory,(size_t)files_selected);
-                    files_status=vfs_delete(id) ? "ITEM DELETED" : "CANNOT DELETE - FOLDER MUST BE EMPTY";
+                    const vfs_node_t *entry = vfs_get(id);
+                    if (files_is_package_manifest_node(entry))
+                        files_status = "PACKAGE MANIFEST IS PROTECTED";
+                    else
+                        files_status=vfs_delete(id) ? "ITEM DELETED" : "CANNOT DELETE - FOLDER MUST BE EMPTY";
                     files_clamp_selection();
                 }
                 if(files_preview>=0 && key==0x12) {
@@ -2219,8 +2235,11 @@ static void desktop_task(void *argument) {
                     if(entry && entry->type==VFS_FILE &&
                        !files_is_executable_node(entry) &&
                        !files_is_package_node(entry) &&
+                       !files_is_package_manifest_node(entry) &&
                        entry->size <= VFS_CONTENT_MAX)
                         files_begin_input(4,entry->content);
+                    else if (files_is_package_manifest_node(entry))
+                        files_status = "PACKAGE MANIFEST IS PROTECTED";
                 }
             }
         }
