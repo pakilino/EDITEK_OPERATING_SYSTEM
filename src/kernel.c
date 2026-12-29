@@ -505,6 +505,18 @@ static int files_install_selected_package(int node_id) {
     return result;
 }
 
+static int files_has_edp_extension(const char *name, size_t length) {
+    static const char extension[4] = {'.', 'E', 'D', 'P'};
+    if (!name || length < 5u) return 0;
+    for (size_t i = 0; i < 4u; ++i) {
+        char value = name[length - 4u + i];
+        if (value >= 'a' && value <= 'z')
+            value = (char)(value - 'a' + 'A');
+        if (value != extension[i]) return 0;
+    }
+    return 1;
+}
+
 static int files_import_fat32_packages(void) {
     if (!fat32_volume_count) {
         files_status = "NO FAT32 PARTITIONS FOUND";
@@ -530,9 +542,7 @@ static int files_import_fat32_packages(void) {
             if (entry->attributes & 0x10u) continue;
             size_t length = 0;
             while (length < sizeof(entry->name) && entry->name[length]) ++length;
-            if (length < 5u || entry->name[length-4u] != '.' ||
-                entry->name[length-3u] != 'E' || entry->name[length-2u] != 'D' ||
-                entry->name[length-1u] != 'P') continue;
+            if (!files_has_edp_extension(entry->name, length)) continue;
             ++found;
             if (editek_package_install_from_fat32(volume, entry, NULL)) ++installed;
             else ++failed;
