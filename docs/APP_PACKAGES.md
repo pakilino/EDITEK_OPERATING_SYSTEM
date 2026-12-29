@@ -57,7 +57,7 @@ The kernel copies the validated manifest grants to the new process and checks th
 - `file-read` permits reading and listing files in the process's private application data.
 - `file-write` permits creating, replacing, and deleting files in that private data area.
 
-The Hello sample requests file read/write. The Window Demo requests window access. These grants are a first least-privilege boundary; user accounts, publisher authentication, and a full permission-management UI remain future work.
+The Hello sample requests file read/write. The Window Demo requests window access. These grants are a first least-privilege boundary; user accounts, publisher authentication, and a full permission-management UI remain future work. The Files application protects the installed `PACKAGE.MF` from ordinary edit, rename, and delete operations so its validated capability grants cannot be changed through the text editor. A graphical permission-confirmation prompt is not implemented yet; install only packages from trusted sources.
 
 
 The manifest-to-process grant operation is centralized and host-tested: a valid installed manifest copies only its validated capability bits to a new process. If the manifest is missing or invalid, the process remains at the default zero-capability state.
