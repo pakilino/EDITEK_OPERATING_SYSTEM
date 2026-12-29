@@ -8,7 +8,7 @@ This is one integrated product target, not a sequence of user-facing stages. Wor
 
 Build #104 is the current bootable development baseline. It has a Limine boot path, a framebuffer desktop prototype, basic polled keyboard/mouse input, prototype desktop windows, a small volatile RAM-only VFS, a physical page-frame allocator, early exception/IDT groundwork, and serial boot diagnostics.
 
-The current development branch has advanced beyond that baseline: it now includes an ATA PIO block-device path, GPT/MBR partition discovery, an EDITEKFS on-disk filesystem, a VFS storage attachment, and a QEMU two-boot persistence test. The automated test verifies that data written to a disposable QEMU IDE disk survives a restart and that the filesystem can be mounted on the second boot. This is a meaningful storage milestone, but it does not make the OS fully operational. The desktop remains a prototype with limited window management and applications; there is no general process model, user-mode execution, scheduler, system-call ABI, full hardware driver stack, network stack, package manager, user/account security model, or safe end-user installer. A successful compile or boot smoke test proves neither those features nor their usability.
+The current development branch has advanced beyond that baseline: it now includes an ATA PIO block-device path, GPT/MBR partition discovery, an EDITEKFS on-disk filesystem, and a VFS storage attachment. Host-side tests cover filesystem metadata, block-device bounds, and storage error paths. CI is intentionally build-only with respect to ISOs: it must not boot or test generated ISO artifacts. ISO testing is reserved for the owner’s later manual testing. These are meaningful storage foundations, but they do not make the OS fully operational. The desktop remains a prototype with limited window management and applications; there is no general process model, user-mode execution, scheduler, system-call ABI, full hardware driver stack, network stack, package manager, user/account security model, or safe end-user installer. A successful compile or boot smoke test proves neither those features nor their usability.
 
 Keep #104 unchanged as the known bootable baseline while completing the product.
 
@@ -91,14 +91,14 @@ Do not call EDITEK OS complete or publish a final release until all of the follo
 8. User permissions and process isolation are tested, including attempts to access unauthorized resources.
 9. Package install/update/remove and failure recovery work.
 10. Installer, update, backup/restore, and recovery paths are tested on disposable virtual disks before any physical-device claim.
-11. Automated build, static checks, unit/integration tests, QEMU tests, and documented VirtualBox/manual tests pass.
+11. Automated build, static checks, and host-side unit/integration tests pass. CI builds and uploads the ISO artifact only; it must not boot or test generated ISOs. ISO testing is reserved for the owner’s later manual testing.
 12. Release notes list the exact supported hardware, known limitations, and verified features.
 
 ## Engineering and release policy
 
 - Preserve #104 as the known bootable baseline; do not overwrite or mislabel it as the completed OS.
 - Keep implementation changes reviewable and run targeted tests continuously. This is internal engineering discipline, not a user-facing staged release plan.
-- Expand automated testing beyond the current boot-marker smoke test. Add feature-level tests for memory, interrupts, scheduler, filesystem persistence, applications, drivers, networking, permissions, installer, and recovery.
+- Expand host-side automated testing for memory, interrupts, scheduler, filesystem persistence, applications, drivers, networking, permissions, installer, and recovery. Do not add CI jobs that boot or test generated ISO artifacts; leave ISO testing to the owner.
 - A workflow passing means only that workflow's checks passed. Never infer desktop, storage, networking, or hardware functionality from a kernel build or boot marker.
 - Do not ask the user to install an intermediate build as the final OS. Provide one consolidated release ISO only after the unified acceptance gate passes.
 - Never claim support for hardware or features that have not actually been implemented and tested.
