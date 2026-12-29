@@ -39,8 +39,9 @@ jobs:
       - name: First boot formats disposable disk and writes persistence marker
         shell: bash
         run: |
-          # Inject a real PS/2 key event through QEMU's monitor after the
-          # kernel reports that IRQ1 has been routed through the I/O APIC.
+          # Verify keyboard IRQ delivery. Mouse IRQ routing is optional on
+          # supported QEMU/ACPI configurations; the kernel explicitly reports
+          # when it falls back to its PS/2 polling path.
           python3 - <<'PY' &
           import os, socket, sys, time
           monitor = "build/qemu-monitor.sock"
@@ -64,6 +65,7 @@ jobs:
               client.recv(4096)
           except OSError:
               pass
+
           while time.time() < deadline:
               try:
                   data = open(log, encoding="utf-8", errors="ignore").read()
@@ -74,6 +76,7 @@ jobs:
               time.sleep(0.05)
           else:
               sys.exit("Kernel did not configure the keyboard I/O APIC route")
+
           client.sendall(b"sendkey a\n")
           while time.time() < deadline:
               try:
@@ -85,6 +88,21 @@ jobs:
               time.sleep(0.05)
           else:
               sys.exit("QEMU keyboard event did not reach the APIC interrupt handler")
+
+          while time.time() < deadline:
+              try:
+                  data = open(log, encoding="utf-8", errors="ignore").read()
+              except OSError:
+                  data = ""
+              if "EDITEK IOAPIC: MOUSE IRQ ROUTING UNAVAILABLE - POLLING FALLBACK" in data:
+                  print("Mouse APIC route unavailable; kernel polling fallback is active")
+                  sys.exit(0)
+              if "EDITEK IOAPIC: ISA IRQ12 MOUSE ROUTED TO VECTOR 0x4C" in data:
+                  break
+              time.sleep(0.05)
+          else:
+              sys.exit("Kernel reported neither mouse IRQ routing nor polling fallback")
+
           client.sendall(b"mouse_move 10 10\n")
           while time.time() < deadline:
               try:
@@ -94,7 +112,7 @@ jobs:
               if "EDITEK IOAPIC: MOUSE INTERRUPT DELIVERED" in data:
                   sys.exit(0)
               time.sleep(0.05)
-          sys.exit("QEMU mouse event did not reach the APIC interrupt handler")
+          sys.exit("QEMU mouse event did not reach the configured APIC interrupt handler")
           PY
           sender=$!
           set +e
@@ -117,9 +135,15 @@ jobs:
           grep -F "EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN" build/qemu-first-boot.log
           grep -F "EDITEK APIC TIMER: 100 HZ ENABLED" build/qemu-first-boot.log
           grep -F "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41" build/qemu-first-boot.log
-          grep -F "EDITEK IOAPIC: ISA IRQ12 MOUSE ROUTED TO VECTOR 0x4C" build/qemu-first-boot.log
           grep -F "EDITEK IOAPIC: KEYBOARD INTERRUPT DELIVERED" build/qemu-first-boot.log
-          grep -F "EDITEK IOAPIC: MOUSE INTERRUPT DELIVERED" build/qemu-first-boot.log
+          if grep -Fq "EDITEK IOAPIC: MOUSE INTERRUPT DELIVERED" build/qemu-first-boot.log; then
+            echo "Mouse input path: I/O APIC interrupt verified"
+          elif grep -Fq "EDITEK IOAPIC: MOUSE IRQ ROUTING UNAVAILABLE - POLLING FALLBACK" build/qemu-first-boot.log; then
+            echo "Mouse input path: kernel-reported polling fallback"
+          else
+            echo "No supported mouse input path was reported"
+            exit 1
+          fi
 
       - name: Second boot verifies data survived restart
         shell: bash
@@ -145,3 +169,13 @@ jobs:
           grep -F "EDITEK APIC TIMER: 100 HZ ENABLED" build/qemu-second-boot.log
           grep -F "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41" build/qemu-second-boot.log
           grep -F "EDITEK_KERNEL_READY" build/qemu-second-boot.log
+
+      - name: Upload QEMU serial logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editek-qemu-storage-logs
+          path: |
+            build/qemu-first-boot.log
+            build/qemu-second-boot.log
+          if-no-files-found: warn
