@@ -408,6 +408,32 @@ int main(void) {
     editek_syscall_dispatch(&frame);
     assert((int64_t)frame.rax == -1);
 
+    /* Reject malformed user return stacks before dispatching any syscall. */
+    frame = valid_frame(EDITEK_SYS_GETPID);
+    frame.rsp = 0;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_GETPID);
+    frame.rsp = USER_TOP;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_GETPID);
+    frame.rsp = 0x600001u; /* unmapped user stack page */
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_GETPID);
+    frame.rsp = 0x400001u; /* mapped but read-only code page */
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_GETPID);
+    frame.ss = 0x10u; /* kernel data selector is not a ring-3 stack */
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
     frame = valid_frame(EDITEK_SYS_GETPID);
     frame.rip = 0x600000; /* unmapped user instruction pointer */
     editek_syscall_dispatch(&frame);
