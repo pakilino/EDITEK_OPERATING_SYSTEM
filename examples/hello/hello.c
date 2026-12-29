@@ -13,7 +13,7 @@ int main(void) {
     if (editek_yield() < 0) return 3;
 
     static const char saved[] = "Hello from the private app data directory.\n";
-    char loaded[sizeof(saved)] = {0};
+    char loaded[sizeof(saved)];
     if (editek_file_write("hello.txt", saved, sizeof(saved) - 1u) !=
         (int64_t)(sizeof(saved) - 1u))
         return 4;
