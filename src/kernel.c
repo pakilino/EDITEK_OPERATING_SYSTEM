@@ -19,6 +19,7 @@
 #include "acpi.h"
 #include "apic.h"
 #include "window_manager.h"
+#include "taskbar.h"
 
 /* EDITEK OS framebuffer desktop shell.
  * Application windows are tracked by the native window manager; input,
@@ -760,11 +761,10 @@ static void desktop(struct limine_framebuffer *fb, int active_app) {
     draw_text(fb,306,(int)by+(int)(barh/2)-3,"ABOUT",white,1);
     /* One taskbar entry per open built-in window, including minimized ones. */
     static const char *const task_labels[6] = {"","F","S","A","D","I"};
-    uint64_t task_start = 380;
-    uint64_t task_width = 32;
-    uint64_t task_gap = 4;
-    size_t task_capacity = w > task_start + 80
-        ? (size_t)((w - task_start - 80) / (task_width + task_gap)) : 0;
+    uint64_t task_start = EDI_TASKBAR_START_X;
+    uint64_t task_width = EDI_TASKBAR_TILE_WIDTH;
+    uint64_t task_gap = EDI_TASKBAR_GAP;
+    size_t task_capacity = edi_taskbar_capacity((uint32_t)w);
     size_t task_index = 0;
     for (int app = 1; app <= 5 && task_index < task_capacity; ++app) {
         uint32_t id = window_for_app(app);
@@ -1536,23 +1536,12 @@ static void desktop_task(void *argument) {
                                 else if(mouse_x>=86 && mouse_x<=164) { open_app_window(fb,1); active_app=1; }
                                 else if(mouse_x>=170 && mouse_x<=270) { open_app_window(fb,2); active_app=2; }
                                 else if(mouse_x>=274 && mouse_x<=370) { open_app_window(fb,3); active_app=3; }
-                                else if(mouse_x>=380) {
-                                    size_t task_index = 0;
-                                    size_t task_capacity = fb->width > 460
-                                        ? (size_t)((fb->width - 460) / 36u) : 0;
-                                    for (int task_app=1; task_app<=5 &&
-                                         task_index<task_capacity; ++task_app) {
-                                        uint32_t task_id = window_for_app(task_app);
-                                        if (!edi_wm_get(&desktop_window_manager, task_id))
-                                            continue;
-                                        int tile_x = 380 + (int)(task_index * 36u);
-                                        if (mouse_x >= tile_x && mouse_x < tile_x + 32) {
-                                            if (open_app_window(fb, task_app))
-                                                active_app = task_app;
-                                            break;
-                                        }
-                                        ++task_index;
-                                    }
+                                else if(mouse_x >= (int)EDI_TASKBAR_START_X) {
+                                    int task_app = edi_taskbar_app_at(
+                                        &desktop_window_manager, app_window_ids,
+                                        (uint32_t)fb->width, (uint32_t)mouse_x);
+                                    if (task_app && open_app_window(fb, task_app))
+                                        active_app = task_app;
                                 }
                             } else if(mouse_x>=12 && mouse_x<=112) {
                                 if(mouse_y>=48 && mouse_y<=126) { open_app_window(fb,1); active_app=1; }
