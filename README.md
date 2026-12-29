@@ -81,7 +81,7 @@ make
 
 The output is `build/editek-kernel.elf`.
 
-The GitHub Actions workflow runs host-side checks, builds the bootable ISO, and uploads the ISO artifact plus a separate native Hello application package artifact. It does not boot or test the ISO. Download artifacts only from successful workflow runs; ISO testing is reserved for the owner.
+The GitHub Actions workflow runs host-side checks, builds the bootable ISO, and uploads the ISO/kernel artifact plus native Hello, Window Demo, and Notepad application artifacts. It does not boot or test the ISO. Download artifacts only from successful workflow runs; ISO testing is reserved for the owner.
 
 ## Boot testing
 
