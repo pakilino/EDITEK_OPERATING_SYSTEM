@@ -1,10 +1,29 @@
 #include "app_package.h"
 #include "elf_loader.h"
 #include "vfs.h"
-#include <string.h>
 
 #define EDI_PACKAGE_MAX_EXECUTABLE (64u * 1024u * 1024u)
 #define EDI_PACKAGE_MAX_SIZE (EDI_PACKAGE_MAX_EXECUTABLE + 4096u)
+
+static void package_zero(void *memory, size_t size) {
+    uint8_t *bytes = (uint8_t *)memory;
+    for (size_t i = 0; i < size; ++i) bytes[i] = 0;
+}
+
+static int package_bytes_equal(const void *left, const void *right,
+                               size_t size) {
+    const uint8_t *a = (const uint8_t *)left;
+    const uint8_t *b = (const uint8_t *)right;
+    for (size_t i = 0; i < size; ++i)
+        if (a[i] != b[i]) return 0;
+    return 1;
+}
+
+static int package_strings_equal(const char *left, const char *right) {
+    size_t i = 0;
+    while (left[i] && right[i] && left[i] == right[i]) ++i;
+    return left[i] == right[i];
+}
 
 static size_t bounded_length(const char *text, size_t capacity) {
     size_t length = 0;
@@ -83,7 +102,7 @@ uint64_t editek_package_checksum(const void *manifest, size_t manifest_size,
 
 int editek_package_validate(const void *package, size_t package_size,
                             editek_package_view_t *view) {
-    if (view) memset(view, 0, sizeof(*view));
+    if (view) package_zero(view, sizeof(*view));
     if (!package || package_size < sizeof(editek_package_header_t) +
                                   sizeof(editek_package_manifest_t) +
                                   sizeof(editek_executable_header_t) ||
@@ -92,7 +111,7 @@ int editek_package_validate(const void *package, size_t package_size,
     const uint8_t *bytes = (const uint8_t *)package;
     const editek_package_header_t *header =
         (const editek_package_header_t *)bytes;
-    if (memcmp(header->magic, EDI_PACKAGE_MAGIC, 8) != 0 ||
+    if (!package_bytes_equal(header->magic, EDI_PACKAGE_MAGIC, 8) ||
         header->version != EDI_PACKAGE_VERSION ||
         header->architecture != EDI_PACKAGE_ARCH_X86_64 ||
         header->header_size != sizeof(*header) ||
@@ -114,7 +133,7 @@ int editek_package_validate(const void *package, size_t package_size,
         (const editek_package_manifest_t *)(bytes + header->manifest_offset);
     const uint8_t *executable = bytes + header->executable_offset;
     editek_elf_image_info_t executable_info;
-    if (memcmp(executable, EDI_EXECUTABLE_MAGIC, 8) != 0 ||
+    if (!package_bytes_equal(executable, EDI_EXECUTABLE_MAGIC, 8) ||
         !valid_manifest(manifest) ||
         header->checksum != editek_package_checksum(
             manifest, header->manifest_size,
@@ -135,7 +154,7 @@ static int find_child(int directory, const char *name) {
     for (size_t i = 0; i < count; ++i) {
         int child = vfs_child_at(directory, i);
         const vfs_node_t *node = vfs_get(child);
-        if (node && node->name && strcmp(node->name, name) == 0)
+        if (node && node->name && package_strings_equal(node->name, name))
             return child;
     }
     return -1;
@@ -156,7 +175,7 @@ static int ensure_applications_directory(int *created) {
 
 int editek_package_install(const void *package, size_t package_size,
                            editek_package_install_result_t *result) {
-    if (result) memset(result, 0, sizeof(*result));
+    if (result) package_zero(result, sizeof(*result));
     editek_package_view_t view;
     if (!editek_package_validate(package, package_size, &view)) return 0;
 
@@ -234,5 +253,5 @@ int editek_package_get_manifest(const char *app_id,
                             sizeof(*manifest), &bytes_read) ||
         bytes_read != sizeof(*manifest) || !valid_manifest(manifest))
         return 0;
-    return strcmp(manifest->app_id, app_id) == 0;
+    return package_strings_equal(manifest->app_id, app_id);
 }
