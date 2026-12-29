@@ -1,0 +1,146 @@
+# EDITEK OS — Engineering Backlog
+
+This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) into reviewable engineering work. It is an engineering plan, not a claim that the listed features are already implemented.
+
+## Working rules
+
+- Preserve the last known-good bootable commit and keep experimental work on reviewable branches.
+- Verify repository code and CI evidence before changing a feature's status.
+- Every feature change must include focused host tests where practical, negative/error-path coverage, and an integration test when it crosses a kernel/service boundary.
+- A successful build or host-side test proves only the checks actually run; it does not prove full feature usability.
+- Keep ISO generation in CI. CI must never boot or test generated ISO files; the owner performs all ISO boot, installation, and interactive testing manually later.
+- Do not merge a change solely because it compiles. Require its relevant checks to pass and review the diff for scope and safety.
+
+## Priority 0 — Establish a trustworthy development baseline
+
+### P0.1 Reconcile project status documentation
+- [ ] Compare README, roadmap, current default-branch commit, open PRs, and latest successful workflows.
+- [ ] Replace stale build numbers and feature claims with commit-linked evidence.
+- [ ] Publish a concise feature matrix: implemented, automated-tested, manually-tested, incomplete, and unsupported.
+- [ ] Ensure every documented limitation matches the code and CI configuration.
+
+**Acceptance:** documentation names the exact baseline commit and links to the workflows/artifacts that prove each claimed capability.
+
+### P0.2 Establish a feature-level CI matrix
+- [ ] Inventory existing workflow jobs and their exact assertions.
+- [ ] Separate compile, host-unit, static-analysis, and ISO-artifact creation results. Do not add CI jobs that boot or test generated ISOs.
+- [ ] Make logs and failure diagnostics available as workflow artifacts.
+- [ ] Add timeouts and deterministic cleanup for host-side test processes and artifact packaging.
+- [ ] Ensure a failed required job fails the overall workflow.
+
+**Acceptance:** CI summary makes it clear which capability was tested and which was not; no broad "OS passed" claim is based only on compilation.
+
+### P0.3 Kernel safety and diagnostics audit
+- [ ] Audit exception/IDT/GDT/TSS initialization order and error paths.
+- [ ] Validate interrupt acknowledgement, handler registration, and spurious-interrupt behavior for supported controllers.
+- [ ] Add bounds/overflow tests for physical and virtual memory allocation and mapping.
+- [ ] Add diagnostic tests for invalid pointers, invalid syscall arguments, and unrecoverable faults.
+- [ ] Document currently supported CPU/platform assumptions.
+
+**Acceptance:** focused tests cover success and rejection paths; Host-test output identifies the failure source without relying on ambiguous text parsing.
+
+## Priority 1 — Complete the application-facing desktop foundation
+
+### P1.1 Finish the native SDK control set
+- [ ] Review and integrate the reusable button and checkbox work only after required checks pass.
+- [ ] Add text input/edit control with cursor movement, selection, editing keys, and bounded buffers.
+- [ ] Add radio buttons, toggles, sliders, list controls, menus, and dialogs with consistent event semantics.
+- [ ] Define keyboard focus, tab order, disabled state, activation/cancellation, and pointer capture rules.
+- [ ] Add host-side interaction tests for boundary coordinates, drag-in/drag-out, disabled controls, and focus transitions.
+
+**Acceptance:** controls share documented drawing and input APIs; deterministic host tests cover keyboard and pointer behavior.
+
+### P1.2 Window manager and desktop integration
+- [ ] Verify focus, z-order, clipping, redraw invalidation, and overlapping-window hit testing.
+- [ ] Implement or complete move, resize, minimize, maximize, restore, and close behavior.
+- [ ] Route keyboard input only to the focused window/control.
+- [ ] Add keyboard-only navigation for desktop, Start menu, taskbar, and dialogs.
+- [ ] Test multiple simultaneous native applications and window cleanup on process exit.
+
+**Acceptance:** host-side state and event tests cover window lifecycle, focus/input routing, and cleanup. The owner performs later interactive ISO validation.
+
+### P1.3 Core desktop applications
+- [ ] Complete file manager operations against the real VFS/storage services.
+- [ ] Complete Settings with persisted settings and validation.
+- [ ] Complete terminal/shell with documented commands and safe argument parsing.
+- [ ] Add calculator and system monitor using real OS data.
+- [ ] Verify application errors are visible and do not crash the desktop.
+
+**Acceptance:** each shipped app performs real operations and has automated interaction or service-level tests; no display-only mock is represented as functional.
+
+## Priority 2 — Storage, packages, and data integrity
+
+### P2.1 Storage and filesystem hardening
+- [ ] Audit block-device bounds, partial I/O, timeout, and error handling.
+- [ ] Validate partition parsing against malformed and out-of-range GPT/MBR inputs.
+- [ ] Test filesystem allocation, directory traversal, rename/move/delete, and metadata consistency.
+- [ ] Test interrupted writes, full-disk behavior, remount, and persistence using host-side mock block devices.
+- [ ] Add explicit confirmation and safety checks to destructive disk operations.
+
+**Acceptance:** host-side storage tests cover persistence, corruption, malformed media, and write failures without booting an ISO. The owner performs later manual disk/ISO validation.
+
+### P2.2 Native package lifecycle
+- [ ] Document the executable and package formats, ABI, versioning, and compatibility policy.
+- [ ] Validate package manifests, path traversal, lengths, checksums, and executable segment permissions.
+- [ ] Add package signature/authenticity verification before enabling trusted distribution.
+- [ ] Implement dependency/version handling and safe update/rollback behavior.
+- [ ] Test install, launch, update, uninstall, interrupted install, and preservation of user data.
+
+**Acceptance:** automated tests cover valid and malicious/malformed packages and verify rollback leaves the system usable.
+
+## Priority 3 — Hardware and networking
+
+### P3.1 Device discovery and driver framework
+- [ ] Add PCI enumeration and validated resource discovery.
+- [ ] Define driver lifecycle, device ownership, and error reporting.
+- [ ] Prioritize the documented virtual-machine devices, then add explicitly selected physical devices.
+- [ ] Add USB host/HID support for declared target controllers.
+- [ ] Publish a tested hardware compatibility list.
+
+**Acceptance:** each advertised device has a reproducible host-side test or owner-led hardware validation; unsupported devices fail safely and are documented.
+
+### P3.2 Network stack
+- [ ] Add a network-device abstraction and a first supported Ethernet driver.
+- [ ] Implement and test Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, and DNS in dependency order.
+- [ ] Add a socket API and network configuration/diagnostics UI.
+- [ ] Validate malformed packets, timeouts, retransmission, and resource exhaustion.
+- [ ] Use secure protocols for applications that exchange sensitive data.
+
+**Acceptance:** host-side protocol tests cover address configuration, DNS parsing, data transfer, and error paths. Hardware/network integration is validated separately by the owner.
+
+## Priority 4 — Security, installation, and release readiness
+
+### P4.1 Users and isolation
+- [ ] Define user/session and permission models before exposing multi-user claims.
+- [ ] Enforce permissions at kernel/service boundaries, not only in UI.
+- [ ] Audit syscall pointer/length validation and process address-space isolation.
+- [ ] Add adversarial tests for cross-process memory and unauthorized file access.
+
+**Acceptance:** negative tests demonstrate that one process/user cannot access another's protected resources.
+
+### P4.2 Installer, updates, and recovery
+- [ ] Build a separate installer/recovery environment.
+- [ ] Require explicit target-disk selection and data-loss confirmation.
+- [ ] Document owner-led installation and boot-configuration checks on disposable BIOS and UEFI virtual disks; do not run them in CI.
+- [ ] Add signed update metadata, integrity checks, rollback, and rescue documentation.
+- [ ] Test backup/restore and failed-update recovery.
+
+**Acceptance:** host-side tests cover installer state, migration validation, and rollback. The owner later validates installation/recovery on disposable virtual disks.
+
+### P4.3 Release gate
+- [ ] Run the complete automated matrix on a clean commit.
+- [ ] Complete documented interactive VirtualBox tests.
+- [ ] Publish supported hardware, known limitations, checksums, and reproducible build instructions.
+- [ ] Produce one consolidated release ISO only after every unified acceptance requirement is evidenced.
+
+**Acceptance:** every item in the unified acceptance gate in ROADMAP.md has a linked test result or documented manual verification. No unverified capability is advertised.
+
+## Immediate execution order
+
+1. Reconcile documentation and establish a commit-linked feature/CI matrix.
+2. Finish and validate the native SDK controls and desktop input/focus behavior.
+3. Complete native executable/package lifecycle with host-side format, manifest, and storage tests.
+4. Expand hardware discovery and add the first explicitly supported network device.
+5. Complete isolation, installer/recovery, and the unified release gate.
+
+Update this backlog as pull requests land. Checkboxes should be marked complete only with links to code and passing evidence.
