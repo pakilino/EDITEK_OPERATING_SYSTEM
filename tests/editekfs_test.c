@@ -116,6 +116,7 @@ static void test_binary_multisector_roundtrip(block_device_t *device) {
 }
 
 static void test_extents_and_failed_replacement(block_device_t *device) {
+    (void)device;
     static uint8_t first[1500];
     static uint8_t second[1024];
     static uint8_t replacement[2000];
