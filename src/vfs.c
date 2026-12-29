@@ -31,11 +31,13 @@ static int persist_node(size_t id) {
         disk.file_size = 0;
         disk.data_lba = 0;
         disk.data_sectors = 0;
+        disk.data_checksum = 0;
         for (size_t i = 0; i < sizeof(disk.content); ++i) disk.content[i] = 0;
     } else if (nodes[id].size < VFS_CONTENT_MAX) {
         disk.file_size = nodes[id].size;
         disk.data_lba = 0;
         disk.data_sectors = 0;
+        disk.data_checksum = 0;
         for (size_t i = 0; i < sizeof(disk.content); ++i) disk.content[i] = 0;
         for (size_t i = 0; i < nodes[id].size; ++i)
             disk.content[i] = content_storage[id][i];
