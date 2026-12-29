@@ -25,11 +25,12 @@ typedef struct __attribute__((packed)) {
     uint64_t file_size;
     uint64_t data_lba;
     uint32_t data_sectors;
+    uint64_t data_checksum;
     uint8_t content[EDITEKFS_CONTENT_MAX];
     uint32_t checksum;
     uint8_t reserved[512u - 4u - 1u - 2u -
                      (EDITEKFS_NAME_MAX + 1u) - 8u - 8u - 4u -
-                     EDITEKFS_CONTENT_MAX - 4u];
+                     8u - 0u + EDITEKFS_CONTENT_MAX - 4u];
 } fs_node_sector_t;
 
 _Static_assert(sizeof(fs_super_t) == 512u, "EDITEKFS superblock must be one sector");
