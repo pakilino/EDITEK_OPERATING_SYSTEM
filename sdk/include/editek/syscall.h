@@ -20,6 +20,9 @@
 #define EDI_SYS_FILE_DELETE 12u
 #define EDI_SYS_FILE_LIST 13u
 #define EDI_SYS_BRK 14u
+#define EDI_SYS_CLIPBOARD_SET 15u
+#define EDI_SYS_CLIPBOARD_GET 16u
+#define EDI_CLIPBOARD_MAX 512u
 #define EDI_SYS_FILE_IO_MAX 512u
 #define EDI_SYS_FILE_NAME_MAX 24u
 #define EDI_SYS_FILE_LIST_MAX 64u
@@ -214,6 +217,19 @@ static inline int64_t editek_file_list(edi_file_entry_t *entries,
     if (!entries || !capacity || capacity > EDI_SYS_FILE_LIST_MAX) return -1;
     return editek_syscall2(EDI_SYS_FILE_LIST,
         (uint64_t)(uintptr_t)entries, (uint64_t)capacity);
+}
+
+/* The global system clipboard is limited to 512 bytes and permission-gated. */
+static inline int64_t editek_clipboard_set(const void *data, size_t length) {
+    if ((!data && length) || length > EDI_CLIPBOARD_MAX) return -1;
+    return editek_syscall2(EDI_SYS_CLIPBOARD_SET,
+        (uint64_t)(uintptr_t)data, (uint64_t)length);
+}
+
+static inline int64_t editek_clipboard_get(void *buffer, size_t capacity) {
+    if ((!buffer && capacity) || capacity > EDI_CLIPBOARD_MAX) return -1;
+    return editek_syscall2(EDI_SYS_CLIPBOARD_GET,
+        (uint64_t)(uintptr_t)buffer, (uint64_t)capacity);
 }
 
 typedef struct {
