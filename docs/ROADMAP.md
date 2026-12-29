@@ -91,7 +91,7 @@ Do not call EDITEK OS complete or publish a final release until all of the follo
 8. User permissions and process isolation are tested, including attempts to access unauthorized resources.
 9. Package install/update/remove and failure recovery work.
 10. Installer, update, backup/restore, and recovery paths are tested on disposable virtual disks before any physical-device claim.
-11. Automated build, static checks, and host-side unit/integration tests pass. ISO boot and interactive validation are reserved for the owner's later manual testing; CI must not boot or test generated ISO files.
+11. Automated build, static checks, and host-side unit/integration tests pass. CI builds and uploads the ISO artifact only; it must not boot or test generated ISOs. ISO testing is reserved for the owner’s later manual testing.
 12. Release notes list the exact supported hardware, known limitations, and verified features.
 
 ## Engineering and release policy
