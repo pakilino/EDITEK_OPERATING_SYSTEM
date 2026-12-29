@@ -22,6 +22,7 @@
 #include "window_manager.h"
 #include "taskbar.h"
 #include "installer_flow.h"
+#include "app_package.h"
 
 /* EDITEK OS framebuffer desktop shell.
  * Application windows are tracked by the native window manager; input,
@@ -421,6 +422,7 @@ static char files_key_char(int key) {
     return 0;
 }
 static int files_is_executable_node(const vfs_node_t *entry);
+static int files_is_package_node(const vfs_node_t *entry);
 static void files_finish_input(int save) {
     int selected = vfs_child_at(files_directory, (size_t)files_selected);
     int result = 0;
@@ -436,7 +438,7 @@ static void files_finish_input(int save) {
     } else if (save && files_mode == 4) {
         const vfs_node_t *target = vfs_get(files_preview);
         if (target && target->size <= VFS_CONTENT_MAX &&
-            !files_is_executable_node(target))
+            !files_is_executable_node(target) && !files_is_package_node(target))
             result = vfs_write_file(files_preview, files_input);
     }
     files_status = !save ? "INPUT CANCELLED" :
@@ -466,6 +468,37 @@ static void files_clamp_selection(void) {
     else if ((size_t)files_selected >= count) files_selected = (int)count - 1;
 }
 static int launch_user_app_from_vfs(int node);
+static int files_is_package_node(const vfs_node_t *entry) {
+    if (!entry || entry->type != VFS_FILE || entry->size < 8u ||
+        !entry->content) return 0;
+    const uint8_t *bytes = (const uint8_t *)entry->content;
+    return bytes[0] == 'E' && bytes[1] == 'D' &&
+           bytes[2] == 'I' && bytes[3] == 'T' &&
+           bytes[4] == 'E' && bytes[5] == 'K' &&
+           bytes[6] == 'P' && bytes[7] == '1';
+}
+
+static int files_install_selected_package(int node_id) {
+    const vfs_node_t *file = vfs_get(node_id);
+    if (!file || file->type != VFS_FILE ||
+        file->size < sizeof(editek_package_header_t) +
+                     sizeof(editek_package_manifest_t) +
+                     sizeof(editek_executable_header_t) ||
+        file->size > EDI_PACKAGE_MAX_SIZE)
+        return 0;
+    uint8_t *package = (uint8_t *)kmalloc(file->size);
+    if (!package) return 0;
+    size_t bytes_read = 0;
+    int read_ok = vfs_read_file_data(node_id, 0, package,
+                                     file->size, &bytes_read) &&
+                  bytes_read == file->size;
+    editek_package_install_result_t installed;
+    int result = read_ok &&
+        editek_package_install(package, file->size, &installed);
+    kfree(package);
+    return result;
+}
+
 static int files_is_executable_node(const vfs_node_t *entry) {
     if (!entry || entry->type != VFS_FILE || entry->size < 4u ||
         !entry->content) return 0;
@@ -487,6 +520,15 @@ static void files_open_selected(void) {
     if (entry->type == VFS_DIRECTORY) {
         files_directory = node;
         files_selected = 0;
+    } else if (files_is_package_node(entry)) {
+        if (files_install_selected_package(node)) {
+            files_status = "APPLICATION PACKAGE INSTALLED";
+            boot_diag("EDITEK PACKAGE: INSTALL SUCCESS\r\n");
+            files_preview = -1;
+        } else {
+            files_status = "PACKAGE INSTALL FAILED - CHECK FORMAT OR STORAGE";
+            files_preview = node;
+        }
     } else if (files_is_executable_node(entry)) {
         if (launch_user_app_from_vfs(node)) {
             files_status = "APPLICATION STARTED";
@@ -675,6 +717,9 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             if (files_is_executable_node(entry)) {
                 draw_text(fb,x+20,y+148,"NATIVE EXECUTABLE",white,1);
                 draw_text(fb,x+20,y+174,"PRESS ENTER TO LAUNCH",muted,1);
+            } else if (files_is_package_node(entry)) {
+                draw_text(fb,x+20,y+148,"EDITEK APPLICATION PACKAGE",white,1);
+                draw_text(fb,x+20,y+174,"PRESS ENTER TO INSTALL",muted,1);
             } else if (entry && entry->size > VFS_CONTENT_MAX) {
                 draw_text(fb,x+20,y+148,"BINARY DATA - TEXT PREVIEW DISABLED",muted,1);
             } else if (entry && entry->content) {
@@ -702,6 +747,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                           (int)i==files_selected ? white : muted,1);
                 if (entry && entry->type == VFS_DIRECTORY)
                     draw_text(fb,x+(int)ww-92,row_y,"FOLDER",muted,1);
+                else if (files_is_package_node(entry))
+                    draw_text(fb,x+(int)ww-92,row_y,"PACKAGE",muted,1);
                 else if (files_is_executable_node(entry))
                     draw_text(fb,x+(int)ww-92,row_y,"APP",muted,1);
                 else if (entry && entry->size > VFS_CONTENT_MAX)
@@ -1855,6 +1902,7 @@ static void desktop_task(void *argument) {
                     const vfs_node_t *entry=vfs_get(files_preview);
                     if(entry && entry->type==VFS_FILE &&
                        !files_is_executable_node(entry) &&
+                       !files_is_package_node(entry) &&
                        entry->size <= VFS_CONTENT_MAX)
                         files_begin_input(4,entry->content);
                 }

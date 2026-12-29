@@ -2,9 +2,6 @@
 #include "elf_loader.h"
 #include "vfs.h"
 
-#define EDI_PACKAGE_MAX_EXECUTABLE (64u * 1024u * 1024u)
-#define EDI_PACKAGE_MAX_SIZE (EDI_PACKAGE_MAX_EXECUTABLE + 4096u)
-
 static void package_zero(void *memory, size_t size) {
     uint8_t *bytes = (uint8_t *)memory;
     for (size_t i = 0; i < size; ++i) bytes[i] = 0;
@@ -119,7 +116,7 @@ int editek_package_validate(const void *package, size_t package_size,
         header->package_size != package_size ||
         header->manifest_offset != sizeof(*header) ||
         !header->executable_size ||
-        header->executable_size > EDI_PACKAGE_MAX_EXECUTABLE ||
+        header->executable_size > EDI_PACKAGE_MAX_EXECUTABLE_SIZE ||
         !range_valid(header->manifest_offset, header->manifest_size,
                      package_size) ||
         !range_valid(header->executable_offset, header->executable_size,

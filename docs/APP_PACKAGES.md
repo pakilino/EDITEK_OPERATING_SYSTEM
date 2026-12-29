@@ -24,6 +24,10 @@ Create a package from a native executable:
 
 The executable filename defaults to the uppercased application ID plus .EDX. Use --executable-name NAME.EDX to override it.
 
+## Install from the Files application
+
+When an .EDP package is already present in an EDITEKFS-visible directory, select it in Files and press Enter. Files validates and installs the package under /APPLICATIONS/<app-id>/. The original package file is left in place. The package installer is not yet a graphical package browser, and importing packages directly from USB/FAT32 media is not implemented.
+
 ## Kernel-side package API
 
 The kernel package API provides:
