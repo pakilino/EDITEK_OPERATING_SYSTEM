@@ -376,7 +376,6 @@ static desktop_app_state_t desktop_app_state[6] = {
 #define files_status desktop_app_state[1].files.status
 #define installer_selected desktop_app_state[5].installer.flow.selected
 #define installer_confirm desktop_app_state[5].installer.confirm
-#define installer_scroll desktop_app_state[5].installer.flow.scroll
 #define installer_migration_mode desktop_app_state[5].installer.flow.mode
 #define installer_migration_source desktop_app_state[5].installer.flow.source
 #define installer_migration_destination desktop_app_state[5].installer.flow.destination
