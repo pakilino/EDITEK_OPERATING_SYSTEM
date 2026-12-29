@@ -6,6 +6,7 @@
 void boot_diag(const char *message) { (void)message; }
 
 int main(void) {
+    assert(!editek_cpu_detect(0));
     editek_cpu_info_t info;
     assert(editek_cpu_detect(&info));
     assert(info.vendor[0] != '\0');
