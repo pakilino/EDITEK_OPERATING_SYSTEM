@@ -29,5 +29,8 @@ int main(void) {
     assert(memcmp(padded, "OS", 3u) == 0);
     const char *literal = "EDITEK";
     assert(strchr(literal, 0) == literal + 6);
+    char high_byte[] = {(char)0x80, (char)0xFE, 0};
+    assert(strchr(high_byte, 0x80) == high_byte);
+    assert(strrchr(high_byte, 0xFE) == high_byte + 1);
     return 0;
 }
