@@ -33,7 +33,7 @@ def instructions(body: str) -> list[str]:
         line = line.split("#", 1)[0].strip()
         if not line or line.endswith(":") or line.startswith("."):
             continue
-        result.append(re.sub(r"\\s+", " ", line))
+        result.append(re.sub(r"\s+", " ", line))
     return result
 
 
