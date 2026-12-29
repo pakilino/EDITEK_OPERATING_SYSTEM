@@ -10,17 +10,37 @@ static void*v(void*x,uint64_t p){M*m=x;for(int i=0;i<N;i++)if(m->p[i]==p)return 
 static void inv(void*x,uint64_t p){(void)p;((M*)x)->inv++;}
 int main(void){
  M m={0};for(int i=0;i<N;i++)m.p[i]=0x100000+(uint64_t)i*4096;m.used[0]=1;
- vmm_space_t s;assert(vmm_space_init(&s,m.p[0],&m,a,f,v,inv));
+ vmm_space_t s;
+ assert(!vmm_space_init(&s,0,&m,a,f,v,inv));
+ assert(!vmm_space_init(&s,m.p[0]+1,&m,a,f,v,inv));
+ assert(!vmm_space_init(&s,0x0010000000000000ULL,&m,a,f,v,inv));
+ assert(!vmm_space_init(&s,m.p[0],&m,0,f,v,inv));
+ assert(!vmm_space_init(&s,m.p[0],&m,a,f,0,inv));
+ assert(vmm_space_init(&s,m.p[0],&m,a,f,v,inv));
  uint64_t va=0xffff900012345000ULL,pa=0x23456000ULL,o=0,fl=0;
  vmm_set_nx_enabled(0);
  assert(vmm_map_page(&s,va,pa,VMM_PAGE_WRITABLE));
  assert(vmm_translate(&s,va+0x123,&o,&fl));assert(o==pa+0x123&&(fl&VMM_PAGE_WRITABLE)&&!(fl&VMM_PAGE_USER));
  assert(!vmm_map_page(&s,va+4096,pa,VMM_PAGE_NO_EXEC));
  assert(!vmm_map_page(&s,va,pa,0));
+ assert(!vmm_map_page(&s,va,pa,VMM_PAGE_WRITABLE));
+ assert(!vmm_map_page(&s,va,0x0010000000000000ULL,VMM_PAGE_WRITABLE));
+ assert(!vmm_map_page(&s,va,pa,1ULL<<9));
+ assert(!vmm_unmap_page(&s,va+1));
  assert(!vmm_map_page(&s,0x0000800000000000ULL,pa,0));
+ assert(!vmm_map_page(&s,0xffff7ffffffff000ULL,pa,0));
  assert(!vmm_map_page(&s,va+1,pa,0));
  assert(vmm_unmap_page(&s,va));
  assert(!vmm_translate(&s,va,&o,&fl));
+ assert(!vmm_unmap_page(&s,0xfffffffffffff000ULL));
+ assert(vmm_map_page(&s,0x00007ffffffff000ULL,pa,VMM_PAGE_WRITABLE));
+ assert(vmm_translate(&s,0x00007ffffffff000ULL,&o,&fl));
+ assert(o==pa);
+ assert(vmm_unmap_page(&s,0x00007ffffffff000ULL));
+ assert(vmm_map_page(&s,0xffff800000000000ULL,pa,VMM_PAGE_WRITABLE));
+ assert(vmm_translate(&s,0xffff800000000000ULL,&o,&fl));
+ assert(o==pa);
+ assert(vmm_unmap_page(&s,0xffff800000000000ULL));
  vmm_set_nx_enabled(1);
  assert(vmm_map_page(&s,va,pa,VMM_PAGE_NO_EXEC|VMM_PAGE_USER));
  assert(vmm_translate(&s,va,&o,&fl));assert((fl&VMM_PAGE_NO_EXEC)&&(fl&VMM_PAGE_USER));
