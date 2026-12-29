@@ -14,6 +14,7 @@
 #define EDI_SYS_WINDOW_DRAW_TEXT 6u
 #define EDI_SYS_WINDOW_PRESENT 7u
 #define EDI_SYS_WINDOW_CLOSE 8u
+#define EDI_SYS_WINDOW_POLL_EVENT 9u
 
 static inline int64_t editek_syscall0(uint64_t number) {
     register uint64_t rax __asm__("rax") = number;
