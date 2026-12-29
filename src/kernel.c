@@ -18,6 +18,7 @@
 #include "elf_loader.h"
 #include "acpi.h"
 #include "apic.h"
+#include "window_manager.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
