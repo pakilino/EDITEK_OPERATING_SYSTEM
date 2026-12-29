@@ -10,6 +10,16 @@ typedef struct __attribute__((packed)){uint8_t ident[16];uint16_t type,machine;u
 typedef struct __attribute__((packed)){uint32_t type,flags;uint64_t offset,vaddr,paddr,filesz,memsz,align;} phdr_t;
 static int range_ok(uint64_t o,uint64_t n,size_t z){return o<=z&&n<=(uint64_t)z-o;}
 static int add_ok(uint64_t a,uint64_t b,uint64_t*out){if(b>UINT64_MAX-a)return 0;*out=a+b;return 1;}
+static int zero_user_page(editek_process_t *proc, uint64_t virtual_address) {
+ uint64_t physical=0,flags=0;
+ if(!editek_as_translate(&proc->address_space,virtual_address,&physical,&flags)||
+    !(flags&VMM_PAGE_USER)) return 0;
+ uint8_t *page=(uint8_t *)proc->address_space.vmm.phys_to_virt(
+     proc->address_space.vmm.context,physical&~PAGE_MASK);
+ if(!page) return 0;
+ for(size_t i=0;i<VMM_PAGE_SIZE;i++) page[i]=0;
+ return 1;
+}
 int editek_elf_validate(const void *image,size_t size,editek_elf_image_info_t*out){
  if(!image||!out||size<sizeof(ehdr_t)||size>MAX_IMAGE)return 0;
  const uint8_t*b=image;const ehdr_t*e=(const ehdr_t*)b;
@@ -34,10 +44,10 @@ int editek_elf_load(editek_process_t*proc,const void*image,size_t size,uint64_t 
  for(uint32_t i=0;i<info.segment_count;i++){
   const editek_elf_segment_t*s=&info.segments[i];uint64_t end=s->virtual_address+s->memory_size,rounded=(end+PAGE_MASK)&~PAGE_MASK,flags=VMM_PAGE_USER;
   if(s->flags&2u)flags|=VMM_PAGE_WRITABLE;if(!(s->flags&1u))flags|=VMM_PAGE_NO_EXEC;
-  for(uint64_t va=s->virtual_address;va<rounded;va+=VMM_PAGE_SIZE){if(count>=sizeof(mapped)/sizeof(mapped[0])||!editek_as_map_owned(&proc->address_space,va,flags))goto fail;mapped[count++]=va;}
+  for(uint64_t va=s->virtual_address;va<rounded;va+=VMM_PAGE_SIZE){if(count>=sizeof(mapped)/sizeof(mapped[0])||!editek_as_map_owned(&proc->address_space,va,flags))goto fail;mapped[count++]=va;if(!zero_user_page(proc,va))goto fail;}
   uint64_t copied=0;while(copied<s->file_size){uint64_t va=s->virtual_address+copied,pa=0,pf=0;if(!editek_as_translate(&proc->address_space,va,&pa,&pf)||!(pf&VMM_PAGE_USER))goto fail;void*page=proc->address_space.vmm.phys_to_virt(proc->address_space.vmm.context,pa&~PAGE_MASK);if(!page)goto fail;size_t off=(size_t)(va&PAGE_MASK),n=(size_t)(VMM_PAGE_SIZE-off);if((uint64_t)n>s->file_size-copied)n=(size_t)(s->file_size-copied);for(size_t k=0;k<n;k++)((uint8_t*)page)[off+k]=b[s->offset+copied+k];copied+=n;}
  }
- for(uint64_t va=stack_base;va<stack_top;va+=VMM_PAGE_SIZE){if(count>=sizeof(mapped)/sizeof(mapped[0])||!editek_as_map_owned(&proc->address_space,va,VMM_PAGE_USER|VMM_PAGE_WRITABLE|VMM_PAGE_NO_EXEC))goto fail;mapped[count++]=va;}
+ for(uint64_t va=stack_base;va<stack_top;va+=VMM_PAGE_SIZE){if(count>=sizeof(mapped)/sizeof(mapped[0])||!editek_as_map_owned(&proc->address_space,va,VMM_PAGE_USER|VMM_PAGE_WRITABLE|VMM_PAGE_NO_EXEC))goto fail;mapped[count++]=va;if(!zero_user_page(proc,va))goto fail;}
  out->entry=info.entry;out->stack_top=stack_top;out->segment_count=info.segment_count;return 1;
 fail: while(count)(void)editek_as_unmap_owned(&proc->address_space,mapped[--count]);return 0;
 }
