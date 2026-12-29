@@ -38,7 +38,7 @@ The kernel package API provides:
 - Rollback of partially created VFS nodes when installation fails.
 - Manifest lookup and uninstall of the package's files.
 
-The installer writes through the VFS binary-safe APIs. The optional FAT32 import API reads a package from a caller-mounted FAT32 directory entry before invoking the same installer. When EDITEKFS storage is mounted, file data is persisted by the filesystem. Without persistent storage, the current RAM-only VFS imposes a small per-file limit and installations are volatile. A graphical package browser, update/rollback flow, publisher signatures, per-app capability grants, and private application data are not yet implemented.
+The installer writes through the VFS binary-safe APIs. The optional FAT32 import API reads a package from a caller-mounted FAT32 directory entry before invoking the same installer. When EDITEKFS storage is mounted, file data is persisted by the filesystem. Without persistent storage, the current RAM-only VFS imposes a small per-file limit and installations are volatile. A graphical package browser, update/rollback flow, publisher signatures, and a complete security model are not yet implemented. The current manifest can grant native-window and private-file read/write capabilities, and private application data is stored separately under `/HOME/<app-id>/`.
 
 ## Tests
 
@@ -46,3 +46,15 @@ The installer writes through the VFS binary-safe APIs. The optional FAT32 import
     make test-edipack
 
 GitHub Actions runs these host-side tests and creates/uploads the ISO artifact. CI must not boot or test generated ISO files; the owner performs all ISO testing later.
+
+
+## Application permissions
+
+Each EDITEKP1 manifest carries a capability bitmask. The package builder accepts `--permissions` with a comma-separated list of `window`, `file-read`, and `file-write`. If omitted, no optional capability is granted. Unknown permission names and unknown manifest bits are rejected.
+
+The kernel copies the validated manifest grants to the new process and checks them at syscall boundaries:
+- `window` permits creating, drawing, presenting, closing, and polling native application windows.
+- `file-read` permits reading the process's private application data.
+- `file-write` permits creating, replacing, and deleting files in that private data area.
+
+The Hello sample requests file read/write. The Window Demo requests window access. These grants are a first least-privilege boundary; user accounts, publisher authentication, and a full permission-management UI remain future work.
