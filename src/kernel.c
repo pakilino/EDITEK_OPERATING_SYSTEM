@@ -944,7 +944,12 @@ static int managed_preemptive_scheduler_selftest(void) {
 
 static uint8_t user_test_elf_image[8192] __attribute__((aligned(4096)));
 static uint64_t user_test_elf_entry,user_test_elf_stack;
+static volatile uint32_t user_yield_worker_ran;
 static void user_mode_test_entry(void *argument){(void)argument;editek_enter_user_mode(user_test_elf_entry,user_test_elf_stack);}
+static void user_yield_worker(void *argument) {
+    (void)argument;
+    ++user_yield_worker_ran;
+}
 static int build_user_test_elf(editek_process_t *process){
  typedef struct __attribute__((packed)){uint8_t ident[16];uint16_t type,machine;uint32_t version;uint64_t entry,phoff,shoff;uint32_t flags;uint16_t ehsize,phentsize,phnum,shentsize,shnum,shstrndx;} eh_t;
  typedef struct __attribute__((packed)){uint32_t type,flags;uint64_t offset,vaddr,paddr,filesz,memsz,align;} ph_t;
@@ -960,13 +965,15 @@ static int build_user_test_elf(editek_process_t *process){
 static int user_mode_syscall_selftest(void) {
     if(!scheduler_init()) return 0;
     editek_syscall_test_reset();
+    user_yield_worker_ran=0;
     editek_process_t *process=editek_process_create(&kernel_process_manager,0,"user-syscall-test");
     if(!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
     if(!build_user_test_elf(process) ||
-       !scheduler_create_thread(process->pid,"user-mode-test",user_mode_test_entry,0))
+       !scheduler_create_thread(process->pid,"user-mode-test",user_mode_test_entry,0) ||
+       !scheduler_create_thread(process->pid,"yield-worker",user_yield_worker,0))
         return 0;
     if(!scheduler_start_preemptive()) return 0;
-    int ok=editek_syscall_test_passed() &&
+    int ok=editek_syscall_test_passed() && user_yield_worker_ran==1 &&
            editek_thread_count(&kernel_thread_manager)==0;
     if(process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
     if(!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
