@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdlib.h>
 
 typedef struct __attribute__((packed)) {
     uint8_t ident[16];
@@ -123,6 +124,118 @@ static void make_valid_image(uint8_t *bytes, size_t size) {
     program->filesz = 16;
     program->memsz = 4096;
     program->align = 4096;
+}
+
+
+typedef struct {
+    unsigned alloc_calls, free_calls, exit_calls, reap_calls, create_calls;
+    unsigned fail_alloc_at;
+    int read_failure, short_read, load_failure, thread_failure, process_failure;
+    uint8_t image[8192];
+    size_t image_size;
+    editek_process_t process;
+    void (*captured_entry)(void *);
+    void *captured_argument;
+    uint32_t captured_process_id;
+} fake_launch_context_t;
+
+static void *fake_launch_allocate(void *context, size_t size) {
+    fake_launch_context_t *fake = context;
+    ++fake->alloc_calls;
+    if (fake->fail_alloc_at && fake->alloc_calls == fake->fail_alloc_at)
+        return NULL;
+    return malloc(size);
+}
+static void fake_launch_deallocate(void *context, void *memory) {
+    fake_launch_context_t *fake = context;
+    ++fake->free_calls;
+    free(memory);
+}
+static int fake_launch_read(void *context, int node_id, uint64_t offset,
+                            void *buffer, size_t length, size_t *bytes_read) {
+    fake_launch_context_t *fake = context;
+    if (node_id != 7 || offset != 0 || fake->read_failure ||
+        length != fake->image_size) return 0;
+    size_t amount = fake->short_read && length ? length - 1u : length;
+    memcpy(buffer, fake->image, amount);
+    *bytes_read = amount;
+    return 1;
+}
+static editek_process_t *fake_launch_create_process(void *context,
+                                                     uint32_t parent_pid,
+                                                     const char *name) {
+    fake_launch_context_t *fake = context;
+    assert(parent_pid == 1 && strcmp(name, "TEST APP") == 0);
+    if (fake->process_failure) return NULL;
+    memset(&fake->process, 0, sizeof(fake->process));
+    fake->process.pid = 123;
+    fake->process.state = EDI_PROCESS_CREATED;
+    return &fake->process;
+}
+static int fake_launch_load_image(void *context, editek_process_t *process,
+                                  const void *image, size_t size,
+                                  uint64_t stack_top,
+                                  editek_elf_loaded_image_t *loaded) {
+    fake_launch_context_t *fake = context;
+    if (process != &fake->process || fake->load_failure ||
+        stack_top != 0x700000) return 0;
+    editek_elf_image_info_t info;
+    if (!editek_elf_validate(image, size, &info)) return 0;
+    loaded->entry = info.entry;
+    loaded->stack_top = stack_top;
+    loaded->segment_count = info.segment_count;
+    return 1;
+}
+static int fake_launch_create_thread(void *context, uint32_t process_id,
+                                     const char *name, void (*entry)(void *),
+                                     void *argument) {
+    fake_launch_context_t *fake = context;
+    ++fake->create_calls;
+    if (process_id != 123 || strcmp(name, "TEST THREAD") != 0 ||
+        fake->thread_failure) return 0;
+    fake->captured_process_id = process_id;
+    fake->captured_entry = entry;
+    fake->captured_argument = argument;
+    return 1;
+}
+static int fake_launch_exit_process(void *context, editek_process_t *process,
+                                    int32_t code) {
+    fake_launch_context_t *fake = context;
+    assert(process == &fake->process && code == -1);
+    ++fake->exit_calls;
+    process->state = EDI_PROCESS_EXITED;
+    return 1;
+}
+static int fake_launch_reap_process(void *context, uint32_t process_id) {
+    fake_launch_context_t *fake = context;
+    assert(process_id == 123 && fake->process.state == EDI_PROCESS_EXITED);
+    ++fake->reap_calls;
+    fake->process.pid = 0;
+    fake->process.state = EDI_PROCESS_UNUSED;
+    return 1;
+}
+static void fake_user_thread_entry(void *argument) { (void)argument; }
+
+static void setup_launch_ops(fake_launch_context_t *fake,
+                             editek_app_launch_ops_t *ops,
+                             editek_app_launch_config_t *config) {
+    memset(fake, 0, sizeof(*fake));
+    memset(ops, 0, sizeof(*ops));
+    ops->context = fake;
+    ops->allocate = fake_launch_allocate;
+    ops->deallocate = fake_launch_deallocate;
+    ops->read_file = fake_launch_read;
+    ops->create_process = fake_launch_create_process;
+    ops->load_image = fake_launch_load_image;
+    ops->create_thread = fake_launch_create_thread;
+    ops->exit_process = fake_launch_exit_process;
+    ops->reap_process = fake_launch_reap_process;
+    config->parent_pid = 1;
+    config->max_image_size = 64u * 1024u * 1024u;
+    config->stack_top = 0x700000;
+    config->process_name = "TEST APP";
+    config->thread_name = "TEST THREAD";
+    config->thread_entry = fake_user_thread_entry;
 }
 
 static void test_valid_image(void) {
@@ -306,6 +419,96 @@ static void test_load_rejects_stack_overlap_without_mapping(void) {
     destroy_test_process(&process);
 }
 
+
+static void test_app_launch_success_and_context_transfer(void) {
+    fake_launch_context_t fake;
+    editek_app_launch_ops_t ops;
+    editek_app_launch_config_t config={0};
+    uint32_t pid=0;
+    setup_launch_ops(&fake,&ops,&config);
+    make_valid_image(fake.image,sizeof(fake.image));
+    fake.image_size=sizeof(fake.image);
+    assert(editek_app_launch(&ops,&config,7,fake.image_size,&pid));
+    assert(pid==123);
+    assert(fake.alloc_calls==2 && fake.free_calls==1);
+    assert(fake.create_calls==1 && fake.exit_calls==0 && fake.reap_calls==0);
+    assert(fake.captured_process_id==123);
+    assert(fake.captured_entry==fake_user_thread_entry);
+    editek_app_thread_context_t *thread_context=fake.captured_argument;
+    assert(thread_context && thread_context->entry==0x400000);
+    assert(thread_context->stack_top==0x700000);
+    fake_launch_deallocate(&fake,thread_context);
+    assert(fake.free_calls==2);
+}
+
+static void test_app_launch_read_and_process_failures(void) {
+    fake_launch_context_t fake;
+    editek_app_launch_ops_t ops;
+    editek_app_launch_config_t config={0};
+    uint32_t pid=99;
+
+    setup_launch_ops(&fake,&ops,&config);
+    make_valid_image(fake.image,sizeof(fake.image));
+    fake.image_size=sizeof(fake.image);
+    fake.read_failure=1;
+    assert(!editek_app_launch(&ops,&config,7,fake.image_size,&pid));
+    assert(pid==0 && fake.free_calls==1 && fake.exit_calls==0);
+
+    setup_launch_ops(&fake,&ops,&config);
+    make_valid_image(fake.image,sizeof(fake.image));
+    fake.image_size=sizeof(fake.image);
+    fake.short_read=1;
+    assert(!editek_app_launch(&ops,&config,7,fake.image_size,&pid));
+    assert(fake.free_calls==1 && fake.create_calls==0);
+
+    setup_launch_ops(&fake,&ops,&config);
+    make_valid_image(fake.image,sizeof(fake.image));
+    fake.image_size=sizeof(fake.image);
+    fake.process_failure=1;
+    assert(!editek_app_launch(&ops,&config,7,fake.image_size,&pid));
+    assert(fake.free_calls==1 && fake.exit_calls==0 && fake.reap_calls==0);
+}
+
+static void test_app_launch_rolls_back_load_and_thread_failures(void) {
+    fake_launch_context_t fake;
+    editek_app_launch_ops_t ops;
+    editek_app_launch_config_t config={0};
+    uint32_t pid=99;
+
+    setup_launch_ops(&fake,&ops,&config);
+    make_valid_image(fake.image,sizeof(fake.image));
+    fake.image_size=sizeof(fake.image);
+    fake.load_failure=1;
+    assert(!editek_app_launch(&ops,&config,7,fake.image_size,&pid));
+    assert(fake.free_calls==1 && fake.exit_calls==1 && fake.reap_calls==1);
+
+    setup_launch_ops(&fake,&ops,&config);
+    make_valid_image(fake.image,sizeof(fake.image));
+    fake.image_size=sizeof(fake.image);
+    fake.fail_alloc_at=2; /* executable image succeeds; thread context fails */
+    assert(!editek_app_launch(&ops,&config,7,fake.image_size,&pid));
+    assert(fake.free_calls==1 && fake.exit_calls==1 && fake.reap_calls==1);
+
+    setup_launch_ops(&fake,&ops,&config);
+    make_valid_image(fake.image,sizeof(fake.image));
+    fake.image_size=sizeof(fake.image);
+    fake.thread_failure=1;
+    assert(!editek_app_launch(&ops,&config,7,fake.image_size,&pid));
+    assert(fake.free_calls==2 && fake.exit_calls==1 && fake.reap_calls==1);
+}
+
+static void test_app_launch_rejects_bad_sizes_before_allocation(void) {
+    fake_launch_context_t fake;
+    editek_app_launch_ops_t ops;
+    editek_app_launch_config_t config={0};
+    uint32_t pid=99;
+    setup_launch_ops(&fake,&ops,&config);
+    assert(!editek_app_launch(&ops,&config,7,32,&pid));
+    assert(pid==0 && fake.alloc_calls==0);
+    assert(!editek_app_launch(&ops,&config,7,64u*1024u*1024u+1u,&pid));
+    assert(fake.alloc_calls==0);
+}
+
 int main(void) {
     test_valid_image();
     test_header_and_image_bounds();
@@ -316,5 +519,9 @@ int main(void) {
     test_load_zeroes_segments_and_stack();
     test_load_failure_rolls_back_user_mappings();
     test_load_rejects_stack_overlap_without_mapping();
+    test_app_launch_success_and_context_transfer();
+    test_app_launch_read_and_process_failures();
+    test_app_launch_rolls_back_load_and_thread_failures();
+    test_app_launch_rejects_bad_sizes_before_allocation();
     return 0;
 }
