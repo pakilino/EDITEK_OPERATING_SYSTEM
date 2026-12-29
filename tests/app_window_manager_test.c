@@ -59,7 +59,7 @@ int main(void) {
     assert(editek_window_post_mouse_event(200, 150, 0u, 1));
 
     for (uint32_t key = 0; key < 20u; ++key)
-        assert(editek_window_post_key_event(key));
+        assert(editek_window_post_key_event(key, 0));
     for (uint32_t key = 4u; key < 20u; ++key) {
         editek_window_event_t event;
         assert(editek_window_poll_event(1, handle, &event) == 1);
