@@ -8,7 +8,7 @@ The default branch `main` is at `68383a5d8f2cfe852c610003b6ae87d3d781cea7`; its 
 
 A separate capability correction at `e8350ee80d265addcb94c5d4ae003ac1b626e3a7` passed build workflow #1933, but it is still an isolated candidate branch and has not been reported as manually boot-tested. Do not equate its successful build with a verified boot fix.
 
-The current P0 work remains isolated in draft PR [#115](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/115) on `feat/p0-baseline-reconciliation`; it is not merged. The branch head is `20352c7a69b5ec8a502df27c90c4e9888859f1f8`. After baseline #2005, GitHub Actions has recorded runs through #2043: 35 completed successfully, 3 failed, and none are active. Runs #2042 and #2043 both completed successfully on the current branch head. Successful checks build the kernel, create the BIOS/UEFI ISO, generate its checksum, and upload artifacts. They do not boot or manually validate the ISO.
+The current P0 work remains isolated in draft PR [#115](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/115) on `feat/p0-baseline-reconciliation`; it is not merged. At this snapshot the branch head is `ca0ecc7b5ddcde9f21b87daacdaa833f1c06bc4f`. After baseline #2005, GitHub Actions runs #2006–#2070 comprise 65 runs: 56 completed successfully, 9 failed, and none remain active. The latest runs #2069 and #2070 passed on the current head. The failed runs were associated with earlier host-test or test-harness revisions and were followed by corrective commits and successful runs. Successful checks build the kernel, create the BIOS/UEFI ISO, generate its checksum, and upload artifacts. They do not boot or manually validate the ISO.
 
 The default branch includes the framebuffer desktop and native window manager, process-owned windows, native EDITEKX1 executables and EDITEKP1 packages, VFS/EDITEKFS v2 storage, FAT32 package import, Notepad, Task Manager, process/thread/syscall foundations, and host-side tests across memory, paging, CPU discovery, GDT/TSS, interrupt-frame ABI, syscalls, storage, and desktop state. The exact implemented, automated-tested, manually-tested, incomplete, and unsupported status is maintained in [FEATURE_STATUS.md](FEATURE_STATUS.md).
 
@@ -35,6 +35,7 @@ The default branch includes the framebuffer desktop and native window manager, p
 
 ### P0.2 Establish a feature-level CI matrix
 - [x] Inventory existing workflow jobs and their exact assertions.
+- [x] Add targeted Clang static analysis for GDT/TSS, IDT/interrupt, syscall, and scheduler sources to an existing workflow-invoked Makefile test target; the workflow YAML and workflow inventory remain unchanged.
 - [ ] Separate compile, host-unit, static-analysis, and ISO-artifact creation results. Do not add CI jobs that boot or test generated ISOs.
 - [ ] Make logs and failure diagnostics available as workflow artifacts.
 - [ ] Add timeouts and deterministic cleanup for host-side test processes and artifact packaging.
@@ -45,6 +46,7 @@ The default branch includes the framebuffer desktop and native window manager, p
 ### P0.3 Kernel safety and diagnostics audit
 - [ ] Complete the exception/IDT/GDT/TSS initialization-order and error-path audit, including owner validation of privileged transition paths.
 - [ ] Specifically audit the `int 0x80` syscall entry path: it enables interrupts before dispatch, so nested timer preemption, per-thread TSS `RSP0`, saved register frames, and return-to-user state need an explicit reentrancy/error-path review and focused tests.
+- [x] Add source-contract regression checks for syscall assembly register save/restore order, stack alignment, dispatch/return ordering, user-entry selectors, all 32 exception stubs, hardware-error-code vector classification, and common exception-frame cleanup. These tests are run by existing workflow-invoked Makefile targets; they do not execute privileged transitions or prove hardware delivery.
 - [ ] Validate interrupt acknowledgement and spurious-interrupt delivery on supported controllers. Host tests now verify IDT gate registration and GSI-range selection, but cannot prove real controller delivery.
 - [x] Add bounds/overflow tests for physical and virtual memory allocation and mapping, including VMM allocation rollback.
 - [x] Add host-side GDT/TSS descriptor-layout and stack-policy tests, plus IDT gate registration tests.
@@ -58,6 +60,8 @@ The default branch includes the framebuffer desktop and native window manager, p
 - [x] Document the current x86-64/long-mode requirement and optional APIC/NX fallbacks; owner validation is still needed to publish a tested compatibility list.
 
 **Acceptance:** focused tests cover success and rejection paths; Host-test output identifies the failure source without relying on ambiguous text parsing.
+
+**P0 assembly/static-analysis follow-up (2026-12-29):** Existing workflow-invoked tests now include source-contract checks for `src/syscall_entry.S` and `src/interrupt_stubs.S`, covering saved-register order, stack alignment, dispatch/return order, user-entry selectors, all exception vectors, hardware-error-code classification, and common exception-frame cleanup. The existing interrupt-frame test target also runs Clang static analysis over `src/gdt.c`, `src/interrupts.c`, `src/syscall.c`, and `src/scheduler.c`. Workflows #2069 and #2070 passed with these checks enabled. These are source/static-analysis results only; ring transitions, nested timer preemption, controller EOI behavior, spurious-interrupt delivery, and unrecoverable fault handling still require owner-led hardware validation. No workflow YAML or new workflow was added.
 
 **Syscall/scheduler audit evidence (2026-12-29):** `src/gdt_load.S` executes `LGDT`, reloads CS and the kernel data/stack selectors, then executes `LTR` for selector `0x28`. `kmain()` calls GDT/TSS initialization before IDT initialization. The TSS `RSP0` is populated by the managed scheduler with the selected thread's kernel-stack top before switching into that thread; the user-mode syscall self-test enters ring 3 from such a managed thread. The syscall assembly saves a 160-byte register/privilege-return frame, matching the compile-time offsets in `tests/syscall_frame_test.c`, and enables interrupts before C dispatch. A timer interrupt during dispatch therefore nests on the current thread's kernel stack; the scheduler's saved context and interrupt frame are per-thread. These are source/host-test findings, not proof of actual ring transitions or nested hardware interrupt delivery. Hardware validation remains owner-led.
 
