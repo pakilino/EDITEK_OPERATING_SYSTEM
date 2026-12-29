@@ -26,14 +26,15 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Limine-based x86-64 boot path.
 - Framebuffer-based graphical desktop prototype.
 - Basic polled keyboard and mouse input.
-- Prototype desktop windows and Start menu.
+- Native window-manager core integrated into the framebuffer desktop: window focus/z-order, hit testing, move/resize, minimize, maximize/restore, and close.
+- Prototype Start menu and built-in Files, Settings, About, Diagnostics, and Installer windows.
 - VFS operations and an EDITEKFS-backed persistent filesystem.
 - ATA PIO storage path for the tested QEMU IDE configuration.
 - Serial boot diagnostics.
 
 ### Not yet complete
 
-- Production-quality window manager and fully interactive desktop applications.
+- Fully interactive desktop applications, per-process window isolation, and a production-ready desktop experience.
 - General process model, user-mode execution, scheduler, context switching, and syscall ABI.
 - Complete USB/HID and broad hardware driver support.
 - Network stack, supported network adapters, and Wi-Fi.
