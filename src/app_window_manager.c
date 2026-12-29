@@ -205,6 +205,8 @@ int editek_window_create(uint32_t owner_pid, const char *title,
         windows[i].event_count = 0;
         raise_window_locked(&windows[i]);
         focused_handle = handle;
+        dragging_handle = 0;
+        resizing_handle = 0;
         for (size_t j = 0; j < EDITEK_WINDOW_TITLE_MAX; ++j)
             windows[i].title[j] = j < title_length ? title[j] : 0;
         redraw_requested = 1;
