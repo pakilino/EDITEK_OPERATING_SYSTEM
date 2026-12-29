@@ -411,8 +411,52 @@ int editekfs_read_file(unsigned node, uint64_t offset, void *buffer,
         offset > metadata.file_size) return 0;
     uint64_t remaining64 = metadata.file_size - offset;
     size_t amount = remaining64 < length ? (size_t)remaining64 : length;
-    if (!amount) return 1;
 
+    if (metadata.data_checksum_magic == EDITEKFS_DATA_CHECKSUM_MAGIC) {
+        uint32_t hash = 2166136261u;
+        if (!metadata.data_sectors) {
+            if (metadata.file_size > sizeof(metadata.content)) return 0;
+            hash = file_data_checksum(metadata.content,
+                                      (size_t)metadata.file_size);
+            if (hash != metadata.data_checksum) return 0;
+            if (amount)
+                bytes_copy(buffer, metadata.content + (size_t)offset, amount);
+        } else {
+            uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+            uint64_t position = 0;
+            uint64_t request_end = offset + amount;
+            size_t copied = 0;
+            while (position < metadata.file_size) {
+                uint64_t lba = metadata.data_lba +
+                               position / BLOCKDEV_SECTOR_SIZE;
+                if (!blockdev_read(mounted_device, lba, 1, sector)) return 0;
+                size_t chunk = (size_t)(metadata.file_size - position);
+                if (chunk > BLOCKDEV_SECTOR_SIZE)
+                    chunk = BLOCKDEV_SECTOR_SIZE;
+                hash = checksum_bytes(hash, sector, chunk);
+
+                uint64_t chunk_end = position + chunk;
+                uint64_t copy_start = offset > position ? offset : position;
+                uint64_t copy_end = request_end < chunk_end
+                    ? request_end : chunk_end;
+                if (copy_start < copy_end) {
+                    size_t source_offset = (size_t)(copy_start - position);
+                    size_t destination_offset = copied;
+                    size_t copy_length = (size_t)(copy_end - copy_start);
+                    bytes_copy((uint8_t *)buffer + destination_offset,
+                               sector + source_offset, copy_length);
+                    copied += copy_length;
+                }
+                position = chunk_end;
+            }
+            if (hash != metadata.data_checksum || copied != amount) return 0;
+        }
+        *bytes_read = amount;
+        return 1;
+    }
+
+    /* Legacy v2 files have no payload checksum; retain their range-read path. */
+    if (!amount) return 1;
     if (!metadata.data_sectors) {
         if (offset + amount > sizeof(metadata.content)) return 0;
         bytes_copy(buffer, metadata.content + (size_t)offset, amount);
