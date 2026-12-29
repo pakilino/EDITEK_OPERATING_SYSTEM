@@ -179,7 +179,93 @@ int main(void) {
     editek_syscall_dispatch(&frame);
     assert((int64_t)frame.rax == -1);
 
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_SET);
+    frame.rdi = 0x402700u;
+    frame.rsi = 4u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_GET);
+    frame.rdi = 0x402800u;
+    frame.rsi = 4u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
     test_process.capabilities = EDI_PROCESS_CAP_ALL;
+
+    /* Clipboard writes/reads are bounded, isolated behind separate grants. */
+    const char clipboard_text[] = "clipboard payload";
+    memcpy(user_data_page + 0x700u, clipboard_text, sizeof(clipboard_text) - 1u);
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_SET);
+    frame.rdi = 0x402700u;
+    frame.rsi = sizeof(clipboard_text) - 1u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == sizeof(clipboard_text) - 1u);
+
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_GET);
+    frame.rdi = 0x402800u;
+    frame.rsi = 32u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == sizeof(clipboard_text) - 1u);
+    assert(memcmp(user_data_page + 0x800u, clipboard_text,
+                  sizeof(clipboard_text) - 1u) == 0);
+
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_GET);
+    frame.rdi = 0x402800u;
+    frame.rsi = 4u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 4u);
+    assert(memcmp(user_data_page + 0x800u, "clip", 4u) == 0);
+
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_SET);
+    frame.rdi = USER_TOP - 1u;
+    frame.rsi = 4u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_GET);
+    frame.rdi = USER_TOP - 1u;
+    frame.rsi = 4u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_SET);
+    frame.rdi = 0x402700u;
+    frame.rsi = EDITEK_CLIPBOARD_MAX + 1u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_GET);
+    frame.rdi = 0x402800u;
+    frame.rsi = EDITEK_CLIPBOARD_MAX + 1u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    test_process.capabilities &= ~EDI_PROCESS_CAP_CLIPBOARD_READ;
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_GET);
+    frame.rdi = 0x402800u;
+    frame.rsi = 4u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+    test_process.capabilities |= EDI_PROCESS_CAP_CLIPBOARD_READ;
+
+    test_process.capabilities &= ~EDI_PROCESS_CAP_CLIPBOARD_WRITE;
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_SET);
+    frame.rdi = 0x402700u;
+    frame.rsi = 4u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+    test_process.capabilities |= EDI_PROCESS_CAP_CLIPBOARD_WRITE;
+
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_SET);
+    frame.rdi = 0u;
+    frame.rsi = 0u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 0u);
+    frame = valid_frame(EDITEK_SYS_CLIPBOARD_GET);
+    frame.rdi = 0u;
+    frame.rsi = 0u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 0u);
 
 
     /* WRITE crosses a user-page boundary; both pages must be validated. */

@@ -24,6 +24,9 @@ static volatile uint32_t test_exit_seen;
 static volatile uint32_t test_yield_seen;
 static volatile uint32_t test_window_seen;
 static volatile uint32_t test_window_required;
+static uint8_t system_clipboard[EDITEK_CLIPBOARD_MAX];
+static size_t system_clipboard_length;
+static volatile uint32_t system_clipboard_lock;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
                                uint64_t length) {
@@ -90,6 +93,52 @@ static int copy_to_user_bytes(editek_process_t *process, uint64_t destination,
         mapped[physical & (VMM_PAGE_SIZE - 1u)] = source[i];
     }
     return 1;
+}
+
+static void clipboard_acquire(void) {
+    while (__sync_lock_test_and_set(&system_clipboard_lock, 1u))
+        __asm__ volatile("pause");
+}
+
+static void clipboard_release(void) {
+    __sync_lock_release(&system_clipboard_lock);
+}
+
+static int64_t syscall_clipboard_set(editek_process_t *process,
+                                     uint64_t source, uint64_t length) {
+    if (!process ||
+        !editek_process_has_capability(process, EDI_PROCESS_CAP_CLIPBOARD_WRITE) ||
+        length > EDITEK_CLIPBOARD_MAX || (length && !source))
+        return -1;
+
+    uint8_t incoming[EDITEK_CLIPBOARD_MAX];
+    if (length && !copy_user_bytes(process, incoming, source, (size_t)length))
+        return -1;
+
+    clipboard_acquire();
+    for (size_t i = 0; i < EDITEK_CLIPBOARD_MAX; ++i)
+        system_clipboard[i] = i < (size_t)length ? incoming[i] : 0;
+    system_clipboard_length = (size_t)length;
+    clipboard_release();
+    return (int64_t)length;
+}
+
+static int64_t syscall_clipboard_get(editek_process_t *process,
+                                     uint64_t destination, uint64_t capacity) {
+    if (!process ||
+        !editek_process_has_capability(process, EDI_PROCESS_CAP_CLIPBOARD_READ) ||
+        capacity > EDITEK_CLIPBOARD_MAX || (capacity && !destination))
+        return -1;
+
+    uint8_t snapshot[EDITEK_CLIPBOARD_MAX];
+    clipboard_acquire();
+    size_t count = system_clipboard_length;
+    if (count > (size_t)capacity) count = (size_t)capacity;
+    for (size_t i = 0; i < count; ++i) snapshot[i] = system_clipboard[i];
+    clipboard_release();
+    if (count && !copy_to_user_bytes(process, destination, snapshot, count))
+        return -1;
+    return (int64_t)count;
 }
 
 static int copy_user_string(editek_process_t *process, uint64_t source,
@@ -348,6 +397,16 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         frame->rax = entry_count;
         return;
     }
+    if (number == EDITEK_SYS_CLIPBOARD_SET) {
+        frame->rax = (uint64_t)syscall_clipboard_set(
+            process, frame->rdi, frame->rsi);
+        return;
+    }
+    if (number == EDITEK_SYS_CLIPBOARD_GET) {
+        frame->rax = (uint64_t)syscall_clipboard_get(
+            process, frame->rdi, frame->rsi);
+        return;
+    }
     if(number==EDITEK_SYS_WINDOW_CREATE) {
         frame->rax=(uint64_t)syscall_window_create(process, frame->rdi,
                                                    frame->rsi, frame->rdx);
@@ -415,6 +474,10 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
 void editek_syscall_test_reset(void) {
     test_pid_seen=0; test_write_seen=0; test_exit_seen=0; test_yield_seen=0;
     test_window_seen=0; test_window_required=0;
+    clipboard_acquire();
+    system_clipboard_length=0;
+    for (size_t i = 0; i < EDITEK_CLIPBOARD_MAX; ++i) system_clipboard[i]=0;
+    clipboard_release();
 }
 void editek_syscall_test_require_window(int required) {
     test_window_required = required != 0;
