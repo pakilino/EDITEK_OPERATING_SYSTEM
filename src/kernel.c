@@ -1712,7 +1712,9 @@ static int user_mode_syscall_selftest(void) {
     editek_syscall_test_require_window(1);
     user_yield_worker_ran=0;
     editek_process_t *process=editek_process_create(&kernel_process_manager,0,"user-syscall-test");
-    if(!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
+    if(!process) return 0;
+    process->capabilities = EDI_PROCESS_CAP_WINDOW;
+    if(!scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
     if(!build_user_test_elf(process) ||
        !scheduler_create_thread(process->pid,"user-mode-test",user_mode_test_entry,0) ||
        !scheduler_create_thread(process->pid,"yield-worker",user_yield_worker,0))
