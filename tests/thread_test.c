@@ -55,6 +55,28 @@ int main(void) {
     assert(!editek_thread_reap(&tm,999));
     assert(editek_thread_reap(&tm,1));
     assert(!editek_thread_find(&tm,1) && editek_thread_count(&tm)==0);
+
+    /* Fill the fixed thread table, reject overflow, then verify slot reuse. */
+    editek_thread_t *threads[EDI_THREAD_MAX];
+    uint32_t tids[EDI_THREAD_MAX];
+    for (unsigned i = 0; i < EDI_THREAD_MAX; ++i) {
+        threads[i] = editek_thread_create(&tm, p->pid, "capacity-test", worker, 0);
+        assert(threads[i]);
+        tids[i] = threads[i]->tid;
+        for (unsigned j = 0; j < i; ++j) assert(tids[i] != tids[j]);
+    }
+    assert(editek_thread_count(&tm) == EDI_THREAD_MAX);
+    assert(!editek_thread_create(&tm, p->pid, "overflow", worker, 0));
+    for (unsigned i = 0; i < EDI_THREAD_MAX; ++i) {
+        assert(editek_thread_exit(threads[i], (int32_t)i));
+        assert(editek_thread_reap(&tm, tids[i]));
+    }
+    assert(editek_thread_count(&tm) == 0);
+    editek_thread_t *reused = editek_thread_create(&tm, p->pid, "reused", worker, 0);
+    assert(reused && reused->tid > tids[EDI_THREAD_MAX - 1u]);
+    assert(editek_thread_exit(reused, 0));
+    assert(editek_thread_reap(&tm, reused->tid));
+
     assert(editek_process_exit(p,0));
     assert(!editek_thread_create(&tm,p->pid,"late",worker,0));
     assert(editek_process_reap(&pm,p->pid));
