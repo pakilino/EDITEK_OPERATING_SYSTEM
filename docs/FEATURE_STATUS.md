@@ -73,6 +73,7 @@ No manual boot result is recorded here for #1930 or #1933. Do not infer one from
 
 - End-to-end interrupt behavior tests, including controller acknowledgement and spurious-interrupt handling for explicitly supported interrupt-controller configurations.
 - Exception/fault-path diagnostics coverage beyond frame-layout assertions.
-- Broader boundary and overflow tests for physical and virtual memory operations.
+- Broader boundary and overflow tests for physical and virtual memory operations. The P0 branch now extends the PMM tests for HHDM conversion bounds, invalid/empty memory maps, and extends VMM tests for root validation, invalid physical addresses/flags, canonical-address edges, and unmapping invalid addresses. These additions are awaiting the current workflow run.
+- CPU discovery null-output validation has also been added to the existing CPU host test and is awaiting the current workflow run.
 - A precise documented minimum CPU/platform contract based on actual boot requirements.
 - A CI summary that distinguishes host tests, kernel compilation, and ISO artifact creation without implying ISO boot validation.
