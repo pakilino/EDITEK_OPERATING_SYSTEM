@@ -1328,8 +1328,11 @@ void kmain(void) {
     boot_diag("EDITEK USER MODE SYSCALL TEST: PASS\r\n");
 
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
+    uint32_t taskbar_height = fb->height < 300 ? 28u : 44u;
+    uint32_t usable_height = fb->height > taskbar_height
+        ? (uint32_t)fb->height - taskbar_height : (uint32_t)fb->height;
     edi_wm_init(&desktop_window_manager, (uint32_t)fb->width,
-                (uint32_t)fb->height);
+                usable_height);
     for (size_t i = 0; i < 6; ++i) app_window_ids[i] = 0;
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
