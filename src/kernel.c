@@ -730,6 +730,8 @@ static void files_move_selection(int direction) {
 
 static edi_window_manager_t desktop_window_manager;
 static uint32_t app_window_ids[7];
+static int task_selected;
+static int task_scroll_offset;
 
 static int app_for_window(uint32_t window_id) {
     for (int app = 1; app <= 6; ++app)
@@ -832,9 +834,6 @@ static void format_u64_decimal(uint64_t value, char output[21]) {
         output[i] = reverse[count - i - 1u];
     output[count] = 0;
 }
-
-static int task_selected;
-static int task_scroll_offset;
 
 static size_t task_process_count(void) {
     size_t count = 0;
