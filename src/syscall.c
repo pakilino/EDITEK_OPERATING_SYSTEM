@@ -481,16 +481,28 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
         return 0;
     size_t code_size=(size_t)(editek_user_test_end-editek_user_test_start);
     if(!code_size || code_size>EDITEK_USER_CODE_SIZE ||
-       !editek_as_map_owned(&process->address_space,code_address,VMM_PAGE_USER) ||
-       !editek_as_map_owned(&process->address_space,stack_top-VMM_PAGE_SIZE,
-                            VMM_PAGE_USER|VMM_PAGE_WRITABLE))
+       !editek_as_map_owned(&process->address_space,code_address,VMM_PAGE_USER))
         return 0;
+    uint64_t stack_address=stack_top-VMM_PAGE_SIZE;
+    if(!editek_as_map_owned(&process->address_space,stack_address,
+                            VMM_PAGE_USER|VMM_PAGE_WRITABLE)) {
+        (void)editek_as_unmap_owned(&process->address_space,code_address);
+        return 0;
+    }
     uint64_t physical=0,flags=0;
     if(!editek_as_translate(&process->address_space,code_address,&physical,&flags) ||
-       !(flags&VMM_PAGE_USER)) return 0;
+       !(flags&VMM_PAGE_USER)) {
+        (void)editek_as_unmap_owned(&process->address_space,stack_address);
+        (void)editek_as_unmap_owned(&process->address_space,code_address);
+        return 0;
+    }
     void *destination=process->address_space.vmm.phys_to_virt(
         process->address_space.vmm.context,physical&EDITEK_PAGE_MASK);
-    if(!destination) return 0;
+    if(!destination) {
+        (void)editek_as_unmap_owned(&process->address_space,stack_address);
+        (void)editek_as_unmap_owned(&process->address_space,code_address);
+        return 0;
+    }
     const uint8_t *source=editek_user_test_start;
     for(size_t i=0;i<code_size;i++) ((uint8_t *)destination)[i]=source[i];
     return 1;
