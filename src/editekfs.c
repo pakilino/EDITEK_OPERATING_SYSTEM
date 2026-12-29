@@ -74,6 +74,41 @@ static uint32_t checksum(const fs_node_sector_t *node) {
     }
     return h;
 }
+#define FILE_CHECKSUM_OFFSET 14695981039346656037ULL
+#define FILE_CHECKSUM_PRIME  1099511628211ULL
+
+static uint64_t payload_checksum_update(uint64_t hash,
+                                        const void *data, size_t size) {
+    const uint8_t *bytes = (const uint8_t *)data;
+    for (size_t i = 0; i < size; ++i) {
+        hash ^= bytes[i];
+        hash *= FILE_CHECKSUM_PRIME;
+    }
+    return hash;
+}
+
+static uint64_t payload_checksum(const void *data, size_t size) {
+    return payload_checksum_update(FILE_CHECKSUM_OFFSET, data, size);
+}
+
+static int verify_external_payload(const editekfs_node_t *node) {
+    if (!node || !node->data_sectors ||
+        !extent_in_data_area(node->data_lba,node->data_sectors)) return 0;
+    uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+    uint64_t remaining=node->file_size;
+    uint64_t hash=FILE_CHECKSUM_OFFSET;
+    uint64_t lba=node->data_lba;
+    while(remaining) {
+        if(!blockdev_read(mounted_device,lba,1,sector)) return 0;
+        size_t amount=remaining>BLOCKDEV_SECTOR_SIZE
+            ? BLOCKDEV_SECTOR_SIZE : (size_t)remaining;
+        hash=payload_checksum_update(hash,sector,amount);
+        remaining-=amount;
+        ++lba;
+    }
+    return hash==node->data_checksum;
+}
+
 static int extent_in_data_area(uint64_t lba, uint32_t sectors) {
     if (!sectors || lba < mounted_super.data_start_lba) return 0;
     if (lba > UINT64_MAX - sectors) return 0;
@@ -176,9 +211,13 @@ int editekfs_read_node(unsigned node, editekfs_node_t *out) {
         sector.checksum != checksum(&sector)) return 0;
 
     if (sector.type == 1u) {
-        if (sector.file_size || sector.data_lba || sector.data_sectors) return 0;
+        if (sector.file_size || sector.data_lba || sector.data_sectors ||
+            sector.data_checksum) return 0;
     } else if (sector.file_size <= EDITEKFS_CONTENT_MAX) {
-        if (sector.data_lba || sector.data_sectors) return 0;
+        if (sector.data_lba || sector.data_sectors ||
+            sector.data_checksum != payload_checksum(sector.content,
+                                                     (size_t)sector.file_size))
+            return 0;
     } else {
         if (sector.file_size > UINT64_MAX - (BLOCKDEV_SECTOR_SIZE - 1u))
             return 0;
@@ -195,6 +234,7 @@ int editekfs_read_node(unsigned node, editekfs_node_t *out) {
     out->file_size = sector.file_size;
     out->data_lba = sector.data_lba;
     out->data_sectors = sector.data_sectors;
+    out->data_checksum = sector.data_checksum;
     return 1;
 }
 
@@ -213,11 +253,17 @@ int editekfs_write_node(unsigned node, const editekfs_node_t *value) {
         normalized.file_size = bounded_text_length(normalized.content,
                                                      sizeof(normalized.content));
     if (normalized.type == 1u &&
-        (normalized.file_size || normalized.data_lba || normalized.data_sectors))
+        (normalized.file_size || normalized.data_lba || normalized.data_sectors ||
+         normalized.data_checksum))
         return 0;
     if (normalized.type == 2u) {
         if (normalized.file_size <= EDITEKFS_CONTENT_MAX) {
             if (normalized.data_lba || normalized.data_sectors) return 0;
+            uint64_t expected=payload_checksum(normalized.content,
+                                                (size_t)normalized.file_size);
+            if (normalized.data_checksum && normalized.data_checksum!=expected)
+                return 0;
+            normalized.data_checksum=expected;
         } else {
             if (normalized.file_size > UINT64_MAX - (BLOCKDEV_SECTOR_SIZE - 1u))
                 return 0;
@@ -249,6 +295,7 @@ int editekfs_write_node(unsigned node, const editekfs_node_t *value) {
         sector.file_size = normalized.file_size;
         sector.data_lba = normalized.data_lba;
         sector.data_sectors = normalized.data_sectors;
+        sector.data_checksum = normalized.data_checksum;
         bytes_copy(sector.content, normalized.content, sizeof(sector.content));
         sector.checksum = checksum(&sector);
     }
@@ -295,6 +342,7 @@ int editekfs_write_file(unsigned node, const void *data, size_t size) {
     updated.file_size = size;
     updated.data_lba = 0;
     updated.data_sectors = 0;
+    updated.data_checksum = payload_checksum(data,size);
     size_t preview = size < sizeof(updated.content) ? size : sizeof(updated.content);
     if (preview) bytes_copy(updated.content, data, preview);
 
@@ -342,6 +390,7 @@ int editekfs_copy_file(unsigned source_node, unsigned destination_node) {
     updated.file_size = source.file_size;
     updated.data_lba = 0;
     updated.data_sectors = 0;
+    updated.data_checksum = source.data_checksum;
     bytes_copy(updated.content, source.content, sizeof(updated.content));
     if (source.file_size <= EDITEKFS_CONTENT_MAX)
         return editekfs_write_node(destination_node, &updated);
@@ -352,11 +401,19 @@ int editekfs_copy_file(unsigned source_node, unsigned destination_node) {
     if (!find_free_extent(source.data_sectors, &new_start)) return 0;
 
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+    uint64_t hash=FILE_CHECKSUM_OFFSET;
+    uint64_t remaining=source.file_size;
     for (uint32_t i = 0; i < source.data_sectors; ++i) {
-        if (!blockdev_read(mounted_device, source.data_lba + i, 1, sector) ||
-            !blockdev_write(mounted_device, new_start + i, 1, sector))
+        if (!blockdev_read(mounted_device, source.data_lba + i, 1, sector))
+            return 0;
+        size_t amount=remaining>BLOCKDEV_SECTOR_SIZE
+            ? BLOCKDEV_SECTOR_SIZE : (size_t)remaining;
+        if(amount) hash=payload_checksum_update(hash,sector,amount);
+        remaining-=amount;
+        if(!blockdev_write(mounted_device, new_start + i, 1, sector))
             return 0;
     }
+    if(remaining || hash!=source.data_checksum) return 0;
     if (!blockdev_flush(mounted_device)) return 0;
     updated.data_lba = new_start;
     updated.data_sectors = source.data_sectors;
@@ -370,6 +427,7 @@ int editekfs_read_file(unsigned node, uint64_t offset, void *buffer,
     editekfs_node_t metadata;
     if (!editekfs_read_node(node, &metadata) || metadata.type != 2u ||
         offset > metadata.file_size) return 0;
+    if(metadata.data_sectors && !verify_external_payload(&metadata)) return 0;
     uint64_t remaining64 = metadata.file_size - offset;
     size_t amount = remaining64 < length ? (size_t)remaining64 : length;
     if (!amount) return 1;
