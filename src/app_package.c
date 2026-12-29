@@ -262,6 +262,16 @@ int editek_package_get_manifest(const char *app_id,
     return package_strings_equal(manifest->app_id, app_id);
 }
 
+int editek_package_apply_manifest_capabilities(const char *app_id,
+                                                editek_process_t *process) {
+    if (!process) return 0;
+    process->capabilities = 0;
+    editek_package_manifest_t manifest;
+    if (!editek_package_get_manifest(app_id, &manifest)) return 0;
+    process->capabilities = manifest.flags;
+    return 1;
+}
+
 int editek_package_install_from_fat32(fat32_fs_t *filesystem,
                                       const fat32_dirent_t *file,
                                       editek_package_install_result_t *result) {
