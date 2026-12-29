@@ -77,20 +77,22 @@ char *strcat(char *destination, const char *source) {
 }
 
 char *strchr(const char *text, int character) {
-    char value = (char)character;
+    unsigned char value = (unsigned char)character;
+    const unsigned char *cursor = (const unsigned char *)text;
     for (;;) {
-        if (*text == value) return (char *)text;
-        if (!*text) return NULL;
-        ++text;
+        if (*cursor == value) return (char *)cursor;
+        if (!*cursor) return NULL;
+        ++cursor;
     }
 }
 
 char *strrchr(const char *text, int character) {
-    char value = (char)character;
-    const char *found = NULL;
+    unsigned char value = (unsigned char)character;
+    const unsigned char *cursor = (const unsigned char *)text;
+    const unsigned char *found = NULL;
     for (;;) {
-        if (*text == value) found = text;
-        if (!*text) return (char *)found;
-        ++text;
+        if (*cursor == value) found = cursor;
+        if (!*cursor) return (char *)found;
+        ++cursor;
     }
 }
