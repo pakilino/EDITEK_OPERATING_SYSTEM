@@ -1,5 +1,6 @@
 #include "app_package.h"
 #include "elf_loader.h"
+#include "heap.h"
 #include "vfs.h"
 
 static void package_zero(void *memory, size_t size) {
@@ -251,4 +252,20 @@ int editek_package_get_manifest(const char *app_id,
         bytes_read != sizeof(*manifest) || !valid_manifest(manifest))
         return 0;
     return package_strings_equal(manifest->app_id, app_id);
+}
+
+int editek_package_install_from_fat32(fat32_fs_t *filesystem,
+                                      const fat32_dirent_t *file,
+                                      editek_package_install_result_t *result) {
+    if (!filesystem || !filesystem->mounted || !file || !file->size ||
+        file->size > EDI_PACKAGE_MAX_SIZE)
+        return 0;
+    uint8_t *package = (uint8_t *)kmalloc(file->size);
+    if (!package) return 0;
+    int read_ok = fat32_read_file(filesystem, file, 0,
+                                  package, file->size);
+    int installed = read_ok &&
+        editek_package_install(package, file->size, result);
+    kfree(package);
+    return installed;
 }
