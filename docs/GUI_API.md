@@ -22,14 +22,20 @@ int main(void) {
                                 0x00FFFFFFu) < 0) return 1;
     if (editek_window_present(window) < 0) return 1;
 
-    edi_window_event_t event;
-    while (editek_window_poll_event(window, &event) > 0) {
-        if (event.type == EDI_WINDOW_EVENT_CLOSE_REQUEST)
-            break;
-        if (event.type == EDI_WINDOW_EVENT_KEY_DOWN) {
-            /* event.code contains the raw keyboard make scancode. */
+    for (;;) {
+        edi_window_event_t event;
+        int status = editek_window_poll_event(window, &event);
+        if (status < 0) break;
+        if (status == 0) {
+            (void)editek_yield();
+            continue;
         }
+        if (event.type == EDI_WINDOW_EVENT_CLOSE_REQUEST ||
+            (event.type == EDI_WINDOW_EVENT_KEY_DOWN && event.code == 0x01u))
+            break;
+        /* event.code contains raw keyboard make scancodes. */
     }
+    (void)editek_window_close(window);
     return 0;
 }
 ```
