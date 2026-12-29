@@ -2,6 +2,7 @@
 #include "address_space.h"
 #include "paging.h"
 #include "scheduler.h"
+#include "app_data.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -62,6 +63,40 @@ static int valid_user_context(editek_process_t *process,
     return 1;
 }
 
+
+static int copy_to_user_bytes(editek_process_t *process, uint64_t destination,
+                              const uint8_t *source, size_t length) {
+    if (!source || !length ||
+        destination >= EDITEK_USER_TOP ||
+        length > EDITEK_USER_TOP - destination)
+        return 0;
+    for (size_t i = 0; i < length; ++i) {
+        uint64_t physical = 0, flags = 0;
+        if (!editek_as_translate(&process->address_space, destination + i,
+                                 &physical, &flags) ||
+            !(flags & VMM_PAGE_USER) || !(flags & VMM_PAGE_WRITABLE))
+            return 0;
+        void *mapped = process->address_space.vmm.phys_to_virt(
+            process->address_space.vmm.context, physical & EDITEK_PAGE_MASK);
+        if (!mapped) return 0;
+        ((uint8_t *)mapped)[physical & (VMM_PAGE_SIZE - 1u)] = source[i];
+    }
+    return 1;
+}
+
+static int copy_user_string(editek_process_t *process, uint64_t address,
+                            char *destination, size_t capacity) {
+    if (!destination || capacity < 2u) return 0;
+    for (size_t i = 0; i < capacity; ++i) {
+        uint8_t value = 0;
+        if (!copy_user_bytes(process, &value, address + i, 1u)) return 0;
+        destination[i] = (char)value;
+        if (!value) return 1;
+    }
+    destination[capacity - 1u] = 0;
+    return 0;
+}
+
 void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
     if(!frame) return;
     extern editek_process_t *scheduler_current_process(void);
@@ -95,6 +130,49 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         frame->rax=0;
         scheduler_yield();
         test_yield_seen=1;
+        return;
+    }
+    if (number == EDITEK_SYS_FILE_READ) {
+        char name[VFS_NAME_MAX + 1u];
+        uint8_t buffer[EDITEK_SYS_FILE_IO_MAX];
+        uint64_t capacity = frame->rdx;
+        size_t bytes_read = 0;
+        if (!process || !capacity || capacity > EDITEK_SYS_FILE_IO_MAX ||
+            !copy_user_string(process, frame->rdi, name, sizeof(name)) ||
+            !editek_app_file_read(process->name, name, buffer,
+                                  (size_t)capacity, &bytes_read) ||
+            (bytes_read && !copy_to_user_bytes(process, frame->rsi,
+                                               buffer, bytes_read))) {
+            frame->rax = (uint64_t)(int64_t)-1;
+            return;
+        }
+        frame->rax = bytes_read;
+        return;
+    }
+    if (number == EDITEK_SYS_FILE_WRITE) {
+        char name[VFS_NAME_MAX + 1u];
+        uint8_t buffer[EDITEK_SYS_FILE_IO_MAX];
+        uint64_t length = frame->rdx;
+        if (!process || !length || length > EDITEK_SYS_FILE_IO_MAX ||
+            !copy_user_string(process, frame->rdi, name, sizeof(name)) ||
+            !copy_user_bytes(process, buffer, frame->rsi, (size_t)length) ||
+            !editek_app_file_write(process->name, name, buffer,
+                                   (size_t)length)) {
+            frame->rax = (uint64_t)(int64_t)-1;
+            return;
+        }
+        frame->rax = length;
+        return;
+    }
+    if (number == EDITEK_SYS_FILE_DELETE) {
+        char name[VFS_NAME_MAX + 1u];
+        if (!process ||
+            !copy_user_string(process, frame->rdi, name, sizeof(name)) ||
+            !editek_app_file_delete(process->name, name)) {
+            frame->rax = (uint64_t)(int64_t)-1;
+            return;
+        }
+        frame->rax = 0;
         return;
     }
     if(number==EDITEK_SYS_EXIT) {
