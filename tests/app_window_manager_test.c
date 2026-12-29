@@ -71,7 +71,7 @@ int main(void) {
     assert(editek_window_get_snapshot(1, &snapshot));
     assert(snapshot.handle == second);
     editek_window_release_snapshot(second);
-    assert(editek_window_focus_at(80, 80) == second);
+    assert(editek_window_focus_at(100, 100) == second);
     editek_window_close_process(7);
     assert(!editek_window_get_snapshot(0, &snapshot));
     assert(editek_window_take_redraw_request());
