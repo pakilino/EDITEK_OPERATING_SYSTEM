@@ -19,6 +19,7 @@ int main(void) {
     assert(snapshot.owner_pid == 1);
     assert(snapshot.width == 120 && snapshot.height == 80);
     assert(snapshot.pixels != 0);
+    editek_window_release_snapshot(handle);
 
     editek_window_rect_t background = {0, 0, 120, 80, 0x00112233u};
     assert(editek_window_fill_rect(1, handle, &background));
@@ -36,6 +37,7 @@ int main(void) {
     assert(snapshot.pixels[0] == 0x00112233u);
     assert(snapshot.pixels[4u * snapshot.width + 4u] == 0x00FFFFFFu);
     assert(snapshot.pixels[79u * snapshot.width + 119u] == 0x00AA5500u);
+    editek_window_release_snapshot(handle);
 
     assert(!editek_window_close(2, handle));
     assert(editek_window_close(1, handle));
@@ -49,6 +51,15 @@ int main(void) {
     assert(!editek_window_get_snapshot(0, &snapshot));
     assert(editek_window_take_redraw_request());
     assert(!editek_window_take_redraw_request());
+
+    int deferred = editek_window_create(9, "Deferred close", 100, 70);
+    assert(deferred > 0);
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(snapshot.handle == deferred);
+    assert(editek_window_close(9, deferred));
+    assert(snapshot.pixels[0] == 0x00182438u);
+    editek_window_release_snapshot(deferred);
+    assert(!editek_window_get_snapshot(0, &snapshot));
 
     editek_window_manager_init();
     assert(!editek_window_get_snapshot(0, &snapshot));
