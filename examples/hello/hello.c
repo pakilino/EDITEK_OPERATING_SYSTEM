@@ -23,7 +23,7 @@ int main(void) {
     for (size_t i = 0; i < sizeof(saved) - 1u; ++i)
         if (loaded[i] != saved[i]) return 6;
 
-    edi_file_entry_t files[4] = {0};
+    edi_file_entry_t files[4];
     int64_t file_count = editek_file_list(files, 4u);
     if (file_count < 1 || file_count > 4) return 7;
     static const char expected_name[] = "hello.txt";
