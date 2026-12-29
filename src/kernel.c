@@ -441,7 +441,7 @@ static void files_open_selected(void) {
     } else if (files_is_elf_node(entry)) {
         if (launch_user_app_from_vfs(node)) {
             files_status = "ELF APPLICATION STARTED";
-            boot_diag("EDITEK APP: USER ELF LAUNCH ACCEPTED\\r\\n");
+            boot_diag("EDITEK APP: USER ELF LAUNCH ACCEPTED\r\n");
             files_preview = -1;
         } else {
             files_status = "APP LAUNCH FAILED - INVALID ELF OR RESOURCES";
@@ -1307,187 +1307,6 @@ static int kernel_vmm_init(void) {
                           kernel_vmm_phys_to_virt, kernel_vmm_invalidate);
 }
 
-void kmain(void) {
-    /* Keep legacy PIC IRQs masked until the kernel installs a timer source. */
-    __asm__ volatile ("cli" ::: "memory");
-    outb(0x21, 0xFF);
-    outb(0xA1, 0xFF);
-    serial_init();
-    boot_diag("EDITEK BOOT: KMAIN ENTERED\r\n");
-    if (!editek_gdt_init()) {
-        boot_diag("EDITEK BOOT ERROR: GDT/TSS INITIALIZATION FAILED\r\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK CPU: EDITEK GDT AND TSS LOADED\r\n");
-    editek_idt_init();
-    boot_diag("EDITEK CPU: IDT EXCEPTION GATES READY\r\n");
-    editek_cpu_info_t cpu_info;
-    if (!editek_cpu_detect(&cpu_info)) {
-        boot_diag("EDITEK BOOT ERROR: REQUIRED X86_64 CPU FEATURES NOT PRESENT\r\n");
-        halt_forever();
-    }
-    editek_cpu_report(&cpu_info);
-    if (cpu_info.has_nx) {
-        if (!editek_cpu_enable_nx(&cpu_info)) {
-            boot_diag("EDITEK BOOT ERROR: FAILED TO ENABLE CPU NX PROTECTION\r\n");
-            halt_forever();
-        }
-        boot_diag("EDITEK MEMORY: NX PAGE PROTECTION ENABLED\r\n");
-    } else {
-        vmm_set_nx_enabled(0);
-        boot_diag("EDITEK MEMORY WARNING: CPU DOES NOT SUPPORT NX\r\n");
-    }
-    if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
-        boot_diag("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\r\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK BOOT: LIMINE REVISION OK\r\n");
-    struct limine_framebuffer_response *r = framebuffer_request.response;
-    if (!r || !r->framebuffer_count) {
-        boot_diag("EDITEK BOOT ERROR: NO FRAMEBUFFER RESPONSE\r\n");
-        halt_forever();
-    }
-    struct limine_framebuffer *fb = r->framebuffers[0];
-    if (!fb || !fb->address || fb->bpp != 32 ||
-        fb->memory_model != LIMINE_FRAMEBUFFER_RGB ||
-        fb->width < 64 || fb->height < 64) {
-        boot_diag("EDITEK BOOT ERROR: INVALID FRAMEBUFFER\r\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK BOOT: FRAMEBUFFER OK\r\n");
-    struct limine_memmap_response *memory_map = memmap_request.response;
-    struct limine_hhdm_response *hhdm = hhdm_request.response;
-    if (!hhdm || !hhdm->offset || !pmm_init(memory_map, hhdm->offset)) {
-        boot_diag("EDITEK BOOT ERROR: PHYSICAL MEMORY MANAGER FAILED\r\n");
-        halt_forever();
-    }
-    if (!kernel_vmm_init()) {
-        boot_diag("EDITEK BOOT ERROR: VIRTUAL MEMORY MANAGER FAILED\r\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK VMM: EXISTING FOUR-LEVEL ADDRESS SPACE ATTACHED\r\n");
-    if (rsdp_request.response && rsdp_request.response->address) {
-        edi_acpi_info_t acpi;
-        /* Limine base revision 4 returns the RSDP as an HHDM virtual
-           address. Only addresses inside ACPI tables (XSDT/RSDT entries)
-           are physical and are translated by acpi_phys_map(). */
-        const void *rsdp = rsdp_request.response->address;
-        if (rsdp && edi_acpi_discover(rsdp, acpi_phys_map,
-                                      (void *)(uintptr_t)hhdm->offset, &acpi)) {
-            boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\r\n" : "EDITEK ACPI: RSDT VALIDATED\r\n");
-            boot_diag("EDITEK ACPI: MADT DISCOVERED\r\n");
-            boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\r\n" : "EDITEK ACPI: FADT NOT PRESENT\r\n");
-            uint64_t tsc_hz = tsc_frequency_request.response
-                ? tsc_frequency_request.response->frequency : 0;
-            if (cpu_info.has_apic && edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
-                boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\r\n");
-                boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\r\n");
-            } else {
-                boot_diag("EDITEK APIC: INITIALIZATION UNAVAILABLE - PIC/PIT FALLBACK\r\n");
-            }
-        } else boot_diag("EDITEK ACPI: INVALID OR UNSUPPORTED TABLES - PIC FALLBACK\r\n");
-    } else boot_diag("EDITEK ACPI: RSDP NOT PROVIDED - PIC FALLBACK\r\n");
-    if (!kernel_heap_init(&kernel_address_space)) {
-        boot_diag("EDITEK BOOT ERROR: KERNEL HEAP INITIALIZATION FAILED\r\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK HEAP: PAGE-BACKED KERNEL ALLOCATOR READY\r\n");
-    if (!editek_as_manager_init(&kernel_address_spaces, &kernel_address_space,
-                                kernel_activate_address_space, 0) ||
-        !editek_process_manager_init(&kernel_process_manager, &kernel_address_spaces) ||
-        !editek_thread_manager_init(&kernel_thread_manager, &kernel_process_manager)) {
-        boot_diag("EDITEK BOOT ERROR: PROCESS/ADDRESS-SPACE MANAGER INITIALIZATION FAILED\r\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\r\n");
-    vfs_init();
-    boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
-    static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
-    size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
-    if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
-    else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
-    disk_vfs_ready = 0;
-    storage_partition_count = 0;
-    for (size_t i = 0; i < storage_count; ++i) {
-        mbr_partition_t entries[MBR_PRIMARY_PARTITIONS];
-        size_t entry_count = partition_scan(&storage_devices[i], entries,
-                                                  MBR_PRIMARY_PARTITIONS);
-        for (size_t j = 0; j < entry_count; ++j) {
-            if (storage_partition_count >= EDITEK_MAX_PARTITIONS)
-                break;
-            partition_blockdev_t *view = &storage_partitions[storage_partition_count];
-            if (!partition_view_init(view, &storage_devices[i], entries[j].start_lba,
-                                     entries[j].sector_count)) continue;
-            storage_partition_types[storage_partition_count] = entries[j].type;
-            ++storage_partition_count;
-            if (vfs_attach_storage(&view->device)) {
-                disk_vfs_ready = 1;
-                if (entries[j].type == 0xEEu)
-                    boot_diag("EDITEK PARTITION: GPT FOUND\r\n");
-                else
-                    boot_diag("EDITEK PARTITION: MBR FOUND\r\n");
-                boot_diag("EDITEK VFS: DISK FILESYSTEM MOUNTED\r\n");
-                break;
-            }
-        }
-        if (disk_vfs_ready) break;
-    }
-    if (!disk_vfs_ready)
-        boot_diag("EDITEK VFS: USING RAM FILESYSTEM - NO VALID EDITEKFS PARTITION\r\n");
-#ifdef EDITEK_QEMU_STORAGE_TEST
-    if (storage_count && qemu_storage_selftest(&storage_devices[0])) {
-        boot_diag("EDITEK STORAGE TEST: PASS\r\n");
-    } else {
-        boot_diag("EDITEK STORAGE TEST: FAIL\r\n");
-        halt_forever();
-    }
-    if (!storage_count || !qemu_editekfs_persistence_test(&storage_devices[0], &storage_partitions[0]))
-        halt_forever();
-#endif
-    boot_diag("EDITEK SCHEDULER TEST: BEGIN (TIMER DISABLED)\r\n");
-    if (scheduler_selftest())
-        boot_diag("EDITEK SCHEDULER TEST: PASS\r\n");
-    else {
-        boot_diag("EDITEK SCHEDULER TEST: FAIL\r\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK THREAD SCHEDULER TEST: BEGIN\r\n");
-    if (!managed_thread_selftest()) {
-        boot_diag("EDITEK THREAD SCHEDULER TEST: FAIL\r\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\r\n");
-    boot_diag("EDITEK BLOCKING SYNC TEST: BEGIN\r\n");
-    if (!managed_sync_selftest()) {
-        boot_diag("EDITEK BLOCKING SYNC TEST: FAIL\r\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK BLOCKING SYNC TEST: PASS\r\n");
-    editek_timer_init();
-    boot_diag("EDITEK TIMER: CLOCK SOURCE INITIALIZED\r\n");
-    for (unsigned wait = 0; editek_timer_ticks() < 5 && wait < 50000000u; ++wait)
-        __asm__ volatile ("pause");
-    if (editek_timer_ticks() >= 5) boot_diag("EDITEK TIMER TEST: PASS\r\n");
-    else { boot_diag("EDITEK TIMER TEST: FAIL\r\n"); halt_forever(); }
-    boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: BEGIN\r\n");
-    if (!preemptive_scheduler_selftest()) {
-        boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: FAIL\r\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: PASS\r\n");
-    boot_diag("EDITEK MANAGED PREEMPTION TEST: BEGIN\r\n");
-    if (!managed_preemptive_scheduler_selftest()) {
-        boot_diag("EDITEK MANAGED PREEMPTION TEST: FAIL\r\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK MANAGED PREEMPTION TEST: PASS\r\n");
-    boot_diag("EDITEK USER MODE SYSCALL TEST: BEGIN\r\n");
-    if (!user_mode_syscall_selftest()) {
-        boot_diag("EDITEK USER MODE SYSCALL TEST: FAIL\r\n");
-        halt_forever();
-    }
-    boot_diag("EDITEK USER MODE SYSCALL TEST: PASS\r\n");
-
 static void desktop_task(void *argument) {
     struct limine_framebuffer *fb = (struct limine_framebuffer *)argument;
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
@@ -1754,24 +1573,207 @@ static void desktop_task(void *argument) {
     }
 }
 
-    boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\\r\\n");
+void kmain(void) {
+    /* Keep legacy PIC IRQs masked until the kernel installs a timer source. */
+    __asm__ volatile ("cli" ::: "memory");
+    outb(0x21, 0xFF);
+    outb(0xA1, 0xFF);
+    serial_init();
+    boot_diag("EDITEK BOOT: KMAIN ENTERED\r\n");
+    if (!editek_gdt_init()) {
+        boot_diag("EDITEK BOOT ERROR: GDT/TSS INITIALIZATION FAILED\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK CPU: EDITEK GDT AND TSS LOADED\r\n");
+    editek_idt_init();
+    boot_diag("EDITEK CPU: IDT EXCEPTION GATES READY\r\n");
+    editek_cpu_info_t cpu_info;
+    if (!editek_cpu_detect(&cpu_info)) {
+        boot_diag("EDITEK BOOT ERROR: REQUIRED X86_64 CPU FEATURES NOT PRESENT\r\n");
+        halt_forever();
+    }
+    editek_cpu_report(&cpu_info);
+    if (cpu_info.has_nx) {
+        if (!editek_cpu_enable_nx(&cpu_info)) {
+            boot_diag("EDITEK BOOT ERROR: FAILED TO ENABLE CPU NX PROTECTION\r\n");
+            halt_forever();
+        }
+        boot_diag("EDITEK MEMORY: NX PAGE PROTECTION ENABLED\r\n");
+    } else {
+        vmm_set_nx_enabled(0);
+        boot_diag("EDITEK MEMORY WARNING: CPU DOES NOT SUPPORT NX\r\n");
+    }
+    if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
+        boot_diag("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK BOOT: LIMINE REVISION OK\r\n");
+    struct limine_framebuffer_response *r = framebuffer_request.response;
+    if (!r || !r->framebuffer_count) {
+        boot_diag("EDITEK BOOT ERROR: NO FRAMEBUFFER RESPONSE\r\n");
+        halt_forever();
+    }
+    struct limine_framebuffer *fb = r->framebuffers[0];
+    if (!fb || !fb->address || fb->bpp != 32 ||
+        fb->memory_model != LIMINE_FRAMEBUFFER_RGB ||
+        fb->width < 64 || fb->height < 64) {
+        boot_diag("EDITEK BOOT ERROR: INVALID FRAMEBUFFER\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK BOOT: FRAMEBUFFER OK\r\n");
+    struct limine_memmap_response *memory_map = memmap_request.response;
+    struct limine_hhdm_response *hhdm = hhdm_request.response;
+    if (!hhdm || !hhdm->offset || !pmm_init(memory_map, hhdm->offset)) {
+        boot_diag("EDITEK BOOT ERROR: PHYSICAL MEMORY MANAGER FAILED\r\n");
+        halt_forever();
+    }
+    if (!kernel_vmm_init()) {
+        boot_diag("EDITEK BOOT ERROR: VIRTUAL MEMORY MANAGER FAILED\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK VMM: EXISTING FOUR-LEVEL ADDRESS SPACE ATTACHED\r\n");
+    if (rsdp_request.response && rsdp_request.response->address) {
+        edi_acpi_info_t acpi;
+        /* Limine base revision 4 returns the RSDP as an HHDM virtual
+           address. Only addresses inside ACPI tables (XSDT/RSDT entries)
+           are physical and are translated by acpi_phys_map(). */
+        const void *rsdp = rsdp_request.response->address;
+        if (rsdp && edi_acpi_discover(rsdp, acpi_phys_map,
+                                      (void *)(uintptr_t)hhdm->offset, &acpi)) {
+            boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\r\n" : "EDITEK ACPI: RSDT VALIDATED\r\n");
+            boot_diag("EDITEK ACPI: MADT DISCOVERED\r\n");
+            boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\r\n" : "EDITEK ACPI: FADT NOT PRESENT\r\n");
+            uint64_t tsc_hz = tsc_frequency_request.response
+                ? tsc_frequency_request.response->frequency : 0;
+            if (cpu_info.has_apic && edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
+                boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\r\n");
+                boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\r\n");
+            } else {
+                boot_diag("EDITEK APIC: INITIALIZATION UNAVAILABLE - PIC/PIT FALLBACK\r\n");
+            }
+        } else boot_diag("EDITEK ACPI: INVALID OR UNSUPPORTED TABLES - PIC FALLBACK\r\n");
+    } else boot_diag("EDITEK ACPI: RSDP NOT PROVIDED - PIC FALLBACK\r\n");
+    if (!kernel_heap_init(&kernel_address_space)) {
+        boot_diag("EDITEK BOOT ERROR: KERNEL HEAP INITIALIZATION FAILED\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK HEAP: PAGE-BACKED KERNEL ALLOCATOR READY\r\n");
+    if (!editek_as_manager_init(&kernel_address_spaces, &kernel_address_space,
+                                kernel_activate_address_space, 0) ||
+        !editek_process_manager_init(&kernel_process_manager, &kernel_address_spaces) ||
+        !editek_thread_manager_init(&kernel_thread_manager, &kernel_process_manager)) {
+        boot_diag("EDITEK BOOT ERROR: PROCESS/ADDRESS-SPACE MANAGER INITIALIZATION FAILED\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\r\n");
+    vfs_init();
+    boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
+    static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
+    size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
+    if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
+    else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
+    disk_vfs_ready = 0;
+    storage_partition_count = 0;
+    for (size_t i = 0; i < storage_count; ++i) {
+        mbr_partition_t entries[MBR_PRIMARY_PARTITIONS];
+        size_t entry_count = partition_scan(&storage_devices[i], entries,
+                                                  MBR_PRIMARY_PARTITIONS);
+        for (size_t j = 0; j < entry_count; ++j) {
+            if (storage_partition_count >= EDITEK_MAX_PARTITIONS)
+                break;
+            partition_blockdev_t *view = &storage_partitions[storage_partition_count];
+            if (!partition_view_init(view, &storage_devices[i], entries[j].start_lba,
+                                     entries[j].sector_count)) continue;
+            storage_partition_types[storage_partition_count] = entries[j].type;
+            ++storage_partition_count;
+            if (vfs_attach_storage(&view->device)) {
+                disk_vfs_ready = 1;
+                if (entries[j].type == 0xEEu)
+                    boot_diag("EDITEK PARTITION: GPT FOUND\r\n");
+                else
+                    boot_diag("EDITEK PARTITION: MBR FOUND\r\n");
+                boot_diag("EDITEK VFS: DISK FILESYSTEM MOUNTED\r\n");
+                break;
+            }
+        }
+        if (disk_vfs_ready) break;
+    }
+    if (!disk_vfs_ready)
+        boot_diag("EDITEK VFS: USING RAM FILESYSTEM - NO VALID EDITEKFS PARTITION\r\n");
+#ifdef EDITEK_QEMU_STORAGE_TEST
+    if (storage_count && qemu_storage_selftest(&storage_devices[0])) {
+        boot_diag("EDITEK STORAGE TEST: PASS\r\n");
+    } else {
+        boot_diag("EDITEK STORAGE TEST: FAIL\r\n");
+        halt_forever();
+    }
+    if (!storage_count || !qemu_editekfs_persistence_test(&storage_devices[0], &storage_partitions[0]))
+        halt_forever();
+#endif
+    boot_diag("EDITEK SCHEDULER TEST: BEGIN (TIMER DISABLED)\r\n");
+    if (scheduler_selftest())
+        boot_diag("EDITEK SCHEDULER TEST: PASS\r\n");
+    else {
+        boot_diag("EDITEK SCHEDULER TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK THREAD SCHEDULER TEST: BEGIN\r\n");
+    if (!managed_thread_selftest()) {
+        boot_diag("EDITEK THREAD SCHEDULER TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\r\n");
+    boot_diag("EDITEK BLOCKING SYNC TEST: BEGIN\r\n");
+    if (!managed_sync_selftest()) {
+        boot_diag("EDITEK BLOCKING SYNC TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK BLOCKING SYNC TEST: PASS\r\n");
+    editek_timer_init();
+    boot_diag("EDITEK TIMER: CLOCK SOURCE INITIALIZED\r\n");
+    for (unsigned wait = 0; editek_timer_ticks() < 5 && wait < 50000000u; ++wait)
+        __asm__ volatile ("pause");
+    if (editek_timer_ticks() >= 5) boot_diag("EDITEK TIMER TEST: PASS\r\n");
+    else { boot_diag("EDITEK TIMER TEST: FAIL\r\n"); halt_forever(); }
+    boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: BEGIN\r\n");
+    if (!preemptive_scheduler_selftest()) {
+        boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: PASS\r\n");
+    boot_diag("EDITEK MANAGED PREEMPTION TEST: BEGIN\r\n");
+    if (!managed_preemptive_scheduler_selftest()) {
+        boot_diag("EDITEK MANAGED PREEMPTION TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK MANAGED PREEMPTION TEST: PASS\r\n");
+    boot_diag("EDITEK USER MODE SYSCALL TEST: BEGIN\r\n");
+    if (!user_mode_syscall_selftest()) {
+        boot_diag("EDITEK USER MODE SYSCALL TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK USER MODE SYSCALL TEST: PASS\r\n");
+
+
+
+    boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     editek_process_t *desktop_process = editek_process_create(
         &kernel_process_manager, 0, "EDITEK DESKTOP");
     if (!desktop_process) {
-        boot_diag("EDITEK DESKTOP ERROR: PROCESS CREATION FAILED\\r\\n");
+        boot_diag("EDITEK DESKTOP ERROR: PROCESS CREATION FAILED\r\n");
         halt_forever();
     }
     desktop_process_id = desktop_process->pid;
     if (!scheduler_create_thread(desktop_process_id, "desktop-shell",
                                  desktop_task, fb)) {
-        boot_diag("EDITEK DESKTOP ERROR: THREAD CREATION FAILED\\r\\n");
+        boot_diag("EDITEK DESKTOP ERROR: THREAD CREATION FAILED\r\n");
         (void)editek_process_exit(desktop_process, -1);
         (void)editek_process_reap(&kernel_process_manager, desktop_process_id);
         halt_forever();
     }
-    boot_diag("EDITEK SCHEDULER: STARTING MANAGED DESKTOP\\r\\n");
+    boot_diag("EDITEK SCHEDULER: STARTING MANAGED DESKTOP\r\n");
     if (!scheduler_start_preemptive()) {
-        boot_diag("EDITEK SCHEDULER ERROR: MANAGED DESKTOP START FAILED\\r\\n");
+        boot_diag("EDITEK SCHEDULER ERROR: MANAGED DESKTOP START FAILED\r\n");
         halt_forever();
     }
     halt_forever();
