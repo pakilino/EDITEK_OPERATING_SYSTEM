@@ -141,6 +141,13 @@ static void test_install_get_manifest_and_uninstall(void) {
     assert(editek_package_get_manifest("calculator", &manifest));
     assert(strcmp(manifest.display_name, "EDITEK Calculator") == 0);
     assert(!editek_package_install(package, size, NULL));
+    int extra = vfs_create_file_data(installed.application_directory,
+                                     "CUSTOM.TXT", "keep", 4u);
+    assert(extra >= 0);
+    assert(!editek_package_uninstall("calculator"));
+    assert(vfs_get(installed.executable_file) != NULL);
+    assert(vfs_get(installed.manifest_file) != NULL);
+    assert(vfs_delete(extra));
     assert(editek_package_uninstall("calculator"));
     assert(!editek_package_get_manifest("calculator", &manifest));
     assert(!editek_package_uninstall("calculator"));

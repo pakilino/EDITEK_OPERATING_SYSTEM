@@ -221,16 +221,22 @@ int editek_package_uninstall(const char *app_id) {
     if (!app_id || !safe_component(app_id, EDI_PACKAGE_APP_ID_MAX + 1u,
                                    EDI_PACKAGE_APP_ID_MAX, 1))
         return 0;
+    editek_package_manifest_t manifest;
+    if (!editek_package_get_manifest(app_id, &manifest)) return 0;
     int applications = find_child(vfs_root(), "APPLICATIONS");
     if (applications < 0) return 0;
     int app_directory = find_child(applications, app_id);
-    if (app_directory < 0) return 0;
-    while (vfs_child_count(app_directory)) {
-        int child = vfs_child_at(app_directory, 0);
-        const vfs_node_t *node = vfs_get(child);
-        if (!node || node->type != VFS_FILE || !vfs_delete(child))
-            return 0;
-    }
+    if (app_directory < 0 || vfs_child_count(app_directory) != 2u) return 0;
+    int executable = find_child(app_directory, manifest.executable_name);
+    int manifest_node = find_child(app_directory, EDI_PACKAGE_MANIFEST_FILE);
+    const vfs_node_t *executable_entry = vfs_get(executable);
+    const vfs_node_t *manifest_entry = vfs_get(manifest_node);
+    if (executable < 0 || manifest_node < 0 || executable == manifest_node ||
+        !executable_entry || executable_entry->type != VFS_FILE ||
+        !manifest_entry || manifest_entry->type != VFS_FILE)
+        return 0;
+    if (!vfs_delete(executable)) return 0;
+    if (!vfs_delete(manifest_node)) return 0;
     return vfs_delete(app_directory);
 }
 

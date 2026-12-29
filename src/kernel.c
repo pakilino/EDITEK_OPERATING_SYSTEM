@@ -377,6 +377,8 @@ static desktop_app_state_t desktop_app_state[6] = {
 #define files_input desktop_app_state[1].files.input
 #define files_input_length desktop_app_state[1].files.input_length
 #define files_status desktop_app_state[1].files.status
+static int files_uninstall_pending;
+static char files_uninstall_app_id[EDI_PACKAGE_APP_ID_MAX + 1u];
 #define installer_selected desktop_app_state[5].installer.flow.selected
 #define installer_confirm desktop_app_state[5].installer.confirm
 #define installer_migration_mode desktop_app_state[5].installer.flow.mode
@@ -556,7 +558,44 @@ static int files_is_executable_node(const vfs_node_t *entry) {
                  bytes[6] == 'X' && bytes[7] == '1';
     return elf || native;
 }
+static int files_name_equal(const char *left, const char *right) {
+    size_t i = 0;
+    while (left && right && left[i] && right[i] && left[i] == right[i]) ++i;
+    return left && right && left[i] == right[i];
+}
+
+static void files_begin_uninstall_selected(void) {
+    int id = vfs_child_at(files_directory, (size_t)files_selected);
+    const vfs_node_t *entry = vfs_get(id);
+    const vfs_node_t *parent = entry ? vfs_get(entry->parent) : NULL;
+    editek_package_manifest_t manifest;
+    if (!entry || entry->type != VFS_DIRECTORY || !parent ||
+        !files_name_equal(parent->name, "APPLICATIONS") ||
+        !entry->name || !editek_package_get_manifest(entry->name, &manifest)) {
+        files_status = "SELECT AN INSTALLED APPLICATION FOLDER";
+        return;
+    }
+    size_t length = 0;
+    while (length < EDI_PACKAGE_APP_ID_MAX && entry->name[length]) {
+        files_uninstall_app_id[length] = entry->name[length];
+        ++length;
+    }
+    files_uninstall_app_id[length] = 0;
+    files_uninstall_pending = 1;
+    files_status = "ENTER CONFIRM UNINSTALL  ESC CANCEL";
+}
+
+static void files_confirm_uninstall(void) {
+    if (!files_uninstall_pending) return;
+    int success = editek_package_uninstall(files_uninstall_app_id);
+    files_uninstall_pending = 0;
+    files_uninstall_app_id[0] = 0;
+    files_status = success ? "APPLICATION UNINSTALLED" : "APPLICATION UNINSTALL FAILED";
+    files_clamp_selection();
+}
 static void files_open_selected(void) {
+    files_uninstall_pending = 0;
+    files_uninstall_app_id[0] = 0;
     if (files_preview >= 0) { files_preview = -1; return; }
     int node = vfs_child_at(files_directory, (size_t)files_selected);
     const vfs_node_t *entry = vfs_get(node);
@@ -807,7 +846,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+20,y+(int)wh-60,files_input,muted,1);
                 draw_text(fb,x+20,y+(int)wh-42,"ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
             } else {
-                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN ENTER BACKSPACE  E EDIT  F7 IMPORT",muted,1);
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN ENTER BACKSPACE  E EDIT  U UNINSTALL  F7 IMPORT",muted,1);
                 draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
             }
         }
@@ -1804,7 +1843,11 @@ static void desktop_task(void *argument) {
         }
         if (key==0x39 && !active_app) menu_open=!menu_open;
         if (key==0x01) {
-            if (active_app==1 && files_mode) files_finish_input(0);
+            if (active_app==1 && files_uninstall_pending) {
+                files_uninstall_pending = 0;
+                files_uninstall_app_id[0] = 0;
+                files_status = "UNINSTALL CANCELLED";
+            } else if (active_app==1 && files_mode) files_finish_input(0);
             else if (active_app==5 &&
                      installer_migration_mode!=EDI_INSTALLER_FLOW_NORMAL) {
                 edi_installer_flow_cancel(
@@ -1926,12 +1969,21 @@ static void desktop_task(void *argument) {
                     if (files_input_length) files_input[--files_input_length]=0;
                 } else files_append_key(key);
             } else {
+                if (files_uninstall_pending && key != 0x1C) {
+                    files_uninstall_pending = 0;
+                    files_uninstall_app_id[0] = 0;
+                    files_status = "UNINSTALL CANCELLED";
+                }
                 if(key==0x48 && files_preview<0) files_move_selection(-1);
                 if(key==0x50 && files_preview<0) files_move_selection(1);
-                if(key==0x1C) files_open_selected();
+                if(key==0x1C) {
+                    if (files_uninstall_pending) files_confirm_uninstall();
+                    else files_open_selected();
+                }
                 if(key==0x0E) files_go_parent();
                 if(files_preview<0 && key==0x2E) files_begin_input(1,0); /* C */
                 if(files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
+                if(files_preview<0 && key==0x16) files_begin_uninstall_selected(); /* U */
                 if(files_preview<0 && key==0x41) files_import_fat32_packages(); /* F7 */
                 if(files_preview<0 && key==0x32) {
                     int id=vfs_child_at(files_directory,(size_t)files_selected);
