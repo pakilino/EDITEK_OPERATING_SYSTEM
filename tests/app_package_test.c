@@ -1,5 +1,6 @@
 #include "app_package.h"
 #include "executable_format.h"
+#include "paging.h"
 #include "vfs.h"
 #include <assert.h>
 #include <stdint.h>
