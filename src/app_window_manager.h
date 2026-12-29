@@ -13,6 +13,10 @@
 #define EDITEK_WINDOW_EVENT_MOUSE_MOVE 3u
 #define EDITEK_WINDOW_EVENT_MOUSE_BUTTON 4u
 #define EDITEK_WINDOW_EVENT_CLOSE_REQUEST 5u
+#define EDITEK_KEY_MOD_SHIFT 1u
+#define EDITEK_KEY_MOD_CTRL 2u
+#define EDITEK_KEY_MOD_ALT 4u
+#define EDITEK_KEY_MOD_CAPS_LOCK 8u
 
 typedef struct {
     uint32_t x;
@@ -36,6 +40,7 @@ typedef struct {
     int32_t x;
     int32_t y;
     uint32_t buttons;
+    uint32_t modifiers;
 } editek_window_event_t;
 
 typedef struct {
@@ -67,7 +72,8 @@ int editek_window_get_snapshot(size_t index,
                                editek_window_snapshot_t *snapshot);
 void editek_window_release_snapshot(int handle);
 int editek_window_focus_at(int screen_x, int screen_y);
-int editek_window_post_key_event(uint32_t key, int released);
+int editek_window_post_key_event(uint32_t key, int released,
+                                 uint32_t modifiers);
 int editek_window_post_mouse_event(int screen_x, int screen_y,
                                    uint32_t buttons, int button_changed);
 int editek_window_poll_event(uint32_t owner_pid, int handle,
