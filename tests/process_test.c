@@ -86,6 +86,8 @@ int main(void) {
     assert(parent->state == EDI_PROCESS_CREATED);
     assert(parent->kernel_stack_virtual && parent->kernel_stack_physical);
     assert(parent->capabilities == 0);
+    assert(parent->user_heap_base == 0 && parent->user_heap_break == 0 &&
+           parent->user_heap_limit == 0);
     assert(!editek_process_has_capability(parent, EDI_PROCESS_CAP_WINDOW));
     parent->capabilities = EDI_PROCESS_CAP_WINDOW | EDI_PROCESS_CAP_FILE_READ;
     assert(editek_process_has_capability(parent, EDI_PROCESS_CAP_WINDOW));
@@ -125,6 +127,8 @@ int main(void) {
     assert(editek_process_reap(&manager, child_pid));
     assert(!editek_process_find(&manager, child_pid));
     assert(child->capabilities == 0);
+    assert(child->user_heap_base == 0 && child->user_heap_break == 0 &&
+           child->user_heap_limit == 0);
     assert(editek_process_count(&manager) == 1);
 
     assert(editek_process_exit(parent, 0));
