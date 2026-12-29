@@ -19,6 +19,7 @@
 #define EDI_SYS_FILE_WRITE 11u
 #define EDI_SYS_FILE_DELETE 12u
 #define EDI_SYS_FILE_LIST 13u
+#define EDI_SYS_BRK 14u
 #define EDI_SYS_FILE_IO_MAX 512u
 #define EDI_SYS_FILE_NAME_MAX 24u
 #define EDI_SYS_FILE_LIST_MAX 64u
@@ -165,6 +166,23 @@ static inline int64_t editek_write(const void *buffer, size_t length) {
 
 static inline int64_t editek_yield(void) {
     return editek_syscall0(EDI_SYS_YIELD);
+}
+
+/* Query or adjust the process heap break. Invalid requests return (void *)-1. */
+static inline void *editek_brk(void *new_break) {
+    int64_t result = editek_syscall3(EDI_SYS_BRK,
+        (uint64_t)(uintptr_t)new_break, 0, 0);
+    return result < 0 ? (void *)(uintptr_t)-1 : (void *)(uintptr_t)result;
+}
+
+static inline void *editek_sbrk(size_t increment) {
+    void *current = editek_brk(0);
+    if (current == (void *)(uintptr_t)-1) return current;
+    uintptr_t old_break = (uintptr_t)current;
+    if (increment > UINTPTR_MAX - old_break) return (void *)(uintptr_t)-1;
+    void *next = editek_brk((void *)(old_break + increment));
+    if (next == (void *)(uintptr_t)-1) return next;
+    return (void *)old_break;
 }
 
 static inline int64_t editek_file_read(const char *name,

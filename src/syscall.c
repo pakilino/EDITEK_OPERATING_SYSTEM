@@ -195,6 +195,53 @@ static int64_t syscall_window_close(editek_process_t *process,
     return editek_window_close(process->pid, (int)handle) ? 0 : -1;
 }
 
+static int64_t syscall_brk(editek_process_t *process, uint64_t requested) {
+    if (!process || !process->address_space.initialized ||
+        !process->user_heap_base ||
+        process->user_heap_break < process->user_heap_base ||
+        process->user_heap_limit <= process->user_heap_base)
+        return -1;
+    if (!requested) return (int64_t)process->user_heap_break;
+    if (requested < process->user_heap_base ||
+        requested > process->user_heap_limit)
+        return -1;
+
+    uint64_t old_end = (process->user_heap_break + VMM_PAGE_SIZE - 1u) &
+                       ~(VMM_PAGE_SIZE - 1u);
+    uint64_t new_end = (requested + VMM_PAGE_SIZE - 1u) &
+                       ~(VMM_PAGE_SIZE - 1u);
+    if (new_end > old_end) {
+        uint64_t address = old_end;
+        for (; address < new_end; address += VMM_PAGE_SIZE) {
+            if (!editek_as_map_owned(&process->address_space, address,
+                    VMM_PAGE_USER | VMM_PAGE_WRITABLE | VMM_PAGE_NO_EXEC)) {
+                while (address > old_end) {
+                    address -= VMM_PAGE_SIZE;
+                    (void)editek_as_unmap_owned(&process->address_space,
+                                                address);
+                }
+                return -1;
+            }
+        }
+    } else if (new_end < old_end) {
+        for (uint64_t address = new_end; address < old_end;
+             address += VMM_PAGE_SIZE) {
+            uint64_t physical = 0, flags = 0;
+            if (!editek_as_translate(&process->address_space, address,
+                                     &physical, &flags) ||
+                !(flags & VMM_PAGE_USER))
+                return -1;
+        }
+        for (uint64_t address = new_end; address < old_end;
+             address += VMM_PAGE_SIZE) {
+            if (!editek_as_unmap_owned(&process->address_space, address))
+                return -1;
+        }
+    }
+    process->user_heap_break = requested;
+    return (int64_t)requested;
+}
+
 void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
     if(!frame) return;
     extern editek_process_t *scheduler_current_process(void);
@@ -228,6 +275,10 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         frame->rax=0;
         scheduler_yield();
         test_yield_seen=1;
+        return;
+    }
+    if(number==EDITEK_SYS_BRK) {
+        frame->rax=(uint64_t)syscall_brk(process,frame->rdi);
         return;
     }
     if (number == EDITEK_SYS_FILE_READ) {

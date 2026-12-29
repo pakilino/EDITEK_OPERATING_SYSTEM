@@ -19,6 +19,10 @@ static uint8_t user_stack_page[4096];
 static uint8_t user_data_page[4096];
 static char diagnostic_output[160];
 static unsigned yield_count;
+static uint64_t heap_mapped_pages[32];
+static size_t heap_mapped_count;
+static unsigned heap_map_calls;
+static unsigned heap_map_fail_on_call;
 
 const uint8_t editek_user_test_start[] = {0x90};
 const uint8_t editek_user_test_end[] = {0x90, 0x90};
@@ -42,15 +46,56 @@ int editek_as_translate(const editek_address_space_t *space,
         virtual_address >= USER_TOP ||
         (virtual_address >= 0x600000 && virtual_address < 0x601000))
         return 0;
+    if (test_process.user_heap_base &&
+        virtual_address >= test_process.user_heap_base &&
+        virtual_address < test_process.user_heap_limit) {
+        uint64_t page = virtual_address & ~(uint64_t)(VMM_PAGE_SIZE - 1u);
+        int found = 0;
+        for (size_t i = 0; i < heap_mapped_count; ++i)
+            if (heap_mapped_pages[i] == page) found = 1;
+        if (!found) return 0;
+    }
     *physical_address = virtual_address;
     *flags = VMM_PAGE_USER |
         (virtual_address >= 0x401000u ? VMM_PAGE_WRITABLE : 0u);
+    if (test_process.user_heap_base &&
+        virtual_address >= test_process.user_heap_base &&
+        virtual_address < test_process.user_heap_limit)
+        *flags |= VMM_PAGE_NO_EXEC;
     return 1;
 }
 
 int editek_as_map_owned(editek_address_space_t *space,
                         uint64_t virtual_address, uint64_t flags) {
-    (void)space; (void)virtual_address; (void)flags;
+    if (!space || !space->initialized) return 0;
+    if (test_process.user_heap_base &&
+        virtual_address >= test_process.user_heap_base &&
+        virtual_address < test_process.user_heap_limit) {
+        ++heap_map_calls;
+        if (heap_map_fail_on_call && heap_map_calls == heap_map_fail_on_call)
+            return 0;
+        if (flags != (VMM_PAGE_USER | VMM_PAGE_WRITABLE | VMM_PAGE_NO_EXEC) ||
+            heap_mapped_count >= sizeof(heap_mapped_pages) / sizeof(heap_mapped_pages[0]))
+            return 0;
+        heap_mapped_pages[heap_mapped_count++] = virtual_address;
+    }
+    return 1;
+}
+
+int editek_as_unmap_owned(editek_address_space_t *space,
+                          uint64_t virtual_address) {
+    if (!space || !space->initialized) return 0;
+    if (test_process.user_heap_base &&
+        virtual_address >= test_process.user_heap_base &&
+        virtual_address < test_process.user_heap_limit) {
+        for (size_t i = 0; i < heap_mapped_count; ++i) {
+            if (heap_mapped_pages[i] == virtual_address) {
+                heap_mapped_pages[i] = heap_mapped_pages[--heap_mapped_count];
+                return 1;
+            }
+        }
+        return 0;
+    }
     return 1;
 }
 
@@ -101,6 +146,9 @@ int main(void) {
     editek_window_manager_init();
     memset(diagnostic_output, 0, sizeof(diagnostic_output));
     yield_count = 0;
+    heap_mapped_count = 0;
+    heap_map_calls = 0;
+    heap_map_fail_on_call = 0;
 
     editek_syscall_test_reset();
     editek_syscall_frame_t frame = valid_frame(EDITEK_SYS_GETPID);
@@ -204,6 +252,53 @@ int main(void) {
     frame.rdx = 2u;
     editek_syscall_dispatch(&frame);
     assert((int64_t)frame.rax == -1);
+
+    /* brk maps user-writable, non-executable pages and rolls back failures. */
+    frame = valid_frame(EDITEK_SYS_BRK);
+    frame.rdi = 0;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    test_process.user_heap_base = 0x500000u;
+    test_process.user_heap_break = 0x500000u;
+    test_process.user_heap_limit = 0x540000u;
+    frame = valid_frame(EDITEK_SYS_BRK);
+    frame.rdi = 0;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 0x500000u);
+
+    frame = valid_frame(EDITEK_SYS_BRK);
+    frame.rdi = 0x502100u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 0x502100u);
+    assert(heap_mapped_count == 3u);
+
+    frame = valid_frame(EDITEK_SYS_BRK);
+    frame.rdi = 0x501000u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 0x501000u);
+    assert(heap_mapped_count == 1u);
+
+    heap_map_calls = 0;
+    heap_map_fail_on_call = 2u;
+    frame = valid_frame(EDITEK_SYS_BRK);
+    frame.rdi = 0x504000u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+    assert(test_process.user_heap_break == 0x501000u);
+    assert(heap_mapped_count == 1u);
+
+    heap_map_fail_on_call = 0;
+    frame = valid_frame(EDITEK_SYS_BRK);
+    frame.rdi = 0x540001u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_BRK);
+    frame.rdi = 0x500000u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 0x500000u);
+    assert(heap_mapped_count == 0u);
 
     frame = valid_frame(EDITEK_SYS_WRITE);
     frame.rdi = USER_TOP - 1u;

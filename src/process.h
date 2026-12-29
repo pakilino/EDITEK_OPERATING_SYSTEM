@@ -26,6 +26,9 @@ typedef struct {
     uint64_t kernel_stack_physical;
     void *kernel_stack_virtual;
     editek_address_space_t address_space;
+    uint64_t user_heap_base;
+    uint64_t user_heap_break;
+    uint64_t user_heap_limit;
     char name[EDI_PROCESS_NAME_MAX+1u];
 } editek_process_t;
 
