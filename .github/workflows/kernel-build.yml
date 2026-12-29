@@ -2,9 +2,9 @@ name: EDITEK OS build
 
 on:
   push:
-    branches: [main]
+    branches: [main, complete-os, "dev/**"]
   pull_request:
-    branches: [main]
+    branches: [main, complete-os]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,57 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang lld llvm make gcc xorriso curl
+
+      - name: Run ACPI discovery tests
+        run: make test-acpi
+
+      - name: Run physical memory manager tests
+        run: make test-memory
+
+      - name: Run virtual memory mapping tests
+        run: make test-paging
+
+      - name: Run process address-space isolation tests
+        run: make test-address-space
+
+      - name: Run process lifecycle tests
+        run: make test-process
+
+      - name: Run thread lifecycle and stack ownership tests
+        run: make test-thread
+
+      - name: Run GDT and TSS validation tests
+        run: make test-gdt
+
+      - name: Run interrupt frame ABI tests
+        run: make test-interrupt-frame
+
+      - name: Run synchronization and IPC primitive tests
+        run: make test-sync
+
+      - name: Run PCI enumeration tests
+        run: make test-pci
+
+      - name: Run kernel heap allocator tests
+        run: make test-heap
+
+      - name: Run CPU feature discovery tests
+        run: make test-cpu
+
+      - name: Run host-side VFS regression tests
+        run: make test-vfs
+
+      - name: Run block-device boundary tests
+        run: make test-blockdev
+
+      - name: Run EDITEKFS on-disk filesystem tests
+        run: make test-editekfs
+
+      - name: Run partition table and bounds tests
+        run: make test-partition
+
+      - name: Run ELF64 executable loader validation tests
+        run: make test-elf-loader
 
       - name: Build freestanding kernel
         run: make

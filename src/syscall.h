@@ -1,0 +1,25 @@
+#ifndef EDITEK_SYSCALL_H
+#define EDITEK_SYSCALL_H
+#include <stdint.h>
+#include "process.h"
+#include "interrupt_frame.h"
+
+#define EDITEK_SYS_GETPID 0u
+#define EDITEK_SYS_WRITE  1u
+#define EDITEK_SYS_EXIT   2u /* terminate the process when its last thread exits */
+
+typedef struct {
+    uint64_t r15,r14,r13,r12,r11,r10,r9,r8;
+    uint64_t rsi,rdi,rbp,rdx,rcx,rbx,rax;
+    uint64_t rip,cs,rflags,rsp,ss;
+} editek_syscall_frame_t;
+
+void editek_syscall_dispatch(editek_syscall_frame_t *frame);
+void editek_enter_user_mode(uint64_t entry, uint64_t user_stack) __attribute__((noreturn));
+int editek_syscall_prepare_test_image(editek_process_t *process,
+                                      uint64_t code_address,
+                                      uint64_t stack_top);
+void editek_syscall_test_reset(void);
+int editek_syscall_test_passed(void);
+
+#endif

@@ -3,6 +3,21 @@
 #include "limine.h"
 #include "vfs.h"
 #include "memory.h"
+#include "ata_pio.h"
+#include "editekfs.h"
+#include "partition.h"
+#include "scheduler.h"
+#include "cpu.h"
+#include "paging.h"
+#include "heap.h"
+#include "gdt.h"
+#include "process.h"
+#include "thread.h"
+#include "sync.h"
+#include "syscall.h"
+#include "elf_loader.h"
+#include "acpi.h"
+#include "apic.h"
 
 /* EDITEK OS framebuffer desktop preview.
  * This is the first graphical shell milestone; input and window management
@@ -11,7 +26,11 @@
 __attribute__((used, section(".limine_requests_start")))
 static volatile uint64_t requests_start[] = LIMINE_REQUESTS_START_MARKER;
 __attribute__((used, section(".limine_requests")))
-static volatile uint64_t base_revision[3] = LIMINE_BASE_REVISION(3);
+static volatile uint64_t base_revision[3] = LIMINE_BASE_REVISION(4);
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_rsdp_request rsdp_request = {
+    .id = LIMINE_RSDP_REQUEST_ID, .revision = 0, .response = NULL
+};
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_framebuffer_request framebuffer_request = {
     .id = LIMINE_FRAMEBUFFER_REQUEST_ID, .revision = 0, .response = NULL
@@ -24,9 +43,18 @@ __attribute__((used, section(".limine_requests")))
 static volatile struct limine_hhdm_request hhdm_request = {
     .id = LIMINE_HHDM_REQUEST_ID, .revision = 0, .response = NULL
 };
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_tsc_frequency_request tsc_frequency_request = {
+    .id = LIMINE_TSC_FREQUENCY_REQUEST_ID, .revision = 0, .response = NULL
+};
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
+static const void *acpi_phys_map(void *ctx, uint64_t pa, size_t length) {
+    uint64_t offset = (uint64_t)(uintptr_t)ctx;
+    if (!length || pa > UINT64_MAX - offset || pa + length < pa) return NULL;
+    return (const void *)(uintptr_t)(offset + pa);
+}
 static void halt_forever(void) {
     for (;;) __asm__ volatile ("cli; hlt");
 }
@@ -180,13 +208,61 @@ static int mouse_init(void) {
     outb(0x60,command_byte);
     return mouse_command(0xF4);      /* enable mouse data reporting */
 }
+extern int editek_mouse_read_byte(uint8_t *value);
+extern uint64_t editek_mouse_irq_count_read(void);
+static int mouse_irq_active;
+static int mouse_irq_enable(void) {
+    while (inb(0x64) & 1u) (void)inb(0x60);
+    if (!wait_input_clear()) return 0;
+    outb(0x64, 0x20);
+    if (!wait_output_full()) return 0;
+    uint8_t command = inb(0x60);
+    command = (uint8_t)((command | 0x02u) & ~0x20u);
+    if (!wait_input_clear()) return 0;
+    outb(0x64, 0x60);
+    if (!wait_input_clear()) return 0;
+    outb(0x60, command);
+    if (!edi_apic_route_isa_irq(12, 0x4C)) {
+        if (wait_input_clear()) {
+            outb(0x64, 0x60);
+            if (wait_input_clear()) outb(0x60, (uint8_t)(command & ~0x02u));
+        }
+        return 0;
+    }
+    return 1;
+}
 static int mouse_read(uint8_t *value) {
+    if (mouse_irq_active) return editek_mouse_read_byte(value);
     uint8_t status=inb(0x64);
-    if ((status&0x21u)!=0x21u) return 0; /* output full and auxiliary byte */
+    if ((status&0x21u)!=0x21u) return 0;
     *value=inb(0x60);
     return 1;
 }
+extern int editek_keyboard_read_scancode(void);
+extern uint64_t editek_keyboard_irq_count_read(void);
+static int keyboard_irq_active;
+static int keyboard_irq_enable(void) {
+    while (inb(0x64) & 1u) (void)inb(0x60);
+    if (!wait_input_clear()) return 0;
+    outb(0x64, 0x20);
+    if (!wait_output_full()) return 0;
+    uint8_t command = inb(0x60);
+    command = (uint8_t)((command | 0x01u) & ~0x10u);
+    if (!wait_input_clear()) return 0;
+    outb(0x64, 0x60);
+    if (!wait_input_clear()) return 0;
+    outb(0x60, command);
+    if (!edi_apic_route_isa_irq(1, 0x41)) {
+        if (wait_input_clear()) {
+            outb(0x64, 0x60);
+            if (wait_input_clear()) outb(0x60, (uint8_t)(command & ~0x01u));
+        }
+        return 0;
+    }
+    return 1;
+}
 static int keyboard_read(void) {
+    if (keyboard_irq_active) return editek_keyboard_read_scancode();
     uint8_t status=inb(0x64);
     if (!(status&1) || (status&0x20u)) return -1;
     return inb(0x60);
@@ -209,7 +285,7 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     uint64_t pitch=fb->pitch/4, w=fb->width, h=fb->height;
     uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
     uint32_t white=rgb(fb,245,248,252), muted=rgb(fb,155,177,204);
-    uint64_t mw=w<360?w-16:340, mh=h<300?h-70:250;
+    uint64_t mw=w<360?w-16:340, mh=h<330?h-70:280;
     int x=8, y=(int)h-(int)mh-52;
     rect(p,pitch,w,h,x,y,mw,mh,edge);
     rect(p,pitch,w,h,x+2,y+2,mw-4,mh-4,panel);
@@ -218,13 +294,14 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     draw_text(fb,x+18,y+92,"FILES",white,2);
     draw_text(fb,x+18,y+130,"SETTINGS",white,2);
     draw_text(fb,x+18,y+168,"ABOUT",white,2);
-    draw_text(fb,x+18,y+202,"DIAGNOSTICS",white,1);
-    draw_text(fb,x+18,y+(int)mh-28,"SPACE CLOSES MENU",muted,1);
+    draw_text(fb,x+18,y+202,"INSTALL",white,2);
+    draw_text(fb,x+18,y+236,"DIAGNOSTICS",white,1);
+    draw_text(fb,x+18,y+(int)mh-18,"SPACE CLOSES MENU",muted,1);
 }
 
 static void desktop(struct limine_framebuffer *fb);
 
-/* File manager state: the VFS is volatile RAM storage for this milestone. */
+/* File manager state; VFS can use RAM fallback or a mounted EDITEKFS volume. */
 static int files_directory = 0;
 static int files_selected = 0;
 static int files_preview = -1;
@@ -233,6 +310,15 @@ static int files_mode = 0; /* 1 folder, 2 file, 3 rename, 4 edit file */
 static char files_input[VFS_CONTENT_MAX];
 static size_t files_input_length = 0;
 static const char *files_status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT";
+
+#define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
+static partition_blockdev_t storage_partitions[EDITEK_MAX_PARTITIONS];
+static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
+static size_t storage_partition_count;
+static int disk_vfs_ready;
+static int installer_selected;
+static int installer_confirm;
+static const char *installer_status = "SELECT A TARGET PARTITION";
 
 static void files_clamp_selection(void);
 static void files_begin_input(int mode, const char *initial) {
@@ -338,12 +424,34 @@ static void files_move_selection(int direction) {
     }
 }
 
+static int app_window_x = -1;
+static int app_window_y = -1;
+static int app_window_width = -1;
+static int app_window_height = -1;
+
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
     uint64_t pitch=fb->pitch/4,w=fb->width,h=fb->height;
-    uint64_t ww=w<520?w-20:500, wh=h<360?h-20:300;
-    if(ww<100) ww=w; if(wh<80) wh=h;
-    int x=(int)((w-ww)/2), y=(int)((h-wh)/2);
+    uint64_t default_ww=w<520?w-20:500, default_wh=h<360?h-20:300;
+    if(default_ww<100) default_ww=w; if(default_wh<80) default_wh=h;
+    if(app_window_width<0) app_window_width=(int)default_ww;
+    if(app_window_height<0) app_window_height=(int)default_wh;
+    int min_ww=w<280?(int)w:260, min_wh=h<200?(int)h:180;
+    int max_ww=(int)w, max_wh=(int)h;
+    if(app_window_width<min_ww) app_window_width=min_ww;
+    if(app_window_height<min_wh) app_window_height=min_wh;
+    if(app_window_width>max_ww) app_window_width=max_ww;
+    if(app_window_height>max_wh) app_window_height=max_wh;
+    uint64_t ww=(uint64_t)app_window_width, wh=(uint64_t)app_window_height;
+    if (app_window_x < 0 || app_window_y < 0) {
+        app_window_x = (int)((w-ww)/2);
+        app_window_y = (int)((h-wh)/2);
+    }
+    int max_x = w > ww ? (int)(w-ww) : 0;
+    int max_y = h > wh ? (int)(h-wh) : 0;
+    if (app_window_x > max_x) app_window_x = max_x;
+    if (app_window_y > max_y) app_window_y = max_y;
+    int x=app_window_x, y=app_window_y;
     uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
     uint32_t blue=rgb(fb,35,126,235), white=rgb(fb,245,248,252);
     uint32_t muted=rgb(fb,155,177,204), pale=rgb(fb,34,54,82);
@@ -351,9 +459,10 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     rect(p,pitch,w,h,x,y,ww,wh,edge);
     rect(p,pitch,w,h,x+2,y+2,ww-4,wh-4,panel);
     rect(p,pitch,w,h,x+2,y+2,ww-4,32,blue);
-    draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":(app==3?"ABOUT":"DIAGNOSTICS")),white,1);
+    draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":(app==3?"ABOUT":(app==4?"DIAGNOSTICS":"INSTALLER"))),white,1);
     rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
     rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
+    rect(p,pitch,w,h,x+(int)ww-12,y+(int)wh-12,8,8,muted);
     if(app==1) {
         draw_text(fb,x+20,y+52,"FILE MANAGER",white,1);
         if (files_preview >= 0) {
@@ -411,6 +520,37 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+20,y+104,"INDEPENDENT X86-64 OS PROJECT",muted,1);
         draw_text(fb,x+20,y+140,"GRAPHICAL SHELL PROTOTYPE",muted,1);
         draw_text(fb,x+20,y+176,"VERSION 0.1 DEVELOPMENT BUILD",muted,1);
+    } else if(app==5) {
+        draw_text(fb,x+20,y+52,"EDITEK OS INSTALLER",white,1);
+        if (disk_vfs_ready) {
+            draw_text(fb,x+20,y+92,"EDITEK VOLUME ALREADY MOUNTED",muted,1);
+            draw_text(fb,x+20,y+126,"FILES ARE USING DISK STORAGE",muted,1);
+        } else if (!storage_partition_count) {
+            draw_text(fb,x+20,y+92,"NO SUPPORTED PARTITIONS FOUND",muted,1);
+            draw_text(fb,x+20,y+126,"CHECK DISK CONNECTION AND DRIVER",muted,1);
+        } else if (installer_confirm) {
+            draw_text(fb,x+20,y+82,"WARNING: PARTITION WILL BE ERASED",white,1);
+            draw_text(fb,x+20,y+112,"TARGET PARTITION",muted,1);
+            draw_text(fb,x+20,y+136,"PARTITION",white,2);
+            draw_text(fb,x+20,y+172,"ENTER CONFIRM  ESC CANCEL",muted,1);
+        } else {
+            draw_text(fb,x+20,y+82,"SELECT TARGET PARTITION",muted,1);
+            size_t visible = storage_partition_count < 5 ? storage_partition_count : 5;
+            for (size_t i=0; i<visible; ++i) {
+                int row_y=y+112+(int)i*28;
+                if ((int)i==installer_selected)
+                    rect(p,pitch,w,h,x+16,row_y-3,ww-32,24,pale);
+                draw_text(fb,x+28,row_y,"PARTITION",i==installer_selected?white:muted,1);
+                char number[3] = {(char)('0'+(i+1)/10),(char)('0'+(i+1)%10),0};
+                draw_text(fb,x+104,row_y,number,i==installer_selected?white:muted,1);
+                if (storage_partition_types[i]==0xEEu)
+                    draw_text(fb,x+(int)ww-110,row_y,"GPT",muted,1);
+                else
+                    draw_text(fb,x+(int)ww-110,row_y,"MBR",muted,1);
+            }
+            draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER SELECT",muted,1);
+        }
+        draw_text(fb,x+20,y+(int)wh-28,installer_status,muted,1);
     } else {
         draw_text(fb,x+20,y+52,"RECENT BOOT EVENTS",white,1);
         draw_text(fb,x+20,y+70,"VOLATILE LOG - CLEARED ON REBOOT",muted,1);
@@ -487,13 +627,512 @@ static void desktop(struct limine_framebuffer *fb) {
     draw_text(fb,(int)w-78,(int)by+(int)(barh/2)-3,"EDITEK",muted,1);
 }
 
+#ifdef EDITEK_QEMU_STORAGE_TEST
+/* Writes only to LBA 100 of the disposable disk attached by the QEMU CI job. */
+static int qemu_storage_selftest(block_device_t *device) {
+    static uint8_t expected[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+    static uint8_t actual[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+    for (unsigned i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
+        expected[i] = (uint8_t)(i * 37u + 11u);
+    boot_diag("EDITEK STORAGE TEST: WRITE BEGIN\r\n");
+    if (!blockdev_write(device, 100, 1, expected)) {
+        boot_diag("EDITEK STORAGE TEST: WRITE FAILED\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK STORAGE TEST: WRITE COMPLETE\r\n");
+    if (!blockdev_flush(device)) {
+        boot_diag("EDITEK STORAGE TEST: FLUSH FAILED\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK STORAGE TEST: FLUSH COMPLETE\r\n");
+    if (!blockdev_read(device, 100, 1, actual)) {
+        boot_diag("EDITEK STORAGE TEST: READ FAILED\r\n");
+        return 0;
+    }
+    boot_diag("EDITEK STORAGE TEST: READ COMPLETE\r\n");
+    for (unsigned i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
+        if (actual[i] != expected[i]) return 0;
+    return 1;
+}
+
+static int qemu_text_equal(const char *a, const char *b) {
+    size_t i = 0;
+    while (a[i] && b[i] && a[i] == b[i]) ++i;
+    return a[i] == b[i];
+}
+
+static void qemu_put_le32(uint8_t *p, uint32_t value) {
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+    p[2] = (uint8_t)(value >> 16);
+    p[3] = (uint8_t)(value >> 24);
+}
+static void qemu_put_le64(uint8_t *p, uint64_t value) {
+    qemu_put_le32(p, (uint32_t)value);
+    qemu_put_le32(p + 4, (uint32_t)(value >> 32));
+}
+static uint32_t qemu_crc32(const uint8_t *data, size_t length) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < length; ++i) {
+        crc ^= data[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ (0xEDB88320u & (uint32_t)-(int32_t)(crc & 1u));
+    }
+    return ~crc;
+}
+
+/* CI creates and uses a GPT partition only on its disposable test disk. */
+static int qemu_create_gpt_partition(block_device_t *disk) {
+    uint8_t entries[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2))) = {0};
+    uint8_t header[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2))) = {0};
+    uint8_t mbr[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2))) = {0};
+
+    entries[0] = 0x7Fu;       /* non-empty partition type GUID */
+    entries[16] = 0x31u;      /* unique partition GUID */
+    qemu_put_le64(&entries[32], 2048u);
+    qemu_put_le64(&entries[40], 6143u);
+
+    for (size_t i = 0; i < 8; ++i) header[i] = "EFI PART"[i];
+    qemu_put_le32(&header[8], 0x00010000u);
+    qemu_put_le32(&header[12], 92u);
+    qemu_put_le64(&header[24], 1u);
+    qemu_put_le64(&header[32], disk->sector_count - 1u);
+    qemu_put_le64(&header[40], 34u);
+    qemu_put_le64(&header[48], disk->sector_count - 34u);
+    header[56] = 0x42u;
+    qemu_put_le64(&header[72], 2u);
+    qemu_put_le32(&header[80], 4u);
+    qemu_put_le32(&header[84], 128u);
+    qemu_put_le32(&header[88], qemu_crc32(entries, sizeof(entries)));
+    qemu_put_le32(&header[16], qemu_crc32(header, 92u));
+
+    mbr[446u + 4u] = 0xEEu;
+    qemu_put_le32(&mbr[446u + 8u], 1u);
+    qemu_put_le32(&mbr[446u + 12u],
+                  disk->sector_count > 1u ? (uint32_t)(disk->sector_count - 1u) : 0u);
+    mbr[510] = 0x55u;
+    mbr[511] = 0xAAu;
+
+    if (!blockdev_write(disk, 2u, 1u, entries) ||
+        !blockdev_write(disk, 1u, 1u, header) ||
+        !blockdev_write(disk, 0u, 1u, mbr) ||
+        !blockdev_flush(disk)) return 0;
+    return 1;
+}
+
+static int qemu_editekfs_persistence_test(block_device_t *disk,
+                                           partition_blockdev_t *view) {
+    mbr_partition_t partitions[MBR_PRIMARY_PARTITIONS];
+    size_t count = partition_scan(disk, partitions, MBR_PRIMARY_PARTITIONS);
+    if (!count) {
+        if (!qemu_create_gpt_partition(disk)) return 0;
+        count = partition_scan(disk, partitions, MBR_PRIMARY_PARTITIONS);
+    }
+    if (!count || !partition_view_init(view, disk, partitions[0].start_lba,
+                                        partitions[0].sector_count)) {
+        boot_diag("EDITEK PERSISTENCE TEST: GPT PARTITION FAIL\r\n");
+        return 0;
+    }
+
+    editekfs_node_t node = {0};
+    if (editekfs_mount(&view->device)) {
+        if (!editekfs_read_node(7, &node) || node.type != 2u ||
+            node.parent != 0 || !qemu_text_equal(node.name, "PERSIST.TXT") ||
+            !qemu_text_equal(node.content, "DATA SURVIVES REBOOT")) {
+            boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT FAIL\r\n");
+            return 0;
+        }
+        boot_diag("EDITEK PERSISTENCE TEST: SECOND BOOT PASS\r\n");
+        return 1;
+    }
+    if (!editekfs_install(&view->device)) {
+        boot_diag("EDITEK PERSISTENCE TEST: INSTALL FAIL\r\n");
+        return 0;
+    }
+    node = (editekfs_node_t){0};
+    node.type = 2u;
+    node.parent = 0;
+    for (size_t i = 0; i < sizeof("PERSIST.TXT"); ++i) node.name[i] = "PERSIST.TXT"[i];
+    for (size_t i = 0; i < sizeof("DATA SURVIVES REBOOT"); ++i)
+        node.content[i] = "DATA SURVIVES REBOOT"[i];
+    if (!editekfs_write_node(7, &node)) return 0;
+    boot_diag("EDITEK PERSISTENCE TEST: FIRST BOOT DATA WRITTEN\r\n");
+    return 1;
+}
+#endif
+
 extern void editek_idt_init(void);
+extern void editek_timer_init(void);
+extern uint64_t editek_timer_ticks(void);
+static volatile uint32_t preempt_test_a;
+static volatile uint32_t preempt_test_b;
+static volatile uint32_t preempt_test_failed;
+static void preempt_test_worker_a(void *argument) {
+    (void)argument;
+    while (!preempt_test_b) ++preempt_test_a;
+}
+static void preempt_test_worker_b(void *argument) {
+    (void)argument;
+    if (!preempt_test_a) preempt_test_failed=1;
+    preempt_test_b=1;
+}
+static int preemptive_scheduler_selftest(void) {
+    if (!scheduler_init()) return 0;
+    preempt_test_a=preempt_test_b=preempt_test_failed=0;
+    if (!scheduler_create(preempt_test_worker_a,0) ||
+        !scheduler_create(preempt_test_worker_b,0)) return 0;
+    if (!scheduler_start_preemptive()) return 0;
+    return preempt_test_a>0 && preempt_test_b==1 && !preempt_test_failed &&
+           scheduler_all_done();
+}
+static editek_process_manager_t kernel_process_manager;
+static editek_thread_manager_t kernel_thread_manager;
+static volatile uint32_t managed_preempt_test_a;
+static volatile uint32_t managed_preempt_test_b;
+static volatile uint32_t managed_preempt_test_failed;
+static volatile uint32_t managed_preempt_waiter_done;
+static volatile uint64_t managed_preempt_tick_target;
+static editek_semaphore_t managed_preempt_sem;
+static void managed_preempt_worker_a(void *argument) {
+    (void)argument;
+    while(!managed_preempt_test_b) ++managed_preempt_test_a;
+}
+static void managed_preempt_worker_b(void *argument) {
+    (void)argument;
+    if(!managed_preempt_test_a) managed_preempt_test_failed=1;
+    managed_preempt_test_b=1;
+}
+static void managed_preempt_waiter(void *argument) {
+    (void)argument;
+    if(editek_semaphore_wait(&managed_preempt_sem)) ++managed_preempt_waiter_done;
+    else managed_preempt_test_failed=1;
+}
+static void managed_preempt_producer(void *argument) {
+    (void)argument;
+    while(editek_timer_ticks()<managed_preempt_tick_target)
+        ++managed_preempt_test_a;
+    if(!editek_semaphore_post(&managed_preempt_sem))
+        managed_preempt_test_failed=1;
+}
+static int managed_preemptive_scheduler_selftest(void) {
+    if(!scheduler_init()) return 0;
+    managed_preempt_test_a=managed_preempt_test_b=managed_preempt_test_failed=0;
+    editek_process_t *process=editek_process_create(&kernel_process_manager,0,"managed-preempt-test");
+    if(!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
+    if(!scheduler_create_thread(process->pid,"managed-preempt-a",managed_preempt_worker_a,0) ||
+       !scheduler_create_thread(process->pid,"managed-preempt-b",managed_preempt_worker_b,0)) return 0;
+    if(!scheduler_start_preemptive()) return 0;
+    int ok=managed_preempt_test_a>0 && managed_preempt_test_b==1 &&
+           !managed_preempt_test_failed && editek_thread_count(&kernel_thread_manager)==0;
+    if(!editek_semaphore_init(&managed_preempt_sem,0,1)) ok=0;
+    managed_preempt_test_failed=0;
+    managed_preempt_test_a=0;
+    managed_preempt_waiter_done=0;
+    managed_preempt_tick_target=editek_timer_ticks()+3;
+    if(!scheduler_create_thread(process->pid,"managed-waiter",managed_preempt_waiter,0) ||
+       !scheduler_create_thread(process->pid,"managed-producer",managed_preempt_producer,0))
+        ok=0;
+    else if(!scheduler_start_preemptive()) ok=0;
+    if(managed_preempt_waiter_done!=1 || managed_preempt_test_failed ||
+       editek_thread_count(&kernel_thread_manager)!=0) ok=0;
+    if(process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
+    if(!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
+    return ok;
+}
+
+
+
+
+static uint8_t user_test_elf_image[8192] __attribute__((aligned(4096)));
+static uint64_t user_test_elf_entry,user_test_elf_stack;
+static void user_mode_test_entry(void *argument){(void)argument;editek_enter_user_mode(user_test_elf_entry,user_test_elf_stack);}
+static int build_user_test_elf(editek_process_t *process){
+ typedef struct __attribute__((packed)){uint8_t ident[16];uint16_t type,machine;uint32_t version;uint64_t entry,phoff,shoff;uint32_t flags;uint16_t ehsize,phentsize,phnum,shentsize,shnum,shstrndx;} eh_t;
+ typedef struct __attribute__((packed)){uint32_t type,flags;uint64_t offset,vaddr,paddr,filesz,memsz,align;} ph_t;
+ extern const uint8_t editek_user_test_start[],editek_user_test_end[];
+ size_t n=(size_t)(editek_user_test_end-editek_user_test_start);if(!n||n>4096)return 0;
+ for(size_t i=0;i<sizeof(user_test_elf_image);i++)user_test_elf_image[i]=0;
+ eh_t*e=(eh_t*)user_test_elf_image;e->ident[0]=127;e->ident[1]='E';e->ident[2]='L';e->ident[3]='F';e->ident[4]=2;e->ident[5]=1;e->ident[6]=1;e->type=2;e->machine=62;e->version=1;e->entry=0x400000;e->phoff=sizeof(*e);e->ehsize=sizeof(*e);e->phentsize=sizeof(ph_t);e->phnum=1;
+ ph_t*p=(ph_t*)(user_test_elf_image+e->phoff);p->type=1;p->flags=5;p->offset=4096;p->vaddr=0x400000;p->filesz=n;p->memsz=4096;p->align=4096;
+ for(size_t i=0;i<n;i++)user_test_elf_image[4096+i]=editek_user_test_start[i];
+ editek_elf_loaded_image_t loaded;if(!editek_elf_load(process,user_test_elf_image,4096+n,0x410000,&loaded))return 0;
+ user_test_elf_entry=loaded.entry;user_test_elf_stack=loaded.stack_top;return 1;
+}
+static int user_mode_syscall_selftest(void) {
+    if(!scheduler_init()) return 0;
+    editek_syscall_test_reset();
+    editek_process_t *process=editek_process_create(&kernel_process_manager,0,"user-syscall-test");
+    if(!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
+    if(!build_user_test_elf(process) ||
+       !scheduler_create_thread(process->pid,"user-mode-test",user_mode_test_entry,0))
+        return 0;
+    if(!scheduler_start_preemptive()) return 0;
+    int ok=editek_syscall_test_passed() &&
+           editek_thread_count(&kernel_thread_manager)==0;
+    if(process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
+    if(!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
+    return ok;
+}
+
+static volatile uint32_t scheduler_test_a;
+static volatile uint32_t scheduler_test_b;
+
+static void scheduler_test_worker_a(void *argument) {
+    (void)argument;
+    for (unsigned i = 0; i < 5; ++i) {
+        ++scheduler_test_a;
+        scheduler_yield();
+    }
+}
+
+static void scheduler_test_worker_b(void *argument) {
+    (void)argument;
+    for (unsigned i = 0; i < 5; ++i) {
+        ++scheduler_test_b;
+        scheduler_yield();
+    }
+}
+
+static int scheduler_selftest(void) {
+    scheduler_test_a = 0;
+    scheduler_test_b = 0;
+    if (!scheduler_init() ||
+        !scheduler_create(scheduler_test_worker_a, 0) ||
+        !scheduler_create(scheduler_test_worker_b, 0))
+        return 0;
+    unsigned guard = 0;
+    while (!scheduler_all_done() && guard++ < 1000)
+        scheduler_yield();
+    scheduler_yield();
+    return scheduler_all_done() &&
+           scheduler_test_a == 5 && scheduler_test_b == 5 &&
+           scheduler_task_count() == 2;
+}
+
+
+
+static vmm_space_t kernel_address_space;
+static editek_as_manager_t kernel_address_spaces;
+static editek_process_manager_t kernel_process_manager;
+static editek_thread_manager_t kernel_thread_manager;
+
+/* The address-space manager uses this only when a process address space is
+   explicitly activated. The kernel root remains active during boot. */
+static int kernel_activate_address_space(void *context, uint64_t root_physical) {
+    (void)context;
+    if (!root_physical || (root_physical & 4095u) ||
+        (root_physical & ~0x000ffffffffff000ULL)) return 0;
+    __asm__ volatile ("mov %0, %%cr3" :: "r"(root_physical) : "memory");
+    return 1;
+}
+
+static volatile uint32_t managed_thread_test_a, managed_thread_test_b;
+static uint32_t managed_thread_test_a_tid;
+static volatile uint32_t managed_thread_test_order;
+static void managed_thread_worker_a(void *argument) {
+    (void)argument;
+    ++managed_thread_test_a;
+    managed_thread_test_order=1;
+    if(!scheduler_block_current()) managed_thread_test_order=99;
+    if(managed_thread_test_order==2) ++managed_thread_test_a;
+}
+static void managed_thread_worker_b(void *argument) {
+    (void)argument;
+    ++managed_thread_test_b;
+    if(managed_thread_test_order!=1 || !scheduler_wake_thread(managed_thread_test_a_tid))
+        managed_thread_test_order=99;
+    else managed_thread_test_order=2;
+}
+static int managed_thread_selftest(void) {
+    if(!scheduler_init()) return 0;
+    managed_thread_test_a=0; managed_thread_test_b=0;
+    managed_thread_test_order=0;
+    editek_process_t *p=editek_process_create(&kernel_process_manager,0,"thread-test");
+    if(!p || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
+    editek_thread_t *a=scheduler_create_thread(p->pid,"managed-a",managed_thread_worker_a,0);
+    if(!a) return 0;
+    managed_thread_test_a_tid=a->tid;
+    if(!scheduler_create_thread(p->pid,"managed-b",managed_thread_worker_b,0)) return 0;
+    unsigned guard=0;
+    while(!scheduler_all_done() && guard++<1000) scheduler_yield();
+    scheduler_yield(); /* reap the final thread after returning to the bootstrap stack */
+    if(!scheduler_all_done() || managed_thread_test_a!=2 ||
+       managed_thread_test_b!=1 || editek_thread_count(&kernel_thread_manager)!=0)
+        return 0;
+    if(p->state!=EDI_PROCESS_EXITED && !editek_process_exit(p,0)) return 0;
+    return editek_process_reap(&kernel_process_manager,p->pid);
+}
+
+
+static editek_semaphore_t managed_sync_sem;
+static editek_ipc_queue_t managed_sync_queue;
+static volatile uint32_t managed_sync_result_a, managed_sync_result_b;
+static const char managed_sync_payload[] = "EDITEK IPC WAKE TEST";
+
+static void managed_sync_sem_waiter(void *argument) {
+    (void)argument;
+    if (editek_semaphore_wait(&managed_sync_sem)) ++managed_sync_result_a;
+    else managed_sync_result_a = 99;
+}
+static void managed_sync_sem_poster(void *argument) {
+    (void)argument;
+    if (editek_semaphore_post(&managed_sync_sem)) ++managed_sync_result_b;
+    else managed_sync_result_b = 99;
+}
+static void managed_sync_ipc_receiver(void *argument) {
+    (void)argument;
+    editek_ipc_message_t message;
+    if (!editek_ipc_receive_wait(&managed_sync_queue, &message) ||
+        message.sender != 71 || message.length != sizeof(managed_sync_payload)) {
+        managed_sync_result_a = 99;
+        return;
+    }
+    for (size_t i=0; i<sizeof(managed_sync_payload); ++i)
+        if (message.bytes[i] != (uint8_t)managed_sync_payload[i]) {
+            managed_sync_result_a = 99;
+            return;
+        }
+    ++managed_sync_result_a;
+}
+static void managed_sync_ipc_sender(void *argument) {
+    (void)argument;
+    if (editek_ipc_send_wait(&managed_sync_queue, 71, managed_sync_payload,
+                             sizeof(managed_sync_payload))) ++managed_sync_result_b;
+    else managed_sync_result_b = 99;
+}
+static void managed_sync_full_sender(void *argument) {
+    (void)argument;
+    if (editek_ipc_send_wait(&managed_sync_queue, 72, managed_sync_payload,
+                             sizeof(managed_sync_payload))) ++managed_sync_result_a;
+    else managed_sync_result_a = 99;
+}
+static void managed_sync_one_receiver(void *argument) {
+    (void)argument;
+    editek_ipc_message_t message;
+    if (editek_ipc_receive_wait(&managed_sync_queue, &message) &&
+        message.sender == 1) ++managed_sync_result_b;
+    else managed_sync_result_b = 99;
+}
+static void managed_sync_close_receiver(void *argument) {
+    (void)argument;
+    editek_ipc_message_t message;
+    if (!editek_ipc_receive_wait(&managed_sync_queue, &message))
+        ++managed_sync_result_a;
+    else managed_sync_result_a = 99;
+}
+static void managed_sync_close_sender(void *argument) {
+    (void)argument;
+    if (!editek_ipc_send_wait(&managed_sync_queue, 73, managed_sync_payload,
+                              sizeof(managed_sync_payload)))
+        ++managed_sync_result_a;
+    else managed_sync_result_a = 99;
+}
+static void managed_sync_closer(void *argument) {
+    (void)argument;
+    if (editek_ipc_close(&managed_sync_queue)) ++managed_sync_result_b;
+    else managed_sync_result_b = 99;
+}
+static int managed_sync_run_pair(const char *name,
+                                 editek_task_entry_t first,
+                                 editek_task_entry_t second) {
+    if (!scheduler_init()) return 0;
+    editek_process_t *process=editek_process_create(&kernel_process_manager,0,name);
+    if (!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
+    if (!scheduler_create_thread(process->pid,"sync-first",first,0) ||
+        !scheduler_create_thread(process->pid,"sync-second",second,0)) return 0;
+    unsigned guard=0;
+    while (!scheduler_all_done() && guard++<2000) scheduler_yield();
+    scheduler_yield();
+    int ok=scheduler_all_done() && editek_thread_count(&kernel_thread_manager)==0;
+    if (process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
+    if (!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
+    return ok;
+}
+static int managed_sync_selftest(void) {
+    managed_sync_result_a=managed_sync_result_b=0;
+    if (!editek_semaphore_init(&managed_sync_sem,0,1) ||
+        !managed_sync_run_pair("sem-block-wake",managed_sync_sem_waiter,
+                               managed_sync_sem_poster) ||
+        managed_sync_result_a!=1 || managed_sync_result_b!=1) return 0;
+
+    managed_sync_result_a=managed_sync_result_b=0;
+    if (!editek_ipc_queue_init(&managed_sync_queue) ||
+        !managed_sync_run_pair("ipc-recv-wake",managed_sync_ipc_receiver,
+                               managed_sync_ipc_sender) ||
+        managed_sync_result_a!=1 || managed_sync_result_b!=1) return 0;
+
+    managed_sync_result_a=managed_sync_result_b=0;
+    if (!editek_ipc_queue_init(&managed_sync_queue)) return 0;
+    for (uint32_t i=0;i<EDI_IPC_CAPACITY;i++)
+        if (!editek_ipc_send(&managed_sync_queue,i+1,managed_sync_payload,
+                             sizeof(managed_sync_payload))) return 0;
+    if (!managed_sync_run_pair("ipc-send-wake",managed_sync_full_sender,
+                               managed_sync_one_receiver) ||
+        managed_sync_result_a!=1 || managed_sync_result_b!=1) return 0;
+
+    managed_sync_result_a=managed_sync_result_b=0;
+    if (!editek_ipc_queue_init(&managed_sync_queue) ||
+        !managed_sync_run_pair("ipc-close-recv",managed_sync_close_receiver,
+                               managed_sync_closer) ||
+        managed_sync_result_a!=1 || managed_sync_result_b!=1) return 0;
+
+    managed_sync_result_a=managed_sync_result_b=0;
+    if (!editek_ipc_queue_init(&managed_sync_queue)) return 0;
+    for (uint32_t i=0;i<EDI_IPC_CAPACITY;i++)
+        if (!editek_ipc_send(&managed_sync_queue,i+1,managed_sync_payload,
+                             sizeof(managed_sync_payload))) return 0;
+    if (!managed_sync_run_pair("ipc-close-send",managed_sync_close_sender,
+                               managed_sync_closer) ||
+        managed_sync_result_a!=1 || managed_sync_result_b!=1) return 0;
+    return 1;
+}
+
+static uint64_t kernel_vmm_alloc(void *context) { (void)context; return pmm_alloc_page(); }
+static void kernel_vmm_free(void *context, uint64_t physical) { (void)context; (void)pmm_free_page(physical); }
+static void *kernel_vmm_phys_to_virt(void *context, uint64_t physical) { (void)context; return pmm_phys_to_virt(physical); }
+static void kernel_vmm_invalidate(void *context, uint64_t address) {
+    (void)context;
+    __asm__ volatile ("invlpg (%0)" :: "r"((void *)(uintptr_t)address) : "memory");
+}
+static int kernel_vmm_init(void) {
+    uint64_t cr3;
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    cr3 &= 0x000ffffffffff000ULL;
+    return vmm_space_init(&kernel_address_space, cr3, 0,
+                          kernel_vmm_alloc, kernel_vmm_free,
+                          kernel_vmm_phys_to_virt, kernel_vmm_invalidate);
+}
 
 void kmain(void) {
+    /* Keep legacy PIC IRQs masked until the kernel installs a timer source. */
+    __asm__ volatile ("cli" ::: "memory");
+    outb(0x21, 0xFF);
+    outb(0xA1, 0xFF);
     serial_init();
     boot_diag("EDITEK BOOT: KMAIN ENTERED\r\n");
+    if (!editek_gdt_init()) {
+        boot_diag("EDITEK BOOT ERROR: GDT/TSS INITIALIZATION FAILED\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK CPU: EDITEK GDT AND TSS LOADED\r\n");
     editek_idt_init();
     boot_diag("EDITEK CPU: IDT EXCEPTION GATES READY\r\n");
+    editek_cpu_info_t cpu_info;
+    if (!editek_cpu_detect(&cpu_info)) {
+        boot_diag("EDITEK BOOT ERROR: REQUIRED X86_64 CPU FEATURES NOT PRESENT\r\n");
+        halt_forever();
+    }
+    editek_cpu_report(&cpu_info);
+    if (cpu_info.has_nx) {
+        if (!editek_cpu_enable_nx(&cpu_info)) {
+            boot_diag("EDITEK BOOT ERROR: FAILED TO ENABLE CPU NX PROTECTION\\r\\n");
+            halt_forever();
+        }
+        boot_diag("EDITEK MEMORY: NX PAGE PROTECTION ENABLED\\r\\n");
+    } else {
+        vmm_set_nx_enabled(0);
+        boot_diag("EDITEK MEMORY WARNING: CPU DOES NOT SUPPORT NX\\r\\n");
+    }
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
         boot_diag("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\r\n");
         halt_forever();
@@ -514,18 +1153,164 @@ void kmain(void) {
     boot_diag("EDITEK BOOT: FRAMEBUFFER OK\r\n");
     struct limine_memmap_response *memory_map = memmap_request.response;
     struct limine_hhdm_response *hhdm = hhdm_request.response;
-    if (!pmm_init(memory_map, hhdm ? hhdm->offset : 0)) {
+    if (!hhdm || !hhdm->offset || !pmm_init(memory_map, hhdm->offset)) {
         boot_diag("EDITEK BOOT ERROR: PHYSICAL MEMORY MANAGER FAILED\r\n");
         halt_forever();
     }
+    if (!kernel_vmm_init()) {
+        boot_diag("EDITEK BOOT ERROR: VIRTUAL MEMORY MANAGER FAILED\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK VMM: EXISTING FOUR-LEVEL ADDRESS SPACE ATTACHED\r\n");
+    if (rsdp_request.response && rsdp_request.response->address) {
+        edi_acpi_info_t acpi;
+        /* Limine base revision 4 returns the RSDP as an HHDM virtual
+           address. Only addresses inside ACPI tables (XSDT/RSDT entries)
+           are physical and are translated by acpi_phys_map(). */
+        const void *rsdp = rsdp_request.response->address;
+        if (rsdp && edi_acpi_discover(rsdp, acpi_phys_map,
+                                      (void *)(uintptr_t)hhdm->offset, &acpi)) {
+            boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\\r\\n" : "EDITEK ACPI: RSDT VALIDATED\\r\\n");
+            boot_diag("EDITEK ACPI: MADT DISCOVERED\\r\\n");
+            boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\\r\\n" : "EDITEK ACPI: FADT NOT PRESENT\\r\\n");
+            uint64_t tsc_hz = tsc_frequency_request.response
+                ? tsc_frequency_request.response->frequency : 0;
+            if (cpu_info.has_apic && edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
+                boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\\r\\n");
+                boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\\r\\n");
+            } else {
+                boot_diag("EDITEK APIC: INITIALIZATION UNAVAILABLE - PIC/PIT FALLBACK\\r\\n");
+            }
+        } else boot_diag("EDITEK ACPI: INVALID OR UNSUPPORTED TABLES - PIC FALLBACK\\r\\n");
+    } else boot_diag("EDITEK ACPI: RSDP NOT PROVIDED - PIC FALLBACK\\r\\n");
+    if (!kernel_heap_init(&kernel_address_space)) {
+        boot_diag("EDITEK BOOT ERROR: KERNEL HEAP INITIALIZATION FAILED\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK HEAP: PAGE-BACKED KERNEL ALLOCATOR READY\r\n");
+    if (!editek_as_manager_init(&kernel_address_spaces, &kernel_address_space,
+                                kernel_activate_address_space, 0) ||
+        !editek_process_manager_init(&kernel_process_manager, &kernel_address_spaces) ||
+        !editek_thread_manager_init(&kernel_thread_manager, &kernel_process_manager)) {
+        boot_diag("EDITEK BOOT ERROR: PROCESS/ADDRESS-SPACE MANAGER INITIALIZATION FAILED\\r\\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\\r\\n");
     vfs_init();
+    boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
+    static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
+    size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
+    if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
+    else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
+    disk_vfs_ready = 0;
+    storage_partition_count = 0;
+    for (size_t i = 0; i < storage_count; ++i) {
+        mbr_partition_t entries[MBR_PRIMARY_PARTITIONS];
+        size_t entry_count = partition_scan(&storage_devices[i], entries,
+                                                  MBR_PRIMARY_PARTITIONS);
+        for (size_t j = 0; j < entry_count; ++j) {
+            if (storage_partition_count >= EDITEK_MAX_PARTITIONS)
+                break;
+            partition_blockdev_t *view = &storage_partitions[storage_partition_count];
+            if (!partition_view_init(view, &storage_devices[i], entries[j].start_lba,
+                                     entries[j].sector_count)) continue;
+            storage_partition_types[storage_partition_count] = entries[j].type;
+            ++storage_partition_count;
+            if (vfs_attach_storage(&view->device)) {
+                disk_vfs_ready = 1;
+                if (entries[j].type == 0xEEu)
+                    boot_diag("EDITEK PARTITION: GPT FOUND\r\n");
+                else
+                    boot_diag("EDITEK PARTITION: MBR FOUND\r\n");
+                boot_diag("EDITEK VFS: DISK FILESYSTEM MOUNTED\r\n");
+                break;
+            }
+        }
+        if (disk_vfs_ready) break;
+    }
+    if (!disk_vfs_ready)
+        boot_diag("EDITEK VFS: USING RAM FILESYSTEM - NO VALID EDITEKFS PARTITION\r\n");
+#ifdef EDITEK_QEMU_STORAGE_TEST
+    if (storage_count && qemu_storage_selftest(&storage_devices[0])) {
+        boot_diag("EDITEK STORAGE TEST: PASS\r\n");
+    } else {
+        boot_diag("EDITEK STORAGE TEST: FAIL\r\n");
+        halt_forever();
+    }
+    if (!storage_count || !qemu_editekfs_persistence_test(&storage_devices[0], &storage_partitions[0]))
+        halt_forever();
+#endif
+    boot_diag("EDITEK SCHEDULER TEST: BEGIN (TIMER DISABLED)\r\n");
+    if (scheduler_selftest())
+        boot_diag("EDITEK SCHEDULER TEST: PASS\r\n");
+    else {
+        boot_diag("EDITEK SCHEDULER TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK THREAD SCHEDULER TEST: BEGIN\\r\\n");
+    if (!managed_thread_selftest()) {
+        boot_diag("EDITEK THREAD SCHEDULER TEST: FAIL\\r\\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\\r\\n");
+    boot_diag("EDITEK BLOCKING SYNC TEST: BEGIN\r\n");
+    if (!managed_sync_selftest()) {
+        boot_diag("EDITEK BLOCKING SYNC TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK BLOCKING SYNC TEST: PASS\r\n");
+    editek_timer_init();
+    boot_diag("EDITEK TIMER: CLOCK SOURCE INITIALIZED\r\n");
+    for (unsigned wait = 0; editek_timer_ticks() < 5 && wait < 50000000u; ++wait)
+        __asm__ volatile ("pause");
+    if (editek_timer_ticks() >= 5) boot_diag("EDITEK TIMER TEST: PASS\r\n");
+    else { boot_diag("EDITEK TIMER TEST: FAIL\r\n"); halt_forever(); }
+    boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: BEGIN\r\n");
+    if (!preemptive_scheduler_selftest()) {
+        boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK PREEMPTIVE SCHEDULER TEST: PASS\r\n");
+    boot_diag("EDITEK MANAGED PREEMPTION TEST: BEGIN\r\n");
+    if (!managed_preemptive_scheduler_selftest()) {
+        boot_diag("EDITEK MANAGED PREEMPTION TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK MANAGED PREEMPTION TEST: PASS\r\n");
+    boot_diag("EDITEK USER MODE SYSCALL TEST: BEGIN\r\n");
+    if (!user_mode_syscall_selftest()) {
+        boot_diag("EDITEK USER MODE SYSCALL TEST: FAIL\r\n");
+        halt_forever();
+    }
+    boot_diag("EDITEK USER MODE SYSCALL TEST: PASS\r\n");
+
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
+    keyboard_irq_active = keyboard_irq_enable();
+    boot_diag(keyboard_irq_active
+        ? "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41\r\n"
+        : "EDITEK IOAPIC: KEYBOARD IRQ ROUTING UNAVAILABLE - POLLING FALLBACK\r\n");
+    mouse_irq_active = mouse_available && mouse_irq_enable();
+    boot_diag(mouse_irq_active
+        ? "EDITEK IOAPIC: ISA IRQ12 MOUSE ROUTED TO VECTOR 0x4C\r\n"
+        : "EDITEK IOAPIC: MOUSE IRQ ROUTING UNAVAILABLE - POLLING FALLBACK\r\n");
+    uint64_t keyboard_irq_reported = 0, mouse_irq_reported = 0;
+    int window_dragging=0, drag_offset_x=0, drag_offset_y=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
     redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     boot_diag("EDITEK_KERNEL_READY\r\n");
     for (;;) {
+        if (keyboard_irq_active && !keyboard_irq_reported &&
+            editek_keyboard_irq_count_read()) {
+            keyboard_irq_reported = 1;
+            boot_diag("EDITEK IOAPIC: KEYBOARD INTERRUPT DELIVERED\r\n");
+        }
+        if (mouse_irq_active && !mouse_irq_reported &&
+            editek_mouse_irq_count_read()) {
+            mouse_irq_reported = 1;
+            boot_diag("EDITEK IOAPIC: MOUSE INTERRUPT DELIVERED\r\n");
+        }
         uint8_t byte;
         if(mouse_available && mouse_read(&byte)) {
             if(packet_index==0 && !(byte&0x08u)) continue;
@@ -540,13 +1325,45 @@ void kmain(void) {
                     if(mouse_x>=(int)fb->width) mouse_x=(int)fb->width-1;
                     if(mouse_y>=(int)fb->height) mouse_y=(int)fb->height-1;
                     uint8_t buttons=packet[0]&7u;
+                    if (window_dragging && (buttons&1u) && active_app) {
+                        if(window_dragging==1) {
+                            int max_x=fb->width>(uint64_t)app_window_width?(int)(fb->width-(uint64_t)app_window_width):0;
+                            int max_y=fb->height>(uint64_t)app_window_height?(int)(fb->height-(uint64_t)app_window_height):0;
+                            app_window_x=mouse_x-drag_offset_x;
+                            app_window_y=mouse_y-drag_offset_y;
+                            if(app_window_x<0) app_window_x=0;
+                            if(app_window_y<0) app_window_y=0;
+                            if(app_window_x>max_x) app_window_x=max_x;
+                            if(app_window_y>max_y) app_window_y=max_y;
+                        } else {
+                            int nw=mouse_x-app_window_x, nh=mouse_y-app_window_y;
+                            int min_ww=fb->width<280?(int)fb->width:260;
+                            int min_wh=fb->height<200?(int)fb->height:180;
+                            int max_w=(int)fb->width-app_window_x, max_h=(int)fb->height-app_window_y;
+                            if(nw<min_ww) nw=min_ww;
+                            if(nh<min_wh) nh=min_wh;
+                            if(nw>max_w) nw=max_w;
+                            if(nh>max_h) nh=max_h;
+                            app_window_width=nw; app_window_height=nh;
+                        }
+                    }
+                    if (!(buttons&1u)) window_dragging=0;
                     if((buttons&1u) && !(previous_buttons&1u)) {
                         if(active_app) {
-                            uint64_t ww=fb->width<520?fb->width-20:500;
-                            uint64_t wh=fb->height<360?fb->height-20:300;
-                            int wx=(int)((fb->width-ww)/2), wy=(int)((fb->height-wh)/2);
-                            if(mouse_x>=wx+(int)ww-34 && mouse_x<=wx+(int)ww-10 &&
-                               mouse_y>=wy+5 && mouse_y<=wy+30) active_app=0;
+                            int ww=app_window_width, wh=app_window_height;
+                            int wx=app_window_x, wy=app_window_y;
+                            if(mouse_x>=wx+ww-34 && mouse_x<=wx+ww-10 &&
+                               mouse_y>=wy+5 && mouse_y<=wy+30) { active_app=0; window_dragging=0; }
+                            else if(mouse_x>=wx+ww-18 && mouse_x<=wx+ww-2 &&
+                                    mouse_y>=wy+wh-18 && mouse_y<=wy+wh-2) {
+                                window_dragging=2;
+                            }
+                            else if(mouse_x>=wx+4 && mouse_x<wx+ww-34 &&
+                                    mouse_y>=wy+2 && mouse_y<=wy+34) {
+                                window_dragging=1;
+                                drag_offset_x=mouse_x-wx;
+                                drag_offset_y=mouse_y-wy;
+                            }
                             else if(active_app==1 && files_preview<0 &&
                                     mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
                                     mouse_y>=wy+105 && mouse_y<wy+255) {
@@ -562,13 +1379,14 @@ void kmain(void) {
                                 files_preview=-1;
                             }
                         } else if(menu_open) {
-                            uint64_t mh=fb->height<300?fb->height-70:250;
+                            uint64_t mh=fb->height<330?fb->height-70:280;
                             int my0=(int)fb->height-(int)mh-52;
                             if(mouse_x>=8 && mouse_x<=348) {
                                 if(mouse_y>=my0+82 && mouse_y<=my0+116) active_app=1;
                                 else if(mouse_y>=my0+120 && mouse_y<=my0+154) active_app=2;
                                 else if(mouse_y>=my0+158 && mouse_y<=my0+192) active_app=3;
-                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) active_app=4;
+                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) active_app=5;
+                                else if(mouse_y>=my0+228 && mouse_y<=my0+258) active_app=4;
                                 if(active_app) menu_open=0;
                             }
                         } else {
@@ -594,8 +1412,48 @@ void kmain(void) {
         if (key==0x39 && !active_app) menu_open=!menu_open;
         if (key==0x01) {
             if (active_app==1 && files_mode) files_finish_input(0);
-            else if(menu_open) menu_open=0;
+            else if (active_app==5 && installer_confirm) {
+                installer_confirm=0;
+                installer_status="INSTALLATION CANCELLED";
+            } else if(menu_open) menu_open=0;
             else if(active_app) active_app=0;
+        }
+        if (active_app==5 && !disk_vfs_ready && storage_partition_count) {
+            if (key==0x48 && !installer_confirm) {
+                if (installer_selected > 0) --installer_selected;
+                installer_status="PARTITION SELECTED";
+            }
+            if (key==0x50 && !installer_confirm) {
+                if ((size_t)(installer_selected+1) < storage_partition_count) ++installer_selected;
+                installer_status="PARTITION SELECTED";
+            }
+            if (key==0x1C) {
+                if (!installer_confirm) {
+                    installer_confirm=1;
+                    installer_status="CONFIRM TO FORMAT SELECTED PARTITION";
+                } else if ((size_t)installer_selected < storage_partition_count) {
+                    installer_status="INSTALLING EDITEK OS";
+                    if (editekfs_install(&storage_partitions[installer_selected].device)) {
+                        vfs_init();
+                        if (vfs_attach_storage(&storage_partitions[installer_selected].device)) {
+                            disk_vfs_ready=1;
+                            files_directory=0;
+                            files_selected=0;
+                            files_preview=-1;
+                            files_status="INSTALLATION COMPLETE - DISK STORAGE READY";
+                            installer_status="INSTALLATION COMPLETE";
+                            installer_confirm=0;
+                            active_app=1;
+                        } else {
+                            installer_status="INSTALL FAILED - FILESYSTEM VERIFY ERROR";
+                            installer_confirm=0;
+                        }
+                    } else {
+                        installer_status="INSTALL FAILED - DISK WRITE ERROR";
+                        installer_confirm=0;
+                    }
+                }
+            }
         }
         if(active_app==1) {
             if (files_mode) {
@@ -630,6 +1488,7 @@ void kmain(void) {
         if(key==0x3C) { active_app=2; menu_open=0; } /* F2 opens Settings */
         if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
         if(key==0x3E) { active_app=4; menu_open=0; } /* F4 opens Diagnostics */
+        if(key==0x3F) { active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     }
 }
