@@ -41,6 +41,10 @@ static int parse_permissions(const char *text, uint32_t *flags) {
             bit = EDI_PROCESS_CAP_FILE_READ;
         else if (length == 10u && !memcmp(start, "file-write", 10u))
             bit = EDI_PROCESS_CAP_FILE_WRITE;
+        else if (length == 14u && !memcmp(start, "clipboard-read", 14u))
+            bit = EDI_PROCESS_CAP_CLIPBOARD_READ;
+        else if (length == 15u && !memcmp(start, "clipboard-write", 15u))
+            bit = EDI_PROCESS_CAP_CLIPBOARD_WRITE;
         else
             return 0;
         result |= bit;
