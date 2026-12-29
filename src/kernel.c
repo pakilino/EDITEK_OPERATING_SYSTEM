@@ -604,6 +604,40 @@ static int focus_topmost_app_window(void) {
                                          app_window_ids);
 }
 
+static void format_u64_decimal(uint64_t value, char output[21]) {
+    char reverse[20];
+    size_t count = 0;
+    do {
+        reverse[count++] = (char)('0' + (value % 10u));
+        value /= 10u;
+    } while (value && count < sizeof(reverse));
+    for (size_t i = 0; i < count; ++i)
+        output[i] = reverse[count - i - 1u];
+    output[count] = 0;
+}
+
+static void draw_partition_details(struct limine_framebuffer *fb,
+                                   int x, int y, size_t index) {
+    if (index >= storage_partition_count) return;
+    const partition_blockdev_t *partition = &storage_partitions[index];
+    char start_lba[21], sectors[21], size_mb[21];
+    format_u64_decimal(partition->start_lba, start_lba);
+    format_u64_decimal(partition->sector_count, sectors);
+    format_u64_decimal(partition->sector_count / 2048u, size_mb);
+    const char *device_name = partition->device.name
+        ? partition->device.name : "UNKNOWN";
+    uint32_t muted = rgb(fb,145,157,174);
+    uint32_t white = rgb(fb,240,244,249);
+    draw_text(fb,x,y,"DEVICE",muted,1);
+    draw_text(fb,x+58,y,device_name,white,1);
+    draw_text(fb,x+260,y,"SIZE MB",muted,1);
+    draw_text(fb,x+322,y,size_mb,white,1);
+    draw_text(fb,x,y+18,"START LBA",muted,1);
+    draw_text(fb,x+90,y+18,start_lba,white,1);
+    draw_text(fb,x+260,y+18,"SECTORS",muted,1);
+    draw_text(fb,x+330,y+18,sectors,white,1);
+}
+
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
     const edi_window_t *window = edi_wm_get(&desktop_window_manager,
                                              window_for_app(app));
@@ -705,25 +739,34 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             draw_text(fb,x+20,y+126,"CHECK DISK CONNECTION AND DRIVER",muted,1);
         } else if (installer_migration_mode == 3) {
             draw_text(fb,x+20,y+82,"COPY LEGACY V1 TO NEW V2",white,1);
-            draw_text(fb,x+20,y+112,"DESTINATION WILL BE FORMATTED",muted,1);
+            draw_text(fb,x+20,y+108,"DESTINATION WILL BE FORMATTED",muted,1);
+            draw_text(fb,x+20,y+132,"SOURCE PARTITION",muted,1);
             char source_number[3] = {
                 (char)('0'+(installer_migration_source+1)/10),
                 (char)('0'+(installer_migration_source+1)%10),0
             };
+            draw_text(fb,x+180,y+132,source_number,white,1);
+            draw_partition_details(fb,x+20,y+150,
+                                    (size_t)installer_migration_source);
+            draw_text(fb,x+20,y+206,"DESTINATION PARTITION",muted,1);
             char destination_number[3] = {
                 (char)('0'+(installer_migration_destination+1)/10),
                 (char)('0'+(installer_migration_destination+1)%10),0
             };
-            draw_text(fb,x+20,y+146,"SOURCE PARTITION",muted,1);
-            draw_text(fb,x+180,y+146,source_number,white,1);
-            draw_text(fb,x+20,y+172,"DESTINATION PARTITION",muted,1);
-            draw_text(fb,x+180,y+172,destination_number,white,1);
-            draw_text(fb,x+20,y+206,"ENTER CONFIRM  ESC CANCEL",muted,1);
+            draw_text(fb,x+180,y+206,destination_number,white,1);
+            draw_partition_details(fb,x+20,y+224,
+                                    (size_t)installer_migration_destination);
+            draw_text(fb,x+20,y+278,"ENTER CONFIRM  ESC CANCEL",muted,1);
         } else if (installer_confirm) {
             draw_text(fb,x+20,y+82,"WARNING: PARTITION WILL BE ERASED",white,1);
-            draw_text(fb,x+20,y+112,"TARGET PARTITION",muted,1);
-            draw_text(fb,x+20,y+136,"PARTITION",white,2);
-            draw_text(fb,x+20,y+172,"ENTER CONFIRM  ESC CANCEL",muted,1);
+            draw_text(fb,x+20,y+108,"TARGET PARTITION",muted,1);
+            char selected_number[3] = {
+                (char)('0'+(installer_selected+1)/10),
+                (char)('0'+(installer_selected+1)%10),0
+            };
+            draw_text(fb,x+180,y+108,selected_number,white,1);
+            draw_partition_details(fb,x+20,y+132,(size_t)installer_selected);
+            draw_text(fb,x+20,y+190,"ENTER CONFIRM  ESC CANCEL",muted,1);
         } else {
             if (installer_migration_mode == 1)
                 draw_text(fb,x+20,y+82,"SELECT LEGACY V1 SOURCE",muted,1);
@@ -750,6 +793,15 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 else
                     draw_text(fb,x+(int)ww-110,row_y,"MBR",muted,1);
             }
+            if (installer_migration_mode == 2 &&
+                installer_migration_source >= 0)
+                draw_partition_details(fb,x+20,y+256,
+                                       (size_t)installer_migration_source);
+            if (installer_selected >= 0 &&
+                (size_t)installer_selected < storage_partition_count)
+                draw_partition_details(fb,x+20,
+                    installer_migration_mode == 2 ? y+310 : y+256,
+                    (size_t)installer_selected);
             if (installer_migration_mode == 1)
                 draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER CHECK SOURCE",muted,1);
             else if (installer_migration_mode == 2)
