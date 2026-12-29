@@ -2020,13 +2020,13 @@ static void desktop_task(void *argument) {
 
             uint32_t modifiers = 0;
             if (keyboard_modifier_keys & (1u | 2u))
-                modifiers |= EDI_KEY_MOD_SHIFT;
+                modifiers |= EDITEK_KEY_MOD_SHIFT;
             if (keyboard_modifier_keys & (4u | 8u))
-                modifiers |= EDI_KEY_MOD_CTRL;
+                modifiers |= EDITEK_KEY_MOD_CTRL;
             if (keyboard_modifier_keys & (16u | 32u))
-                modifiers |= EDI_KEY_MOD_ALT;
+                modifiers |= EDITEK_KEY_MOD_ALT;
             if (keyboard_caps_lock)
-                modifiers |= EDI_KEY_MOD_CAPS_LOCK;
+                modifiers |= EDITEK_KEY_MOD_CAPS_LOCK;
 
             int routed = editek_window_post_key_event(key_code, released,
                                                        modifiers);
