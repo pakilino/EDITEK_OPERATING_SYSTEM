@@ -161,6 +161,27 @@ static void test_binary_multisector_roundtrip(block_device_t *device) {
     assert(read == sizeof(payload));
     assert(memcmp(output, payload, sizeof(payload)) == 0);
 
+    editekfs_node_t copy_node = {0};
+    copy_node.type = 2;
+    copy_node.parent = 0;
+    memcpy(copy_node.name, "COPY.BIN", sizeof("COPY.BIN"));
+    assert(editekfs_write_node(9, &copy_node));
+
+    /* A corrupted source must not be copied into a second file. */
+    uint8_t copy_corrupt_byte = disk[node.data_lba + 1u][23];
+    disk[node.data_lba + 1u][23] ^= 0x20u;
+    assert(!editekfs_copy_file(7, 9));
+    editekfs_node_t empty_copy;
+    assert(editekfs_read_node(9, &empty_copy));
+    assert(empty_copy.file_size == 0 && empty_copy.data_sectors == 0);
+    disk[node.data_lba + 1u][23] = copy_corrupt_byte;
+    assert(editekfs_copy_file(7, 9));
+    memset(output, 0, sizeof(output));
+    assert(editekfs_read_file(9, 0, output, sizeof(output), &read));
+    assert(read == sizeof(payload) && memcmp(output, payload, read) == 0);
+    memset(&empty_copy, 0, sizeof(empty_copy));
+    assert(editekfs_write_node(9, &empty_copy));
+
     /* A partial read must still detect corruption elsewhere in the file. */
     uint8_t saved_payload_byte = disk[node.data_lba + 2u][17];
     disk[node.data_lba + 2u][17] ^= 0x80u;
