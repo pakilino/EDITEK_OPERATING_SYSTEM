@@ -1,7 +1,11 @@
 #include "window_manager.h"
 
 #include <stddef.h>
-#include <string.h>
+
+static void zero_memory(void *memory, size_t size) {
+    unsigned char *bytes = (unsigned char *)memory;
+    for (size_t i = 0; i < size; ++i) bytes[i] = 0;
+}
 
 static edi_window_t *find_window(edi_window_manager_t *manager, uint32_t id) {
     if (!manager || !id) return NULL;
@@ -65,7 +69,7 @@ static void raise_window(edi_window_manager_t *manager, edi_window_t *window) {
 void edi_wm_init(edi_window_manager_t *manager,
                  uint32_t screen_width, uint32_t screen_height) {
     if (!manager) return;
-    memset(manager, 0, sizeof(*manager));
+    zero_memory(manager, sizeof(*manager));
     manager->screen_width = screen_width;
     manager->screen_height = screen_height;
     manager->next_id = 1;
@@ -88,7 +92,7 @@ int edi_wm_create(edi_window_manager_t *manager,
     if (!slot || manager->next_id == 0 || manager->next_id == UINT32_MAX)
         return 0;
 
-    memset(slot, 0, sizeof(*slot));
+    zero_memory(slot, sizeof(*slot));
     slot->id = manager->next_id++;
     slot->width = clamp_dimension(width, manager->screen_width, EDI_WM_MIN_WIDTH);
     slot->height = clamp_dimension(height, manager->screen_height, EDI_WM_MIN_HEIGHT);
@@ -105,7 +109,7 @@ int edi_wm_create(edi_window_manager_t *manager,
 int edi_wm_destroy(edi_window_manager_t *manager, uint32_t window_id) {
     edi_window_t *window = find_window(manager, window_id);
     if (!window) return 0;
-    memset(window, 0, sizeof(*window));
+    zero_memory(window, sizeof(*window));
     return 1;
 }
 
