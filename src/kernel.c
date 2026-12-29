@@ -978,6 +978,9 @@ static int launch_user_app_from_vfs(int node_id) {
 }
 
 static void reap_exited_user_processes(void) {
+    uint64_t interrupt_flags;
+    __asm__ volatile("pushfq; popq %0; cli"
+                     : "=r"(interrupt_flags) :: "memory");
     for (size_t i = 0; i < EDI_PROCESS_MAX; ++i) {
         editek_process_t *process = &kernel_process_manager.processes[i];
         if (process->state == EDI_PROCESS_EXITED &&
@@ -986,6 +989,8 @@ static void reap_exited_user_processes(void) {
             (void)editek_process_reap(&kernel_process_manager, pid);
         }
     }
+    if (interrupt_flags & (1ULL << 9))
+        __asm__ volatile("sti" ::: "memory");
 }
 static volatile uint32_t managed_preempt_test_a;
 static volatile uint32_t managed_preempt_test_b;
