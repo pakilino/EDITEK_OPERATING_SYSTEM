@@ -77,6 +77,8 @@ static uint32_t checksum(const fs_node_sector_t *node) {
 #define FILE_CHECKSUM_OFFSET 14695981039346656037ULL
 #define FILE_CHECKSUM_PRIME  1099511628211ULL
 
+static int extent_in_data_area(uint64_t lba, uint32_t sectors);
+
 static uint64_t payload_checksum_update(uint64_t hash,
                                         const void *data, size_t size) {
     const uint8_t *bytes = (const uint8_t *)data;
@@ -272,6 +274,7 @@ int editekfs_write_node(unsigned node, const editekfs_node_t *value) {
             if (required > UINT32_MAX || normalized.data_sectors < required ||
                 !extent_in_data_area(normalized.data_lba,
                                      normalized.data_sectors)) return 0;
+            if (!verify_external_payload(&normalized)) return 0;
         }
     }
 
