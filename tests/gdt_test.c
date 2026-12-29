@@ -51,6 +51,10 @@ int main(void) {
     assert((tss_base & 0xFu) == 0);
     const uint16_t *iomap_base = (const uint16_t *)(uintptr_t)(tss_base + 102u);
     assert(*iomap_base == 104u);
+    const uint64_t *ist1 = (const uint64_t *)(uintptr_t)(tss_base + 36u);
+    assert(*ist1 != 0);
+    assert((*ist1 & 0xFu) == 0);
+    assert(((*ist1 >> 48) == 0) || ((*ist1 >> 48) == 0xFFFFu));
 
     assert(editek_tss_kernel_stack() == 0);
     assert(!editek_tss_set_kernel_stack(0));
