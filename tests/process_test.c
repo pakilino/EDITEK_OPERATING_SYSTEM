@@ -125,6 +125,25 @@ int main(void) {
     assert(editek_process_count(&manager) == 0);
     assert(allocated_page_count() == 1); /* only the kernel root remains */
 
+    /* The fixed process table must reject overflow and release every slot. */
+    editek_process_t *processes[EDI_PROCESS_MAX];
+    uint32_t pids[EDI_PROCESS_MAX];
+    for (unsigned i = 0; i < EDI_PROCESS_MAX; ++i) {
+        processes[i] = editek_process_create(&manager, 0, "capacity-test");
+        assert(processes[i]);
+        pids[i] = processes[i]->pid;
+        assert(pids[i] != 0);
+        for (unsigned j = 0; j < i; ++j) assert(pids[i] != pids[j]);
+    }
+    assert(editek_process_count(&manager) == EDI_PROCESS_MAX);
+    assert(!editek_process_create(&manager, 0, "capacity-overflow"));
+    for (unsigned i = 0; i < EDI_PROCESS_MAX; ++i) {
+        assert(editek_process_exit(processes[i], (int32_t)i));
+        assert(editek_process_reap(&manager, pids[i]));
+    }
+    assert(editek_process_count(&manager) == 0);
+    assert(allocated_page_count() == 1);
+
     puts("process manager tests passed");
     return 0;
 }
