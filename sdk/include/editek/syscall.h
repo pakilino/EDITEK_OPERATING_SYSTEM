@@ -15,6 +15,10 @@
 #define EDI_SYS_WINDOW_PRESENT 7u
 #define EDI_SYS_WINDOW_CLOSE 8u
 #define EDI_SYS_WINDOW_POLL_EVENT 9u
+#define EDI_SYS_FILE_READ 10u
+#define EDI_SYS_FILE_WRITE 11u
+#define EDI_SYS_FILE_DELETE 12u
+#define EDI_SYS_FILE_IO_MAX 512u
 
 static inline int64_t editek_syscall0(uint64_t number) {
     register uint64_t rax __asm__("rax") = number;
@@ -75,6 +79,29 @@ static inline int64_t editek_write(const void *buffer, size_t length) {
 
 static inline int64_t editek_yield(void) {
     return editek_syscall0(EDI_SYS_YIELD);
+}
+
+static inline int64_t editek_file_read(const char *name,
+                                       void *buffer, size_t capacity) {
+    if (!name || !buffer || !capacity || capacity > EDI_SYS_FILE_IO_MAX)
+        return -1;
+    return editek_syscall3(EDI_SYS_FILE_READ,
+        (uint64_t)(uintptr_t)name, (uint64_t)(uintptr_t)buffer,
+        (uint64_t)capacity);
+}
+
+static inline int64_t editek_file_write(const char *name,
+                                        const void *buffer, size_t length) {
+    if (!name || !buffer || !length || length > EDI_SYS_FILE_IO_MAX)
+        return -1;
+    return editek_syscall3(EDI_SYS_FILE_WRITE,
+        (uint64_t)(uintptr_t)name, (uint64_t)(uintptr_t)buffer,
+        (uint64_t)length);
+}
+
+static inline int64_t editek_file_delete(const char *name) {
+    if (!name) return -1;
+    return editek_syscall1(EDI_SYS_FILE_DELETE, (uint64_t)(uintptr_t)name);
 }
 
 typedef struct {
