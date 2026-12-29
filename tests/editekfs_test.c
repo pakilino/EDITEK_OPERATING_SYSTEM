@@ -358,6 +358,80 @@ static void test_data_flush_failure_preserves_previous_file(void) {
     assert(editekfs_write_node(10, &node));
 }
 
+static void test_best_fit_extent_allocation(block_device_t *device) {
+    uint8_t two_sectors[1024], five_sectors[2560];
+    uint8_t one_sector[512], three_sectors[1536];
+    uint8_t output[1024];
+    for(size_t i=0;i<sizeof(two_sectors);i++) two_sectors[i]=(uint8_t)(i*3u+1u);
+    for(size_t i=0;i<sizeof(five_sectors);i++) five_sectors[i]=(uint8_t)(i*5u+7u);
+    for(size_t i=0;i<sizeof(one_sector);i++) one_sector[i]=(uint8_t)(i*7u+9u);
+    for(size_t i=0;i<sizeof(three_sectors);i++) three_sectors[i]=(uint8_t)(i*11u+13u);
+
+    assert(editekfs_format(device));
+    editekfs_node_t node={0};
+    node.type=2; node.parent=0;
+    memcpy(node.name,"TWO.BIN",sizeof("TWO.BIN"));
+    assert(editekfs_write_node(7,&node));
+    assert(editekfs_write_file(7,two_sectors,sizeof(two_sectors)));
+    assert(editekfs_read_node(7,&node));
+    uint64_t first_lba=node.data_lba;
+
+    memset(&node,0,sizeof(node));
+    node.type=2; node.parent=0;
+    memcpy(node.name,"FIVE.BIN",sizeof("FIVE.BIN"));
+    assert(editekfs_write_node(8,&node));
+    assert(editekfs_write_file(8,five_sectors,sizeof(five_sectors)));
+    assert(editekfs_read_node(8,&node));
+    uint64_t larger_gap_lba=node.data_lba;
+
+    memset(&node,0,sizeof(node));
+    node.type=2; node.parent=0;
+    memcpy(node.name,"ONE.BIN",sizeof("ONE.BIN"));
+    assert(editekfs_write_node(9,&node));
+    assert(editekfs_write_file(9,one_sector,sizeof(one_sector)));
+    assert(editekfs_read_node(9,&node));
+    assert(node.data_lba==larger_gap_lba+5u);
+
+    memset(&node,0,sizeof(node));
+    node.type=2; node.parent=0;
+    memcpy(node.name,"THREE.BIN",sizeof("THREE.BIN"));
+    assert(editekfs_write_node(10,&node));
+    assert(editekfs_write_file(10,three_sectors,sizeof(three_sectors)));
+    assert(editekfs_read_node(10,&node));
+    uint64_t smaller_gap_lba=node.data_lba;
+    assert(larger_gap_lba==first_lba+2u);
+    assert(smaller_gap_lba==larger_gap_lba+6u);
+
+    /* A live guard extent keeps the three-sector gap separate from the tail. */
+    memset(&node,0,sizeof(node));
+    node.type=2; node.parent=0;
+    memcpy(node.name,"GUARD.BIN",sizeof("GUARD.BIN"));
+    assert(editekfs_write_node(11,&node));
+    assert(editekfs_write_file(11,one_sector,sizeof(one_sector)));
+    assert(editekfs_read_node(11,&node));
+    assert(node.data_lba==smaller_gap_lba+3u);
+
+    /* Free a five-sector gap and a later three-sector gap. */
+    editekfs_node_t empty={0};
+    assert(editekfs_write_node(8,&empty));
+    assert(editekfs_write_node(10,&empty));
+
+    memset(&node,0,sizeof(node));
+    node.type=2; node.parent=0;
+    memcpy(node.name,"BESTFIT.BIN",sizeof("BESTFIT.BIN"));
+    assert(editekfs_write_node(12,&node));
+    assert(editekfs_write_file(12,two_sectors,sizeof(two_sectors)));
+    assert(editekfs_read_node(12,&node));
+    assert(node.data_lba==smaller_gap_lba);
+    assert(node.data_lba!=larger_gap_lba);
+
+    size_t read=0;
+    assert(editekfs_read_file(12,0,output,sizeof(output),&read));
+    assert(read==sizeof(two_sectors));
+    assert(memcmp(output,two_sectors,sizeof(two_sectors))==0);
+    assert(editekfs_mount(device));
+}
+
 static void test_capacity_and_version_rejection(block_device_t *device) {
     static uint8_t too_large[(MOCK_SECTORS - 66u + 1u) * BLOCKDEV_SECTOR_SIZE];
     memset(too_large, 0xA7, sizeof(too_large));
@@ -373,22 +447,22 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     assert(editekfs_mount(device));
 
     /* A corrupted extent field invalidates the node checksum and mount. */
-    uint8_t saved_extent_byte = disk[2u + 8u][40];
-    disk[2u + 8u][40] ^= 0x01u;
+    uint8_t saved_extent_byte = disk[2u + 12u][40];
+    disk[2u + 12u][40] ^= 0x01u;
     assert(!editekfs_mount(device));
-    disk[2u + 8u][40] = saved_extent_byte;
+    disk[2u + 12u][40] = saved_extent_byte;
     assert(editekfs_mount(device));
 
     /* Even a validly checksummed node cannot claim another file's extent. */
-    test_node_sector_t saved_node7, overlapping_node;
-    memcpy(&saved_node7, &disk[2u + 7u][0], sizeof(saved_node7));
-    memcpy(&overlapping_node, &disk[2u + 8u][0], sizeof(overlapping_node));
+    test_node_sector_t saved_node8, overlapping_node;
+    memcpy(&saved_node8, &disk[2u + 8u][0], sizeof(saved_node8));
+    memcpy(&overlapping_node, &disk[2u + 12u][0], sizeof(overlapping_node));
     memset(overlapping_node.name, 0, sizeof(overlapping_node.name));
     memcpy(overlapping_node.name, "OVERLAP.BIN", sizeof("OVERLAP.BIN"));
     overlapping_node.checksum = test_node_checksum(&overlapping_node);
-    memcpy(&disk[2u + 7u][0], &overlapping_node, sizeof(overlapping_node));
+    memcpy(&disk[2u + 8u][0], &overlapping_node, sizeof(overlapping_node));
     assert(!editekfs_mount(device));
-    memcpy(&disk[2u + 7u][0], &saved_node7, sizeof(saved_node7));
+    memcpy(&disk[2u + 8u][0], &saved_node8, sizeof(saved_node8));
     assert(editekfs_mount(device));
 }
 
@@ -536,6 +610,7 @@ int main(void) {
     test_install_tree(&device);
     test_binary_multisector_roundtrip(&device);
     test_extents_and_failed_replacement(&device);
+    test_best_fit_extent_allocation(&device);
     test_data_flush_failure_preserves_previous_file();
     test_capacity_and_version_rejection(&device);
     test_v1_header_probe();
