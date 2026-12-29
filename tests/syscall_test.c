@@ -41,7 +41,8 @@ int editek_as_translate(const editek_address_space_t *space,
         (virtual_address >= 0x600000 && virtual_address < 0x601000))
         return 0;
     *physical_address = virtual_address;
-    *flags = VMM_PAGE_USER | VMM_PAGE_WRITABLE;
+    *flags = VMM_PAGE_USER |
+        (virtual_address >= 0x401000u ? VMM_PAGE_WRITABLE : 0u);
     return 1;
 }
 
@@ -188,6 +189,11 @@ int main(void) {
     frame = valid_frame(EDITEK_SYS_WINDOW_POLL_EVENT);
     frame.rdi = (uint64_t)window_handle;
     frame.rsi = 0x600000u; /* unmapped destination must not consume the event */
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+    frame = valid_frame(EDITEK_SYS_WINDOW_POLL_EVENT);
+    frame.rdi = (uint64_t)window_handle;
+    frame.rsi = 0x400000u; /* read-only code page is not a valid output */
     editek_syscall_dispatch(&frame);
     assert((int64_t)frame.rax == -1);
 
