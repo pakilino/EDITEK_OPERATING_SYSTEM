@@ -179,6 +179,8 @@ int editekfs_read_node(unsigned node, editekfs_node_t *out) {
     } else if (sector.file_size <= EDITEKFS_CONTENT_MAX) {
         if (sector.data_lba || sector.data_sectors) return 0;
     } else {
+        if (sector.file_size > UINT64_MAX - (BLOCKDEV_SECTOR_SIZE - 1u))
+            return 0;
         uint64_t required = (sector.file_size + BLOCKDEV_SECTOR_SIZE - 1u) /
                             BLOCKDEV_SECTOR_SIZE;
         if (required > UINT32_MAX || sector.data_sectors < required ||
@@ -215,6 +217,8 @@ int editekfs_write_node(unsigned node, const editekfs_node_t *value) {
         if (normalized.file_size <= EDITEKFS_CONTENT_MAX) {
             if (normalized.data_lba || normalized.data_sectors) return 0;
         } else {
+            if (normalized.file_size > UINT64_MAX - (BLOCKDEV_SECTOR_SIZE - 1u))
+                return 0;
             uint64_t required = (normalized.file_size + BLOCKDEV_SECTOR_SIZE - 1u) /
                                 BLOCKDEV_SECTOR_SIZE;
             if (required > UINT32_MAX || normalized.data_sectors < required ||
