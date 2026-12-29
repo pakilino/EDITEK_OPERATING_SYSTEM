@@ -23,6 +23,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang lld llvm make gcc xorriso curl
 
+      - name: Run window manager lifecycle and geometry tests
+        run: make test-window-manager
+
       - name: Run ACPI discovery tests
         run: make test-acpi
 
@@ -46,6 +49,9 @@ jobs:
 
       - name: Run interrupt frame ABI tests
         run: make test-interrupt-frame
+
+      - name: Run system-call entry frame ABI tests
+        run: make test-syscall-frame
 
       - name: Run synchronization and IPC primitive tests
         run: make test-sync
