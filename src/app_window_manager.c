@@ -19,6 +19,10 @@ typedef struct {
     uint32_t *pixels;
     uint32_t readers;
     int closing;
+    uint64_t z_order;
+    editek_window_event_t events[EDITEK_WINDOW_EVENT_CAPACITY];
+    uint32_t event_head;
+    uint32_t event_count;
 } window_entry_t;
 
 static volatile uint32_t windows_lock;
@@ -47,6 +51,8 @@ void editek_window_snapshot_unlock(uint64_t flags) { unlock_windows(flags); }
 
 static window_entry_t windows[EDITEK_WINDOW_MAX];
 static int next_handle = 1;
+static uint64_t next_z_order = 1;
+static int focused_handle;
 static int redraw_requested;
 
 static const uint8_t *window_glyph(char ch) {
@@ -84,6 +90,34 @@ static const uint8_t *window_glyph(char ch) {
     return blank;
 }
 
+static void raise_window_locked(window_entry_t *window) {
+    if (next_z_order == UINT64_MAX) {
+        uint64_t order = 1;
+        for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i)
+            if (windows[i].used) windows[i].z_order = order++;
+        next_z_order = order;
+    }
+    window->z_order = next_z_order++;
+}
+
+static void push_event_locked(window_entry_t *window,
+                               const editek_window_event_t *event) {
+    if (!window || !event) return;
+    if (window->event_count == EDITEK_WINDOW_EVENT_CAPACITY) {
+        window->event_head = (window->event_head + 1u) %
+                             EDITEK_WINDOW_EVENT_CAPACITY;
+        --window->event_count;
+    }
+    uint32_t index = (window->event_head + window->event_count) %
+                     EDITEK_WINDOW_EVENT_CAPACITY;
+    window->events[index].type = event->type;
+    window->events[index].code = event->code;
+    window->events[index].x = event->x;
+    window->events[index].y = event->y;
+    window->events[index].buttons = event->buttons;
+    ++window->event_count;
+}
+
 static window_entry_t *find_window(uint32_t owner_pid, int handle) {
     if (!owner_pid || handle <= 0) return 0;
     for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i)
@@ -107,6 +141,8 @@ void editek_window_manager_init(void) {
     }
     windows_lock = 0;
     next_handle = 1;
+    next_z_order = 1;
+    focused_handle = 0;
     redraw_requested = 0;
 }
 
@@ -146,7 +182,14 @@ int editek_window_create(uint32_t owner_pid, const char *title,
         windows[i].pixels = pixels;
         windows[i].readers = 0;
         windows[i].closing = 0;
-        for (size_t j = 0; j < EDITEK_WINDOW_TITLE_MAX; ++j)
+        windows[i].event_head = 0;
+        windows[i].event_count = 0;
+        raise_window_locked(&windows[i]);
+        focused_handle = handle;
+        windows[i].z_order = 0;
+        windows[i].event_head = 0;
+        windows[i].event_count = 0;
+        for (size_t j = 0; j < EDITEK_WINDOW_TITLE_MAX; ++j
             windows[i].title[j] = j < title_length ? title[j] : 0;
         redraw_requested = 1;
         unlock_windows(flags);
@@ -203,10 +246,13 @@ int editek_window_draw_text(uint32_t owner_pid, int handle,
 }
 int editek_window_present(uint32_t owner_pid, int handle) {
     uint64_t flags = lock_windows();
-    if (!find_window(owner_pid, handle)) {
+    window_entry_t *window = find_window(owner_pid, handle);
+    if (!window) {
         unlock_windows(flags);
         return 0;
     }
+    raise_window_locked(window);
+    focused_handle = handle;
     redraw_requested = 1;
     unlock_windows(flags);
     return 1;
@@ -220,6 +266,8 @@ int editek_window_close(uint32_t owner_pid, int handle) {
     }
     window->used = 0;
     window->closing = 1;
+    window->event_count = 0;
+    if (focused_handle == handle) focused_handle = 0;
     redraw_requested = 1;
     uint32_t *pixels = 0;
     if (!window->readers) {
@@ -251,10 +299,13 @@ int editek_window_get_snapshot(size_t index,
                                editek_window_snapshot_t *snapshot) {
     if (!snapshot) return 0;
     uint64_t flags = lock_windows();
-    size_t current = 0;
     for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
         if (!windows[i].used) continue;
-        if (current++ != index) continue;
+        size_t rank = 0;
+        for (size_t j = 0; j < EDITEK_WINDOW_MAX; ++j)
+            if (windows[j].used && windows[j].z_order < windows[i].z_order)
+                ++rank;
+        if (rank != index) continue;
         if (windows[i].readers == UINT32_MAX) {
             unlock_windows(flags);
             return 0;
@@ -304,4 +355,107 @@ int editek_window_take_redraw_request(void) {
     redraw_requested = 0;
     unlock_windows(flags);
     return requested;
+}
+
+int editek_window_focus_at(int screen_x, int screen_y) {
+    uint64_t flags = lock_windows();
+    window_entry_t *best = 0;
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
+        window_entry_t *window = &windows[i];
+        if (!window->used) continue;
+        int64_t right = (int64_t)window->x + window->width + 16;
+        int64_t bottom = (int64_t)window->y + window->height + 42;
+        if (screen_x < window->x || screen_y < window->y ||
+            (int64_t)screen_x >= right || (int64_t)screen_y >= bottom)
+            continue;
+        if (!best || window->z_order > best->z_order) best = window;
+    }
+    if (best) {
+        raise_window_locked(best);
+        focused_handle = best->handle;
+        redraw_requested = 1;
+    } else {
+        focused_handle = 0;
+    }
+    int handle = best ? best->handle : 0;
+    unlock_windows(flags);
+    return handle;
+}
+
+int editek_window_post_key_event(uint32_t key) {
+    uint64_t flags = lock_windows();
+    window_entry_t *window = 0;
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i)
+        if (windows[i].used && windows[i].handle == focused_handle) {
+            window = &windows[i];
+            break;
+        }
+    if (!window) {
+        unlock_windows(flags);
+        return 0;
+    }
+    editek_window_event_t event = {
+        EDITEK_WINDOW_EVENT_KEY_DOWN, key, 0, 0, 0
+    };
+    push_event_locked(window, &event);
+    unlock_windows(flags);
+    return 1;
+}
+
+int editek_window_post_mouse_event(int screen_x, int screen_y,
+                                   uint32_t buttons, int button_changed) {
+    uint64_t flags = lock_windows();
+    window_entry_t *window = 0;
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i)
+        if (windows[i].used && windows[i].handle == focused_handle) {
+            window = &windows[i];
+            break;
+        }
+    if (!window) {
+        unlock_windows(flags);
+        return 0;
+    }
+    int close_hit = button_changed && (buttons & 1u) &&
+        screen_x >= window->x + (int)window->width - 8 &&
+        screen_x <= window->x + (int)window->width + 8 &&
+        screen_y >= window->y + 7 && screen_y <= window->y + 23;
+    editek_window_event_t event = {
+        close_hit ? EDITEK_WINDOW_EVENT_CLOSE_REQUEST :
+        (button_changed ? EDITEK_WINDOW_EVENT_MOUSE_BUTTON :
+                          EDITEK_WINDOW_EVENT_MOUSE_MOVE),
+        buttons,
+        screen_x - (window->x + 8),
+        screen_y - (window->y + 34),
+        buttons
+    };
+    push_event_locked(window, &event);
+    unlock_windows(flags);
+    return 1;
+}
+
+int editek_window_poll_event(uint32_t owner_pid, int handle,
+                             editek_window_event_t *event) {
+    if (!event) return -1;
+    uint64_t flags = lock_windows();
+    window_entry_t *window = find_window(owner_pid, handle);
+    if (!window) {
+        unlock_windows(flags);
+        return -1;
+    }
+    if (!window->event_count) {
+        unlock_windows(flags);
+        return 0;
+    }
+    const editek_window_event_t *queued =
+        &window->events[window->event_head];
+    event->type = queued->type;
+    event->code = queued->code;
+    event->x = queued->x;
+    event->y = queued->y;
+    event->buttons = queued->buttons;
+    window->event_head = (window->event_head + 1u) %
+                         EDITEK_WINDOW_EVENT_CAPACITY;
+    --window->event_count;
+    unlock_windows(flags);
+    return 1;
 }
