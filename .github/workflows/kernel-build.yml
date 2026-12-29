@@ -31,6 +31,8 @@ jobs:
         run: make test-sdk-keyboard
       - name: Run SDK heap allocator tests
         run: make test-sdk-heap
+      - name: Run SDK string library tests
+        run: make test-sdk-string
 
       - name: Run taskbar slot and window routing tests
         run: make test-taskbar
