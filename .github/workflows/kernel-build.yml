@@ -101,6 +101,9 @@ jobs:
       - name: Run native EDITEK package builder tests
         run: make test-edipack
 
+      - name: Build and validate native SDK Hello application package
+        run: make sdk-hello
+
       - name: Build freestanding kernel
         run: make
 
@@ -135,4 +138,14 @@ jobs:
             build/editek-os-x86_64.iso
             build/editek-os-x86_64.iso.sha256
             build/editek-kernel.elf
+          if-no-files-found: error
+
+      - name: Upload native EDITEK Hello application package
+        uses: actions/upload-artifact@v4
+        with:
+          name: editek-native-hello-application
+          path: |
+            build/hello.elf
+            build/HELLO.EDX
+            build/HELLO.EDP
           if-no-files-found: error
