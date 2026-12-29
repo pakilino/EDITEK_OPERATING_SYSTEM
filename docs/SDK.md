@@ -25,7 +25,7 @@ Include `<editek/syscall.h>`.
 - `editek_keycode_to_ascii(event.code, event.modifiers)` — translate common US set-1 key-down codes to ASCII, including Shift/Caps Lock and Ctrl-letter control codes.
 - Low-level `editek_syscall0/1/2` helpers expose the current syscall register ABI.
 
-The private-file calls are sandboxed to `/HOME/<application-id>/`, accept a single filename component, and transfer at most 512 bytes per call. Packages must request `file-read` and/or `file-write` permissions in their manifest; window operations require the `window` permission. Unspecified permissions are denied by default. The heap is bounded to at most 64 MiB per process, grows on demand, and is separated from the user stack by a guard page. New pages are user-writable and non-executable; `editek_brk` returns `(void *)-1` for invalid requests or allocation failure. Package uninstall removes the installed executable and manifest but preserves this private data directory. The SDK supports single-level private-file enumeration, but does not yet expose directory creation, file descriptors, networking, or general dynamic-memory APIs beyond `brk`/`sbrk`, and it does not provide a C standard library or `malloc`/`free` runtime. Window drawing is limited to filled rectangles and compact text. Input events expose raw PS/2 set-1 make/break scancodes and mouse events; the helper translates common US-layout keys to ASCII, but Pause/Break sequence decoding, configurable layouts, Unicode input, and mouse-wheel support are not implemented. Title-bar dragging and bounded corner resizing are desktop-managed; applications cannot set custom resize constraints. The sample is integer-only because the kernel does not yet promise complete user-mode FPU/SSE context management.
+The private-file calls are sandboxed to `/HOME/<application-id>/`, accept a single filename component, and transfer at most 512 bytes per call. Packages must request `file-read` and/or `file-write` permissions in their manifest; window operations require the `window` permission. Unspecified permissions are denied by default. The heap is bounded to at most 64 MiB per process, grows on demand, and is separated from the user stack by a guard page. New pages are user-writable and non-executable; `editek_brk` returns `(void *)-1` for invalid requests or allocation failure. Package uninstall removes the installed executable and manifest but preserves this private data directory. The SDK supports single-level private-file enumeration, but does not yet expose directory creation, file descriptors, networking, or general dynamic-memory APIs beyond `brk`/`sbrk`, and it does not provide a complete C standard library; it provides an EDITEK-prefixed heap allocator rather than the standard `malloc` names. Window drawing is limited to filled rectangles and compact text. Input events expose raw PS/2 set-1 make/break scancodes and mouse events; the helper translates common US-layout keys to ASCII, but Pause/Break sequence decoding, configurable layouts, Unicode input, and mouse-wheel support are not implemented. Title-bar dragging and bounded corner resizing are desktop-managed; applications cannot set custom resize constraints. The sample is integer-only because the kernel does not yet promise complete user-mode FPU/SSE context management.
 
 ## Native window surfaces
 
@@ -36,7 +36,8 @@ Include `<editek/syscall.h>` and use the `editek_window_*` wrappers to create a 
 Run:
 
     make sdk-hello
-make sdk-window-demo
+    make sdk-window-demo
+    make sdk-notepad
 
 This produces:
 
@@ -44,13 +45,13 @@ This produces:
 - `build/HELLO.EDX` — native EDITEKX1 executable.
 - `build/HELLO.EDP` — EDITEKP1 installable package.
 
-The build validates the ELF with edxpack and validates the native executable while packaging it with edipack. GitHub Actions builds and uploads these files as the `editek-native-hello-application` artifact.
+The build validates each ELF with edxpack and validates each native executable while packaging it with edipack. GitHub Actions uploads the Hello, Window Demo, and Notepad packages as separate artifacts.
 
 ## Install and launch
 
 Copy `HELLO.EDP` to the root directory of a FAT32 partition using a supported external method. In EDITEK OS, open Files and press F7 to import packages from mounted FAT32 partitions. Press A to open /APPLICATIONS, open the hello folder, select `HELLO.EDX`, and press Enter to launch it.
 
-The sample writes a short message, saves and reads back `hello.txt` in its private application data directory, yields once, and exits. Runtime execution is not performed by CI; the owner performs all ISO testing later.
+The Hello sample writes a short message, saves and reads back `hello.txt` in its private application data directory, yields once, and exits. The Window Demo exercises process-owned windows and input events. The Notepad sample allocates a 512-byte text buffer from the SDK heap, loads/saves `NOTE.TXT` in private app storage, supports basic typing and Backspace, saves with Ctrl+S, and closes with Escape. Runtime execution is not performed by CI; the owner performs all ISO testing later.
 
 
 ### Heap allocator
