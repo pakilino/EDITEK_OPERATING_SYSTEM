@@ -91,3 +91,12 @@ No manual boot result is recorded here for #1930 or #1933. Do not infer one from
 - Complete GDT/TSS and exception initialization/error-path audit.
 - A more precise supported CPU/platform contract based on actual owner-validated hardware and virtual-machine targets.
 - CI reporting improvements: a feature-level summary and clearer separation of host tests, kernel compilation, and ISO artifact creation. Existing workflow YAML remains unchanged; no new workflow has been added.
+
+
+## Latest P0 verification update (2026-12-29)
+
+- The syscall-entry and exception-entry assembly source-contract tests are integrated into existing workflow-invoked Makefile targets. Clang static analysis covers GDT/TSS, IDT/interrupt, syscall, and scheduler C sources.
+- A boot-initialization-order source-contract test now checks the critical sequence in `kmain()`: interrupts disabled and legacy PIC masked, GDT before IDT, CPU and memory initialization, process/thread managers, scheduler self-tests, timer/preemption, user-mode syscall self-test, and fail-stop handling for critical failures.
+- Workflows [#2073](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52591969154) and [#2074](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52591976648) completed successfully with all 48 workflow steps. They include the assembly source-contract checks and Clang static analysis.
+- Workflow [#2077](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595208235) is the first run containing the boot-initialization-order check; its result must be verified before treating that new check as passed.
+- These checks inspect source structure and host-side behavior only. They do not execute privileged transitions, boot the ISO, prove controller delivery/EOI behavior, or validate nested hardware timer preemption. The owner remains responsible for later ISO boot and hardware validation.
