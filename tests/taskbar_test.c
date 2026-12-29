@@ -25,7 +25,7 @@ static void test_taskbar_maps_open_and_minimized_windows(void) {
     assert(edi_taskbar_app_at(&manager, ids, 640, 411) == 1);
     assert(edi_taskbar_app_at(&manager, ids, 640, 412) == 0);
     assert(edi_taskbar_app_at(&manager, ids, 640, 416) == 2);
-    assert(edi_taskbar_app_at(&manager, ids, 640, 448) == 4);
+    assert(edi_taskbar_app_at(&manager, ids, 640, 452) == 4);
     assert(edi_taskbar_app_at(&manager, ids, 640, 484) == 0);
     assert(edi_taskbar_app_at(&manager, ids, 640, 379) == 0);
     assert(edi_taskbar_app_at(&manager, ids, 640, 640) == 0);
