@@ -326,6 +326,42 @@ int editekfs_write_file(unsigned node, const void *data, size_t size) {
     return editekfs_write_node(node, &updated);
 }
 
+int editekfs_copy_file(unsigned source_node, unsigned destination_node) {
+    if (!mounted_device || source_node >= EDITEKFS_MAX_NODES ||
+        destination_node >= EDITEKFS_MAX_NODES ||
+        source_node == destination_node) return 0;
+    editekfs_node_t source, destination, updated;
+    if (!editekfs_read_node(source_node, &source) ||
+        !editekfs_read_node(destination_node, &destination) ||
+        source.type != 2u || destination.type != 2u ||
+        destination.file_size || destination.data_sectors || destination.data_lba)
+        return 0;
+
+    bytes_copy(&updated, &destination, sizeof(updated));
+    updated.file_size = source.file_size;
+    updated.data_lba = 0;
+    updated.data_sectors = 0;
+    bytes_copy(updated.content, source.content, sizeof(updated.content));
+    if (source.file_size <= EDITEKFS_CONTENT_MAX)
+        return editekfs_write_node(destination_node, &updated);
+
+    if (!source.data_sectors ||
+        !extent_in_data_area(source.data_lba, source.data_sectors)) return 0;
+    uint64_t new_start = 0;
+    if (!find_free_extent(source.data_sectors, &new_start)) return 0;
+
+    uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+    for (uint32_t i = 0; i < source.data_sectors; ++i) {
+        if (!blockdev_read(mounted_device, source.data_lba + i, 1, sector) ||
+            !blockdev_write(mounted_device, new_start + i, 1, sector))
+            return 0;
+    }
+    if (!blockdev_flush(mounted_device)) return 0;
+    updated.data_lba = new_start;
+    updated.data_sectors = source.data_sectors;
+    return editekfs_write_node(destination_node, &updated);
+}
+
 int editekfs_read_file(unsigned node, uint64_t offset, void *buffer,
                        size_t length, size_t *bytes_read) {
     if (bytes_read) *bytes_read = 0;
