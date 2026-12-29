@@ -423,9 +423,6 @@ int editek_window_post_key_event(uint32_t key) {
     };
     push_event_locked(window, &event);
     unlock_windows(flags);
-    if (resize_requested)
-        (void)resize_window_surface(resize_handle, requested_width,
-                                    requested_height);
     return 1;
 }
 
@@ -572,6 +569,9 @@ int editek_window_post_mouse_event(int screen_x, int screen_y,
     };
     push_event_locked(window, &event);
     unlock_windows(flags);
+    if (resize_requested)
+        (void)resize_window_surface(resize_handle, requested_width,
+                                    requested_height);
     return 1;
 }
 
