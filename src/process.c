@@ -91,8 +91,3 @@ uint32_t editek_process_count(const editek_process_manager_t *m) {
     return m&&m->initialized?m->live_count:0;
 }
 
-int editek_process_has_capability(const editek_process_t *process,
-                                  uint32_t capability) {
-    return process && capability &&
-           (process->capabilities & capability) == capability;
-}
