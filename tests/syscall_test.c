@@ -185,7 +185,7 @@ int main(void) {
     assert((int64_t)frame.rax == -1);
 
     /* Key and close-request events are copied back to writable user memory. */
-    assert(editek_window_post_key_event(0x1Eu));
+    assert(editek_window_post_key_event(0x1Eu, 0));
     frame = valid_frame(EDITEK_SYS_WINDOW_POLL_EVENT);
     frame.rdi = (uint64_t)window_handle;
     frame.rsi = 0x600000u; /* unmapped destination must not consume the event */
@@ -212,6 +212,16 @@ int main(void) {
     editek_window_event_t event;
     memcpy(&event, user_data_page + 256u, sizeof(event));
     assert(event.type == EDITEK_WINDOW_EVENT_KEY_DOWN);
+    assert(event.code == 0x1Eu);
+
+    assert(editek_window_post_key_event(0x1Eu, 1));
+    frame = valid_frame(EDITEK_SYS_WINDOW_POLL_EVENT);
+    frame.rdi = (uint64_t)window_handle;
+    frame.rsi = 0x402100u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 1u);
+    memcpy(&event, user_data_page + 256u, sizeof(event));
+    assert(event.type == EDITEK_WINDOW_EVENT_KEY_UP);
     assert(event.code == 0x1Eu);
 
     assert(editek_window_post_mouse_event(190, 80, 1u, 1));
