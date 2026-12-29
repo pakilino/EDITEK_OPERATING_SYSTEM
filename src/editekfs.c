@@ -567,7 +567,6 @@ int editekfs_migrate_v1(block_device_t *source,
     static const uint8_t expected_magic[8] = {'E','D','I','T','E','K','F','S'};
     fs_v1_super_t super __attribute__((aligned(2)));
     if (!source || !destination || source == destination ||
-        source->context == destination->context ||
         !source->read || !destination->write || !destination->flush ||
         destination->sector_count < (uint64_t)FS_DATA_LBA + 1u ||
         source->sector_count < (uint64_t)FS_NODE_LBA + EDITEKFS_MAX_NODES ||
