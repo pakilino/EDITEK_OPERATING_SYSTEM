@@ -18,6 +18,7 @@ extern int scheduler_exit_current(int32_t code);
 static volatile uint32_t test_pid_seen;
 static volatile uint32_t test_write_seen;
 static volatile uint32_t test_exit_seen;
+static volatile uint32_t test_yield_seen;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
                                uint64_t length) {
@@ -90,8 +91,15 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         frame->rax=length;
         return;
     }
+    if(number==EDITEK_SYS_YIELD) {
+        frame->rax=0;
+        scheduler_yield();
+        test_yield_seen=1;
+        return;
+    }
     if(number==EDITEK_SYS_EXIT) {
-        if(process && frame->rdi==0 && test_pid_seen && test_write_seen)
+        if(process && frame->rdi==0 && test_pid_seen && test_write_seen &&
+           test_yield_seen)
             test_exit_seen=1;
         (void)scheduler_exit_current((int32_t)frame->rdi);
         for(;;) __asm__ volatile("cli; hlt");
@@ -125,8 +133,8 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
 }
 
 void editek_syscall_test_reset(void) {
-    test_pid_seen=0; test_write_seen=0; test_exit_seen=0;
+    test_pid_seen=0; test_write_seen=0; test_exit_seen=0; test_yield_seen=0;
 }
 int editek_syscall_test_passed(void) {
-    return test_pid_seen && test_write_seen && test_exit_seen;
+    return test_pid_seen && test_write_seen && test_yield_seen && test_exit_seen;
 }
