@@ -359,8 +359,31 @@ int vfs_copy_file(int node, int new_parent, const char *new_name) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type != VFS_FILE || new_parent < 0 ||
         (size_t)new_parent >= node_count ||
-        nodes[new_parent].type != VFS_DIRECTORY ||
-        nodes[node].size > VFS_CONTENT_MAX) return -1;
+        nodes[new_parent].type != VFS_DIRECTORY) return -1;
+
+    if (storage_active) {
+        int copy = allocate_node(new_parent, new_name, VFS_FILE, "");
+        if (copy < 0) return -1;
+        if (!editekfs_copy_file((unsigned)node, (unsigned)copy)) {
+            (void)vfs_delete(copy);
+            return -1;
+        }
+        editekfs_node_t metadata;
+        if (!editekfs_read_node((unsigned)copy, &metadata)) {
+            (void)vfs_delete(copy);
+            return -1;
+        }
+        nodes[copy].size = (size_t)metadata.file_size;
+        for (size_t i = 0; i < VFS_CONTENT_MAX; ++i) content_storage[copy][i] = 0;
+        size_t preview = nodes[copy].size < VFS_CONTENT_MAX - 1u
+            ? nodes[copy].size : VFS_CONTENT_MAX - 1u;
+        for (size_t i = 0; i < preview; ++i)
+            content_storage[copy][i] = metadata.content[i];
+        nodes[copy].content = content_storage[copy];
+        return copy;
+    }
+
+    if (nodes[node].size >= VFS_CONTENT_MAX) return -1;
     uint8_t copy_buffer[VFS_CONTENT_MAX];
     size_t copied = 0;
     if (!vfs_read_file_data(node, 0, copy_buffer, nodes[node].size, &copied) ||
