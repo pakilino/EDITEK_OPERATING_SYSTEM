@@ -42,11 +42,11 @@ For a replacement larger than 160 bytes:
 
 If a data-sector write fails, the old metadata and old extent remain authoritative. Newly written sectors are unreferenced and can be reused. Replacing a file with an inline payload updates its node record and releases any previous external extent logically.
 
-Deleting a file clears its node record; its former data extent becomes available to the allocator.
+Deleting a file clears its node record; its former data extent becomes available to the allocator. Large-file copies allocate a second extent and copy sectors through a one-sector buffer, so the kernel does not need to hold the whole file in memory.
 
 ## Validation and limitations
 
-Mount checks node checksums, file-size/extent consistency, data-area bounds, and overlap between extents. Metadata has a checksum; file payload sectors do not yet have a per-file integrity checksum. That is a tracked hardening item.
+Mount checks node checksums, file-size/extent consistency, data-area bounds, and overlap between extents. Host tests also corrupt an extent field and verify that mount rejects the volume, and construct a checksummed overlapping extent to verify overlap rejection. Metadata has a checksum; file payload sectors do not yet have a per-file integrity checksum. That is a tracked hardening item.
 
 EDITEKFS v1 volumes are rejected. There is no automatic v1-to-v2 migration. Reformatting is destructive and must only be performed by an explicitly requested installer action on the selected volume.
 
