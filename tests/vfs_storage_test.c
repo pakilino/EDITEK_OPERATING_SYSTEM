@@ -100,6 +100,9 @@ int main(void) {
     assert(vfs_get(app_copy) &&
            strcmp(vfs_get(app_copy)->name, "APP-COPY.ELF") == 0);
     assert(vfs_get(app_copy)->size == sizeof(app_payload));
+    assert(vfs_parent(app_copy) == docs);
+    assert(vfs_child_at(docs, 1) == app_copy);
+    assert(vfs_create_file(docs, "APP-COPY.ELF", "duplicate") == -1);
     memset(app_output, 0, sizeof(app_output));
     assert(vfs_read_file_data(app_copy, 0, app_output, sizeof(app_output),
                               &bytes_read));
