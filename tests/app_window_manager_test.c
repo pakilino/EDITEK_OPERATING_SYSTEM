@@ -48,6 +48,14 @@ int main(void) {
     assert(editek_window_get_snapshot(0, &snapshot));
     assert(snapshot.x == 190 && snapshot.y == 144);
     editek_window_release_snapshot(handle);
+    assert(editek_window_post_mouse_event(2000, 2000, 1u, 0));
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(snapshot.x == 504 && snapshot.y == 358);
+    editek_window_release_snapshot(handle);
+    assert(editek_window_post_mouse_event(200, 150, 1u, 0));
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(snapshot.x == 190 && snapshot.y == 144);
+    editek_window_release_snapshot(handle);
     assert(editek_window_post_mouse_event(200, 150, 0u, 1));
 
     for (uint32_t key = 0; key < 20u; ++key)
