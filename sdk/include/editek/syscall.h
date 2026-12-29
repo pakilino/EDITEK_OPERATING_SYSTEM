@@ -16,6 +16,11 @@
 #define EDI_SYS_WINDOW_CLOSE 8u
 #define EDI_SYS_WINDOW_POLL_EVENT 9u
 
+#define EDI_KEY_MOD_SHIFT 1u
+#define EDI_KEY_MOD_CTRL 2u
+#define EDI_KEY_MOD_ALT 4u
+#define EDI_KEY_MOD_CAPS_LOCK 8u
+
 /* Convert a set-1 make/break event code to a basic US-layout ASCII byte.
  * Bit 8 marks an E0-prefixed key. Key-up events should not be translated. */
 static inline char editek_keycode_to_ascii(uint32_t keycode,
@@ -180,10 +185,6 @@ typedef struct {
 #define EDI_WINDOW_EVENT_MOUSE_MOVE 3u
 #define EDI_WINDOW_EVENT_MOUSE_BUTTON 4u
 #define EDI_WINDOW_EVENT_CLOSE_REQUEST 5u
-#define EDI_KEY_MOD_SHIFT 1u
-#define EDI_KEY_MOD_CTRL 2u
-#define EDI_KEY_MOD_ALT 4u
-#define EDI_KEY_MOD_CAPS_LOCK 8u
 
 /* Native process-owned window surfaces; colors use 0x00RRGGBB. */
 static inline int editek_window_create(const char *title,
