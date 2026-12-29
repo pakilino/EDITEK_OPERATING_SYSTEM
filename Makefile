@@ -1,4 +1,5 @@
 CC := clang
+HOSTCC ?= gcc
 LD := ld.lld
 
 BUILD := build
@@ -162,7 +163,7 @@ test-installer-flow:
 
 
 $(BUILD)/edxpack: tools/edxpack.c src/executable_format.h | $(BUILD)
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I src tools/edxpack.c -o $@
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src tools/edxpack.c -o $@
 
 edxpack: $(BUILD)/edxpack
 
