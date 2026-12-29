@@ -32,11 +32,11 @@ int edi_taskbar_app_at(const edi_window_manager_t *manager,
 }
 
 int edi_taskbar_focus_topmost_app(edi_window_manager_t *manager,
-                                  const uint32_t app_window_ids[6]) {
+                                  const uint32_t app_window_ids[7]) {
     if (!manager || !app_window_ids) return 0;
     const edi_window_t *top = NULL;
     int top_app = 0;
-    for (int app = 1; app <= 5; ++app) {
+    for (int app = 1; app <= 6; ++app) {
         uint32_t id = app_window_ids[app];
         const edi_window_t *candidate = edi_wm_get(manager, id);
         if (!candidate || !candidate->visible || candidate->minimized)
