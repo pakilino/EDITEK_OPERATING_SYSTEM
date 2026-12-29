@@ -14,11 +14,12 @@ typedef struct __attribute__((packed)) {
     uint64_t file_size;
     uint64_t data_lba;
     uint32_t data_sectors;
+    uint64_t data_checksum;
     uint8_t content[EDITEKFS_CONTENT_MAX];
     uint32_t checksum;
     uint8_t reserved[512u - 4u - 1u - 2u -
                      (EDITEKFS_NAME_MAX + 1u) - 8u - 8u - 4u -
-                     EDITEKFS_CONTENT_MAX - 4u];
+                     8u - EDITEKFS_CONTENT_MAX - 4u];
 } test_node_sector_t;
 
 _Static_assert(sizeof(test_node_sector_t) == 512u, "test node sector size");
@@ -145,6 +146,15 @@ static void test_binary_multisector_roundtrip(block_device_t *device) {
     assert(read == sizeof(payload));
     assert(memcmp(output, payload, sizeof(payload)) == 0);
 
+    /* Payload corruption is caught by the per-file checksum, not just metadata. */
+    uint8_t saved_payload_byte = disk[node.data_lba][0];
+    disk[node.data_lba][0] ^= 0x80u;
+    assert(!editekfs_read_file(7, 0, output, sizeof(output), &read));
+    disk[node.data_lba][0] = saved_payload_byte;
+    assert(editekfs_read_file(7, 0, output, sizeof(output), &read));
+    assert(read == sizeof(payload));
+    assert(memcmp(output, payload, sizeof(payload)) == 0);
+
     /* Metadata read succeeds, then the payload-sector read is forced to fail. */
     reads_before_failure = 1;
     assert(!editekfs_read_file(7, 0, output, sizeof(output), &read));
@@ -201,6 +211,30 @@ static void test_extents_and_failed_replacement(block_device_t *device) {
     assert(editekfs_read_file(7, 0, short_out, sizeof(short_out), &read));
     assert(read == sizeof(short_data));
     assert(memcmp(short_out, short_data, sizeof(short_data)) == 0);
+
+    editekfs_node_t copy = {0};
+    copy.type = 2;
+    copy.parent = 0;
+    memcpy(copy.name, "SECOND-COPY.BIN", sizeof("SECOND-COPY.BIN"));
+    assert(editekfs_write_node(9, &copy));
+    assert(editekfs_copy_file(8, 9));
+    uint8_t copy_out[1024];
+    assert(editekfs_read_file(9, 0, copy_out, sizeof(copy_out), &read));
+    assert(read == sizeof(second));
+    assert(memcmp(copy_out, second, sizeof(second)) == 0);
+
+    memset(&copy, 0, sizeof(copy));
+    copy.type = 2;
+    copy.parent = 0;
+    memcpy(copy.name, "BAD-COPY.BIN", sizeof("BAD-COPY.BIN"));
+    assert(editekfs_write_node(10, &copy));
+    assert(editekfs_read_node(8, &b));
+    uint8_t saved_byte = disk[b.data_lba][0];
+    disk[b.data_lba][0] ^= 0x01u;
+    assert(!editekfs_copy_file(8, 10));
+    disk[b.data_lba][0] = saved_byte;
+    assert(editekfs_read_node(10, &copy));
+    assert(copy.file_size == 0 && copy.data_lba == 0 && copy.data_sectors == 0);
 }
 
 static void test_capacity_and_version_rejection(block_device_t *device) {
@@ -208,10 +242,13 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     memset(too_large, 0xA7, sizeof(too_large));
     assert(!editekfs_write_file(7, too_large, sizeof(too_large)));
 
-    /* Version 1 volumes are rejected, never silently reinterpreted as v2. */
+    /* Version 1 and 2 volumes are rejected, never reinterpreted as v3. */
     uint32_t saved_version;
     memcpy(&saved_version, &disk[1][8], sizeof(saved_version));
-    uint32_t old_version = 1;
+    uint32_t old_version = 2;
+    memcpy(&disk[1][8], &old_version, sizeof(old_version));
+    assert(!editekfs_mount(device));
+    old_version = 1;
     memcpy(&disk[1][8], &old_version, sizeof(old_version));
     assert(!editekfs_mount(device));
     memcpy(&disk[1][8], &saved_version, sizeof(saved_version));
