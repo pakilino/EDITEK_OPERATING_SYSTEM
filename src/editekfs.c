@@ -554,6 +554,22 @@ static uint32_t checksum_v1_node(const fs_v1_node_sector_t *node) {
                           offsetof(fs_v1_node_sector_t, checksum));
 }
 
+int editekfs_is_v1(block_device_t *device) {
+    static const uint8_t expected_magic[8] =
+        {'E','D','I','T','E','K','F','S'};
+    fs_v1_super_t super __attribute__((aligned(2)));
+    if (!device || !device->read ||
+        device->sector_count < (uint64_t)FS_NODE_LBA + EDITEKFS_MAX_NODES ||
+        !blockdev_read(device, FS_SUPER_LBA, 1, &super))
+        return 0;
+    return bytes_equal(super.magic, expected_magic, sizeof(expected_magic)) &&
+           super.version == 1u &&
+           super.node_count == EDITEKFS_MAX_NODES &&
+           super.device_sectors <= device->sector_count &&
+           super.device_sectors >=
+               (uint64_t)FS_NODE_LBA + EDITEKFS_MAX_NODES;
+}
+
 static int v1_nodes_equal_name(const fs_v1_node_sector_t *a,
                                const fs_v1_node_sector_t *b) {
     size_t a_length = bounded_text_length(a->name, sizeof(a->name));
