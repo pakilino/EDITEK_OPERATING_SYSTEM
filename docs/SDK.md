@@ -51,3 +51,8 @@ The build validates the ELF with edxpack and validates the native executable whi
 Copy `HELLO.EDP` to the root directory of a FAT32 partition using a supported external method. In EDITEK OS, open Files and press F7 to import packages from mounted FAT32 partitions. Press A to open /APPLICATIONS, open the hello folder, select `HELLO.EDX`, and press Enter to launch it.
 
 The sample writes a short message, saves and reads back `hello.txt` in its private application data directory, yields once, and exits. Runtime execution is not performed by CI; the owner performs all ISO testing later.
+
+
+### Heap allocator
+
+The native SDK provides `editek_malloc`, `editek_free`, `editek_calloc`, and `editek_realloc`. The process-local allocator uses 16-byte aligned blocks, reuses freed blocks, splits larger blocks, and coalesces adjacent free blocks. It obtains memory from the bounded per-process `brk`/ `sbrk` heap; allocation failure returns `NULL`. This is a small allocator, not a complete hosted C runtime.
