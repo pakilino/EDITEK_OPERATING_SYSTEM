@@ -16,9 +16,10 @@ Include `<editek/syscall.h>`.
 - `editek_window_present(handle)` — request desktop composition.
 - `editek_window_close(handle)` — close the calling process's window.
 - `editek_window_poll_event(handle, &event)` — poll queued keyboard, mouse, and close-request events.
+- `editek_keycode_to_ascii(event.code, event.modifiers)` — translate common US set-1 key-down codes to ASCII, including Shift/Caps Lock and Ctrl-letter control codes.
 - Low-level `editek_syscall0/1/2` helpers expose the current syscall register ABI.
 
-The current SDK does not yet expose file, keyboard/mouse event, networking, or dynamic-memory APIs, and it does not provide a C standard library. Window drawing is limited to filled rectangles and compact text; there is no Pause/Break sequence decoding, keyboard layout translation, mouse-wheel support, or app-controlled resize API; title-bar dragging and bounded corner resizing are handled by the desktop. The sample is integer-only because the kernel does not yet promise complete user-mode FPU/SSE context management.
+The current SDK does not yet expose file, keyboard/mouse event, networking, or dynamic-memory APIs, and it does not provide a C standard library. Window drawing is limited to filled rectangles and compact text; there is no Pause/Break sequence decoding, configurable keyboard layouts, Unicode input, or mouse-wheel support, or app-controlled resize API; title-bar dragging and bounded corner resizing are handled by the desktop. The sample is integer-only because the kernel does not yet promise complete user-mode FPU/SSE context management.
 
 ## Native window surfaces
 
