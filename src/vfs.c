@@ -32,7 +32,7 @@ static int persist_node(size_t id) {
         disk.data_lba = 0;
         disk.data_sectors = 0;
         for (size_t i = 0; i < sizeof(disk.content); ++i) disk.content[i] = 0;
-    } else if (nodes[id].size <= EDITEKFS_CONTENT_MAX) {
+    } else if (nodes[id].size < VFS_CONTENT_MAX) {
         disk.file_size = nodes[id].size;
         disk.data_lba = 0;
         disk.data_sectors = 0;
@@ -40,8 +40,10 @@ static int persist_node(size_t id) {
         for (size_t i = 0; i < nodes[id].size; ++i)
             disk.content[i] = content_storage[id][i];
     } else {
-        /* Renames/moves must preserve the existing binary data extent. */
-        if (disk.file_size != nodes[id].size || !disk.data_sectors) return 0;
+        /* Renames/moves preserve the on-disk bytes and any external extent. */
+        if (disk.file_size != nodes[id].size) return 0;
+        if (disk.file_size > EDITEKFS_CONTENT_MAX && !disk.data_sectors)
+            return 0;
     }
     return editekfs_write_node((unsigned)id, &disk);
 }
@@ -232,7 +234,8 @@ int vfs_create_directory(int parent, const char *name) {
 }
 
 int vfs_create_file(int parent, const char *name, const char *content) {
-    return allocate_node(parent, name, VFS_FILE, content);
+    if (!content) return -1;
+    return vfs_create_file_data(parent, name, content, text_length(content));
 }
 
 int vfs_create_file_data(int parent, const char *name,
@@ -274,14 +277,15 @@ int vfs_write_file_data(int node, const void *data, size_t size) {
         if (!editekfs_write_file((unsigned)node, data, size)) return 0;
         nodes[node].size = size;
         for (size_t i = 0; i < VFS_CONTENT_MAX; ++i) content_storage[node][i] = 0;
-        size_t preview = size < VFS_CONTENT_MAX ? size : VFS_CONTENT_MAX;
+        size_t preview = size < VFS_CONTENT_MAX - 1u
+            ? size : VFS_CONTENT_MAX - 1u;
         const uint8_t *bytes = (const uint8_t *)data;
         for (size_t i = 0; i < preview; ++i) content_storage[node][i] = (char)bytes[i];
         nodes[node].content = content_storage[node];
         return 1;
     }
 
-    if (size > VFS_CONTENT_MAX) return 0;
+    if (size >= VFS_CONTENT_MAX) return 0;
     for (size_t i = 0; i < VFS_CONTENT_MAX; ++i) content_storage[node][i] = 0;
     const uint8_t *bytes = (const uint8_t *)data;
     for (size_t i = 0; i < size; ++i) content_storage[node][i] = (char)bytes[i];
@@ -355,8 +359,11 @@ int vfs_copy_file(int node, int new_parent, const char *new_name) {
         (size_t)new_parent >= node_count ||
         nodes[new_parent].type != VFS_DIRECTORY ||
         nodes[node].size > VFS_CONTENT_MAX) return -1;
-    return vfs_create_file_data(new_parent, new_name,
-                                content_storage[node], nodes[node].size);
+    uint8_t copy_buffer[VFS_CONTENT_MAX];
+    size_t copied = 0;
+    if (!vfs_read_file_data(node, 0, copy_buffer, nodes[node].size, &copied) ||
+        copied != nodes[node].size) return -1;
+    return vfs_create_file_data(new_parent, new_name, copy_buffer, copied);
 }
 
 int vfs_delete(int node) {
