@@ -1,4 +1,5 @@
 #include "app_package.h"
+#include "process.h"
 #include "elf_loader.h"
 #include "heap.h"
 #include "vfs.h"
@@ -47,7 +48,8 @@ static int safe_component(const char *text, size_t capacity,
 }
 
 static int valid_manifest(const editek_package_manifest_t *manifest) {
-    if (!manifest || manifest->flags != 0 || manifest->reserved != 0 ||
+    if (!manifest || (manifest->flags & ~EDI_PROCESS_CAP_ALL) != 0 ||
+        manifest->reserved != 0 ||
         !safe_component(manifest->app_id, sizeof(manifest->app_id),
                         EDI_PACKAGE_APP_ID_MAX, 1) ||
         !safe_component(manifest->version, sizeof(manifest->version),

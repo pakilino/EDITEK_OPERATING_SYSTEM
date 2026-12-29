@@ -122,7 +122,9 @@ static int64_t syscall_window_create(editek_process_t *process,
                                       uint64_t title_address,
                                       uint64_t width, uint64_t height) {
     char title[EDITEK_WINDOW_TITLE_MAX];
-    if (!process || width > UINT32_MAX || height > UINT32_MAX ||
+    if (!process ||
+        !editek_process_has_capability(process, EDI_PROCESS_CAP_WINDOW) ||
+        width > UINT32_MAX || height > UINT32_MAX ||
         !copy_user_string(process, title_address, title, sizeof(title)))
         return -1;
     return editek_window_create(process->pid, title,
@@ -133,7 +135,9 @@ static int64_t syscall_window_fill_rect(editek_process_t *process,
                                         uint64_t handle,
                                         uint64_t rect_address) {
     editek_window_rect_t rect;
-    if (!process || handle > INT32_MAX ||
+    if (!process ||
+        !editek_process_has_capability(process, EDI_PROCESS_CAP_WINDOW) ||
+        handle > INT32_MAX ||
         !copy_user_bytes(process, (uint8_t *)&rect, rect_address,
                          sizeof(rect)))
         return -1;
@@ -145,7 +149,9 @@ static int64_t syscall_window_draw_text(editek_process_t *process,
                                         uint64_t text_args_address) {
     editek_window_text_t args;
     char text[EDITEK_WINDOW_TEXT_MAX];
-    if (!process || handle > INT32_MAX ||
+    if (!process ||
+        !editek_process_has_capability(process, EDI_PROCESS_CAP_WINDOW) ||
+        handle > INT32_MAX ||
         !copy_user_bytes(process, (uint8_t *)&args, text_args_address,
                          sizeof(args)) ||
         !copy_user_string(process, (uint64_t)(uintptr_t)args.text,
@@ -157,7 +163,9 @@ static int64_t syscall_window_draw_text(editek_process_t *process,
 
 static int64_t syscall_window_present(editek_process_t *process,
                                       uint64_t handle) {
-    if (!process || handle > INT32_MAX ||
+    if (!process ||
+        !editek_process_has_capability(process, EDI_PROCESS_CAP_WINDOW) ||
+        handle > INT32_MAX ||
         !editek_window_present(process->pid, (int)handle))
         return -1;
     test_window_seen = 1;
@@ -168,7 +176,9 @@ static int64_t syscall_window_poll_event(editek_process_t *process,
                                             uint64_t handle,
                                             uint64_t event_address) {
     editek_window_event_t event;
-    if (!process || handle > INT32_MAX ||
+    if (!process ||
+        !editek_process_has_capability(process, EDI_PROCESS_CAP_WINDOW) ||
+        handle > INT32_MAX ||
         !user_range_writable(process, event_address, sizeof(event)))
         return -1;
     int result = editek_window_poll_event(process->pid, (int)handle, &event);
@@ -179,7 +189,9 @@ static int64_t syscall_window_poll_event(editek_process_t *process,
 
 static int64_t syscall_window_close(editek_process_t *process,
                                     uint64_t handle) {
-    if (!process || handle > INT32_MAX) return -1;
+    if (!process ||
+        !editek_process_has_capability(process, EDI_PROCESS_CAP_WINDOW) ||
+        handle > INT32_MAX) return -1;
     return editek_window_close(process->pid, (int)handle) ? 0 : -1;
 }
 
@@ -223,7 +235,9 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         uint8_t buffer[EDITEK_SYS_FILE_IO_MAX];
         uint64_t capacity = frame->rdx;
         size_t bytes_read = 0;
-        if (!process || !capacity || capacity > EDITEK_SYS_FILE_IO_MAX ||
+        if (!process ||
+            !editek_process_has_capability(process, EDI_PROCESS_CAP_FILE_READ) ||
+            !capacity || capacity > EDITEK_SYS_FILE_IO_MAX ||
             !copy_user_string(process, frame->rdi, name, sizeof(name)) ||
             !editek_app_file_read(process->name, name, buffer,
                                   (size_t)capacity, &bytes_read) ||
@@ -239,7 +253,9 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         char name[VFS_NAME_MAX + 1u];
         uint8_t buffer[EDITEK_SYS_FILE_IO_MAX];
         uint64_t length = frame->rdx;
-        if (!process || !length || length > EDITEK_SYS_FILE_IO_MAX ||
+        if (!process ||
+            !editek_process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE) ||
+            !length || length > EDITEK_SYS_FILE_IO_MAX ||
             !copy_user_string(process, frame->rdi, name, sizeof(name)) ||
             !copy_user_bytes(process, buffer, frame->rsi, (size_t)length) ||
             !editek_app_file_write(process->name, name, buffer,
@@ -253,6 +269,7 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
     if (number == EDITEK_SYS_FILE_DELETE) {
         char name[VFS_NAME_MAX + 1u];
         if (!process ||
+            !editek_process_has_capability(process, EDI_PROCESS_CAP_FILE_WRITE) ||
             !copy_user_string(process, frame->rdi, name, sizeof(name)) ||
             !editek_app_file_delete(process->name, name)) {
             frame->rax = (uint64_t)(int64_t)-1;
@@ -265,7 +282,9 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         editek_app_file_entry_t entries[EDITEK_SYS_FILE_LIST_MAX];
         size_t entry_count = 0;
         uint64_t capacity = frame->rsi;
-        if (!process || !frame->rdi || !capacity ||
+        if (!process ||
+            !editek_process_has_capability(process, EDI_PROCESS_CAP_FILE_READ) ||
+            !frame->rdi || !capacity ||
             capacity > EDITEK_SYS_FILE_LIST_MAX ||
             !editek_app_file_list(process->name, entries,
                                   (size_t)capacity, &entry_count) ||

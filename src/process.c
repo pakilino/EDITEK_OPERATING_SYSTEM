@@ -16,6 +16,7 @@ int editek_process_manager_init(editek_process_manager_t *m,editek_as_manager_t 
     for(size_t i=0;i<EDI_PROCESS_MAX;i++) {
         m->processes[i].pid=0; m->processes[i].parent_pid=0;
         m->processes[i].state=EDI_PROCESS_UNUSED; m->processes[i].exit_code=0;
+        m->processes[i].capabilities=0;
         m->processes[i].kernel_stack_physical=0;
         m->processes[i].kernel_stack_virtual=0;
         m->processes[i].address_space.initialized=0;
@@ -48,6 +49,7 @@ editek_process_t *editek_process_create(editek_process_manager_t *m,uint32_t par
     for(size_t i=0;i<EDI_PROCESS_KERNEL_STACK_SIZE;i++) bytes[i]=0;
     p->pid=m->next_pid++; p->parent_pid=parent; p->state=EDI_PROCESS_CREATED;
     p->exit_code=0; p->kernel_stack_physical=stack;
+    p->capabilities=0;
     p->kernel_stack_virtual=(void *)(bytes+EDI_PROCESS_KERNEL_STACK_SIZE);
     copy_name(p->name,name); ++m->live_count; return p;
 }
@@ -81,6 +83,7 @@ int editek_process_reap(editek_process_manager_t *m,uint32_t pid) {
         m->address_spaces->kernel.free_page(m->address_spaces->kernel.context,p->kernel_stack_physical);
     p->kernel_stack_physical=0; p->kernel_stack_virtual=0; p->pid=0; p->parent_pid=0;
     p->exit_code=0; p->name[0]=0; p->state=EDI_PROCESS_UNUSED;
+    p->capabilities=0;
     if(m->live_count) --m->live_count;
     return 1;
 }

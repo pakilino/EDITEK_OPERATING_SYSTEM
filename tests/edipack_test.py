@@ -48,6 +48,7 @@ with tempfile.TemporaryDirectory() as directory:
         TOOL, "--id", "calculator",
         "--name", "EDITEK Calculator",
         "--version", "1.0.0",
+        "--permissions", "window,file-read,file-write",
         "--executable", executable_path,
         "--output", package_path,
     ]
@@ -73,7 +74,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert values[1].split(b"\0", 1)[0] == b"EDITEK Calculator"
     assert values[2].split(b"\0", 1)[0] == b"1.0.0"
     assert values[3].split(b"\0", 1)[0] == b"CALCULATOR.EDX"
-    assert values[4] == 0 and values[5] == 0
+    assert values[4] == 7 and values[5] == 0
     assert executable_data == executable
     assert digest == checksum(manifest, executable_data)
 
@@ -87,6 +88,11 @@ with tempfile.TemporaryDirectory() as directory:
     unsafe = command.copy()
     unsafe[unsafe.index("--id") + 1] = "../escape"
     failed = subprocess.run(unsafe, capture_output=True, text=True)
+    assert failed.returncode != 0
+
+    invalid_permissions = command.copy()
+    invalid_permissions[invalid_permissions.index("--permissions") + 1] = "window,clipboard-read"
+    failed = subprocess.run(invalid_permissions, capture_output=True, text=True)
     assert failed.returncode != 0
 
 print("EDITEK PACKAGE BUILDER TEST: PASS")
