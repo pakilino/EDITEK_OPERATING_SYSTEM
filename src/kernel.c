@@ -18,10 +18,12 @@
 #include "elf_loader.h"
 #include "acpi.h"
 #include "apic.h"
+#include "window_manager.h"
 
-/* EDITEK OS framebuffer desktop preview.
- * This is the first graphical shell milestone; input and window management
- * will be added in later kernel milestones.
+/* EDITEK OS framebuffer desktop shell.
+ * Application windows are tracked by the native window manager; input,
+ * drawing order, focus, movement, resizing, minimize and close are routed
+ * through its window records.
  */
 __attribute__((used, section(".limine_requests_start")))
 static volatile uint64_t requests_start[] = LIMINE_REQUESTS_START_MARKER;
@@ -68,11 +70,35 @@ static uint32_t rgb(const struct limine_framebuffer *fb,
     return p;
 }
 
+static int rect_clip_enabled;
+static uint64_t rect_clip_left, rect_clip_top, rect_clip_right, rect_clip_bottom;
+
+static void rect_clip_set(uint64_t x, uint64_t y, uint64_t width, uint64_t height) {
+    rect_clip_left = x;
+    rect_clip_top = y;
+    rect_clip_right = x + width;
+    rect_clip_bottom = y + height;
+    rect_clip_enabled = 1;
+}
+
+static void rect_clip_reset(void) {
+    rect_clip_enabled = 0;
+}
+
 static void rect(volatile uint32_t *p, uint64_t pitch, uint64_t sw, uint64_t sh,
                  int64_t x, int64_t y, uint64_t w, uint64_t h, uint32_t c) {
     if (x < 0 || y < 0 || (uint64_t)x >= sw || (uint64_t)y >= sh) return;
     if (w > sw - (uint64_t)x) w = sw - (uint64_t)x;
     if (h > sh - (uint64_t)y) h = sh - (uint64_t)y;
+    if (rect_clip_enabled) {
+        uint64_t ux = (uint64_t)x, uy = (uint64_t)y;
+        if (ux >= rect_clip_right || uy >= rect_clip_bottom ||
+            ux + w <= rect_clip_left || uy + h <= rect_clip_top) return;
+        if (ux < rect_clip_left) { w -= rect_clip_left - ux; x = (int64_t)rect_clip_left; ux = rect_clip_left; }
+        if (uy < rect_clip_top) { h -= rect_clip_top - uy; y = (int64_t)rect_clip_top; uy = rect_clip_top; }
+        if (w > rect_clip_right - ux) w = rect_clip_right - ux;
+        if (h > rect_clip_bottom - uy) h = rect_clip_bottom - uy;
+    }
     for (uint64_t yy = 0; yy < h; ++yy)
         for (uint64_t xx = 0; xx < w; ++xx)
             p[((uint64_t)y + yy) * pitch + (uint64_t)x + xx] = c;
@@ -424,34 +450,91 @@ static void files_move_selection(int direction) {
     }
 }
 
-static int app_window_x = -1;
-static int app_window_y = -1;
-static int app_window_width = -1;
-static int app_window_height = -1;
+static edi_window_manager_t desktop_window_manager;
+static uint32_t app_window_ids[6];
+
+static int app_for_window(uint32_t window_id) {
+    for (int app = 1; app <= 5; ++app)
+        if (app_window_ids[app] == window_id) return app;
+    return 0;
+}
+
+static uint32_t window_for_app(int app) {
+    return app >= 1 && app <= 5 ? app_window_ids[app] : 0;
+}
+
+static int open_app_window(struct limine_framebuffer *fb, int app) {
+    if (app < 1 || app > 5) return 0;
+    uint32_t id = app_window_ids[app];
+    if (!id || !edi_wm_get(&desktop_window_manager, id)) {
+        uint32_t width = fb->width < 520 ? fb->width - 20 : 500;
+        uint32_t height = fb->height < 360 ? fb->height - 20 : 300;
+        if (width < 100) width = fb->width;
+        if (height < 80) height = fb->height;
+        uint32_t max_x = fb->width > width ? fb->width - width : 0;
+        uint32_t max_y = fb->height > height ? fb->height - height : 0;
+        uint32_t offset = (uint32_t)(app - 1) * 28u;
+        uint32_t x = max_x / 2u + offset;
+        uint32_t y = max_y / 2u + offset;
+        if (x > max_x) x = max_x;
+        if (y > max_y) y = max_y;
+        if (!edi_wm_create(&desktop_window_manager, x, y, width, height, &id))
+            return 0;
+        app_window_ids[app] = id;
+    }
+    return edi_wm_restore(&desktop_window_manager, id) &&
+           edi_wm_focus(&desktop_window_manager, id);
+}
+
+static void close_app_window(int app) {
+    uint32_t id = window_for_app(app);
+    if (!id) return;
+    (void)edi_wm_destroy(&desktop_window_manager, id);
+    app_window_ids[app] = 0;
+}
+
+static int focus_next_app_window(int current_app) {
+    const edi_window_t *current = edi_wm_get(&desktop_window_manager,
+                                               window_for_app(current_app));
+    uint32_t current_z = current ? current->z_order : 0;
+    const edi_window_t *next = NULL;
+    const edi_window_t *lowest = NULL;
+    for (size_t i = 0; i < EDI_WM_MAX_WINDOWS; ++i) {
+        const edi_window_t *candidate = &desktop_window_manager.windows[i];
+        if (!candidate->used || !candidate->visible || candidate->minimized ||
+            !app_for_window(candidate->id)) continue;
+        if (!lowest || candidate->z_order < lowest->z_order)
+            lowest = candidate;
+        if (candidate->z_order > current_z &&
+            (!next || candidate->z_order < next->z_order))
+            next = candidate;
+    }
+    const edi_window_t *chosen = next ? next : lowest;
+    if (!chosen || !edi_wm_focus(&desktop_window_manager, chosen->id))
+        return 0;
+    return app_for_window(chosen->id);
+}
+
+static int focus_topmost_app_window(void) {
+    const edi_window_t *top = NULL;
+    for (size_t i = 0; i < EDI_WM_MAX_WINDOWS; ++i) {
+        const edi_window_t *candidate = &desktop_window_manager.windows[i];
+        if (!candidate->used || !candidate->visible || candidate->minimized ||
+            !app_for_window(candidate->id)) continue;
+        if (!top || candidate->z_order > top->z_order) top = candidate;
+    }
+    if (!top || !edi_wm_focus(&desktop_window_manager, top->id)) return 0;
+    return app_for_window(top->id);
+}
 
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
+    const edi_window_t *window = edi_wm_get(&desktop_window_manager,
+                                             window_for_app(app));
+    if (!window || !window->visible || window->minimized) return;
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
     uint64_t pitch=fb->pitch/4,w=fb->width,h=fb->height;
-    uint64_t default_ww=w<520?w-20:500, default_wh=h<360?h-20:300;
-    if(default_ww<100) default_ww=w; if(default_wh<80) default_wh=h;
-    if(app_window_width<0) app_window_width=(int)default_ww;
-    if(app_window_height<0) app_window_height=(int)default_wh;
-    int min_ww=w<280?(int)w:260, min_wh=h<200?(int)h:180;
-    int max_ww=(int)w, max_wh=(int)h;
-    if(app_window_width<min_ww) app_window_width=min_ww;
-    if(app_window_height<min_wh) app_window_height=min_wh;
-    if(app_window_width>max_ww) app_window_width=max_ww;
-    if(app_window_height>max_wh) app_window_height=max_wh;
-    uint64_t ww=(uint64_t)app_window_width, wh=(uint64_t)app_window_height;
-    if (app_window_x < 0 || app_window_y < 0) {
-        app_window_x = (int)((w-ww)/2);
-        app_window_y = (int)((h-wh)/2);
-    }
-    int max_x = w > ww ? (int)(w-ww) : 0;
-    int max_y = h > wh ? (int)(h-wh) : 0;
-    if (app_window_x > max_x) app_window_x = max_x;
-    if (app_window_y > max_y) app_window_y = max_y;
-    int x=app_window_x, y=app_window_y;
+    uint64_t ww=window->width, wh=window->height;
+    int x=(int)window->x, y=(int)window->y;
     uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
     uint32_t blue=rgb(fb,35,126,235), white=rgb(fb,245,248,252);
     uint32_t muted=rgb(fb,155,177,204), pale=rgb(fb,34,54,82);
@@ -460,9 +543,15 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     rect(p,pitch,w,h,x+2,y+2,ww-4,wh-4,panel);
     rect(p,pitch,w,h,x+2,y+2,ww-4,32,blue);
     draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":(app==3?"ABOUT":(app==4?"DIAGNOSTICS":"INSTALLER"))),white,1);
+    rect(p,pitch,w,h,x+(int)ww-82,y+10,14,14,rgb(fb,70,105,145));
+    rect(p,pitch,w,h,x+(int)ww-78,y+13,6,7,white);
+    rect(p,pitch,w,h,x+(int)ww-54,y+10,14,14,rgb(fb,190,145,55));
+    rect(p,pitch,w,h,x+(int)ww-50,y+16,6,2,white);
     rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
     rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
     rect(p,pitch,w,h,x+(int)ww-12,y+(int)wh-12,8,8,muted);
+    rect_clip_set((uint64_t)(x + 2), (uint64_t)(y + 34),
+                  ww > 4 ? ww - 4 : 0, wh > 36 ? wh - 36 : 0);
     if(app==1) {
         draw_text(fb,x+20,y+52,"FILE MANAGER",white,1);
         if (files_preview >= 0) {
@@ -559,10 +648,25 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             draw_text(fb,x+20,y+94+(int)(i-first)*22,diag_line_at(i),muted,1);
         draw_text(fb,x+20,y+(int)wh-28,"F4 OPENS THIS VIEW  ESC CLOSES",white,1);
     }
+    rect_clip_reset();
 }
 static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
     desktop(fb);
-    if(app) draw_app_window(fb,app);
+    uint32_t last_z = 0;
+    for (size_t pass = 0; pass < EDI_WM_MAX_WINDOWS; ++pass) {
+        const edi_window_t *next = NULL;
+        for (size_t i = 0; i < EDI_WM_MAX_WINDOWS; ++i) {
+            const edi_window_t *candidate = &desktop_window_manager.windows[i];
+            if (!candidate->used || !candidate->visible || candidate->minimized ||
+                candidate->z_order <= last_z) continue;
+            if (!next || candidate->z_order < next->z_order) next = candidate;
+        }
+        if (!next) break;
+        int window_app = app_for_window(next->id);
+        if (window_app) draw_app_window(fb, window_app);
+        last_z = next->z_order;
+    }
+    (void)app;
     if(menu_open) draw_start_menu(fb);
     draw_cursor(fb,mx,my);
 }
@@ -1125,13 +1229,13 @@ void kmain(void) {
     editek_cpu_report(&cpu_info);
     if (cpu_info.has_nx) {
         if (!editek_cpu_enable_nx(&cpu_info)) {
-            boot_diag("EDITEK BOOT ERROR: FAILED TO ENABLE CPU NX PROTECTION\\r\\n");
+            boot_diag("EDITEK BOOT ERROR: FAILED TO ENABLE CPU NX PROTECTION\r\n");
             halt_forever();
         }
-        boot_diag("EDITEK MEMORY: NX PAGE PROTECTION ENABLED\\r\\n");
+        boot_diag("EDITEK MEMORY: NX PAGE PROTECTION ENABLED\r\n");
     } else {
         vmm_set_nx_enabled(0);
-        boot_diag("EDITEK MEMORY WARNING: CPU DOES NOT SUPPORT NX\\r\\n");
+        boot_diag("EDITEK MEMORY WARNING: CPU DOES NOT SUPPORT NX\r\n");
     }
     if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision)) {
         boot_diag("EDITEK BOOT ERROR: LIMINE BASE REVISION UNSUPPORTED\r\n");
@@ -1170,19 +1274,19 @@ void kmain(void) {
         const void *rsdp = rsdp_request.response->address;
         if (rsdp && edi_acpi_discover(rsdp, acpi_phys_map,
                                       (void *)(uintptr_t)hhdm->offset, &acpi)) {
-            boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\\r\\n" : "EDITEK ACPI: RSDT VALIDATED\\r\\n");
-            boot_diag("EDITEK ACPI: MADT DISCOVERED\\r\\n");
-            boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\\r\\n" : "EDITEK ACPI: FADT NOT PRESENT\\r\\n");
+            boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\r\n" : "EDITEK ACPI: RSDT VALIDATED\r\n");
+            boot_diag("EDITEK ACPI: MADT DISCOVERED\r\n");
+            boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\r\n" : "EDITEK ACPI: FADT NOT PRESENT\r\n");
             uint64_t tsc_hz = tsc_frequency_request.response
                 ? tsc_frequency_request.response->frequency : 0;
             if (cpu_info.has_apic && edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
-                boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\\r\\n");
-                boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\\r\\n");
+                boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\r\n");
+                boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\r\n");
             } else {
-                boot_diag("EDITEK APIC: INITIALIZATION UNAVAILABLE - PIC/PIT FALLBACK\\r\\n");
+                boot_diag("EDITEK APIC: INITIALIZATION UNAVAILABLE - PIC/PIT FALLBACK\r\n");
             }
-        } else boot_diag("EDITEK ACPI: INVALID OR UNSUPPORTED TABLES - PIC FALLBACK\\r\\n");
-    } else boot_diag("EDITEK ACPI: RSDP NOT PROVIDED - PIC FALLBACK\\r\\n");
+        } else boot_diag("EDITEK ACPI: INVALID OR UNSUPPORTED TABLES - PIC FALLBACK\r\n");
+    } else boot_diag("EDITEK ACPI: RSDP NOT PROVIDED - PIC FALLBACK\r\n");
     if (!kernel_heap_init(&kernel_address_space)) {
         boot_diag("EDITEK BOOT ERROR: KERNEL HEAP INITIALIZATION FAILED\r\n");
         halt_forever();
@@ -1192,10 +1296,10 @@ void kmain(void) {
                                 kernel_activate_address_space, 0) ||
         !editek_process_manager_init(&kernel_process_manager, &kernel_address_spaces) ||
         !editek_thread_manager_init(&kernel_thread_manager, &kernel_process_manager)) {
-        boot_diag("EDITEK BOOT ERROR: PROCESS/ADDRESS-SPACE MANAGER INITIALIZATION FAILED\\r\\n");
+        boot_diag("EDITEK BOOT ERROR: PROCESS/ADDRESS-SPACE MANAGER INITIALIZATION FAILED\r\n");
         halt_forever();
     }
-    boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\\r\\n");
+    boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\r\n");
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
@@ -1247,12 +1351,12 @@ void kmain(void) {
         boot_diag("EDITEK SCHEDULER TEST: FAIL\r\n");
         halt_forever();
     }
-    boot_diag("EDITEK THREAD SCHEDULER TEST: BEGIN\\r\\n");
+    boot_diag("EDITEK THREAD SCHEDULER TEST: BEGIN\r\n");
     if (!managed_thread_selftest()) {
-        boot_diag("EDITEK THREAD SCHEDULER TEST: FAIL\\r\\n");
+        boot_diag("EDITEK THREAD SCHEDULER TEST: FAIL\r\n");
         halt_forever();
     }
-    boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\\r\\n");
+    boot_diag("EDITEK THREAD SCHEDULER TEST: PASS\r\n");
     boot_diag("EDITEK BLOCKING SYNC TEST: BEGIN\r\n");
     if (!managed_sync_selftest()) {
         boot_diag("EDITEK BLOCKING SYNC TEST: FAIL\r\n");
@@ -1285,6 +1389,12 @@ void kmain(void) {
     boot_diag("EDITEK USER MODE SYSCALL TEST: PASS\r\n");
 
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
+    uint32_t taskbar_height = fb->height < 300 ? 28u : 44u;
+    uint32_t usable_height = fb->height > taskbar_height
+        ? (uint32_t)fb->height - taskbar_height : (uint32_t)fb->height;
+    edi_wm_init(&desktop_window_manager, (uint32_t)fb->width,
+                usable_height);
+    for (size_t i = 0; i < 6; ++i) app_window_ids[i] = 0;
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
     keyboard_irq_active = keyboard_irq_enable();
@@ -1296,6 +1406,7 @@ void kmain(void) {
         ? "EDITEK IOAPIC: ISA IRQ12 MOUSE ROUTED TO VECTOR 0x4C\r\n"
         : "EDITEK IOAPIC: MOUSE IRQ ROUTING UNAVAILABLE - POLLING FALLBACK\r\n");
     uint64_t keyboard_irq_reported = 0, mouse_irq_reported = 0;
+    int mouse_packet_reported = 0;
     int window_dragging=0, drag_offset_x=0, drag_offset_y=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
     redraw(fb,menu_open,active_app,mouse_x,mouse_y);
@@ -1318,6 +1429,12 @@ void kmain(void) {
             if(packet_index==3) {
                 packet_index=0;
                 if(!(packet[0]&0xC0u)) {
+                    if (!mouse_packet_reported) {
+                        mouse_packet_reported = 1;
+                        boot_diag(mouse_irq_active
+                            ? "EDITEK INPUT: PS/2 MOUSE PACKET RECEIVED VIA IRQ\r\n"
+                            : "EDITEK INPUT: PS/2 MOUSE PACKET RECEIVED VIA POLLING\r\n");
+                    }
                     int dx=(int)(int8_t)packet[1], dy=(int)(int8_t)packet[2];
                     mouse_x+=dx; mouse_y-=dy;
                     if(mouse_x<0) mouse_x=0;
@@ -1326,34 +1443,69 @@ void kmain(void) {
                     if(mouse_y>=(int)fb->height) mouse_y=(int)fb->height-1;
                     uint8_t buttons=packet[0]&7u;
                     if (window_dragging && (buttons&1u) && active_app) {
-                        if(window_dragging==1) {
-                            int max_x=fb->width>(uint64_t)app_window_width?(int)(fb->width-(uint64_t)app_window_width):0;
-                            int max_y=fb->height>(uint64_t)app_window_height?(int)(fb->height-(uint64_t)app_window_height):0;
-                            app_window_x=mouse_x-drag_offset_x;
-                            app_window_y=mouse_y-drag_offset_y;
-                            if(app_window_x<0) app_window_x=0;
-                            if(app_window_y<0) app_window_y=0;
-                            if(app_window_x>max_x) app_window_x=max_x;
-                            if(app_window_y>max_y) app_window_y=max_y;
-                        } else {
-                            int nw=mouse_x-app_window_x, nh=mouse_y-app_window_y;
-                            int min_ww=fb->width<280?(int)fb->width:260;
-                            int min_wh=fb->height<200?(int)fb->height:180;
-                            int max_w=(int)fb->width-app_window_x, max_h=(int)fb->height-app_window_y;
-                            if(nw<min_ww) nw=min_ww;
-                            if(nh<min_wh) nh=min_wh;
-                            if(nw>max_w) nw=max_w;
-                            if(nh>max_h) nh=max_h;
-                            app_window_width=nw; app_window_height=nh;
+                        uint32_t id = window_for_app(active_app);
+                        const edi_window_t *window = edi_wm_get(&desktop_window_manager, id);
+                        if (window) {
+                            if (window_dragging == 1) {
+                                int nx = mouse_x - drag_offset_x;
+                                int ny = mouse_y - drag_offset_y;
+                                if (nx < 0) nx = 0;
+                                if (ny < 0) ny = 0;
+                                (void)edi_wm_move(&desktop_window_manager, id,
+                                                  (uint32_t)nx, (uint32_t)ny);
+                            } else {
+                                int nw = mouse_x - (int)window->x;
+                                int nh = mouse_y - (int)window->y;
+                                if (nw < 1) nw = 1;
+                                if (nh < 1) nh = 1;
+                                (void)edi_wm_resize(&desktop_window_manager, id,
+                                                    (uint32_t)nw, (uint32_t)nh);
+                            }
                         }
                     }
                     if (!(buttons&1u)) window_dragging=0;
                     if((buttons&1u) && !(previous_buttons&1u)) {
-                        if(active_app) {
-                            int ww=app_window_width, wh=app_window_height;
-                            int wx=app_window_x, wy=app_window_y;
+                        int32_t hit_id = menu_open ? -1 :
+                            edi_wm_hit_test(&desktop_window_manager,
+                                            (uint32_t)mouse_x,
+                                            (uint32_t)mouse_y);
+                        if (hit_id >= 0) {
+                            int hit_app = app_for_window((uint32_t)hit_id);
+                            if (hit_app) {
+                                active_app = hit_app;
+                                (void)edi_wm_focus(&desktop_window_manager,
+                                                   (uint32_t)hit_id);
+                            }
+                        }
+                        if(active_app && hit_id >= 0) {
+                            const edi_window_t *active_window =
+                                edi_wm_get(&desktop_window_manager,
+                                           window_for_app(active_app));
+                            int ww=active_window ? (int)active_window->width : 0;
+                            int wh=active_window ? (int)active_window->height : 0;
+                            int wx=active_window ? (int)active_window->x : 0;
+                            int wy=active_window ? (int)active_window->y : 0;
                             if(mouse_x>=wx+ww-34 && mouse_x<=wx+ww-10 &&
-                               mouse_y>=wy+5 && mouse_y<=wy+30) { active_app=0; window_dragging=0; }
+                               mouse_y>=wy+5 && mouse_y<=wy+30) { close_app_window(active_app);
+                                active_app=focus_topmost_app_window();
+                                window_dragging=0; }
+                            else if(mouse_x>=wx+ww-88 && mouse_x<=wx+ww-64 &&
+                                    mouse_y>=wy+5 && mouse_y<=wy+30) {
+                                if (active_window && active_window->maximized)
+                                    (void)edi_wm_restore(&desktop_window_manager,
+                                                         window_for_app(active_app));
+                                else
+                                    (void)edi_wm_maximize(&desktop_window_manager,
+                                                          window_for_app(active_app));
+                                window_dragging=0;
+                            }
+                            else if(mouse_x>=wx+ww-60 && mouse_x<=wx+ww-36 &&
+                                    mouse_y>=wy+5 && mouse_y<=wy+30) {
+                                (void)edi_wm_minimize(&desktop_window_manager,
+                                                      window_for_app(active_app));
+                                active_app=focus_topmost_app_window();
+                                window_dragging=0;
+                            }
                             else if(mouse_x>=wx+ww-18 && mouse_x<=wx+ww-2 &&
                                     mouse_y>=wy+wh-18 && mouse_y<=wy+wh-2) {
                                 window_dragging=2;
@@ -1382,24 +1534,25 @@ void kmain(void) {
                             uint64_t mh=fb->height<330?fb->height-70:280;
                             int my0=(int)fb->height-(int)mh-52;
                             if(mouse_x>=8 && mouse_x<=348) {
-                                if(mouse_y>=my0+82 && mouse_y<=my0+116) active_app=1;
-                                else if(mouse_y>=my0+120 && mouse_y<=my0+154) active_app=2;
-                                else if(mouse_y>=my0+158 && mouse_y<=my0+192) active_app=3;
-                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) active_app=5;
-                                else if(mouse_y>=my0+228 && mouse_y<=my0+258) active_app=4;
+                                if(mouse_y>=my0+82 && mouse_y<=my0+116) { open_app_window(fb,1); active_app=1; }
+                                else if(mouse_y>=my0+120 && mouse_y<=my0+154) { open_app_window(fb,2); active_app=2; }
+                                else if(mouse_y>=my0+158 && mouse_y<=my0+192) { open_app_window(fb,3); active_app=3; }
+                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) { open_app_window(fb,5); active_app=5; }
+                                else if(mouse_y>=my0+228 && mouse_y<=my0+258) { open_app_window(fb,4); active_app=4; }
                                 if(active_app) menu_open=0;
                             }
                         } else {
+                            active_app = 0;
                             uint64_t barh=fb->height<300?28:44;
                             if(mouse_y >= (int)fb->height-(int)barh) {
                                 if(mouse_x>=8 && mouse_x<=76) menu_open=1;
-                                else if(mouse_x>=86 && mouse_x<=164) active_app=1;
-                                else if(mouse_x>=170 && mouse_x<=270) active_app=2;
-                                else if(mouse_x>=274 && mouse_x<=370) active_app=3;
+                                else if(mouse_x>=86 && mouse_x<=164) { open_app_window(fb,1); active_app=1; }
+                                else if(mouse_x>=170 && mouse_x<=270) { open_app_window(fb,2); active_app=2; }
+                                else if(mouse_x>=274 && mouse_x<=370) { open_app_window(fb,3); active_app=3; }
                             } else if(mouse_x>=12 && mouse_x<=112) {
-                                if(mouse_y>=48 && mouse_y<=126) active_app=1;
-                                else if(mouse_y>=140 && mouse_y<=218) active_app=2;
-                                else if(mouse_y>=232 && mouse_y<=310) active_app=3;
+                                if(mouse_y>=48 && mouse_y<=126) { open_app_window(fb,1); active_app=1; }
+                                else if(mouse_y>=140 && mouse_y<=218) { open_app_window(fb,2); active_app=2; }
+                                else if(mouse_y>=232 && mouse_y<=310) { open_app_window(fb,3); active_app=3; }
                             }
                         }
                     }
@@ -1409,6 +1562,10 @@ void kmain(void) {
             }
         }
         int key=keyboard_read();
+        if (key==0x0F && !files_mode && !menu_open) {
+            int next_app = focus_next_app_window(active_app);
+            if (next_app) active_app = next_app;
+        }
         if (key==0x39 && !active_app) menu_open=!menu_open;
         if (key==0x01) {
             if (active_app==1 && files_mode) files_finish_input(0);
@@ -1416,7 +1573,10 @@ void kmain(void) {
                 installer_confirm=0;
                 installer_status="INSTALLATION CANCELLED";
             } else if(menu_open) menu_open=0;
-            else if(active_app) active_app=0;
+            else if(active_app) {
+                close_app_window(active_app);
+                active_app=focus_topmost_app_window();
+            }
         }
         if (active_app==5 && !disk_vfs_ready && storage_partition_count) {
             if (key==0x48 && !installer_confirm) {
@@ -1443,7 +1603,7 @@ void kmain(void) {
                             files_status="INSTALLATION COMPLETE - DISK STORAGE READY";
                             installer_status="INSTALLATION COMPLETE";
                             installer_confirm=0;
-                            active_app=1;
+                            open_app_window(fb,1); active_app=1;
                         } else {
                             installer_status="INSTALL FAILED - FILESYSTEM VERIFY ERROR";
                             installer_confirm=0;
@@ -1484,11 +1644,11 @@ void kmain(void) {
                 }
             }
         }
-        if(key==0x3B) { active_app=1; menu_open=0; } /* F1 opens Files */
-        if(key==0x3C) { active_app=2; menu_open=0; } /* F2 opens Settings */
-        if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
-        if(key==0x3E) { active_app=4; menu_open=0; } /* F4 opens Diagnostics */
-        if(key==0x3F) { active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
+        if(key==0x3B) { open_app_window(fb,1); active_app=1; menu_open=0; } /* F1 opens Files */
+        if(key==0x3C) { open_app_window(fb,2); active_app=2; menu_open=0; } /* F2 opens Settings */
+        if(key==0x3D) { open_app_window(fb,3); active_app=3; menu_open=0; } /* F3 opens About */
+        if(key==0x3E) { open_app_window(fb,4); active_app=4; menu_open=0; } /* F4 opens Diagnostics */
+        if(key==0x3F) { open_app_window(fb,5); active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     }
 }
