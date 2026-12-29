@@ -30,7 +30,7 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Framebuffer-based graphical desktop prototype.
 - Basic polled keyboard and mouse input.
 - Native window-manager core integrated into the framebuffer desktop: window focus/z-order, hit testing, move/resize, minimize, maximize/restore, and close.
-- Process-owned native application windows: user processes can create bounded off-screen surfaces, draw filled rectangles and compact text, present them to the framebuffer compositor, and poll focused keyboard/mouse/close-request events; handles are owner-scoped and cleaned up on process exit. Pause/Break sequence decoding, keyboard layout translation, mouse-wheel input, and app-window resizing is supported through a bounded bottom-right grip; advanced resize controls remain incomplete.
+- Process-owned native application windows: user processes can create bounded off-screen surfaces, draw filled rectangles and compact text, present them to the framebuffer compositor, and poll focused keyboard make/break, mouse, and close-request events; handles are owner-scoped and cleaned up on process exit. The SDK includes a basic US-layout ASCII helper using Shift/Ctrl/Caps Lock state. Pause/Break sequence decoding, configurable keyboard layouts, Unicode input, and mouse-wheel input remain incomplete. Title-bar dragging and bounded bottom-right resizing are supported; advanced resize controls remain incomplete.
 - Native SDK includes a Window Demo package that exercises window creation, drawing, keyboard/mouse event polling, and close requests.
 - Prototype Start menu and built-in Files, Settings, About, Diagnostics, and Installer windows.
 - Binary-safe VFS operations and EDITEKFS v2 persistent storage, including payload checksums, bounded file extents, and v1-to-v2 copy migration.
@@ -47,8 +47,8 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Production-ready process lifecycle, robust preemptive scheduling, full syscall services, and independently isolated GUI application instances.
 - Complete USB/HID and broad hardware driver support.
 - Network stack, supported network adapters, and Wi-Fi.
-- User accounts, permissions, and process isolation.
-- Complete graphical package browser, package update/rollback, publisher signatures, per-app capability enforcement, dynamic linking, and Windows PE/`.exe` compatibility. The current SDK private-file API is limited to one filename component and 512-byte calls; it is not a full permission or capability model. The current launcher supports native EDITEKX1 and the documented static ELF64 compatibility subset; the SDK currently exposes only the small syscall set documented in `docs/SDK.md`.
+- User accounts, complete permission/capability enforcement, and process isolation. The current private-file API is a narrow per-package storage boundary, not a complete security model.
+- Complete graphical package browser, package update/rollback, publisher signatures, per-app capability enforcement, dynamic linking, and Windows PE/`.exe` compatibility. The current launcher supports native EDITEKX1 and the documented static ELF64 compatibility subset; the SDK currently exposes only the small syscall set documented in `docs/SDK.md`.
 - Production-grade installer, updater, recovery environment, and backup/restore. The current installer work covers a guarded v1-to-v2 filesystem migration path, not the complete release installer.
 - Owner-led interactive VirtualBox and physical-hardware validation at a later stage.
 
