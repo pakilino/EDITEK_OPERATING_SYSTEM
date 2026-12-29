@@ -6,6 +6,34 @@
 
 #define MOCK_SECTORS 128u
 
+typedef struct __attribute__((packed)) {
+    uint32_t magic;
+    uint8_t type;
+    int16_t parent;
+    char name[EDITEKFS_NAME_MAX + 1u];
+    uint64_t file_size;
+    uint64_t data_lba;
+    uint32_t data_sectors;
+    uint8_t content[EDITEKFS_CONTENT_MAX];
+    uint32_t checksum;
+    uint8_t reserved[512u - 4u - 1u - 2u -
+                     (EDITEKFS_NAME_MAX + 1u) - 8u - 8u - 4u -
+                     EDITEKFS_CONTENT_MAX - 4u];
+} test_node_sector_t;
+
+_Static_assert(sizeof(test_node_sector_t) == 512u, "test node sector size");
+
+static uint32_t test_node_checksum(const test_node_sector_t *node) {
+    const uint8_t *bytes = (const uint8_t *)node;
+    uint32_t hash = 2166136261u;
+    size_t end = offsetof(test_node_sector_t, checksum);
+    for (size_t i = 0; i < end; ++i) {
+        hash ^= bytes[i];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
 static uint8_t disk[MOCK_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static int writes_before_failure = -1;
 static int reads_before_failure = -1;
@@ -194,6 +222,18 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     disk[2u + 8u][40] ^= 0x01u;
     assert(!editekfs_mount(device));
     disk[2u + 8u][40] = saved_extent_byte;
+    assert(editekfs_mount(device));
+
+    /* Even a validly checksummed node cannot claim another file's extent. */
+    test_node_sector_t saved_node7, overlapping_node;
+    memcpy(&saved_node7, &disk[2u + 7u][0], sizeof(saved_node7));
+    memcpy(&overlapping_node, &disk[2u + 8u][0], sizeof(overlapping_node));
+    memset(overlapping_node.name, 0, sizeof(overlapping_node.name));
+    memcpy(overlapping_node.name, "OVERLAP.BIN", sizeof("OVERLAP.BIN"));
+    overlapping_node.checksum = test_node_checksum(&overlapping_node);
+    memcpy(&disk[2u + 7u][0], &overlapping_node, sizeof(overlapping_node));
+    assert(!editekfs_mount(device));
+    memcpy(&disk[2u + 7u][0], &saved_node7, sizeof(saved_node7));
     assert(editekfs_mount(device));
 }
 
