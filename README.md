@@ -19,6 +19,7 @@ EDITEK OS remains an experimental operating-system prototype, not a finished or 
 - Read-only FAT32 geometry, cluster-chain, active-FAT, and printable-ASCII long-filename tests.
 - EDITEKP1 package validation, install/uninstall, and FAT32 package-import tests.
 - Native SDK Hello ELF-to-EDX-to-EDP build and format validation.
+- Freestanding SDK C subset with standard allocation wrappers (`malloc`, `free`, `calloc`, `realloc`), integer helpers (`abs`, `atoi`), and common string/memory functions; full ISO C and POSIX compatibility are not claimed.
 - Host-side ATA PIO storage logic and EDITEKFS persistence regression tests.
 - VFS host-side regression tests.
 

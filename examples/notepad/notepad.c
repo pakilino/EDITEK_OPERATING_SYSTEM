@@ -1,5 +1,5 @@
 #include <editek/syscall.h>
-#include <editek/stdlib.h>
+#include <stdlib.h>
 
 #define NOTE_CAPACITY 512u
 #define WINDOW_WIDTH 640u
@@ -67,21 +67,21 @@ static void draw_note(void) {
 
 static void close_editor(int result) {
     if (window_handle > 0) (void)editek_window_close(window_handle);
-    if (note) editek_free(note);
+    if (note) free(note);
     note = NULL;
     window_handle = 0;
     editek_exit(result);
 }
 
 int main(void) {
-    note = (char *)editek_malloc(NOTE_CAPACITY);
+    note = (char *)malloc(NOTE_CAPACITY);
     if (!note) return 1;
     note[0] = 0;
 
     window_handle = editek_window_create(
         "EDITEK Notepad", WINDOW_WIDTH, WINDOW_HEIGHT);
     if (window_handle <= 0) {
-        editek_free(note);
+        free(note);
         note = NULL;
         return 2;
     }
