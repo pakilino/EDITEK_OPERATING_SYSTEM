@@ -92,7 +92,11 @@ int editek_app_launch(const editek_app_launch_ops_t *ops,
  int loaded_ok=ops->load_image(ops->context,process,image,file_size,
                                config->stack_top,&loaded);
  ops->deallocate(ops->context,image);
- if(!loaded_ok) {
+ if(!loaded_ok || !loaded.entry || loaded.entry>=USER_TOP ||
+    !loaded.stack_top || loaded.stack_top!=config->stack_top ||
+    (loaded.stack_top&(VMM_PAGE_SIZE-1u)) ||
+    !loaded.segment_count ||
+    loaded.segment_count>EDI_ELF_MAX_LOAD_SEGMENTS) {
   app_launch_abandon_process(ops,process);
   return 0;
  }
