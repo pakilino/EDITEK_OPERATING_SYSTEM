@@ -880,6 +880,7 @@ static void task_move_selection(int direction) {
 
 static const char *task_state_name(const editek_process_t *process) {
     if (!process) return "UNKNOWN";
+    if (process->state == EDI_PROCESS_EXITED) return "EXITED";
     if (process->termination_requested) return "STOPPING";
     switch (process->state) {
         case EDI_PROCESS_CREATED: return "CREATED";
