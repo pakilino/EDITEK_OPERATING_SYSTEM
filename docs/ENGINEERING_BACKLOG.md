@@ -24,15 +24,15 @@ The default branch includes the framebuffer desktop and native window manager, p
 ## Priority 0 — Establish a trustworthy development baseline
 
 ### P0.1 Reconcile project status documentation
-- [ ] Compare README, roadmap, current default-branch commit, open PRs, and latest successful workflows.
-- [ ] Replace stale build numbers and feature claims with commit-linked evidence.
-- [ ] Publish a concise feature matrix: implemented, automated-tested, manually-tested, incomplete, and unsupported.
-- [ ] Ensure every documented limitation matches the code and CI configuration.
+- [x] Compare README, roadmap, current default-branch commit, open PRs, and latest successful workflows.
+- [x] Replace stale build numbers and feature claims with commit-linked evidence.
+- [x] Publish a concise feature matrix: implemented, automated-tested, manually-tested, incomplete, and unsupported.
+- [x] Reconcile documented limitations with the inspected code and CI configuration; continue updating the matrix as implementation changes.
 
 **Acceptance:** documentation names the exact baseline commit and links to the workflows/artifacts that prove each claimed capability.
 
 ### P0.2 Establish a feature-level CI matrix
-- [ ] Inventory existing workflow jobs and their exact assertions.
+- [x] Inventory existing workflow jobs and their exact assertions.
 - [ ] Separate compile, host-unit, static-analysis, and ISO-artifact creation results. Do not add CI jobs that boot or test generated ISOs.
 - [ ] Make logs and failure diagnostics available as workflow artifacts.
 - [ ] Add timeouts and deterministic cleanup for host-side test processes and artifact packaging.
@@ -43,9 +43,9 @@ The default branch includes the framebuffer desktop and native window manager, p
 ### P0.3 Kernel safety and diagnostics audit
 - [ ] Audit exception/IDT/GDT/TSS initialization order and error paths.
 - [ ] Validate interrupt acknowledgement, handler registration, and spurious-interrupt behavior for supported controllers.
-- [ ] Add bounds/overflow tests for physical and virtual memory allocation and mapping.
+- [x] Add bounds/overflow tests for physical and virtual memory allocation and mapping, including VMM allocation rollback.
 - [ ] Add diagnostic tests for invalid pointers, invalid syscall arguments, and unrecoverable faults.
-- [ ] Document currently supported CPU/platform assumptions.
+- [x] Document the current x86-64/long-mode requirement and optional APIC/NX fallbacks; owner validation is still needed to publish a tested compatibility list.
 
 **Acceptance:** focused tests cover success and rejection paths; Host-test output identifies the failure source without relying on ambiguous text parsing.
 
