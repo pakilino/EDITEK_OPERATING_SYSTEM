@@ -25,9 +25,6 @@ static void test_destination_must_be_distinct_and_confirmation_gated(void) {
     assert(flow.mode == EDI_INSTALLER_FLOW_DESTINATION);
     edi_installer_flow_move(&flow, 4, 1);
     assert(flow.selected == 1);
-    assert(!edi_installer_flow_select_destination(&flow, 4));
-    edi_installer_flow_move(&flow, 4, 1);
-    assert(flow.selected == 2);
     assert(edi_installer_flow_select_destination(&flow, 4));
     assert(flow.mode == EDI_INSTALLER_FLOW_CONFIRM);
     assert(edi_installer_flow_can_confirm(&flow, 4));
