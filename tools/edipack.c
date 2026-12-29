@@ -209,12 +209,6 @@ int main(int argc, char **argv) {
         usage(argv[0]);
         return 2;
     }
-    uint32_t permission_flags = 0;
-    if (!parse_permissions(permissions_arg, &permission_flags)) {
-        fprintf(stderr, "Invalid application permissions.\n");
-        return 2;
-    }
-
     char executable_name[EDI_PACKAGE_EXECUTABLE_NAME_MAX + 1u] = {0};
     if (executable_name_arg) {
         if (!valid_executable_name(executable_name_arg)) {
@@ -272,7 +266,7 @@ int main(int argc, char **argv) {
     memcpy(manifest->version, version, strlen(version));
     memcpy(manifest->executable_name, executable_name,
            strlen(executable_name));
-    manifest->flags = permission_flags;
+    manifest->flags = 0;
     memcpy(package + header->executable_offset, executable, executable_size);
     header->checksum = payload_hash((const uint8_t *)manifest,
                                     sizeof(*manifest), executable,
