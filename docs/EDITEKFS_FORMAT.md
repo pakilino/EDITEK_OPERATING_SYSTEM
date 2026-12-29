@@ -27,7 +27,7 @@ Directories must have zero file size and no data extent.
 
 Files of up to 160 bytes are stored inline in the node record. The explicit file size is authoritative, so the bytes may include zero values and need not be NUL-terminated.
 
-Larger files store their first 160 bytes as a display preview in the node record and store the complete byte stream in a contiguous extent beginning at or after LBA 66. The final sector is zero-padded. Reads accept an offset and length and return the exact number of bytes read.
+Larger files store their first 160 bytes as a display preview in the node record and store the complete byte stream in a contiguous extent beginning at or after LBA 66. The final sector is zero-padded. Reads accept an offset and length and return the exact number of bytes read. New and rewritten files carry a per-file FNV-1a payload checksum in the node's formerly reserved fields; the marker and checksum are covered by the node metadata checksum. A checksummed read verifies the complete file even when the caller requests only a range. This detects corruption outside the requested range at the cost of reading the complete file for each read call.
 
 The allocator uses first-fit contiguous extents and scans the node table to avoid overlap. It does not yet use a bitmap or support fragmented multi-extent files. A write can fail if no sufficiently large contiguous run exists even when the total free-sector count is larger than the requested file.
 
@@ -46,9 +46,9 @@ Deleting a file clears its node record; its former data extent becomes available
 
 ## Validation and limitations
 
-Mount checks node checksums, file-size/extent consistency, data-area bounds, and overlap between extents. Host tests also corrupt an extent field and verify that mount rejects the volume, and construct a checksummed overlapping extent to verify overlap rejection. Metadata has a checksum; file payload sectors do not yet have a per-file integrity checksum. That is a tracked hardening item.
+Mount checks node checksums, file-size/extent consistency, data-area bounds, and overlap between extents. Host tests also corrupt an extent field and verify that mount rejects the volume, and construct a checksummed overlapping extent to verify overlap rejection. Metadata and newly written file payloads have FNV-1a checksums. Existing v2 records with a zero checksum marker remain readable for compatibility but do not gain retroactive payload verification until rewritten. The checksum detects accidental corruption; it is not cryptographic authentication.
 
-EDITEKFS v1 volumes are rejected. There is no automatic v1-to-v2 migration. Reformatting is destructive and must only be performed by an explicitly requested installer action on the selected volume.
+EDITEKFS v1 volumes are rejected. There is no automatic v1-to-v2 migration. Rewriting an old v2 file through the VFS adds the payload checksum. Reformatting is destructive and must only be performed by an explicitly requested installer action on the selected volume.
 
 The VFS exposes binary-safe create/read/write functions over EDITEKFS. The graphical file manager can identify larger binary files, but user-mode ELF launch is not yet integrated.
 
