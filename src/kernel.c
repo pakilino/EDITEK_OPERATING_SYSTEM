@@ -1408,9 +1408,7 @@ static editek_process_t *app_process_create(void *context,uint32_t parent,
     editek_process_t *process =
         editek_process_create(&kernel_process_manager,parent,name);
     if (!process) return 0;
-    editek_package_manifest_t manifest;
-    if (editek_package_get_manifest(name, &manifest))
-        process->capabilities = manifest.flags;
+    (void)editek_package_apply_manifest_capabilities(name, process);
     return process;
 }
 static int app_elf_load(void *context,editek_process_t *process,
