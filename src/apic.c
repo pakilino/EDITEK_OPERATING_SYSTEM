@@ -108,6 +108,9 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space, uint64
         map_mmio_page(kernel_space, info->local_apic_address, 0);
     if (!new_lapic) return 0;
     for (size_t i = 0; i < info->ioapic_count; ++i) {
+        /* Preserve the MADT GSI base; routing must not assume every I/O APIC
+           owns a range beginning at GSI 0. */
+        ioapic_gsi_base[i] = info->ioapics[i].gsi_base;
         ioapic_bases[i] = map_mmio_page(kernel_space,
                                          info->ioapics[i].address, i + 1);
         if (!ioapic_bases[i]) return 0;
