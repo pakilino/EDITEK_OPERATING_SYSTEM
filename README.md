@@ -16,11 +16,10 @@ EDITEK OS remains an experimental operating-system prototype, not a finished or 
 - Block-device boundary and error-path tests.
 - EDITEKFS on-disk filesystem unit tests.
 - GPT/partition bounds tests.
-- QEMU ATA PIO storage write, flush, and read test.
-- Two-boot QEMU persistence test: the first boot writes data to a disposable virtual IDE disk; the second boot detects the GPT partition, mounts EDITEKFS, and verifies the data survived restart.
+- Host-side ATA PIO storage logic and EDITEKFS persistence regression tests.
 - VFS host-side regression tests.
 
-The latest successful QEMU run is a storage/filesystem integration test. It does **not** prove general desktop usability or broad hardware compatibility.
+CI is build-only: it runs host-side regression tests, compiles and validates the kernel, creates the BIOS/UEFI ISO, and uploads the artifact. It does not boot or test generated ISOs. ISO testing is reserved for the owner’s later manual testing.
 
 ### Implemented prototype functionality
 
@@ -41,9 +40,9 @@ The latest successful QEMU run is a storage/filesystem integration test. It does
 - User accounts, permissions, and process isolation.
 - Package manager and signed application format.
 - Safe installer, updater, recovery environment, and backup/restore.
-- Comprehensive interactive VirtualBox and physical-hardware validation.
+- Owner-led interactive VirtualBox and physical-hardware validation at a later stage.
 
-**Do not install this prototype on a primary computer or use it with important data.** Keep testing on disposable VirtualBox disks. A successful build or QEMU storage test must not be interpreted as completion of the operating system.
+**Do not install this prototype on a primary computer or use it with important data.** Keep testing on disposable VirtualBox disks. A successful build or host-side test must not be interpreted as completion of the operating system.
 
 ## Design goals
 
@@ -60,7 +59,7 @@ The latest successful QEMU run is a storage/filesystem integration test. It does
 - GNU Make
 - Git
 - xorriso and the Limine host tools for ISO creation
-- QEMU for automated boot testing
+- QEMU only if the owner independently chooses to perform later manual testing
 
 Build the freestanding kernel ELF:
 
@@ -70,7 +69,7 @@ make
 
 The output is `build/editek-kernel.elf`.
 
-The GitHub Actions workflows build the bootable ISO and run QEMU tests. Download artifacts only from successful workflow runs, and use disposable virtual disks for all testing.
+The GitHub Actions workflow runs host-side checks, builds the bootable ISO, and uploads the artifact. It does not boot or test the ISO. Download artifacts only from successful workflow runs; ISO testing is reserved for the owner.
 
 ## Boot testing
 
