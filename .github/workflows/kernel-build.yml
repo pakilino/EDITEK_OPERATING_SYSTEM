@@ -2,9 +2,9 @@ name: EDITEK OS build
 
 on:
   push:
-    branches: [main, complete-os, "dev/**"]
+    branches: [main, complete-os, "dev/**", "feat/**"]
   pull_request:
-    branches: [main, complete-os]
+    branches: [main, complete-os, "ci/**"]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,12 @@ jobs:
 
       - name: Run window manager lifecycle and geometry tests
         run: make test-window-manager
+
+      - name: Run taskbar slot and window routing tests
+        run: make test-taskbar
+
+      - name: Run installer migration flow state tests
+        run: make test-installer-flow
 
       - name: Run ACPI discovery tests
         run: make test-acpi
@@ -49,6 +55,9 @@ jobs:
 
       - name: Run interrupt frame ABI tests
         run: make test-interrupt-frame
+
+      - name: Run system-call dispatch and pointer validation tests
+        run: make test-syscall
 
       - name: Run system-call entry frame ABI tests
         run: make test-syscall-frame

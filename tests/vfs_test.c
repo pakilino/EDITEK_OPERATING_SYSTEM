@@ -11,6 +11,19 @@ int main(void) {
     assert(root == 0);
     assert(vfs_child_count(root) == 3);
 
+    uint8_t raw_data[32], raw_out[32];
+    for (size_t i = 0; i < sizeof(raw_data); ++i)
+        raw_data[i] = (uint8_t)(i % 3u == 0 ? 0 : (i * 17u));
+    int raw_file = vfs_create_file_data(root, "RAW.BIN", raw_data,
+                                        sizeof(raw_data));
+    assert(raw_file >= 0);
+    assert(vfs_get(raw_file)->size == sizeof(raw_data));
+    size_t raw_read = 0;
+    memset(raw_out, 0xFF, sizeof(raw_out));
+    assert(vfs_read_file_data(raw_file, 0, raw_out, sizeof(raw_out), &raw_read));
+    assert(raw_read == sizeof(raw_data));
+    assert(memcmp(raw_out, raw_data, sizeof(raw_data)) == 0);
+
     int docs = vfs_child_at(root, 0);
     assert(docs >= 0);
     int welcome = vfs_child_at(docs, 0);

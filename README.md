@@ -28,19 +28,21 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Basic polled keyboard and mouse input.
 - Native window-manager core integrated into the framebuffer desktop: window focus/z-order, hit testing, move/resize, minimize, maximize/restore, and close.
 - Prototype Start menu and built-in Files, Settings, About, Diagnostics, and Installer windows.
-- VFS operations and an EDITEKFS-backed persistent filesystem.
-- ATA PIO storage path for the tested QEMU IDE configuration.
-- Serial boot diagnostics.
+- Binary-safe VFS operations and EDITEKFS v2 persistent storage, including payload checksums, bounded file extents, and v1-to-v2 copy migration.
+- Static ELF64 applications can be launched from Files into isolated user address spaces and scheduled user processes; this is a limited native executable subset.
+- Cooperative user-thread yield, validated syscall dispatch, and process/thread lifecycle foundations.
+- Installer migration flow with separate source/destination selection and explicit confirmation.
+- ATA PIO storage path for the supported legacy IDE development target, plus serial boot diagnostics.
 
 ### Not yet complete
 
 - Fully interactive desktop applications, per-process window isolation, and a production-ready desktop experience.
-- General process model, user-mode execution, scheduler, context switching, and syscall ABI.
+- Production-ready process lifecycle, robust preemptive scheduling, full syscall services, and independently isolated GUI application instances.
 - Complete USB/HID and broad hardware driver support.
 - Network stack, supported network adapters, and Wi-Fi.
 - User accounts, permissions, and process isolation.
-- Package manager and signed application format.
-- Safe installer, updater, recovery environment, and backup/restore.
+- Complete application package manager, signed packages, dynamic linking, and Windows PE/`.exe` compatibility. The current launcher supports only the documented static ELF64 subset.
+- Production-grade installer, updater, recovery environment, and backup/restore. The current installer work covers a guarded v1-to-v2 filesystem migration path, not the complete release installer.
 - Owner-led interactive VirtualBox and physical-hardware validation at a later stage.
 
 **Do not install this prototype on a primary computer or use it with important data.** Keep testing on disposable VirtualBox disks. A successful build or host-side test must not be interpreted as completion of the operating system.

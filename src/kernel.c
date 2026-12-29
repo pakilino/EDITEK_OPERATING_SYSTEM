@@ -19,6 +19,8 @@
 #include "acpi.h"
 #include "apic.h"
 #include "window_manager.h"
+#include "taskbar.h"
+#include "installer_flow.h"
 
 /* EDITEK OS framebuffer desktop shell.
  * Application windows are tracked by the native window manager; input,
@@ -325,26 +327,65 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     draw_text(fb,x+18,y+(int)mh-18,"SPACE CLOSES MENU",muted,1);
 }
 
-static void desktop(struct limine_framebuffer *fb);
+static void desktop(struct limine_framebuffer *fb, int active_app);
 
-/* File manager state; VFS can use RAM fallback or a mounted EDITEKFS volume. */
-static int files_directory = 0;
-static int files_selected = 0;
-static int files_preview = -1;
-static int files_scroll = 0;
-static int files_mode = 0; /* 1 folder, 2 file, 3 rename, 4 edit file */
-static char files_input[VFS_CONTENT_MAX];
-static size_t files_input_length = 0;
-static const char *files_status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT";
+/* Built-in application state is kept with its owning window slot. */
+typedef struct {
+    int directory;
+    int selected;
+    int preview;
+    int scroll;
+    int mode; /* 1 folder, 2 file, 3 rename, 4 edit file */
+    char input[VFS_CONTENT_MAX];
+    size_t input_length;
+    const char *status;
+} files_window_state_t;
+
+typedef struct {
+    int confirm;
+    edi_installer_flow_t flow;
+    const char *status;
+} installer_window_state_t;
+
+typedef struct {
+    files_window_state_t files;
+    installer_window_state_t installer;
+} desktop_app_state_t;
+
+static desktop_app_state_t desktop_app_state[6] = {
+    [1] = {.files = {
+        .directory = 0, .selected = 0, .preview = -1, .scroll = 0,
+        .mode = 0, .input = {0}, .input_length = 0,
+        .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT"
+    }},
+    [5] = {.installer = {
+        .confirm = 0,
+        .flow = {.mode = EDI_INSTALLER_FLOW_NORMAL, .selected = 0,
+                 .scroll = 0, .source = -1, .destination = -1},
+        .status = "SELECT A TARGET PARTITION"
+    }}
+};
+
+#define files_directory desktop_app_state[1].files.directory
+#define files_selected desktop_app_state[1].files.selected
+#define files_preview desktop_app_state[1].files.preview
+#define files_scroll desktop_app_state[1].files.scroll
+#define files_mode desktop_app_state[1].files.mode
+#define files_input desktop_app_state[1].files.input
+#define files_input_length desktop_app_state[1].files.input_length
+#define files_status desktop_app_state[1].files.status
+#define installer_selected desktop_app_state[5].installer.flow.selected
+#define installer_confirm desktop_app_state[5].installer.confirm
+#define installer_migration_mode desktop_app_state[5].installer.flow.mode
+#define installer_migration_source desktop_app_state[5].installer.flow.source
+#define installer_migration_destination desktop_app_state[5].installer.flow.destination
+#define installer_status desktop_app_state[5].installer.status
 
 #define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
 static partition_blockdev_t storage_partitions[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
 static size_t storage_partition_count;
 static int disk_vfs_ready;
-static int installer_selected;
-static int installer_confirm;
-static const char *installer_status = "SELECT A TARGET PARTITION";
 
 static void files_clamp_selection(void);
 static void files_begin_input(int mode, const char *initial) {
@@ -378,6 +419,7 @@ static char files_key_char(int key) {
     if (key == 0x0C) return '-';
     return 0;
 }
+static int files_is_elf_node(const vfs_node_t *entry);
 static void files_finish_input(int save) {
     int selected = vfs_child_at(files_directory, (size_t)files_selected);
     int result = 0;
@@ -391,7 +433,10 @@ static void files_finish_input(int save) {
     } else if (save && files_mode == 3) {
         result = vfs_rename(selected, files_input);
     } else if (save && files_mode == 4) {
-        result = vfs_write_file(files_preview, files_input);
+        const vfs_node_t *target = vfs_get(files_preview);
+        if (target && target->size <= VFS_CONTENT_MAX &&
+            !files_is_elf_node(target))
+            result = vfs_write_file(files_preview, files_input);
     }
     files_status = !save ? "INPUT CANCELLED" :
                    result ? "CHANGES SAVED" : "OPERATION FAILED - CHECK NAME OR CAPACITY";
@@ -419,6 +464,14 @@ static void files_clamp_selection(void) {
     if (count == 0) files_selected = 0;
     else if ((size_t)files_selected >= count) files_selected = (int)count - 1;
 }
+static int launch_user_app_from_vfs(int node);
+static int files_is_elf_node(const vfs_node_t *entry) {
+    if (!entry || entry->type != VFS_FILE || entry->size < 4u ||
+        !entry->content) return 0;
+    const uint8_t *bytes = (const uint8_t *)entry->content;
+    return bytes[0] == 0x7Fu && bytes[1] == 'E' &&
+           bytes[2] == 'L' && bytes[3] == 'F';
+}
 static void files_open_selected(void) {
     if (files_preview >= 0) { files_preview = -1; return; }
     int node = vfs_child_at(files_directory, (size_t)files_selected);
@@ -427,6 +480,15 @@ static void files_open_selected(void) {
     if (entry->type == VFS_DIRECTORY) {
         files_directory = node;
         files_selected = 0;
+    } else if (files_is_elf_node(entry)) {
+        if (launch_user_app_from_vfs(node)) {
+            files_status = "ELF APPLICATION STARTED";
+            boot_diag("EDITEK APP: USER ELF LAUNCH ACCEPTED\r\n");
+            files_preview = -1;
+        } else {
+            files_status = "APP LAUNCH FAILED - INVALID ELF OR RESOURCES";
+            files_preview = node;
+        }
     } else {
         files_preview = node;
     }
@@ -486,11 +548,29 @@ static int open_app_window(struct limine_framebuffer *fb, int app) {
            edi_wm_focus(&desktop_window_manager, id);
 }
 
+static void reset_app_window_state(int app) {
+    if (app == 1) {
+        files_directory = 0;
+        files_selected = 0;
+        files_preview = -1;
+        files_scroll = 0;
+        files_mode = 0;
+        files_input_length = 0;
+        files_input[0] = 0;
+        files_status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT";
+    } else if (app == 5) {
+        installer_confirm = 0;
+        edi_installer_flow_reset(&desktop_app_state[5].installer.flow);
+        installer_status = "SELECT A TARGET PARTITION";
+    }
+}
+
 static void close_app_window(int app) {
     uint32_t id = window_for_app(app);
     if (!id) return;
     (void)edi_wm_destroy(&desktop_window_manager, id);
     app_window_ids[app] = 0;
+    reset_app_window_state(app);
 }
 
 static int focus_next_app_window(int current_app) {
@@ -516,15 +596,42 @@ static int focus_next_app_window(int current_app) {
 }
 
 static int focus_topmost_app_window(void) {
-    const edi_window_t *top = NULL;
-    for (size_t i = 0; i < EDI_WM_MAX_WINDOWS; ++i) {
-        const edi_window_t *candidate = &desktop_window_manager.windows[i];
-        if (!candidate->used || !candidate->visible || candidate->minimized ||
-            !app_for_window(candidate->id)) continue;
-        if (!top || candidate->z_order > top->z_order) top = candidate;
-    }
-    if (!top || !edi_wm_focus(&desktop_window_manager, top->id)) return 0;
-    return app_for_window(top->id);
+    return edi_taskbar_focus_topmost_app(&desktop_window_manager,
+                                         app_window_ids);
+}
+
+static void format_u64_decimal(uint64_t value, char output[21]) {
+    char reverse[20];
+    size_t count = 0;
+    do {
+        reverse[count++] = (char)('0' + (value % 10u));
+        value /= 10u;
+    } while (value && count < sizeof(reverse));
+    for (size_t i = 0; i < count; ++i)
+        output[i] = reverse[count - i - 1u];
+    output[count] = 0;
+}
+
+static void draw_partition_details(struct limine_framebuffer *fb,
+                                   int x, int y, size_t index) {
+    if (index >= storage_partition_count) return;
+    const partition_blockdev_t *partition = &storage_partitions[index];
+    char start_lba[21], sectors[21], size_mb[21];
+    format_u64_decimal(partition->start_lba, start_lba);
+    format_u64_decimal(partition->sector_count, sectors);
+    format_u64_decimal(partition->sector_count / 2048u, size_mb);
+    const char *device_name = partition->device.name
+        ? partition->device.name : "UNKNOWN";
+    uint32_t muted = rgb(fb,145,157,174);
+    uint32_t white = rgb(fb,240,244,249);
+    draw_text(fb,x,y,"DEVICE",muted,1);
+    draw_text(fb,x+58,y,device_name,white,1);
+    draw_text(fb,x+260,y,"SIZE MB",muted,1);
+    draw_text(fb,x+322,y,size_mb,white,1);
+    draw_text(fb,x,y+18,"START LBA",muted,1);
+    draw_text(fb,x+90,y+18,start_lba,white,1);
+    draw_text(fb,x+260,y+18,"SECTORS",muted,1);
+    draw_text(fb,x+330,y+18,sectors,white,1);
 }
 
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
@@ -558,7 +665,12 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             const vfs_node_t *entry = vfs_get(files_preview);
             draw_text(fb,x+20,y+82,entry ? entry->name : "FILE",muted,1);
             draw_text(fb,x+20,y+112,"BACKSPACE RETURNS  E EDIT FILE",muted,1);
-            if (entry && entry->content) {
+            if (files_is_elf_node(entry)) {
+                draw_text(fb,x+20,y+148,"ELF EXECUTABLE",white,1);
+                draw_text(fb,x+20,y+174,"PRESS ENTER TO LAUNCH",muted,1);
+            } else if (entry && entry->size > VFS_CONTENT_MAX) {
+                draw_text(fb,x+20,y+148,"BINARY DATA - TEXT PREVIEW DISABLED",muted,1);
+            } else if (entry && entry->content) {
                 draw_text(fb,x+20,y+148,entry->content,white,1);
             } else {
                 draw_text(fb,x+20,y+148,"EMPTY FILE",muted,1);
@@ -583,6 +695,10 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                           (int)i==files_selected ? white : muted,1);
                 if (entry && entry->type == VFS_DIRECTORY)
                     draw_text(fb,x+(int)ww-92,row_y,"FOLDER",muted,1);
+                else if (files_is_elf_node(entry))
+                    draw_text(fb,x+(int)ww-92,row_y,"ELF APP",muted,1);
+                else if (entry && entry->size > VFS_CONTENT_MAX)
+                    draw_text(fb,x+(int)ww-92,row_y,"BINARY",muted,1);
                 else
                     draw_text(fb,x+(int)ww-92,row_y,"FILE",muted,1);
             }
@@ -617,27 +733,83 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         } else if (!storage_partition_count) {
             draw_text(fb,x+20,y+92,"NO SUPPORTED PARTITIONS FOUND",muted,1);
             draw_text(fb,x+20,y+126,"CHECK DISK CONNECTION AND DRIVER",muted,1);
+        } else if (installer_migration_mode == 3) {
+            draw_text(fb,x+20,y+82,"COPY LEGACY V1 TO NEW V2",white,1);
+            draw_text(fb,x+20,y+104,"DESTINATION WILL BE FORMATTED",muted,1);
+            draw_text(fb,x+20,y+126,"SOURCE PARTITION",muted,1);
+            char source_number[3] = {
+                (char)('0'+(installer_migration_source+1)/10),
+                (char)('0'+(installer_migration_source+1)%10),0
+            };
+            draw_text(fb,x+180,y+126,source_number,white,1);
+            draw_partition_details(fb,x+20,y+144,
+                                    (size_t)installer_migration_source);
+            draw_text(fb,x+20,y+188,"DESTINATION PARTITION",muted,1);
+            char destination_number[3] = {
+                (char)('0'+(installer_migration_destination+1)/10),
+                (char)('0'+(installer_migration_destination+1)%10),0
+            };
+            draw_text(fb,x+180,y+188,destination_number,white,1);
+            draw_partition_details(fb,x+20,y+206,
+                                    (size_t)installer_migration_destination);
+            draw_text(fb,x+20,y+250,"ENTER CONFIRM  ESC CANCEL",muted,1);
         } else if (installer_confirm) {
             draw_text(fb,x+20,y+82,"WARNING: PARTITION WILL BE ERASED",white,1);
-            draw_text(fb,x+20,y+112,"TARGET PARTITION",muted,1);
-            draw_text(fb,x+20,y+136,"PARTITION",white,2);
-            draw_text(fb,x+20,y+172,"ENTER CONFIRM  ESC CANCEL",muted,1);
+            draw_text(fb,x+20,y+108,"TARGET PARTITION",muted,1);
+            char selected_number[3] = {
+                (char)('0'+(installer_selected+1)/10),
+                (char)('0'+(installer_selected+1)%10),0
+            };
+            draw_text(fb,x+180,y+108,selected_number,white,1);
+            draw_partition_details(fb,x+20,y+132,(size_t)installer_selected);
+            draw_text(fb,x+20,y+182,"ENTER CONFIRM  ESC CANCEL",muted,1);
         } else {
-            draw_text(fb,x+20,y+82,"SELECT TARGET PARTITION",muted,1);
-            size_t visible = storage_partition_count < 5 ? storage_partition_count : 5;
+            if (installer_migration_mode == 1)
+                draw_text(fb,x+20,y+82,"SELECT LEGACY V1 SOURCE",muted,1);
+            else if (installer_migration_mode == 2) {
+                draw_text(fb,x+20,y+82,"SELECT SEPARATE V2 DESTINATION",muted,1);
+                char source_number[3] = {
+                    (char)('0'+(installer_migration_source+1)/10),
+                    (char)('0'+(installer_migration_source+1)%10),0
+                };
+                draw_text(fb,x+230,y+82,source_number,white,1);
+            } else {
+                draw_text(fb,x+20,y+82,"SELECT TARGET PARTITION",muted,1);
+            }
+            size_t visible = storage_partition_count <
+                    EDI_INSTALLER_FLOW_VISIBLE_ROWS
+                ? storage_partition_count : EDI_INSTALLER_FLOW_VISIBLE_ROWS;
+            size_t first = edi_installer_flow_first_visible(
+                &desktop_app_state[5].installer.flow,
+                storage_partition_count);
             for (size_t i=0; i<visible; ++i) {
+                size_t index = first + i;
                 int row_y=y+112+(int)i*28;
-                if ((int)i==installer_selected)
+                if ((int)index==installer_selected)
                     rect(p,pitch,w,h,x+16,row_y-3,ww-32,24,pale);
-                draw_text(fb,x+28,row_y,"PARTITION",i==installer_selected?white:muted,1);
-                char number[3] = {(char)('0'+(i+1)/10),(char)('0'+(i+1)%10),0};
-                draw_text(fb,x+104,row_y,number,i==installer_selected?white:muted,1);
-                if (storage_partition_types[i]==0xEEu)
+                draw_text(fb,x+28,row_y,"PARTITION",
+                          (int)index==installer_selected?white:muted,1);
+                char number[3] = {
+                    (char)('0'+(index+1)/10),
+                    (char)('0'+(index+1)%10),0
+                };
+                draw_text(fb,x+104,row_y,number,
+                          index==(size_t)installer_selected?white:muted,1);
+                if (storage_partition_types[index]==0xEEu)
                     draw_text(fb,x+(int)ww-110,row_y,"GPT",muted,1);
                 else
                     draw_text(fb,x+(int)ww-110,row_y,"MBR",muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER SELECT",muted,1);
+            if (installer_selected >= 0 &&
+                (size_t)installer_selected < storage_partition_count)
+                draw_partition_details(fb,x+20,y+198,
+                                       (size_t)installer_selected);
+            if (installer_migration_mode == 1)
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER CHECK SOURCE",muted,1);
+            else if (installer_migration_mode == 2)
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER CHOOSE DESTINATION",muted,1);
+            else
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER FORMAT  M MIGRATE V1",muted,1);
         }
         draw_text(fb,x+20,y+(int)wh-28,installer_status,muted,1);
     } else {
@@ -651,7 +823,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     rect_clip_reset();
 }
 static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
-    desktop(fb);
+    desktop(fb, app);
     uint32_t last_z = 0;
     for (size_t pass = 0; pass < EDI_WM_MAX_WINDOWS; ++pass) {
         const edi_window_t *next = NULL;
@@ -670,7 +842,7 @@ static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,in
     if(menu_open) draw_start_menu(fb);
     draw_cursor(fb,mx,my);
 }
-static void desktop(struct limine_framebuffer *fb) {
+static void desktop(struct limine_framebuffer *fb, int active_app) {
     volatile uint32_t *p = (volatile uint32_t *)fb->address;
     uint64_t pitch = fb->pitch / 4, w = fb->width, h = fb->height;
     uint32_t navy = rgb(fb, 10, 22, 43);
@@ -728,6 +900,33 @@ static void desktop(struct limine_framebuffer *fb) {
     draw_text(fb,202,(int)by+(int)(barh/2)-3,"SETTINGS",white,1);
     rect(p,pitch,w,h,278,by+10,22,22,rgb(fb,221,155,55));
     draw_text(fb,306,(int)by+(int)(barh/2)-3,"ABOUT",white,1);
+    /* One taskbar entry per open built-in window, including minimized ones. */
+    static const char *const task_labels[6] = {"","F","S","A","D","I"};
+    uint64_t task_start = EDI_TASKBAR_START_X;
+    uint64_t task_width = EDI_TASKBAR_TILE_WIDTH;
+    uint64_t task_gap = EDI_TASKBAR_GAP;
+    size_t task_capacity = edi_taskbar_capacity((uint32_t)w);
+    size_t task_index = 0;
+    for (int app = 1; app <= 5 && task_index < task_capacity; ++app) {
+        uint32_t id = window_for_app(app);
+        const edi_window_t *window = edi_wm_get(&desktop_window_manager, id);
+        if (!window) continue;
+        uint64_t tx = task_start + task_index * (task_width + task_gap);
+        uint32_t tile = app == 1 ? blue :
+                        app == 2 ? rgb(fb,24,166,126) :
+                        app == 3 ? rgb(fb,221,155,55) :
+                        app == 4 ? rgb(fb,100,115,145) :
+                                   rgb(fb,150,90,175);
+        if (window->minimized) tile = panel2;
+        if (active_app == app && window->visible && !window->minimized)
+            tile = blue;
+        rect(p,pitch,w,h,(int64_t)tx,by+8,task_width,barh-16,tile);
+        draw_text(fb,(int)tx+12,(int)by+(int)(barh/2)-3,
+                  task_labels[app],white,1);
+        if (active_app == app && window->visible && !window->minimized)
+            rect(p,pitch,w,h,(int64_t)tx+4,by+barh-4,task_width-8,2,white);
+        ++task_index;
+    }
     draw_text(fb,(int)w-78,(int)by+(int)(barh/2)-3,"EDITEK",muted,1);
 }
 
@@ -891,6 +1090,110 @@ static int preemptive_scheduler_selftest(void) {
 }
 static editek_process_manager_t kernel_process_manager;
 static editek_thread_manager_t kernel_thread_manager;
+static uint32_t desktop_process_id;
+
+#define EDITEK_USER_STACK_TOP 0x00007FFFFFFF0000ULL
+#define EDITEK_MAX_EXECUTABLE_SIZE (64u * 1024u * 1024u)
+
+static void user_app_thread_entry(void *argument) {
+    editek_app_thread_context_t *context =
+        (editek_app_thread_context_t *)argument;
+    if (!context) return;
+    uint64_t entry = context->entry;
+    uint64_t stack_top = context->stack_top;
+    kfree(context);
+    editek_enter_user_mode(entry, stack_top);
+}
+
+static void *app_heap_allocate(void *context, size_t size) {
+    (void)context;
+    return kmalloc(size);
+}
+static void app_heap_deallocate(void *context, void *memory) {
+    (void)context;
+    kfree(memory);
+}
+static int app_vfs_read(void *context, int node_id, uint64_t offset,
+                        void *buffer, size_t length, size_t *bytes_read) {
+    (void)context;
+    return vfs_read_file_data(node_id,offset,buffer,length,bytes_read);
+}
+static editek_process_t *app_process_create(void *context,uint32_t parent,
+                                             const char *name) {
+    (void)context;
+    return editek_process_create(&kernel_process_manager,parent,name);
+}
+static int app_elf_load(void *context,editek_process_t *process,
+                        const void *image,size_t size,uint64_t stack_top,
+                        editek_elf_loaded_image_t *loaded) {
+    (void)context;
+    return editek_elf_load(process,image,size,stack_top,loaded);
+}
+static int app_thread_create(void *context,uint32_t process_id,
+                             const char *name,void (*entry)(void *),
+                             void *argument) {
+    (void)context;
+    uint64_t interrupt_flags;
+    __asm__ volatile("pushfq; popq %0; cli"
+                     : "=r"(interrupt_flags) :: "memory");
+    editek_thread_t *thread=scheduler_create_thread(
+        process_id,name,entry,argument);
+    if (interrupt_flags & (1ULL << 9))
+        __asm__ volatile("sti" ::: "memory");
+    return thread!=0;
+}
+static int app_process_exit(void *context,editek_process_t *process,
+                            int32_t code) {
+    (void)context;
+    return editek_process_exit(process,code);
+}
+static int app_process_reap(void *context,uint32_t process_id) {
+    (void)context;
+    return editek_process_reap(&kernel_process_manager,process_id);
+}
+
+static int launch_user_app_from_vfs(int node_id) {
+    const vfs_node_t *file=vfs_get(node_id);
+    if(!file||file->type!=VFS_FILE||!files_is_elf_node(file)||
+       !desktop_process_id) return 0;
+
+    editek_app_launch_ops_t operations={0};
+    operations.allocate=app_heap_allocate;
+    operations.deallocate=app_heap_deallocate;
+    operations.read_file=app_vfs_read;
+    operations.create_process=app_process_create;
+    operations.load_image=app_elf_load;
+    operations.create_thread=app_thread_create;
+    operations.exit_process=app_process_exit;
+    operations.reap_process=app_process_reap;
+
+    editek_app_launch_config_t config={
+        .parent_pid=desktop_process_id,
+        .max_image_size=EDITEK_MAX_EXECUTABLE_SIZE,
+        .stack_top=EDITEK_USER_STACK_TOP,
+        .process_name="EDITEK APPLICATION",
+        .thread_name="user-application",
+        .thread_entry=user_app_thread_entry
+    };
+    uint32_t process_id=0;
+    return editek_app_launch(&operations,&config,node_id,file->size,&process_id);
+}
+
+static void reap_exited_user_processes(void) {
+    uint64_t interrupt_flags;
+    __asm__ volatile("pushfq; popq %0; cli"
+                     : "=r"(interrupt_flags) :: "memory");
+    for (size_t i = 0; i < EDI_PROCESS_MAX; ++i) {
+        editek_process_t *process = &kernel_process_manager.processes[i];
+        if (process->state == EDI_PROCESS_EXITED &&
+            process->pid != desktop_process_id) {
+            uint32_t pid = process->pid;
+            (void)editek_process_reap(&kernel_process_manager, pid);
+        }
+    }
+    if (interrupt_flags & (1ULL << 9))
+        __asm__ volatile("sti" ::: "memory");
+}
 static volatile uint32_t managed_preempt_test_a;
 static volatile uint32_t managed_preempt_test_b;
 static volatile uint32_t managed_preempt_test_failed;
@@ -949,7 +1252,12 @@ static int managed_preemptive_scheduler_selftest(void) {
 
 static uint8_t user_test_elf_image[8192] __attribute__((aligned(4096)));
 static uint64_t user_test_elf_entry,user_test_elf_stack;
+static volatile uint32_t user_yield_worker_ran;
 static void user_mode_test_entry(void *argument){(void)argument;editek_enter_user_mode(user_test_elf_entry,user_test_elf_stack);}
+static void user_yield_worker(void *argument) {
+    (void)argument;
+    ++user_yield_worker_ran;
+}
 static int build_user_test_elf(editek_process_t *process){
  typedef struct __attribute__((packed)){uint8_t ident[16];uint16_t type,machine;uint32_t version;uint64_t entry,phoff,shoff;uint32_t flags;uint16_t ehsize,phentsize,phnum,shentsize,shnum,shstrndx;} eh_t;
  typedef struct __attribute__((packed)){uint32_t type,flags;uint64_t offset,vaddr,paddr,filesz,memsz,align;} ph_t;
@@ -965,13 +1273,15 @@ static int build_user_test_elf(editek_process_t *process){
 static int user_mode_syscall_selftest(void) {
     if(!scheduler_init()) return 0;
     editek_syscall_test_reset();
+    user_yield_worker_ran=0;
     editek_process_t *process=editek_process_create(&kernel_process_manager,0,"user-syscall-test");
     if(!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
     if(!build_user_test_elf(process) ||
-       !scheduler_create_thread(process->pid,"user-mode-test",user_mode_test_entry,0))
+       !scheduler_create_thread(process->pid,"user-mode-test",user_mode_test_entry,0) ||
+       !scheduler_create_thread(process->pid,"yield-worker",user_yield_worker,0))
         return 0;
     if(!scheduler_start_preemptive()) return 0;
-    int ok=editek_syscall_test_passed() &&
+    int ok=editek_syscall_test_passed() && user_yield_worker_ran==1 &&
            editek_thread_count(&kernel_thread_manager)==0;
     if(process->state!=EDI_PROCESS_EXITED && !editek_process_exit(process,0)) ok=0;
     if(!editek_process_reap(&kernel_process_manager,process->pid)) ok=0;
@@ -1207,6 +1517,353 @@ static int kernel_vmm_init(void) {
                           kernel_vmm_phys_to_virt, kernel_vmm_invalidate);
 }
 
+static void desktop_task(void *argument) {
+    struct limine_framebuffer *fb = (struct limine_framebuffer *)argument;
+    boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
+    uint32_t taskbar_height = fb->height < 300 ? 28u : 44u;
+    uint32_t usable_height = fb->height > taskbar_height
+        ? (uint32_t)fb->height - taskbar_height : (uint32_t)fb->height;
+    edi_wm_init(&desktop_window_manager, (uint32_t)fb->width,
+                usable_height);
+    for (size_t i = 0; i < 6; ++i) app_window_ids[i] = 0;
+    int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
+    int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
+    keyboard_irq_active = keyboard_irq_enable();
+    boot_diag(keyboard_irq_active
+        ? "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41\r\n"
+        : "EDITEK IOAPIC: KEYBOARD IRQ ROUTING UNAVAILABLE - POLLING FALLBACK\r\n");
+    mouse_irq_active = mouse_available && mouse_irq_enable();
+    boot_diag(mouse_irq_active
+        ? "EDITEK IOAPIC: ISA IRQ12 MOUSE ROUTED TO VECTOR 0x4C\r\n"
+        : "EDITEK IOAPIC: MOUSE IRQ ROUTING UNAVAILABLE - POLLING FALLBACK\r\n");
+    uint64_t keyboard_irq_reported = 0, mouse_irq_reported = 0;
+    int mouse_packet_reported = 0;
+    int window_dragging=0, drag_offset_x=0, drag_offset_y=0;
+    uint8_t packet[3]={0,0,0}, previous_buttons=0;
+    redraw(fb,menu_open,active_app,mouse_x,mouse_y);
+    boot_diag("EDITEK_KERNEL_READY\r\n");
+    for (;;) {
+        if (keyboard_irq_active && !keyboard_irq_reported &&
+            editek_keyboard_irq_count_read()) {
+            keyboard_irq_reported = 1;
+            boot_diag("EDITEK IOAPIC: KEYBOARD INTERRUPT DELIVERED\r\n");
+        }
+        if (mouse_irq_active && !mouse_irq_reported &&
+            editek_mouse_irq_count_read()) {
+            mouse_irq_reported = 1;
+            boot_diag("EDITEK IOAPIC: MOUSE INTERRUPT DELIVERED\r\n");
+        }
+        uint8_t byte;
+        if(mouse_available && mouse_read(&byte)) {
+            if(packet_index==0 && !(byte&0x08u)) continue;
+            packet[packet_index++]=byte;
+            if(packet_index==3) {
+                packet_index=0;
+                if(!(packet[0]&0xC0u)) {
+                    if (!mouse_packet_reported) {
+                        mouse_packet_reported = 1;
+                        boot_diag(mouse_irq_active
+                            ? "EDITEK INPUT: PS/2 MOUSE PACKET RECEIVED VIA IRQ\r\n"
+                            : "EDITEK INPUT: PS/2 MOUSE PACKET RECEIVED VIA POLLING\r\n");
+                    }
+                    int dx=(int)(int8_t)packet[1], dy=(int)(int8_t)packet[2];
+                    mouse_x+=dx; mouse_y-=dy;
+                    if(mouse_x<0) mouse_x=0;
+                    if(mouse_y<0) mouse_y=0;
+                    if(mouse_x>=(int)fb->width) mouse_x=(int)fb->width-1;
+                    if(mouse_y>=(int)fb->height) mouse_y=(int)fb->height-1;
+                    uint8_t buttons=packet[0]&7u;
+                    if (window_dragging && (buttons&1u) && active_app) {
+                        uint32_t id = window_for_app(active_app);
+                        const edi_window_t *window = edi_wm_get(&desktop_window_manager, id);
+                        if (window) {
+                            if (window_dragging == 1) {
+                                int nx = mouse_x - drag_offset_x;
+                                int ny = mouse_y - drag_offset_y;
+                                if (nx < 0) nx = 0;
+                                if (ny < 0) ny = 0;
+                                (void)edi_wm_move(&desktop_window_manager, id,
+                                                  (uint32_t)nx, (uint32_t)ny);
+                            } else {
+                                int nw = mouse_x - (int)window->x;
+                                int nh = mouse_y - (int)window->y;
+                                if (nw < 1) nw = 1;
+                                if (nh < 1) nh = 1;
+                                (void)edi_wm_resize(&desktop_window_manager, id,
+                                                    (uint32_t)nw, (uint32_t)nh);
+                            }
+                        }
+                    }
+                    if (!(buttons&1u)) window_dragging=0;
+                    if((buttons&1u) && !(previous_buttons&1u)) {
+                        int32_t hit_id = menu_open ? -1 :
+                            edi_wm_hit_test(&desktop_window_manager,
+                                            (uint32_t)mouse_x,
+                                            (uint32_t)mouse_y);
+                        if (hit_id >= 0) {
+                            int hit_app = app_for_window((uint32_t)hit_id);
+                            if (hit_app) {
+                                active_app = hit_app;
+                                (void)edi_wm_focus(&desktop_window_manager,
+                                                   (uint32_t)hit_id);
+                            }
+                        }
+                        if(active_app && hit_id >= 0) {
+                            const edi_window_t *active_window =
+                                edi_wm_get(&desktop_window_manager,
+                                           window_for_app(active_app));
+                            int ww=active_window ? (int)active_window->width : 0;
+                            int wh=active_window ? (int)active_window->height : 0;
+                            int wx=active_window ? (int)active_window->x : 0;
+                            int wy=active_window ? (int)active_window->y : 0;
+                            if(mouse_x>=wx+ww-34 && mouse_x<=wx+ww-10 &&
+                               mouse_y>=wy+5 && mouse_y<=wy+30) { close_app_window(active_app);
+                                active_app=focus_topmost_app_window();
+                                window_dragging=0; }
+                            else if(mouse_x>=wx+ww-88 && mouse_x<=wx+ww-64 &&
+                                    mouse_y>=wy+5 && mouse_y<=wy+30) {
+                                if (active_window && active_window->maximized)
+                                    (void)edi_wm_restore(&desktop_window_manager,
+                                                         window_for_app(active_app));
+                                else
+                                    (void)edi_wm_maximize(&desktop_window_manager,
+                                                          window_for_app(active_app));
+                                window_dragging=0;
+                            }
+                            else if(mouse_x>=wx+ww-60 && mouse_x<=wx+ww-36 &&
+                                    mouse_y>=wy+5 && mouse_y<=wy+30) {
+                                (void)edi_wm_minimize(&desktop_window_manager,
+                                                      window_for_app(active_app));
+                                active_app=focus_topmost_app_window();
+                                window_dragging=0;
+                            }
+                            else if(mouse_x>=wx+ww-18 && mouse_x<=wx+ww-2 &&
+                                    mouse_y>=wy+wh-18 && mouse_y<=wy+wh-2) {
+                                window_dragging=2;
+                            }
+                            else if(mouse_x>=wx+4 && mouse_x<wx+ww-34 &&
+                                    mouse_y>=wy+2 && mouse_y<=wy+34) {
+                                window_dragging=1;
+                                drag_offset_x=mouse_x-wx;
+                                drag_offset_y=mouse_y-wy;
+                            }
+                            else if(active_app==1 && files_preview<0 &&
+                                    mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
+                                    mouse_y>=wy+105 && mouse_y<wy+255) {
+                                int row=(mouse_y-(wy+108))/30;
+                                size_t count=vfs_child_count(files_directory);
+                                if(row>=0 && (size_t)row<count && row<5) {
+                                    files_selected=files_scroll+row;
+                                    files_open_selected();
+                                }
+                            } else if(active_app==1 && files_preview>=0 &&
+                                      mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
+                                      mouse_y>=wy+75 && mouse_y<wy+140) {
+                                files_preview=-1;
+                            }
+                        } else if(menu_open) {
+                            uint64_t mh=fb->height<330?fb->height-70:280;
+                            int my0=(int)fb->height-(int)mh-52;
+                            if(mouse_x>=8 && mouse_x<=348) {
+                                if(mouse_y>=my0+82 && mouse_y<=my0+116) { open_app_window(fb,1); active_app=1; }
+                                else if(mouse_y>=my0+120 && mouse_y<=my0+154) { open_app_window(fb,2); active_app=2; }
+                                else if(mouse_y>=my0+158 && mouse_y<=my0+192) { open_app_window(fb,3); active_app=3; }
+                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) { open_app_window(fb,5); active_app=5; }
+                                else if(mouse_y>=my0+228 && mouse_y<=my0+258) { open_app_window(fb,4); active_app=4; }
+                                if(active_app) menu_open=0;
+                            }
+                        } else {
+                            active_app = 0;
+                            uint64_t barh=fb->height<300?28:44;
+                            if(mouse_y >= (int)fb->height-(int)barh) {
+                                if(mouse_x>=8 && mouse_x<=76) menu_open=1;
+                                else if(mouse_x>=86 && mouse_x<=164) { open_app_window(fb,1); active_app=1; }
+                                else if(mouse_x>=170 && mouse_x<=270) { open_app_window(fb,2); active_app=2; }
+                                else if(mouse_x>=274 && mouse_x<=370) { open_app_window(fb,3); active_app=3; }
+                                else if(mouse_x >= (int)EDI_TASKBAR_START_X) {
+                                    int task_app = edi_taskbar_app_at(
+                                        &desktop_window_manager, app_window_ids,
+                                        (uint32_t)fb->width, (uint32_t)mouse_x);
+                                    if (task_app && open_app_window(fb, task_app))
+                                        active_app = task_app;
+                                }
+                            } else if(mouse_x>=12 && mouse_x<=112) {
+                                if(mouse_y>=48 && mouse_y<=126) { open_app_window(fb,1); active_app=1; }
+                                else if(mouse_y>=140 && mouse_y<=218) { open_app_window(fb,2); active_app=2; }
+                                else if(mouse_y>=232 && mouse_y<=310) { open_app_window(fb,3); active_app=3; }
+                            }
+                        }
+                    }
+                    previous_buttons=buttons;
+                    redraw(fb,menu_open,active_app,mouse_x,mouse_y);
+                }
+            }
+        }
+        int key=keyboard_read();
+        if (key==0x0F && !files_mode && !menu_open) {
+            int next_app = focus_next_app_window(active_app);
+            if (next_app) active_app = next_app;
+        }
+        if (key==0x39 && !active_app) menu_open=!menu_open;
+        if (key==0x01) {
+            if (active_app==1 && files_mode) files_finish_input(0);
+            else if (active_app==5 &&
+                     installer_migration_mode!=EDI_INSTALLER_FLOW_NORMAL) {
+                edi_installer_flow_cancel(
+                    &desktop_app_state[5].installer.flow);
+                installer_status="MIGRATION CANCELLED";
+            } else if (active_app==5 && installer_confirm) {
+                installer_confirm=0;
+                installer_status="INSTALLATION CANCELLED";
+            } else if(menu_open) menu_open=0;
+            else if(active_app) {
+                close_app_window(active_app);
+                active_app=focus_topmost_app_window();
+            }
+        }
+        if (active_app==5 && !disk_vfs_ready && storage_partition_count) {
+            if (key==0x48 && !installer_confirm &&
+                installer_migration_mode!=EDI_INSTALLER_FLOW_CONFIRM) {
+                edi_installer_flow_move(&desktop_app_state[5].installer.flow,
+                                        storage_partition_count, -1);
+                installer_status="PARTITION SELECTED";
+            }
+            if (key==0x50 && !installer_confirm &&
+                installer_migration_mode!=EDI_INSTALLER_FLOW_CONFIRM) {
+                edi_installer_flow_move(&desktop_app_state[5].installer.flow,
+                                        storage_partition_count, 1);
+                installer_status="PARTITION SELECTED";
+            }
+            if (key==0x32 && !installer_confirm &&
+                installer_migration_mode==EDI_INSTALLER_FLOW_NORMAL) {
+                edi_installer_flow_begin(&desktop_app_state[5].installer.flow);
+                installer_status="SELECT A LEGACY V1 SOURCE";
+            }
+            if (key==0x1C) {
+                if (installer_migration_mode==EDI_INSTALLER_FLOW_SOURCE) {
+                    int is_v1 = installer_selected >= 0 &&
+                        (size_t)installer_selected < storage_partition_count &&
+                        editekfs_is_v1(&storage_partitions[installer_selected].device);
+                    if (edi_installer_flow_select_source(
+                            &desktop_app_state[5].installer.flow,
+                            storage_partition_count, is_v1)) {
+                        installer_status="SELECT A DIFFERENT V2 DESTINATION";
+                    } else {
+                        installer_status="SELECTED PARTITION IS NOT A V1 VOLUME";
+                    }
+                } else if (installer_migration_mode==EDI_INSTALLER_FLOW_DESTINATION) {
+                    if (edi_installer_flow_select_destination(
+                            &desktop_app_state[5].installer.flow,
+                            storage_partition_count)) {
+                        installer_status="CONFIRM DESTINATION FORMATTING";
+                    } else {
+                        installer_status="DESTINATION MUST BE DIFFERENT";
+                    }
+                } else if (installer_migration_mode==EDI_INSTALLER_FLOW_CONFIRM) {
+                    if (!edi_installer_flow_can_confirm(
+                            &desktop_app_state[5].installer.flow,
+                            storage_partition_count)) {
+                        installer_status="INVALID MIGRATION SELECTION";
+                    } else {
+                    installer_status="MIGRATING LEGACY V1 VOLUME";
+                    if (editekfs_migrate_v1(
+                            &storage_partitions[installer_migration_source].device,
+                            &storage_partitions[installer_migration_destination].device)) {
+                        vfs_init();
+                        if (vfs_attach_storage(
+                                &storage_partitions[installer_migration_destination].device)) {
+                            disk_vfs_ready=1;
+                            files_directory=0;
+                            files_selected=0;
+                            files_preview=-1;
+                            files_status="V1 DATA MIGRATED - V2 STORAGE READY";
+                            installer_status="MIGRATION COMPLETE";
+                            edi_installer_flow_reset(
+                                &desktop_app_state[5].installer.flow);
+                            open_app_window(fb,1);
+                            active_app=1;
+                        } else {
+                            installer_status="MIGRATION DONE - VFS MOUNT FAILED";
+                            edi_installer_flow_reset(
+                                &desktop_app_state[5].installer.flow);
+                        }
+                    } else {
+                        installer_status="MIGRATION FAILED - SOURCE PRESERVED";
+                        edi_installer_flow_reset(
+                            &desktop_app_state[5].installer.flow);
+                    }
+                    }
+                } else if (!installer_confirm) {
+                    installer_confirm=1;
+                    installer_status="CONFIRM TO FORMAT SELECTED PARTITION";
+                } else if ((size_t)installer_selected < storage_partition_count) {
+                    installer_status="INSTALLING EDITEK OS";
+                    if (editekfs_install(&storage_partitions[installer_selected].device)) {
+                        vfs_init();
+                        if (vfs_attach_storage(&storage_partitions[installer_selected].device)) {
+                            disk_vfs_ready=1;
+                            files_directory=0;
+                            files_selected=0;
+                            files_preview=-1;
+                            files_status="INSTALLATION COMPLETE - DISK STORAGE READY";
+                            installer_status="INSTALLATION COMPLETE";
+                            installer_confirm=0;
+                            open_app_window(fb,1);
+                            active_app=1;
+                        } else {
+                            installer_status="INSTALL FAILED - FILESYSTEM VERIFY ERROR";
+                            installer_confirm=0;
+                        }
+                    } else {
+                        installer_status="INSTALL FAILED - DISK WRITE ERROR";
+                        installer_confirm=0;
+                    }
+                }
+            }
+        }
+        if(active_app==1) {
+            if (files_mode) {
+                if (key==0x1C) files_finish_input(1);
+                else if (key==0x0E) {
+                    if (files_input_length) files_input[--files_input_length]=0;
+                } else files_append_key(key);
+            } else {
+                if(key==0x48 && files_preview<0) files_move_selection(-1);
+                if(key==0x50 && files_preview<0) files_move_selection(1);
+                if(key==0x1C) files_open_selected();
+                if(key==0x0E) files_go_parent();
+                if(files_preview<0 && key==0x2E) files_begin_input(1,0); /* C */
+                if(files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
+                if(files_preview<0 && key==0x32) {
+                    int id=vfs_child_at(files_directory,(size_t)files_selected);
+                    const vfs_node_t *entry=vfs_get(id);
+                    if(entry) files_begin_input(3,entry->name);
+                }
+                if(files_preview<0 && key==0x20) {
+                    int id=vfs_child_at(files_directory,(size_t)files_selected);
+                    files_status=vfs_delete(id) ? "ITEM DELETED" : "CANNOT DELETE - FOLDER MUST BE EMPTY";
+                    files_clamp_selection();
+                }
+                if(files_preview>=0 && key==0x12) {
+                    const vfs_node_t *entry=vfs_get(files_preview);
+                    if(entry && entry->type==VFS_FILE &&
+                       !files_is_elf_node(entry) &&
+                       entry->size <= VFS_CONTENT_MAX)
+                        files_begin_input(4,entry->content);
+                }
+            }
+        }
+        if(key==0x3B) { open_app_window(fb,1); active_app=1; menu_open=0; } /* F1 opens Files */
+        if(key==0x3C) { open_app_window(fb,2); active_app=2; menu_open=0; } /* F2 opens Settings */
+        if(key==0x3D) { open_app_window(fb,3); active_app=3; menu_open=0; } /* F3 opens About */
+        if(key==0x3E) { open_app_window(fb,4); active_app=4; menu_open=0; } /* F4 opens Diagnostics */
+        if(key==0x3F) { open_app_window(fb,5); active_app=5; menu_open=0; installer_confirm=0; edi_installer_flow_reset(&desktop_app_state[5].installer.flow); } /* F5 opens Installer */
+        if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
+        reap_exited_user_processes();
+        scheduler_yield();
+    }
+}
+
 void kmain(void) {
     /* Keep legacy PIC IRQs masked until the kernel installs a timer source. */
     __asm__ volatile ("cli" ::: "memory");
@@ -1388,267 +2045,27 @@ void kmain(void) {
     }
     boot_diag("EDITEK USER MODE SYSCALL TEST: PASS\r\n");
 
+
+
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
-    uint32_t taskbar_height = fb->height < 300 ? 28u : 44u;
-    uint32_t usable_height = fb->height > taskbar_height
-        ? (uint32_t)fb->height - taskbar_height : (uint32_t)fb->height;
-    edi_wm_init(&desktop_window_manager, (uint32_t)fb->width,
-                usable_height);
-    for (size_t i = 0; i < 6; ++i) app_window_ids[i] = 0;
-    int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
-    int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
-    keyboard_irq_active = keyboard_irq_enable();
-    boot_diag(keyboard_irq_active
-        ? "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41\r\n"
-        : "EDITEK IOAPIC: KEYBOARD IRQ ROUTING UNAVAILABLE - POLLING FALLBACK\r\n");
-    mouse_irq_active = mouse_available && mouse_irq_enable();
-    boot_diag(mouse_irq_active
-        ? "EDITEK IOAPIC: ISA IRQ12 MOUSE ROUTED TO VECTOR 0x4C\r\n"
-        : "EDITEK IOAPIC: MOUSE IRQ ROUTING UNAVAILABLE - POLLING FALLBACK\r\n");
-    uint64_t keyboard_irq_reported = 0, mouse_irq_reported = 0;
-    int mouse_packet_reported = 0;
-    int window_dragging=0, drag_offset_x=0, drag_offset_y=0;
-    uint8_t packet[3]={0,0,0}, previous_buttons=0;
-    redraw(fb,menu_open,active_app,mouse_x,mouse_y);
-    boot_diag("EDITEK_KERNEL_READY\r\n");
-    for (;;) {
-        if (keyboard_irq_active && !keyboard_irq_reported &&
-            editek_keyboard_irq_count_read()) {
-            keyboard_irq_reported = 1;
-            boot_diag("EDITEK IOAPIC: KEYBOARD INTERRUPT DELIVERED\r\n");
-        }
-        if (mouse_irq_active && !mouse_irq_reported &&
-            editek_mouse_irq_count_read()) {
-            mouse_irq_reported = 1;
-            boot_diag("EDITEK IOAPIC: MOUSE INTERRUPT DELIVERED\r\n");
-        }
-        uint8_t byte;
-        if(mouse_available && mouse_read(&byte)) {
-            if(packet_index==0 && !(byte&0x08u)) continue;
-            packet[packet_index++]=byte;
-            if(packet_index==3) {
-                packet_index=0;
-                if(!(packet[0]&0xC0u)) {
-                    if (!mouse_packet_reported) {
-                        mouse_packet_reported = 1;
-                        boot_diag(mouse_irq_active
-                            ? "EDITEK INPUT: PS/2 MOUSE PACKET RECEIVED VIA IRQ\r\n"
-                            : "EDITEK INPUT: PS/2 MOUSE PACKET RECEIVED VIA POLLING\r\n");
-                    }
-                    int dx=(int)(int8_t)packet[1], dy=(int)(int8_t)packet[2];
-                    mouse_x+=dx; mouse_y-=dy;
-                    if(mouse_x<0) mouse_x=0;
-                    if(mouse_y<0) mouse_y=0;
-                    if(mouse_x>=(int)fb->width) mouse_x=(int)fb->width-1;
-                    if(mouse_y>=(int)fb->height) mouse_y=(int)fb->height-1;
-                    uint8_t buttons=packet[0]&7u;
-                    if (window_dragging && (buttons&1u) && active_app) {
-                        uint32_t id = window_for_app(active_app);
-                        const edi_window_t *window = edi_wm_get(&desktop_window_manager, id);
-                        if (window) {
-                            if (window_dragging == 1) {
-                                int nx = mouse_x - drag_offset_x;
-                                int ny = mouse_y - drag_offset_y;
-                                if (nx < 0) nx = 0;
-                                if (ny < 0) ny = 0;
-                                (void)edi_wm_move(&desktop_window_manager, id,
-                                                  (uint32_t)nx, (uint32_t)ny);
-                            } else {
-                                int nw = mouse_x - (int)window->x;
-                                int nh = mouse_y - (int)window->y;
-                                if (nw < 1) nw = 1;
-                                if (nh < 1) nh = 1;
-                                (void)edi_wm_resize(&desktop_window_manager, id,
-                                                    (uint32_t)nw, (uint32_t)nh);
-                            }
-                        }
-                    }
-                    if (!(buttons&1u)) window_dragging=0;
-                    if((buttons&1u) && !(previous_buttons&1u)) {
-                        int32_t hit_id = menu_open ? -1 :
-                            edi_wm_hit_test(&desktop_window_manager,
-                                            (uint32_t)mouse_x,
-                                            (uint32_t)mouse_y);
-                        if (hit_id >= 0) {
-                            int hit_app = app_for_window((uint32_t)hit_id);
-                            if (hit_app) {
-                                active_app = hit_app;
-                                (void)edi_wm_focus(&desktop_window_manager,
-                                                   (uint32_t)hit_id);
-                            }
-                        }
-                        if(active_app && hit_id >= 0) {
-                            const edi_window_t *active_window =
-                                edi_wm_get(&desktop_window_manager,
-                                           window_for_app(active_app));
-                            int ww=active_window ? (int)active_window->width : 0;
-                            int wh=active_window ? (int)active_window->height : 0;
-                            int wx=active_window ? (int)active_window->x : 0;
-                            int wy=active_window ? (int)active_window->y : 0;
-                            if(mouse_x>=wx+ww-34 && mouse_x<=wx+ww-10 &&
-                               mouse_y>=wy+5 && mouse_y<=wy+30) { close_app_window(active_app);
-                                active_app=focus_topmost_app_window();
-                                window_dragging=0; }
-                            else if(mouse_x>=wx+ww-88 && mouse_x<=wx+ww-64 &&
-                                    mouse_y>=wy+5 && mouse_y<=wy+30) {
-                                if (active_window && active_window->maximized)
-                                    (void)edi_wm_restore(&desktop_window_manager,
-                                                         window_for_app(active_app));
-                                else
-                                    (void)edi_wm_maximize(&desktop_window_manager,
-                                                          window_for_app(active_app));
-                                window_dragging=0;
-                            }
-                            else if(mouse_x>=wx+ww-60 && mouse_x<=wx+ww-36 &&
-                                    mouse_y>=wy+5 && mouse_y<=wy+30) {
-                                (void)edi_wm_minimize(&desktop_window_manager,
-                                                      window_for_app(active_app));
-                                active_app=focus_topmost_app_window();
-                                window_dragging=0;
-                            }
-                            else if(mouse_x>=wx+ww-18 && mouse_x<=wx+ww-2 &&
-                                    mouse_y>=wy+wh-18 && mouse_y<=wy+wh-2) {
-                                window_dragging=2;
-                            }
-                            else if(mouse_x>=wx+4 && mouse_x<wx+ww-34 &&
-                                    mouse_y>=wy+2 && mouse_y<=wy+34) {
-                                window_dragging=1;
-                                drag_offset_x=mouse_x-wx;
-                                drag_offset_y=mouse_y-wy;
-                            }
-                            else if(active_app==1 && files_preview<0 &&
-                                    mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
-                                    mouse_y>=wy+105 && mouse_y<wy+255) {
-                                int row=(mouse_y-(wy+108))/30;
-                                size_t count=vfs_child_count(files_directory);
-                                if(row>=0 && (size_t)row<count && row<5) {
-                                    files_selected=files_scroll+row;
-                                    files_open_selected();
-                                }
-                            } else if(active_app==1 && files_preview>=0 &&
-                                      mouse_x>=wx+18 && mouse_x<wx+(int)ww-18 &&
-                                      mouse_y>=wy+75 && mouse_y<wy+140) {
-                                files_preview=-1;
-                            }
-                        } else if(menu_open) {
-                            uint64_t mh=fb->height<330?fb->height-70:280;
-                            int my0=(int)fb->height-(int)mh-52;
-                            if(mouse_x>=8 && mouse_x<=348) {
-                                if(mouse_y>=my0+82 && mouse_y<=my0+116) { open_app_window(fb,1); active_app=1; }
-                                else if(mouse_y>=my0+120 && mouse_y<=my0+154) { open_app_window(fb,2); active_app=2; }
-                                else if(mouse_y>=my0+158 && mouse_y<=my0+192) { open_app_window(fb,3); active_app=3; }
-                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) { open_app_window(fb,5); active_app=5; }
-                                else if(mouse_y>=my0+228 && mouse_y<=my0+258) { open_app_window(fb,4); active_app=4; }
-                                if(active_app) menu_open=0;
-                            }
-                        } else {
-                            active_app = 0;
-                            uint64_t barh=fb->height<300?28:44;
-                            if(mouse_y >= (int)fb->height-(int)barh) {
-                                if(mouse_x>=8 && mouse_x<=76) menu_open=1;
-                                else if(mouse_x>=86 && mouse_x<=164) { open_app_window(fb,1); active_app=1; }
-                                else if(mouse_x>=170 && mouse_x<=270) { open_app_window(fb,2); active_app=2; }
-                                else if(mouse_x>=274 && mouse_x<=370) { open_app_window(fb,3); active_app=3; }
-                            } else if(mouse_x>=12 && mouse_x<=112) {
-                                if(mouse_y>=48 && mouse_y<=126) { open_app_window(fb,1); active_app=1; }
-                                else if(mouse_y>=140 && mouse_y<=218) { open_app_window(fb,2); active_app=2; }
-                                else if(mouse_y>=232 && mouse_y<=310) { open_app_window(fb,3); active_app=3; }
-                            }
-                        }
-                    }
-                    previous_buttons=buttons;
-                    redraw(fb,menu_open,active_app,mouse_x,mouse_y);
-                }
-            }
-        }
-        int key=keyboard_read();
-        if (key==0x0F && !files_mode && !menu_open) {
-            int next_app = focus_next_app_window(active_app);
-            if (next_app) active_app = next_app;
-        }
-        if (key==0x39 && !active_app) menu_open=!menu_open;
-        if (key==0x01) {
-            if (active_app==1 && files_mode) files_finish_input(0);
-            else if (active_app==5 && installer_confirm) {
-                installer_confirm=0;
-                installer_status="INSTALLATION CANCELLED";
-            } else if(menu_open) menu_open=0;
-            else if(active_app) {
-                close_app_window(active_app);
-                active_app=focus_topmost_app_window();
-            }
-        }
-        if (active_app==5 && !disk_vfs_ready && storage_partition_count) {
-            if (key==0x48 && !installer_confirm) {
-                if (installer_selected > 0) --installer_selected;
-                installer_status="PARTITION SELECTED";
-            }
-            if (key==0x50 && !installer_confirm) {
-                if ((size_t)(installer_selected+1) < storage_partition_count) ++installer_selected;
-                installer_status="PARTITION SELECTED";
-            }
-            if (key==0x1C) {
-                if (!installer_confirm) {
-                    installer_confirm=1;
-                    installer_status="CONFIRM TO FORMAT SELECTED PARTITION";
-                } else if ((size_t)installer_selected < storage_partition_count) {
-                    installer_status="INSTALLING EDITEK OS";
-                    if (editekfs_install(&storage_partitions[installer_selected].device)) {
-                        vfs_init();
-                        if (vfs_attach_storage(&storage_partitions[installer_selected].device)) {
-                            disk_vfs_ready=1;
-                            files_directory=0;
-                            files_selected=0;
-                            files_preview=-1;
-                            files_status="INSTALLATION COMPLETE - DISK STORAGE READY";
-                            installer_status="INSTALLATION COMPLETE";
-                            installer_confirm=0;
-                            open_app_window(fb,1); active_app=1;
-                        } else {
-                            installer_status="INSTALL FAILED - FILESYSTEM VERIFY ERROR";
-                            installer_confirm=0;
-                        }
-                    } else {
-                        installer_status="INSTALL FAILED - DISK WRITE ERROR";
-                        installer_confirm=0;
-                    }
-                }
-            }
-        }
-        if(active_app==1) {
-            if (files_mode) {
-                if (key==0x1C) files_finish_input(1);
-                else if (key==0x0E) {
-                    if (files_input_length) files_input[--files_input_length]=0;
-                } else files_append_key(key);
-            } else {
-                if(key==0x48 && files_preview<0) files_move_selection(-1);
-                if(key==0x50 && files_preview<0) files_move_selection(1);
-                if(key==0x1C) files_open_selected();
-                if(key==0x0E) files_go_parent();
-                if(files_preview<0 && key==0x2E) files_begin_input(1,0); /* C */
-                if(files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
-                if(files_preview<0 && key==0x32) {
-                    int id=vfs_child_at(files_directory,(size_t)files_selected);
-                    const vfs_node_t *entry=vfs_get(id);
-                    if(entry) files_begin_input(3,entry->name);
-                }
-                if(files_preview<0 && key==0x20) {
-                    int id=vfs_child_at(files_directory,(size_t)files_selected);
-                    files_status=vfs_delete(id) ? "ITEM DELETED" : "CANNOT DELETE - FOLDER MUST BE EMPTY";
-                    files_clamp_selection();
-                }
-                if(files_preview>=0 && key==0x12) {
-                    const vfs_node_t *entry=vfs_get(files_preview);
-                    if(entry && entry->type==VFS_FILE) files_begin_input(4,entry->content);
-                }
-            }
-        }
-        if(key==0x3B) { open_app_window(fb,1); active_app=1; menu_open=0; } /* F1 opens Files */
-        if(key==0x3C) { open_app_window(fb,2); active_app=2; menu_open=0; } /* F2 opens Settings */
-        if(key==0x3D) { open_app_window(fb,3); active_app=3; menu_open=0; } /* F3 opens About */
-        if(key==0x3E) { open_app_window(fb,4); active_app=4; menu_open=0; } /* F4 opens Diagnostics */
-        if(key==0x3F) { open_app_window(fb,5); active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
-        if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
+    editek_process_t *desktop_process = editek_process_create(
+        &kernel_process_manager, 0, "EDITEK DESKTOP");
+    if (!desktop_process) {
+        boot_diag("EDITEK DESKTOP ERROR: PROCESS CREATION FAILED\r\n");
+        halt_forever();
     }
+    desktop_process_id = desktop_process->pid;
+    if (!scheduler_create_thread(desktop_process_id, "desktop-shell",
+                                 desktop_task, fb)) {
+        boot_diag("EDITEK DESKTOP ERROR: THREAD CREATION FAILED\r\n");
+        (void)editek_process_exit(desktop_process, -1);
+        (void)editek_process_reap(&kernel_process_manager, desktop_process_id);
+        halt_forever();
+    }
+    boot_diag("EDITEK SCHEDULER: STARTING MANAGED DESKTOP\r\n");
+    if (!scheduler_start_preemptive()) {
+        boot_diag("EDITEK SCHEDULER ERROR: MANAGED DESKTOP START FAILED\r\n");
+        halt_forever();
+    }
+    halt_forever();
 }
