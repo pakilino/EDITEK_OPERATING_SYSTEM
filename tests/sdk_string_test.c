@@ -1,10 +1,11 @@
 #include <string.h>
-#include <assert.h>
 #include <stddef.h>
+
+#define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
 
 int main(void) {
     char text[32];
-    assert(strcpy(text, "EDITEK") == text);
+    CHECK(strcpy(text, "EDITEK") == text);
     assert(strlen(text) == 6u);
     assert(strcmp(text, "EDITEK") == 0);
     assert(strncmp(text, "EDIX", 3u) == 0);
