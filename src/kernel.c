@@ -761,10 +761,10 @@ static void desktop(struct limine_framebuffer *fb, int active_app) {
     /* One taskbar entry per open built-in window, including minimized ones. */
     static const char *const task_labels[6] = {"","F","S","A","D","I"};
     uint64_t task_start = 380;
-    uint64_t task_width = 42;
+    uint64_t task_width = 32;
     uint64_t task_gap = 4;
-    size_t task_capacity = w > task_start
-        ? (size_t)((w - task_start) / (task_width + task_gap)) : 0;
+    size_t task_capacity = w > task_start + 80
+        ? (size_t)((w - task_start - 80) / (task_width + task_gap)) : 0;
     size_t task_index = 0;
     for (int app = 1; app <= 5 && task_index < task_capacity; ++app) {
         uint32_t id = window_for_app(app);
@@ -780,7 +780,7 @@ static void desktop(struct limine_framebuffer *fb, int active_app) {
         if (active_app == app && window->visible && !window->minimized)
             tile = blue;
         rect(p,pitch,w,h,(int64_t)tx,by+8,task_width,barh-16,tile);
-        draw_text(fb,(int)tx+17,(int)by+(int)(barh/2)-3,
+        draw_text(fb,(int)tx+12,(int)by+(int)(barh/2)-3,
                   task_labels[app],white,1);
         if (active_app == app && window->visible && !window->minimized)
             rect(p,pitch,w,h,(int64_t)tx+4,by+barh-4,task_width-8,2,white);
@@ -1539,14 +1539,14 @@ static void desktop_task(void *argument) {
                                 else if(mouse_x>=380) {
                                     size_t task_index = 0;
                                     size_t task_capacity = fb->width > 380
-                                        ? (size_t)((fb->width - 380) / 46u) : 0;
+                                        ? (size_t)((fb->width - 380 - 80) / 36u) : 0;
                                     for (int task_app=1; task_app<=5 &&
                                          task_index<task_capacity; ++task_app) {
                                         uint32_t task_id = window_for_app(task_app);
                                         if (!edi_wm_get(&desktop_window_manager, task_id))
                                             continue;
-                                        int tile_x = 380 + (int)(task_index * 46u);
-                                        if (mouse_x >= tile_x && mouse_x < tile_x + 42) {
+                                        int tile_x = 380 + (int)(task_index * 36u);
+                                        if (mouse_x >= tile_x && mouse_x < tile_x + 32) {
                                             if (open_app_window(fb, task_app))
                                                 active_app = task_app;
                                             break;
