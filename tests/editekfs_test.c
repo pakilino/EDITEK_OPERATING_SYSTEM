@@ -48,6 +48,73 @@ static uint32_t test_node_checksum(const test_node_sector_t *node) {
     return hash;
 }
 
+typedef struct __attribute__((packed)) {
+    uint8_t magic[8];
+    uint32_t version;
+    uint32_t node_count;
+    uint64_t device_sectors;
+    uint8_t reserved[488];
+} test_v1_super_t;
+
+typedef struct __attribute__((packed)) {
+    uint32_t magic;
+    uint8_t type;
+    int16_t parent;
+    char name[EDITEKFS_NAME_MAX + 1u];
+    char content[EDITEKFS_CONTENT_MAX];
+    uint32_t checksum;
+    uint8_t reserved[512u - 4u - 1u - 2u -
+                     (EDITEKFS_NAME_MAX + 1u) -
+                     EDITEKFS_CONTENT_MAX - 4u];
+} test_v1_node_sector_t;
+
+_Static_assert(sizeof(test_v1_super_t) == 512u, "v1 superblock size");
+_Static_assert(sizeof(test_v1_node_sector_t) == 512u, "v1 node size");
+
+static uint8_t migration_source_disk[MOCK_SECTORS][BLOCKDEV_SECTOR_SIZE];
+static uint8_t migration_destination_disk[MOCK_SECTORS][BLOCKDEV_SECTOR_SIZE];
+
+static uint32_t test_v1_checksum(const test_v1_node_sector_t *node) {
+    return test_hash_bytes(2166136261u, (const uint8_t *)node,
+                           offsetof(test_v1_node_sector_t, checksum));
+}
+
+static void test_make_v1_volume(
+    uint8_t storage[MOCK_SECTORS][BLOCKDEV_SECTOR_SIZE]) {
+    memset(storage, 0, MOCK_SECTORS * BLOCKDEV_SECTOR_SIZE);
+    test_v1_super_t super = {0};
+    memcpy(super.magic, "EDITEKFS", 8);
+    super.version = 1;
+    super.node_count = EDITEKFS_MAX_NODES;
+    super.device_sectors = MOCK_SECTORS;
+    memcpy(storage[1], &super, sizeof(super));
+
+    test_v1_node_sector_t node = {0};
+    node.magic = 0x45444E31u;
+    node.type = 1;
+    node.parent = -1;
+    memcpy(node.name, "EDITEK", sizeof("EDITEK"));
+    node.checksum = test_v1_checksum(&node);
+    memcpy(storage[2], &node, sizeof(node));
+
+    memset(&node, 0, sizeof(node));
+    node.magic = 0x45444E31u;
+    node.type = 1;
+    node.parent = 0;
+    memcpy(node.name, "DOCUMENTS", sizeof("DOCUMENTS"));
+    node.checksum = test_v1_checksum(&node);
+    memcpy(storage[3], &node, sizeof(node));
+
+    memset(&node, 0, sizeof(node));
+    node.magic = 0x45444E31u;
+    node.type = 2;
+    node.parent = 1;
+    memcpy(node.name, "WELCOME.TXT", sizeof("WELCOME.TXT"));
+    memcpy(node.content, "LEGACY EDITEK DATA", sizeof("LEGACY EDITEK DATA"));
+    node.checksum = test_v1_checksum(&node);
+    memcpy(storage[4], &node, sizeof(node));
+}
+
 static uint8_t disk[MOCK_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static int writes_before_failure = -1;
 static int reads_before_failure = -1;
@@ -55,21 +122,23 @@ static int flushes_before_failure = -1;
 
 static int mock_read(block_device_t *device, uint64_t lba,
                      uint32_t count, void *buffer) {
-    (void)device;
+    uint8_t (*storage)[BLOCKDEV_SECTOR_SIZE] = device->context
+        ? (uint8_t (*)[BLOCKDEV_SECTOR_SIZE])device->context : disk;
     if (lba > MOCK_SECTORS || count > MOCK_SECTORS - lba) return 0;
     if (reads_before_failure == 0) return 0;
     if (reads_before_failure > 0) --reads_before_failure;
-    memcpy(buffer, &disk[lba][0], (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    memcpy(buffer, &storage[lba][0], (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
 }
 
 static int mock_write(block_device_t *device, uint64_t lba,
                       uint32_t count, const void *buffer) {
-    (void)device;
+    uint8_t (*storage)[BLOCKDEV_SECTOR_SIZE] = device->context
+        ? (uint8_t (*)[BLOCKDEV_SECTOR_SIZE])device->context : disk;
     if (lba > MOCK_SECTORS || count > MOCK_SECTORS - lba) return 0;
     if (writes_before_failure == 0) return 0;
     if (writes_before_failure > 0) --writes_before_failure;
-    memcpy(&disk[lba][0], buffer, (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    memcpy(&storage[lba][0], buffer, (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
 }
 
@@ -323,6 +392,141 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     assert(editekfs_mount(device));
 }
 
+static void test_v1_header_probe(void) {
+    test_make_v1_volume(migration_source_disk);
+    block_device_t source = {
+        "legacy-v1", MOCK_SECTORS, mock_read, mock_write, mock_flush,
+        migration_source_disk
+    };
+    assert(editekfs_is_v1(&source));
+
+    uint32_t version = 2;
+    memcpy(&migration_source_disk[1][8], &version, sizeof(version));
+    assert(!editekfs_is_v1(&source));
+    version = 1;
+    memcpy(&migration_source_disk[1][8], &version, sizeof(version));
+
+    uint8_t saved_magic = migration_source_disk[1][0];
+    migration_source_disk[1][0] ^= 0xFFu;
+    assert(!editekfs_is_v1(&source));
+    migration_source_disk[1][0] = saved_magic;
+
+    reads_before_failure = 0;
+    assert(!editekfs_is_v1(&source));
+    reads_before_failure = -1;
+}
+
+static void test_safe_v1_copy_migration(void) {
+    test_make_v1_volume(migration_source_disk);
+    memset(migration_destination_disk, 0xA5, sizeof(migration_destination_disk));
+    block_device_t source = {
+        "legacy-v1", MOCK_SECTORS, mock_read, mock_write, mock_flush,
+        migration_source_disk
+    };
+    block_device_t destination = {
+        "new-v2", MOCK_SECTORS, mock_read, mock_write, mock_flush,
+        migration_destination_disk
+    };
+    uint8_t original_root[BLOCKDEV_SECTOR_SIZE];
+    memcpy(original_root, migration_source_disk[2], sizeof(original_root));
+
+    assert(editekfs_migrate_v1(&source, &destination));
+    assert(editekfs_is_mounted());
+    editekfs_node_t node;
+    assert(editekfs_read_node(0, &node));
+    assert(node.type == 1 && node.parent == -1);
+    assert(strcmp(node.name, "EDITEK") == 0);
+    assert(editekfs_read_node(2, &node));
+    assert(node.type == 2 && node.parent == 1);
+    assert(strcmp(node.name, "WELCOME.TXT") == 0);
+    assert(node.file_size == strlen("LEGACY EDITEK DATA"));
+    assert(node.data_checksum_magic == EDITEKFS_DATA_CHECKSUM_MAGIC);
+    char content[64] = {0};
+    size_t read = 0;
+    assert(editekfs_read_file(2, 0, content, sizeof(content), &read));
+    assert(read == strlen("LEGACY EDITEK DATA"));
+    assert(memcmp(content, "LEGACY EDITEK DATA", read) == 0);
+
+    /* Migration is copy-based: source v1 metadata remains unchanged. */
+    assert(memcmp(original_root, migration_source_disk[2],
+                  sizeof(original_root)) == 0);
+    test_v1_super_t source_super;
+    memcpy(&source_super, migration_source_disk[1], sizeof(source_super));
+    assert(source_super.version == 1);
+    uint32_t destination_version = 0;
+    memcpy(&destination_version, migration_destination_disk[1] + 8,
+           sizeof(destination_version));
+    assert(destination_version == EDITEKFS_VERSION);
+    assert(!editekfs_migrate_v1(&source, &source));
+}
+
+static void test_v1_migration_rejects_corruption_and_preserves_source(void) {
+    test_make_v1_volume(migration_source_disk);
+    memset(migration_destination_disk, 0x5A, sizeof(migration_destination_disk));
+    block_device_t source = {
+        "legacy-v1", MOCK_SECTORS, mock_read, mock_write, mock_flush,
+        migration_source_disk
+    };
+    block_device_t destination = {
+        "new-v2", MOCK_SECTORS, mock_read, mock_write, mock_flush,
+        migration_destination_disk
+    };
+    uint8_t saved = migration_source_disk[4][20];
+    migration_source_disk[4][20] ^= 0x01u;
+    assert(!editekfs_migrate_v1(&source, &destination));
+    assert(migration_destination_disk[1][0] == 0x5Au);
+    migration_source_disk[4][20] = saved;
+
+    /* A destination must be readable as well as writable before formatting. */
+    block_device_t write_only_destination = destination;
+    write_only_destination.read = NULL;
+    assert(!editekfs_migrate_v1(&source, &write_only_destination));
+    assert(migration_destination_disk[1][0] == 0x5Au);
+
+    /* Aliases of the same backing volume are rejected. */
+    block_device_t source_alias = source;
+    assert(!editekfs_migrate_v1(&source, &source_alias));
+    assert(migration_destination_disk[1][0] == 0x5Au);
+
+    /* Parent cycles and duplicate sibling names are rejected pre-format. */
+    test_make_v1_volume(migration_source_disk);
+    test_v1_node_sector_t bad_node;
+    memcpy(&bad_node, migration_source_disk[3], sizeof(bad_node));
+    bad_node.parent = 3;
+    bad_node.checksum = test_v1_checksum(&bad_node);
+    memcpy(migration_source_disk[3], &bad_node, sizeof(bad_node));
+    assert(!editekfs_migrate_v1(&source, &destination));
+    assert(migration_destination_disk[1][0] == 0x5Au);
+
+    test_make_v1_volume(migration_source_disk);
+    memset(&bad_node, 0, sizeof(bad_node));
+    bad_node.magic = 0x45444E31u;
+    bad_node.type = 2;
+    bad_node.parent = 1;
+    memcpy(bad_node.name, "WELCOME.TXT", sizeof("WELCOME.TXT"));
+    memcpy(bad_node.content, "DUPLICATE", sizeof("DUPLICATE"));
+    bad_node.checksum = test_v1_checksum(&bad_node);
+    memcpy(migration_source_disk[2 + 5], &bad_node, sizeof(bad_node));
+    assert(!editekfs_migrate_v1(&source, &destination));
+    assert(migration_destination_disk[1][0] == 0x5Au);
+
+    /* Destination capacity is checked before any formatting writes. */
+    block_device_t too_small_destination = destination;
+    too_small_destination.sector_count = 66u;
+    assert(!editekfs_migrate_v1(&source, &too_small_destination));
+    assert(migration_destination_disk[1][0] == 0x5Au);
+
+    test_make_v1_volume(migration_source_disk);
+    /* A destination write failure cannot damage the validated v1 source. */
+    writes_before_failure = 0;
+    assert(!editekfs_migrate_v1(&source, &destination));
+    writes_before_failure = -1;
+    test_v1_super_t super;
+    memcpy(&super, migration_source_disk[1], sizeof(super));
+    assert(super.version == 1);
+    assert(editekfs_migrate_v1(&source, &destination));
+}
+
 int main(void) {
     block_device_t device = {
         "mock", MOCK_SECTORS, mock_read, mock_write, mock_flush, NULL
@@ -334,5 +538,8 @@ int main(void) {
     test_extents_and_failed_replacement(&device);
     test_data_flush_failure_preserves_previous_file();
     test_capacity_and_version_rejection(&device);
+    test_v1_header_probe();
+    test_safe_v1_copy_migration();
+    test_v1_migration_rejects_corruption_and_preserves_source();
     return 0;
 }
