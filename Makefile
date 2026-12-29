@@ -112,7 +112,12 @@ test-gdt:
 	/tmp/editek-gdt-test
 	rm -f /tmp/editek-gdt-test
 
-test-interrupt-frame:
+test-interrupt-idt:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/interrupts.c tests/interrupts_test.c -o /tmp/editek-interrupt-idt-test
+	/tmp/editek-interrupt-idt-test
+	rm -f /tmp/editek-interrupt-idt-test
+
+test-interrupt-frame: test-interrupt-idt
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/interrupt_frame_test.c -o /tmp/editek-interrupt-frame-test
 	/tmp/editek-interrupt-frame-test
 	rm -f /tmp/editek-interrupt-frame-test
