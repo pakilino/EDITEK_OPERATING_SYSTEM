@@ -251,8 +251,6 @@ int editek_window_present(uint32_t owner_pid, int handle) {
         unlock_windows(flags);
         return 0;
     }
-    raise_window_locked(window);
-    focused_handle = handle;
     redraw_requested = 1;
     unlock_windows(flags);
     return 1;
