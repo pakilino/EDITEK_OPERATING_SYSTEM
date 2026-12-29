@@ -1488,6 +1488,8 @@ void kmain(void) {
     }
     boot_diag("EDITEK USER MODE SYSCALL TEST: PASS\r\n");
 
+static void desktop_task(void *argument) {
+    struct limine_framebuffer *fb = (struct limine_framebuffer *)argument;
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     uint32_t taskbar_height = fb->height < 300 ? 28u : 44u;
     uint32_t usable_height = fb->height > taskbar_height
@@ -1747,5 +1749,29 @@ void kmain(void) {
         if(key==0x3E) { open_app_window(fb,4); active_app=4; menu_open=0; } /* F4 opens Diagnostics */
         if(key==0x3F) { open_app_window(fb,5); active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
+        reap_exited_user_processes();
+        scheduler_yield();
     }
 }
+
+    boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\\r\\n");
+    editek_process_t *desktop_process = editek_process_create(
+        &kernel_process_manager, 0, "EDITEK DESKTOP");
+    if (!desktop_process) {
+        boot_diag("EDITEK DESKTOP ERROR: PROCESS CREATION FAILED\\r\\n");
+        halt_forever();
+    }
+    desktop_process_id = desktop_process->pid;
+    if (!scheduler_create_thread(desktop_process_id, "desktop-shell",
+                                 desktop_task, fb)) {
+        boot_diag("EDITEK DESKTOP ERROR: THREAD CREATION FAILED\\r\\n");
+        (void)editek_process_exit(desktop_process, -1);
+        (void)editek_process_reap(&kernel_process_manager, desktop_process_id);
+        halt_forever();
+    }
+    boot_diag("EDITEK SCHEDULER: STARTING MANAGED DESKTOP\\r\\n");
+    if (!scheduler_start_preemptive()) {
+        boot_diag("EDITEK SCHEDULER ERROR: MANAGED DESKTOP START FAILED\\r\\n");
+        halt_forever();
+    }
+    halt_forever();
