@@ -23,16 +23,16 @@ int main(void) {
     }
     if (editek_file_read("hello.txt", loaded, sizeof(saved)) !=
         (int64_t)(sizeof(saved) - 1u)) {
-        editek_free(loaded);
+        free(loaded);
         return 6;
     }
     for (size_t i = 0; i < sizeof(saved) - 1u; ++i) {
         if (loaded[i] != saved[i]) {
-            editek_free(loaded);
+            free(loaded);
             return 7;
         }
     }
-    editek_free(loaded);
+    free(loaded);
 
     edi_file_entry_t files[4];
     int64_t file_count = editek_file_list(files, 4u);
