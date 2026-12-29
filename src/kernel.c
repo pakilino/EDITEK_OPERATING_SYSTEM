@@ -325,7 +325,7 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     draw_text(fb,x+18,y+(int)mh-18,"SPACE CLOSES MENU",muted,1);
 }
 
-static void desktop(struct limine_framebuffer *fb);
+static void desktop(struct limine_framebuffer *fb, int active_app);
 
 /* File manager state; VFS can use RAM fallback or a mounted EDITEKFS volume. */
 static int files_directory = 0;
