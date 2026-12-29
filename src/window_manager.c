@@ -44,18 +44,23 @@ static void clamp_position(const edi_window_manager_t *manager,
 }
 
 static void normalize_z_order(edi_window_manager_t *manager) {
+    uint8_t assigned[EDI_WM_MAX_WINDOWS] = {0};
     uint32_t next = 1;
-    for (;;) {
-        edi_window_t *lowest = NULL;
+    for (size_t count = 0; count < EDI_WM_MAX_WINDOWS; ++count) {
+        size_t lowest_index = EDI_WM_MAX_WINDOWS;
+        uint32_t lowest_z = UINT32_MAX;
         for (size_t i = 0; i < EDI_WM_MAX_WINDOWS; ++i) {
-            edi_window_t *candidate = &manager->windows[i];
-            if (!candidate->used || candidate->z_order == 0) continue;
-            if (!lowest || candidate->z_order < lowest->z_order)
-                lowest = candidate;
+            const edi_window_t *candidate = &manager->windows[i];
+            if (!candidate->used || assigned[i]) continue;
+            if (lowest_index == EDI_WM_MAX_WINDOWS ||
+                candidate->z_order < lowest_z) {
+                lowest_index = i;
+                lowest_z = candidate->z_order;
+            }
         }
-        if (!lowest) break;
-        lowest->z_order = 0;
-        lowest->z_order = next++;
+        if (lowest_index == EDI_WM_MAX_WINDOWS) break;
+        assigned[lowest_index] = 1;
+        manager->windows[lowest_index].z_order = next++;
     }
     manager->next_z_order = next;
 }
