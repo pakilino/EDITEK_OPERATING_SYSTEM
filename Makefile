@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo test-installer-flow test-taskbar test-window-manager test-app-window-manager test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo test-installer-flow test-taskbar test-window-manager test-app-window-manager test-sdk-keyboard test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -66,6 +66,11 @@ test-cpu:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/paging.c src/cpu.c tests/cpu_test.c -o /tmp/editek-cpu-test
 	/tmp/editek-cpu-test
 	rm -f /tmp/editek-cpu-test
+
+test-app-data:
+	clang -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/vfs.c src/app_data.c tests/app_data_test.c -o /tmp/editek-app-data-test
+	/tmp/editek-app-data-test
+	rm -f /tmp/editek-app-data-test
 
 test-vfs:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/vfs.c tests/vfs_test.c -o /tmp/editek-vfs-test
@@ -145,6 +150,11 @@ test-acpi:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/acpi.c tests/acpi_test.c -o /tmp/editek-acpi-test
 	/tmp/editek-acpi-test
 	rm -f /tmp/editek-acpi-test
+
+test-sdk-keyboard:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I sdk/include tests/sdk_keyboard_test.c -o /tmp/editek-sdk-keyboard-test
+	/tmp/editek-sdk-keyboard-test
+	rm -f /tmp/editek-sdk-keyboard-test
 
 test-app-window-manager:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/app_window_manager.c tests/app_window_manager_test.c -o /tmp/editek-app-window-manager-test
@@ -233,8 +243,3 @@ sdk-window-demo: $(BUILD)/WINDOW_DEMO.EDP
 	test -s $(BUILD)/WINDOW_DEMO.EDX
 	test -s $(BUILD)/WINDOW_DEMO.EDP
 
-
-test-app-data:
-	clang -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/editekfs.c src/vfs.c src/app_data.c tests/app_data_test.c -o /tmp/editek-app-data-test
-	/tmp/editek-app-data-test
-	rm -f /tmp/editek-app-data-test
