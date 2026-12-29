@@ -1538,8 +1538,8 @@ static void desktop_task(void *argument) {
                                 else if(mouse_x>=274 && mouse_x<=370) { open_app_window(fb,3); active_app=3; }
                                 else if(mouse_x>=380) {
                                     size_t task_index = 0;
-                                    size_t task_capacity = fb->width > 380
-                                        ? (size_t)((fb->width - 380 - 80) / 36u) : 0;
+                                    size_t task_capacity = fb->width > 460
+                                        ? (size_t)((fb->width - 460) / 36u) : 0;
                                     for (int task_app=1; task_app<=5 &&
                                          task_index<task_capacity; ++task_app) {
                                         uint32_t task_id = window_for_app(task_app);
