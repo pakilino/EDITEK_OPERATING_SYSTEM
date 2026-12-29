@@ -75,6 +75,7 @@ static void reset_page_allocator(void) {
     memset(test_page_used, 0, sizeof(test_page_used));
     allocations_before_failure = -1;
     active_root = 0;
+    vmm_set_nx_enabled(1);
 }
 
 static void init_test_process(editek_process_t *process) {
