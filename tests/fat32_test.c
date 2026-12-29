@@ -87,6 +87,59 @@ static void test_active_fat_selection(block_device_t *device) {
     fs.mounted = 0;
     assert(!fat32_mount(&fs, device));
 }
+
+static uint8_t short_checksum(const uint8_t *name) {
+    uint8_t checksum = 0;
+    for (size_t i = 0; i < 11u; ++i)
+        checksum = (uint8_t)(((checksum & 1u) ? 0x80u : 0u) +
+                             (checksum >> 1) + name[i]);
+    return checksum;
+}
+
+static void set_lfn_entry(uint8_t *entry, uint8_t sequence, int last,
+                          const char *name, size_t length,
+                          uint8_t checksum) {
+    static const uint8_t offsets[13] = {
+        1u, 3u, 5u, 7u, 9u, 14u, 16u,
+        18u, 20u, 22u, 24u, 28u, 30u
+    };
+    memset(entry, 0xFF, 32u);
+    entry[0] = (uint8_t)(sequence | (last ? 0x40u : 0u));
+    entry[11] = 0x0Fu;
+    entry[12] = 0u;
+    entry[13] = checksum;
+    put16(entry + 26, 0u);
+    size_t base = (size_t)(sequence - 1u) * 13u;
+    for (size_t i = 0; i < 13u; ++i) {
+        size_t position = base + i;
+        uint16_t value = position < length
+            ? (uint8_t)name[position]
+            : (position == length ? 0u : 0xFFFFu);
+        put16(entry + offsets[i], value);
+    }
+}
+
+static void make_lfn_volume(void) {
+    static const char long_name[] = "EDITEK INSTALLER.EDP";
+    static const uint8_t short_name[11] = {
+        'E','D','I','T','E','K','~','1','E','D','P'
+    };
+    make_volume();
+    uint8_t *root = disk[2];
+    memset(root, 0, BLOCKDEV_SECTOR_SIZE);
+    uint8_t checksum = short_checksum(short_name);
+    set_lfn_entry(root, 2u, 1, long_name, sizeof(long_name) - 1u,
+                  checksum);
+    set_lfn_entry(root + 32u, 1u, 0, long_name,
+                  sizeof(long_name) - 1u, checksum);
+    uint8_t *entry = root + 64u;
+    memcpy(entry, short_name, sizeof(short_name));
+    entry[11] = 0x20u;
+    put16(entry + 20, 0u);
+    put16(entry + 26, 3u);
+    put32(entry + 28, 700u);
+}
+
 static void make_volume(void) {
     memset(disk, 0, sizeof(disk));
     uint8_t *boot = disk[0];
@@ -148,6 +201,31 @@ int main(void) {
         assert(partial[i] == (uint8_t)(((i + 500u) * 3u) & 0xFFu));
     assert(fat32_read_file(&fs, &entries[0], 700u, partial, 0u));
     assert(!fat32_read_file(&fs, &entries[0], 701u, partial, 0u));
+
+
+    /* A valid multi-entry LFN replaces its 8.3 alias for package discovery. */
+    make_lfn_volume();
+    assert(fat32_mount(&fs, &device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 1u);
+    assert(strcmp(entries[0].name, "EDITEK INSTALLER.EDP") == 0);
+    assert(entries[0].size == 700u);
+    assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
+                           sizeof(recovered)));
+
+    /* A checksum mismatch safely falls back to the short alias. */
+    disk[2][13] ^= 0x01u;
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 1u);
+    assert(strcmp(entries[0].name, "EDITEK~1.EDP") == 0);
+
+    /* Unsupported UTF-16 names are not mis-decoded as ASCII. */
+    make_lfn_volume();
+    put16(disk[2] + 1u, 0x03A9u);
+    assert(fat32_mount(&fs, &device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 1u);
+    assert(strcmp(entries[0].name, "EDITEK~1.EDP") == 0);
 
     /* Cyclic and prematurely terminated cluster chains are rejected. */
     fat_entry(3u, 3u);
