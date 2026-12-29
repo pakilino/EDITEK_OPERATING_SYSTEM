@@ -4,6 +4,27 @@
 #include <stdint.h>
 #include <stdio.h>
 
+
+static void test_invalid_arguments_and_empty_screen(void) {
+    edi_window_manager_t wm;
+    uint32_t id = 0;
+    edi_wm_init(NULL, 800, 600);
+    assert(!edi_wm_create(NULL, 0, 0, 100, 100, &id));
+    assert(!edi_wm_create(NULL, 0, 0, 100, 100, NULL));
+    edi_wm_init(&wm, 0, 600);
+    assert(!edi_wm_create(&wm, 0, 0, 100, 100, &id));
+    edi_wm_init(&wm, 800, 600);
+    assert(!edi_wm_create(&wm, 0, 0, 0, 100, &id));
+    assert(!edi_wm_create(&wm, 0, 0, 100, 0, &id));
+    assert(!edi_wm_create(&wm, 0, 0, 100, 100, NULL));
+    assert(!edi_wm_move(&wm, 999, 0, 0));
+    assert(!edi_wm_resize(&wm, 999, 100, 100));
+    assert(!edi_wm_minimize(&wm, 999));
+    assert(!edi_wm_maximize(&wm, 999));
+    assert(!edi_wm_restore(&wm, 999));
+    assert(edi_wm_hit_test(NULL, 0, 0) == -1);
+}
+
 static void test_lifecycle_and_capacity(void) {
     edi_window_manager_t wm;
     uint32_t ids[EDI_WM_MAX_WINDOWS], extra = 0;
@@ -106,6 +127,7 @@ static void test_minimize_maximize_restore(void) {
 }
 
 int main(void) {
+    test_invalid_arguments_and_empty_screen();
     test_lifecycle_and_capacity();
     test_bounds_and_resize();
     test_z_order_and_hit_testing();
