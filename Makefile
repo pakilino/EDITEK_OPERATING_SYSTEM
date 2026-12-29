@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-fat32 test-installer-flow test-taskbar test-window-manager test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-fat32 sdk-hello test-installer-flow test-taskbar test-window-manager test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -187,3 +187,23 @@ test-fat32:
 	clang -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/fat32.c tests/fat32_test.c -o /tmp/editek-fat32-test
 	/tmp/editek-fat32-test
 	rm -f /tmp/editek-fat32-test
+
+$(BUILD)/hello.o: examples/hello/hello.c sdk/include/editek/syscall.h | $(BUILD)
+	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-sse2 -mno-mmx -mno-80387 -fno-asynchronous-unwind-tables -fno-unwind-tables -I sdk/include -c $< -o $@
+
+$(BUILD)/hello_start.o: sdk/runtime/start.S | $(BUILD)
+	$(CC) --target=x86_64-elf -ffreestanding -fno-pic -fno-pie -mno-red-zone -c $< -o $@
+
+$(BUILD)/hello.elf: $(BUILD)/hello.o $(BUILD)/hello_start.o sdk/linker.ld
+	$(LD) -nostdlib -static -z max-page-size=0x1000 -T sdk/linker.ld -o $@ $(BUILD)/hello_start.o $(BUILD)/hello.o
+
+$(BUILD)/HELLO.EDX: $(BUILD)/hello.elf $(BUILD)/edxpack
+	$(BUILD)/edxpack $< $@
+
+$(BUILD)/HELLO.EDP: $(BUILD)/HELLO.EDX $(BUILD)/edipack
+	$(BUILD)/edipack --id hello --name "EDITEK Hello" --version 1.0.0 --executable $(BUILD)/HELLO.EDX --output $@
+
+sdk-hello: $(BUILD)/HELLO.EDP
+	test -s $(BUILD)/hello.elf
+	test -s $(BUILD)/HELLO.EDX
+	test -s $(BUILD)/HELLO.EDP
