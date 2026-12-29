@@ -36,6 +36,8 @@ typedef struct {
 } editek_window_snapshot_t;
 
 void editek_window_manager_init(void);
+uint64_t editek_window_snapshot_lock(void);
+void editek_window_snapshot_unlock(uint64_t irq_flags);
 int editek_window_create(uint32_t owner_pid, const char *title,
                          uint32_t width, uint32_t height);
 int editek_window_fill_rect(uint32_t owner_pid, int handle,
@@ -48,6 +50,7 @@ int editek_window_close(uint32_t owner_pid, int handle);
 void editek_window_close_process(uint32_t owner_pid);
 int editek_window_get_snapshot(size_t index,
                                editek_window_snapshot_t *snapshot);
+void editek_window_release_snapshot(int handle);
 int editek_window_take_redraw_request(void);
 
 #endif
