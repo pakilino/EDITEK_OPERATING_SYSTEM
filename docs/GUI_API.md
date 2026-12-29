@@ -47,11 +47,11 @@ int main(void) {
 - Surface colors use `0x00RRGGBB`.
 - Drawing supports filled rectangles and a compact 5×7 text font.
 - Window handles are scoped to the creating process. Other processes cannot draw into or close those windows.
-- Windows are composited over the built-in desktop when presented. The most recently created or clicked window receives focus and is drawn above older windows; presenting updated content does not steal focus.
+- Windows are composited over the built-in desktop when presented. The most recently created or clicked window receives focus and is drawn above older windows; presenting updated content does not steal focus. Drag a window by its title bar; movement is clamped to the framebuffer bounds.
 - `editek_window_poll_event(handle, &event)` retrieves queued key, mouse-move, mouse-button, and close-request events. Keyboard codes are raw PS/2 set-1 make scancodes; mouse coordinates are relative to the window's client area.
 - Each window has a 16-event queue. When full, the oldest event is discarded so new input remains responsive. Polling returns 1 when an event is copied, 0 when the queue is empty, and -1 for an invalid handle or user buffer.
 - Clicking the title-bar close control sends a close-request event; the application must close its own window. Closing a window or exiting its owner process releases its surface.
 
-Key-up events, keyboard layout translation, mouse wheel support, user-controlled dragging/resizing, clipboard integration between windows, shared-memory surfaces, and a complete widget toolkit are future milestones. The current API is a native drawing and presentation foundation, not yet a full desktop application framework.
+Key-up events, keyboard layout translation, mouse wheel support, user-controlled resizing, clipboard integration between windows, shared-memory surfaces, and a complete widget toolkit are future milestones. The current API is a native drawing and presentation foundation, not yet a full desktop application framework.
 
 CI runs host-side manager tests and compiles the kernel. It does not boot or test generated ISO files; the owner performs all ISO testing later.

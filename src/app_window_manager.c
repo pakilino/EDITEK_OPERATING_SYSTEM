@@ -53,6 +53,9 @@ static window_entry_t windows[EDITEK_WINDOW_MAX];
 static int next_handle = 1;
 static uint64_t next_z_order = 1;
 static int focused_handle;
+static int dragging_handle;
+static int drag_offset_x, drag_offset_y;
+static uint32_t screen_width, screen_height;
 static int redraw_requested;
 
 static const uint8_t *window_glyph(char ch) {
@@ -146,7 +149,18 @@ void editek_window_manager_init(void) {
     next_handle = 1;
     next_z_order = 1;
     focused_handle = 0;
+    dragging_handle = 0;
+    drag_offset_x = drag_offset_y = 0;
+    screen_width = screen_height = 0;
     redraw_requested = 0;
+}
+
+void editek_window_manager_set_screen_size(uint32_t width,
+                                               uint32_t height) {
+    uint64_t flags = lock_windows();
+    screen_width = width;
+    screen_height = height;
+    unlock_windows(flags);
 }
 
 int editek_window_create(uint32_t owner_pid, const char *title,
@@ -266,6 +280,7 @@ int editek_window_close(uint32_t owner_pid, int handle) {
     window->closing = 1;
     window->event_count = 0;
     if (focused_handle == handle) focused_handle = 0;
+    if (dragging_handle == handle) dragging_handle = 0;
     redraw_requested = 1;
     uint32_t *pixels = 0;
     if (!window->readers) {
@@ -369,11 +384,13 @@ int editek_window_focus_at(int screen_x, int screen_y) {
         if (!best || window->z_order > best->z_order) best = window;
     }
     if (best) {
+        if (focused_handle != best->handle) dragging_handle = 0;
         raise_window_locked(best);
         focused_handle = best->handle;
         redraw_requested = 1;
     } else {
         focused_handle = 0;
+        dragging_handle = 0;
     }
     int handle = best ? best->handle : 0;
     unlock_windows(flags);
@@ -417,6 +434,41 @@ int editek_window_post_mouse_event(int screen_x, int screen_y,
         screen_x >= window->x + (int)window->width - 8 &&
         screen_x <= window->x + (int)window->width + 8 &&
         screen_y >= window->y + 7 && screen_y <= window->y + 23;
+
+    if (close_hit) {
+        dragging_handle = 0;
+    } else if (button_changed && (buttons & 1u)) {
+        if (screen_y >= window->y + 2 && screen_y <= window->y + 30) {
+            dragging_handle = window->handle;
+            drag_offset_x = screen_x - window->x;
+            drag_offset_y = screen_y - window->y;
+        } else {
+            dragging_handle = 0;
+        }
+    } else if (button_changed && !(buttons & 1u) &&
+               dragging_handle == window->handle) {
+        dragging_handle = 0;
+    } else if (!button_changed && (buttons & 1u) &&
+               dragging_handle == window->handle) {
+        int new_x = screen_x - drag_offset_x;
+        int new_y = screen_y - drag_offset_y;
+        uint32_t frame_width = window->width + 16u;
+        uint32_t frame_height = window->height + 42u;
+        int max_x = screen_width > frame_width
+            ? (int)(screen_width - frame_width) : 0;
+        int max_y = screen_height > frame_height
+            ? (int)(screen_height - frame_height) : 0;
+        if (new_x < 0) new_x = 0;
+        if (new_y < 0) new_y = 0;
+        if (new_x > max_x) new_x = max_x;
+        if (new_y > max_y) new_y = max_y;
+        if (new_x != window->x || new_y != window->y) {
+            window->x = new_x;
+            window->y = new_y;
+            redraw_requested = 1;
+        }
+    }
+
     editek_window_event_t event = {
         close_hit ? EDITEK_WINDOW_EVENT_CLOSE_REQUEST :
         (button_changed ? EDITEK_WINDOW_EVENT_MOUSE_BUTTON :

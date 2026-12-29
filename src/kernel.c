@@ -2255,6 +2255,8 @@ void kmain(void) {
         halt_forever();
     }
     editek_window_manager_init();
+    editek_window_manager_set_screen_size((uint32_t)fb->width,
+                                           (uint32_t)fb->height);
     boot_diag("EDITEK HEAP: PAGE-BACKED KERNEL ALLOCATOR READY\r\n");
     if (!editek_as_manager_init(&kernel_address_spaces, &kernel_address_space,
                                 kernel_activate_address_space, 0) ||
