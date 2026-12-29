@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #define NP 256
+#define USER_TOP 0x0000800000000000ULL
 static uint8_t pages[NP][4096];
 static int used[NP];
 static uint64_t active_root;
@@ -40,12 +41,14 @@ int main(void){
  assert(editek_as_translate(&a,0x400000,&p,&f)&&(f&VMM_PAGE_USER));
  assert(!editek_as_translate(&b,0x400000,&p,&f));
  assert(!editek_as_map_owned(&a,0xffff800000000000ULL,VMM_PAGE_USER));
+ assert(!editek_as_map_owned(&a,USER_TOP,VMM_PAGE_USER));
  unsigned before_invalid_maps=allocated_pages();
  assert(!editek_as_map_owned(&a,0x400001,VMM_PAGE_USER));
  assert(!editek_as_map_owned(&a,0x500000,VMM_PAGE_WRITABLE));
  assert(allocated_pages()==before_invalid_maps);
  assert(!editek_as_unmap_owned(&a,0x400001));
  assert(!editek_as_unmap_owned(&a,0xffff800000000000ULL));
+ assert(!editek_as_unmap_owned(&a,USER_TOP));
  assert(allocated_pages()==before_invalid_maps);
 
  /* Fail each intermediate-table allocation and verify full rollback,
