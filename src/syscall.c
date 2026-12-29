@@ -53,6 +53,43 @@ static int copy_user_bytes(editek_process_t *process,uint8_t *destination,
     return 1;
 }
 
+static int user_range_writable(editek_process_t *process,
+                                 uint64_t address, size_t length) {
+    if (!process || !length || address >= USER_TOP ||
+        (uint64_t)length > USER_TOP - address)
+        return 0;
+    for (size_t i = 0; i < length; ++i) {
+        uint64_t physical = 0, flags = 0;
+        if (!editek_as_translate(&process->address_space, address + i,
+                                 &physical, &flags) ||
+            !(flags & VMM_PAGE_USER) || !(flags & VMM_PAGE_WRITABLE))
+            return 0;
+    }
+    return 1;
+}
+
+static int copy_to_user_bytes(editek_process_t *process, uint64_t destination,
+                              const uint8_t *source, size_t length) {
+    if (!source || !user_range_writable(process, destination, length))
+        return 0;
+    for (size_t i = 0; i < length; ++i) {
+        uint64_t physical = 0, flags = 0;
+        if (!editek_as_translate(&process->address_space, destination + i,
+                                 &physical, &flags) ||
+            !(flags & VMM_PAGE_USER) || !(flags & VMM_PAGE_WRITABLE))
+            return 0;
+        void *(*map)(void *, uint64_t) =
+            process->address_space.vmm.phys_to_virt;
+        if (!map) return 0;
+        uint8_t *mapped = (uint8_t *)map(
+            process->address_space.vmm.phys_to_virt_context,
+            physical & ~0xFFFULL);
+        if (!mapped) return 0;
+        mapped[physical & 0xFFFu] = source[i];
+    }
+    return 1;
+}
+
 static int copy_user_string(editek_process_t *process, uint64_t source,
                             char *destination, size_t capacity) {
     if (!destination || !capacity) return 0;
@@ -125,6 +162,19 @@ static int64_t syscall_window_present(editek_process_t *process,
     return 0;
 }
 
+static int64_t syscall_window_poll_event(editek_process_t *process,
+                                            uint64_t handle,
+                                            uint64_t event_address) {
+    editek_window_event_t event;
+    if (!process || handle > INT32_MAX ||
+        !user_range_writable(process, event_address, sizeof(event)))
+        return -1;
+    int result = editek_window_poll_event(process->pid, (int)handle, &event);
+    if (result <= 0) return result;
+    return copy_to_user_bytes(process, event_address,
+                              (const uint8_t *)&event, sizeof(event)) ? 1 : -1;
+}
+
 static int64_t syscall_window_close(editek_process_t *process,
                                     uint64_t handle) {
     if (!process || handle > INT32_MAX) return -1;
@@ -187,6 +237,11 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
     }
     if(number==EDITEK_SYS_WINDOW_CLOSE) {
         frame->rax=(uint64_t)syscall_window_close(process, frame->rdi);
+        return;
+    }
+    if(number==EDITEK_SYS_WINDOW_POLL_EVENT) {
+        frame->rax=(uint64_t)syscall_window_poll_event(process, frame->rdi,
+                                                       frame->rsi);
         return;
     }
     if(number==EDITEK_SYS_EXIT) {
