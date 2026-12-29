@@ -14,11 +14,12 @@ static void test_capacity_and_reserved_status_area(void) {
 
 static void test_taskbar_maps_open_and_minimized_windows(void) {
     edi_window_manager_t manager;
-    uint32_t ids[6] = {0};
+    uint32_t ids[7] = {0};
     edi_wm_init(&manager, 800, 600);
     assert(edi_wm_create(&manager, 10, 10, 300, 200, &ids[1]));
     assert(edi_wm_create(&manager, 30, 30, 300, 200, &ids[2]));
     assert(edi_wm_create(&manager, 50, 50, 300, 200, &ids[4]));
+    assert(edi_wm_create(&manager, 70, 70, 300, 200, &ids[6]));
     assert(edi_wm_minimize(&manager, ids[2]));
 
     assert(edi_taskbar_app_at(&manager, ids, 640, 380) == 1);
@@ -26,7 +27,8 @@ static void test_taskbar_maps_open_and_minimized_windows(void) {
     assert(edi_taskbar_app_at(&manager, ids, 640, 412) == 0);
     assert(edi_taskbar_app_at(&manager, ids, 640, 416) == 2);
     assert(edi_taskbar_app_at(&manager, ids, 640, 452) == 4);
-    assert(edi_taskbar_app_at(&manager, ids, 640, 484) == 0);
+    assert(edi_taskbar_app_at(&manager, ids, 640, 488) == 6);
+    assert(edi_taskbar_app_at(&manager, ids, 640, 524) == 0);
     assert(edi_taskbar_app_at(&manager, ids, 640, 379) == 0);
     assert(edi_taskbar_app_at(&manager, ids, 640, 640) == 0);
 }
@@ -34,7 +36,7 @@ static void test_taskbar_maps_open_and_minimized_windows(void) {
 
 static void test_focus_recovery_skips_minimized_and_closed_windows(void) {
     edi_window_manager_t manager;
-    uint32_t ids[6] = {0};
+    uint32_t ids[7] = {0};
     edi_wm_init(&manager, 800, 600);
     assert(edi_wm_create(&manager, 10, 10, 300, 200, &ids[1]));
     assert(edi_wm_create(&manager, 30, 30, 300, 200, &ids[2]));
@@ -55,7 +57,7 @@ static void test_focus_recovery_skips_minimized_and_closed_windows(void) {
 
 static void test_closed_windows_disappear_from_taskbar(void) {
     edi_window_manager_t manager;
-    uint32_t ids[6] = {0};
+    uint32_t ids[7] = {0};
     edi_wm_init(&manager, 800, 600);
     assert(edi_wm_create(&manager, 10, 10, 300, 200, &ids[1]));
     assert(edi_wm_create(&manager, 30, 30, 300, 200, &ids[2]));
