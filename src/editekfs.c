@@ -315,31 +315,64 @@ int editekfs_write_node(unsigned node, const editekfs_node_t *value) {
     return blockdev_flush(mounted_device);
 }
 
+typedef struct {
+    uint64_t start_lba;
+    uint32_t sector_count;
+} editekfs_extent_t;
+
+/* Best-fit preserves the largest free runs for files that need them later. */
 static int find_free_extent(uint32_t needed, uint64_t *start_lba) {
     if (!mounted_device || !needed || !start_lba) return 0;
-    uint64_t data_end = mounted_super.data_start_lba +
-                        mounted_super.data_sector_count;
-    uint64_t candidate = mounted_super.data_start_lba;
-    while (candidate <= data_end && needed <= data_end - candidate) {
-        uint64_t next_candidate = 0;
-        for (unsigned i = 0; i < EDITEKFS_MAX_NODES; ++i) {
-            editekfs_node_t node;
-            if (!editekfs_read_node(i, &node)) return 0;
-            if (node.type != 2u || !node.data_sectors) continue;
-            if (extents_overlap(candidate, needed, node.data_lba,
-                                node.data_sectors)) {
-                uint64_t end = node.data_lba + node.data_sectors;
-                if (end > next_candidate) next_candidate = end;
-            }
-        }
-        if (!next_candidate) {
-            *start_lba = candidate;
-            return 1;
-        }
-        if (next_candidate <= candidate) return 0;
-        candidate = next_candidate;
+    editekfs_extent_t extents[EDITEKFS_MAX_NODES];
+    size_t extent_count=0;
+    uint64_t data_start=mounted_super.data_start_lba;
+    uint64_t data_end=data_start+mounted_super.data_sector_count;
+
+    for(unsigned i=0;i<EDITEKFS_MAX_NODES;i++) {
+        editekfs_node_t node;
+        if(!editekfs_read_node(i,&node)) return 0;
+        if(node.type!=2u || !node.data_sectors) continue;
+        if(extent_count>=EDITEKFS_MAX_NODES) return 0;
+        extents[extent_count].start_lba=node.data_lba;
+        extents[extent_count].sector_count=node.data_sectors;
+        ++extent_count;
     }
-    return 0;
+
+    /* Insertion sort is bounded by the fixed node-table size. */
+    for(size_t i=1;i<extent_count;i++) {
+        editekfs_extent_t current=extents[i];
+        size_t j=i;
+        while(j>0 && extents[j-1].start_lba>current.start_lba) {
+            extents[j]=extents[j-1];
+            --j;
+        }
+        extents[j]=current;
+    }
+
+    uint64_t cursor=data_start;
+    uint64_t best_start=0;
+    uint64_t best_gap=UINT64_MAX;
+    for(size_t i=0;i<extent_count;i++) {
+        uint64_t extent_start=extents[i].start_lba;
+        uint64_t extent_count_sectors=extents[i].sector_count;
+        if(extent_start<cursor || extent_start>data_end ||
+           extent_count_sectors>data_end-extent_start) return 0;
+        uint64_t gap=extent_start-cursor;
+        if(gap>=needed && gap<best_gap) {
+            best_start=cursor;
+            best_gap=gap;
+        }
+        cursor=extent_start+extent_count_sectors;
+    }
+
+    uint64_t tail_gap=data_end-cursor;
+    if(tail_gap>=needed && tail_gap<best_gap) {
+        best_start=cursor;
+        best_gap=tail_gap;
+    }
+    if(!best_start) return 0;
+    *start_lba=best_start;
+    return 1;
 }
 
 int editekfs_write_file(unsigned node, const void *data, size_t size) {
