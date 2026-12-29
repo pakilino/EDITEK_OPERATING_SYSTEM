@@ -185,7 +185,7 @@ edxpack: $(BUILD)/edxpack
 test-edxpack: $(BUILD)/edxpack
 	python3 tests/edxpack_test.py $(BUILD)/edxpack
 
-$(BUILD)/edipack: tools/edipack.c src/app_package.h src/executable_format.h | $(BUILD)
+$(BUILD)/edipack: tools/edipack.c src/app_package.h src/process.h src/executable_format.h | $(BUILD)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src tools/edipack.c -o $@
 
 edipack: $(BUILD)/edipack
@@ -216,7 +216,7 @@ $(BUILD)/HELLO.EDX: $(BUILD)/hello.elf $(BUILD)/edxpack
 	$(BUILD)/edxpack $< $@
 
 $(BUILD)/HELLO.EDP: $(BUILD)/HELLO.EDX $(BUILD)/edipack
-	$(BUILD)/edipack --id hello --name "EDITEK Hello" --version 1.0.0 --executable $(BUILD)/HELLO.EDX --output $@
+	$(BUILD)/edipack --id hello --name "EDITEK Hello" --version 1.0.0 --permissions file-read,file-write --executable $(BUILD)/HELLO.EDX --output $@
 
 sdk-hello: $(BUILD)/HELLO.EDP
 	test -s $(BUILD)/hello.elf
@@ -236,7 +236,7 @@ $(BUILD)/WINDOW_DEMO.EDX: $(BUILD)/window_demo.elf $(BUILD)/edxpack
 	$(BUILD)/edxpack $< $@
 
 $(BUILD)/WINDOW_DEMO.EDP: $(BUILD)/WINDOW_DEMO.EDX $(BUILD)/edipack
-	$(BUILD)/edipack --id window-demo --name "EDITEK Window Demo" --version 1.0.0 --executable $(BUILD)/WINDOW_DEMO.EDX --output $@
+	$(BUILD)/edipack --id window-demo --name "EDITEK Window Demo" --version 1.0.0 --permissions window --executable $(BUILD)/WINDOW_DEMO.EDX --output $@
 
 sdk-window-demo: $(BUILD)/WINDOW_DEMO.EDP
 	test -s $(BUILD)/window_demo.elf
