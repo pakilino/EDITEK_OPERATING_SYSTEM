@@ -35,6 +35,29 @@ typedef struct __attribute__((packed)) {
                      EDITEKFS_CONTENT_MAX - 12u];
 } fs_node_sector_t;
 
+typedef struct __attribute__((packed)) {
+    uint8_t magic[8];
+    uint32_t version;
+    uint32_t node_count;
+    uint64_t device_sectors;
+    uint8_t reserved[488];
+} fs_v1_super_t;
+
+typedef struct __attribute__((packed)) {
+    uint32_t magic;
+    uint8_t type;
+    int16_t parent;
+    char name[EDITEKFS_NAME_MAX + 1u];
+    char content[EDITEKFS_CONTENT_MAX];
+    uint32_t checksum;
+    uint8_t reserved[512u - 4u - 1u - 2u -
+                     (EDITEKFS_NAME_MAX + 1u) -
+                     EDITEKFS_CONTENT_MAX - 4u];
+} fs_v1_node_sector_t;
+
+static fs_v1_node_sector_t migration_nodes[EDITEKFS_MAX_NODES]
+    __attribute__((aligned(2)));
+
 _Static_assert(sizeof(fs_super_t) == 512u, "EDITEKFS superblock must be one sector");
 _Static_assert(sizeof(fs_node_sector_t) == 512u, "EDITEKFS node must be one sector");
 
@@ -529,6 +552,131 @@ int editekfs_mount(block_device_t *device) {
         }
     }
     return 1;
+}
+
+int editekfs_is_v1(block_device_t *device) {
+    static const uint8_t expected_magic[8] =
+        {'E','D','I','T','E','K','F','S'};
+    fs_v1_super_t super __attribute__((aligned(2)));
+    if (!device || !device->read ||
+        device->sector_count < (uint64_t)FS_NODE_LBA + EDITEKFS_MAX_NODES ||
+        !blockdev_read(device, FS_SUPER_LBA, 1, &super))
+        return 0;
+    return bytes_equal(super.magic, expected_magic, sizeof(expected_magic)) &&
+           super.version == 1u &&
+           super.node_count == EDITEKFS_MAX_NODES &&
+           super.device_sectors <= device->sector_count &&
+           super.device_sectors >=
+               (uint64_t)FS_NODE_LBA + EDITEKFS_MAX_NODES;
+}
+
+
+static uint32_t checksum_v1_node(const fs_v1_node_sector_t *node) {
+    const uint8_t *bytes = (const uint8_t *)node;
+    uint32_t hash = 2166136261u;
+    return checksum_bytes(hash, bytes,
+                          offsetof(fs_v1_node_sector_t, checksum));
+}
+
+static int v1_nodes_equal_name(const fs_v1_node_sector_t *a,
+                               const fs_v1_node_sector_t *b) {
+    size_t a_length = bounded_text_length(a->name, sizeof(a->name));
+    size_t b_length = bounded_text_length(b->name, sizeof(b->name));
+    return a_length == b_length &&
+           bytes_equal(a->name, b->name, a_length);
+}
+
+static int same_block_device_name(const char *a, const char *b) {
+    if (!a || !b) return 0;
+    while (*a && *b && *a == *b) { ++a; ++b; }
+    return *a == *b;
+}
+
+int editekfs_migrate_v1(block_device_t *source,
+                        block_device_t *destination) {
+    static const uint8_t expected_magic[8] = {'E','D','I','T','E','K','F','S'};
+    fs_v1_super_t super __attribute__((aligned(2)));
+    if (!source || !destination || source == destination ||
+        (source->context == destination->context &&
+         source->sector_count == destination->sector_count &&
+         source->read == destination->read &&
+         source->write == destination->write &&
+         same_block_device_name(source->name, destination->name)) ||
+        !source->read || !destination->read ||
+        !destination->write || !destination->flush ||
+        destination->sector_count < (uint64_t)FS_DATA_LBA + 1u ||
+        source->sector_count < (uint64_t)FS_NODE_LBA + EDITEKFS_MAX_NODES ||
+        !blockdev_read(source, FS_SUPER_LBA, 1, &super))
+        return 0;
+
+    if (!bytes_equal(super.magic, expected_magic, sizeof(expected_magic)) ||
+        super.version != 1u || super.node_count != EDITEKFS_MAX_NODES ||
+        super.device_sectors > source->sector_count ||
+        super.device_sectors < (uint64_t)FS_NODE_LBA + EDITEKFS_MAX_NODES)
+        return 0;
+
+    for (unsigned i = 0; i < EDITEKFS_MAX_NODES; ++i) {
+        fs_v1_node_sector_t *node = &migration_nodes[i];
+        if (!blockdev_read(source, FS_NODE_LBA + i, 1, node)) return 0;
+        if (!node->magic) continue;
+        if (node->magic != 0x45444E31u ||
+            (node->type != 1u && node->type != 2u) ||
+            node->parent < -1 ||
+            node->parent >= (int16_t)EDITEKFS_MAX_NODES ||
+            !node->name[0] || !valid_text(node->name, sizeof(node->name)) ||
+            !valid_text(node->content, sizeof(node->content)) ||
+            node->checksum != checksum_v1_node(node))
+            return 0;
+    }
+
+    const fs_v1_node_sector_t *root = &migration_nodes[0];
+    if (root->magic != 0x45444E31u || root->type != 1u ||
+        root->parent != -1) return 0;
+
+    for (unsigned i = 1; i < EDITEKFS_MAX_NODES; ++i) {
+        const fs_v1_node_sector_t *node = &migration_nodes[i];
+        if (!node->magic) continue;
+        if (node->parent < 0 ||
+            migration_nodes[(unsigned)node->parent].magic != 0x45444E31u ||
+            migration_nodes[(unsigned)node->parent].type != 1u)
+            return 0;
+        for (unsigned j = 0; j < i; ++j) {
+            const fs_v1_node_sector_t *other = &migration_nodes[j];
+            if (other->magic && other->parent == node->parent &&
+                v1_nodes_equal_name(node, other)) return 0;
+        }
+        int parent = node->parent;
+        unsigned depth = 0;
+        while (parent != 0 && depth++ < EDITEKFS_MAX_NODES) {
+            if (parent < 0 || parent >= (int)EDITEKFS_MAX_NODES ||
+                !migration_nodes[parent].magic ||
+                migration_nodes[parent].type != 1u)
+                return 0;
+            parent = migration_nodes[parent].parent;
+        }
+        if (parent != 0) return 0;
+    }
+
+    /* Destination is separate: interruption cannot destroy the source volume. */
+    if (!editekfs_format(destination)) return 0;
+    for (unsigned i = 0; i < EDITEKFS_MAX_NODES; ++i) {
+        const fs_v1_node_sector_t *old = &migration_nodes[i];
+        if (!old->magic) continue;
+        editekfs_node_t converted;
+        bytes_zero(&converted, sizeof(converted));
+        converted.type = old->type;
+        converted.parent = old->parent;
+        bytes_copy(converted.name, old->name, sizeof(converted.name));
+        bytes_copy(converted.content, old->content, sizeof(converted.content));
+        if (converted.type == 2u)
+            converted.file_size = bounded_text_length(old->content,
+                                                       sizeof(old->content));
+        if (!editekfs_write_node(i, &converted)) {
+            mounted_device = 0;
+            return 0;
+        }
+    }
+    return editekfs_mount(destination);
 }
 
 int editekfs_is_mounted(void) { return mounted_device != 0; }
