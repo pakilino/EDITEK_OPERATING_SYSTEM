@@ -510,7 +510,12 @@ static int files_import_fat32_packages(void) {
         files_status = "NO FAT32 PARTITIONS FOUND";
         return 0;
     }
-    fat32_dirent_t entries[64];
+    fat32_dirent_t *entries = (fat32_dirent_t *)kmalloc(
+        sizeof(fat32_dirent_t) * 64u);
+    if (!entries) {
+        files_status = "NOT ENOUGH MEMORY TO SCAN FAT32";
+        return 0;
+    }
     size_t found = 0, installed = 0, failed = 0;
     for (size_t volume_index = 0; volume_index < storage_partition_count; ++volume_index) {
         fat32_fs_t *volume = &fat32_volumes[volume_index];
@@ -545,6 +550,7 @@ static int files_import_fat32_packages(void) {
         boot_diag("EDITEK PACKAGE IMPORT: NO PACKAGE FILES FOUND\r\n");
     }
     (void)failed;
+    kfree(entries);
     return (int)installed;
 }
 static int files_is_executable_node(const vfs_node_t *entry) {
