@@ -126,6 +126,11 @@ void editek_exception_handler(const editek_exception_frame_t *frame) {
     serial_text("\r\nRIP: "); serial_hex(frame->rip);
     serial_text("\r\nCS: "); serial_hex(frame->cs);
     serial_text("\r\nRFLAGS: "); serial_hex(frame->rflags);
+    if (frame->vector == 14u) {
+        uint64_t fault_address;
+        __asm__ volatile ("mov %%cr2, %0" : "=r"(fault_address));
+        serial_text("\r\nCR2: "); serial_hex(fault_address);
+    }
     serial_text("\r\nSystem halted.\r\n");
     for (;;) __asm__ volatile ("cli; hlt");
 }
