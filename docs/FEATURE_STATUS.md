@@ -65,15 +65,22 @@ No manual boot result is recorded here for #1930 or #1933. Do not infer one from
 ## P0 findings and candidate changes
 
 - The existing workflow is a single sequential job. It has focused host-test steps, kernel compilation, and ISO packaging, but no separate static-analysis job, no explicit job timeout, and no consolidated feature-by-feature test summary. The existing workflow has not been changed and no new workflow has been added.
-- The interrupt audit found that the local APIC was configured with spurious vector 0xFF while the IDT did not install a gate for that vector. The candidate branch now installs a minimal return stub for vector 0xFF. Per the APIC spurious-interrupt rule, the stub deliberately does not issue an EOI.
-- The same candidate adds CR2 (the faulting linear address) to the serial diagnostics for page-fault exceptions. The combined changes passed [workflow #1943](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52539294037); host CI cannot prove the hardware exception or interrupt path at runtime.
+- The interrupt audit found that the local APIC was configured with spurious vector 0xFF while the IDT did not install a gate for that vector. The P0 branch installs an IDT gate and minimal return stub for vector 0xFF. Per the APIC spurious-interrupt rule, the stub deliberately does not issue an EOI. A host-side IDT descriptor test verifies that the gate is present.
+- The same candidate adds CR2 (the faulting linear address) to the serial diagnostics for page-fault exceptions. The interrupt and page-fault diagnostic changes, expanded PMM/VMM boundary tests, CPU null-output test, and VMM allocation rollback regression test all passed the existing build workflow in [#1961](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52542124055). All 48 workflow steps passed, including kernel compilation and BIOS/UEFI ISO packaging. Host CI cannot prove the hardware exception or interrupt path at runtime.
 - CPU discovery is x86-64-only and the boot path requires long mode. APIC and NX are optional paths with PIC/PIT and NX-disabled fallbacks respectively; this is the current code behavior, not a promise of broad CPU compatibility.
+
+## P0 coverage completed on the candidate branch
+
+- IDT host tests verify the configured exception gates, timer/input vectors, syscall privilege level, and APIC spurious vector.
+- PMM host tests cover HHDM conversion bounds, invalid/empty maps, and arithmetic overflow cases.
+- VMM host tests cover root validation, invalid physical addresses and flags, canonical-address edges, invalid unmaps, and rollback of intermediate page-table allocations after forced allocation exhaustion.
+- CPU discovery host tests reject a null output pointer.
+- The complete branch passed [workflow #1961](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52542124055), including all 48 workflow steps. This is host/build/ISO-packaging evidence only.
 
 ## P0 gaps still requiring engineering work
 
-- End-to-end interrupt behavior tests, including controller acknowledgement and spurious-interrupt handling for explicitly supported interrupt-controller configurations.
-- Exception/fault-path diagnostics coverage beyond frame-layout assertions.
-- Broader boundary and overflow tests for physical and virtual memory operations. The P0 branch now extends the PMM tests for HHDM conversion bounds, invalid/empty memory maps, and extends VMM tests for root validation, invalid physical addresses/flags, canonical-address edges, and unmapping invalid addresses. These additions are awaiting the current workflow run.
-- CPU discovery null-output validation has also been added to the existing CPU host test and is awaiting the current workflow run.
-- A precise documented minimum CPU/platform contract based on actual boot requirements.
-- A CI summary that distinguishes host tests, kernel compilation, and ISO artifact creation without implying ISO boot validation.
+- End-to-end interrupt behavior tests, including controller acknowledgement and spurious-interrupt handling on supported hardware/virtual-machine configurations.
+- Runtime exception/fault-path validation beyond the serial page-fault address diagnostic and host-side structure tests.
+- Complete GDT/TSS and exception initialization/error-path audit.
+- A more precise supported CPU/platform contract based on actual owner-validated hardware and virtual-machine targets.
+- CI reporting improvements: a feature-level summary and clearer separation of host tests, kernel compilation, and ISO artifact creation. Existing workflow YAML remains unchanged; no new workflow has been added.
