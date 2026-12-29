@@ -571,6 +571,15 @@ static void test_best_fit_extent_allocation(block_device_t *device) {
     assert(larger_gap_lba==first_lba+2u);
     assert(smaller_gap_lba==larger_gap_lba+6u);
 
+    /* A live guard extent keeps the three-sector gap separate from the tail. */
+    memset(&node,0,sizeof(node));
+    node.type=2; node.parent=0;
+    memcpy(node.name,"GUARD.BIN",sizeof("GUARD.BIN"));
+    assert(editekfs_write_node(11,&node));
+    assert(editekfs_write_file(11,one_sector,sizeof(one_sector)));
+    assert(editekfs_read_node(11,&node));
+    assert(node.data_lba==smaller_gap_lba+3u);
+
     /* Free a five-sector gap and a later three-sector gap. */
     editekfs_node_t empty={0};
     assert(editekfs_write_node(8,&empty));
@@ -579,14 +588,14 @@ static void test_best_fit_extent_allocation(block_device_t *device) {
     memset(&node,0,sizeof(node));
     node.type=2; node.parent=0;
     memcpy(node.name,"BESTFIT.BIN",sizeof("BESTFIT.BIN"));
-    assert(editekfs_write_node(11,&node));
-    assert(editekfs_write_file(11,two_sectors,sizeof(two_sectors)));
-    assert(editekfs_read_node(11,&node));
+    assert(editekfs_write_node(12,&node));
+    assert(editekfs_write_file(12,two_sectors,sizeof(two_sectors)));
+    assert(editekfs_read_node(12,&node));
     assert(node.data_lba==smaller_gap_lba);
     assert(node.data_lba!=larger_gap_lba);
 
     size_t read=0;
-    assert(editekfs_read_file(11,0,output,sizeof(output),&read));
+    assert(editekfs_read_file(12,0,output,sizeof(output),&read));
     assert(read==sizeof(two_sectors));
     assert(memcmp(output,two_sectors,sizeof(two_sectors))==0);
     assert(editekfs_mount(device));
