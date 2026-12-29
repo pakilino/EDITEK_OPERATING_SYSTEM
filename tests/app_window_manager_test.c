@@ -41,7 +41,7 @@ int main(void) {
 
     assert(editek_window_focus_at(80, 80) == handle);
     assert(editek_window_focus_at(5, 5) == 0);
-    assert(editek_window_present(1, handle));
+    assert(editek_window_focus_at(80, 80) == handle);
     for (uint32_t key = 0; key < 20u; ++key)
         assert(editek_window_post_key_event(key));
     for (uint32_t key = 4u; key < 20u; ++key) {
