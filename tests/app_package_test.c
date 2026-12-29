@@ -154,6 +154,10 @@ static void test_install_get_manifest_and_uninstall(void) {
     assert(editek_package_get_manifest("calculator", &manifest));
     assert(strcmp(manifest.display_name, "EDITEK Calculator") == 0);
     assert(manifest.flags == EDI_PROCESS_CAP_ALL);
+    editek_process_t launched_process = {0};
+    assert(editek_package_apply_manifest_capabilities("calculator",
+                                                       &launched_process));
+    assert(launched_process.capabilities == EDI_PROCESS_CAP_ALL);
     static const char private_note[] = "keep app data after uninstall";
     assert(editek_app_file_write("calculator", "note.txt", private_note,
                                  sizeof(private_note) - 1u));
@@ -167,6 +171,10 @@ static void test_install_get_manifest_and_uninstall(void) {
     assert(vfs_delete(extra));
     assert(editek_package_uninstall("calculator"));
     assert(!editek_package_get_manifest("calculator", &manifest));
+    launched_process.capabilities = EDI_PROCESS_CAP_ALL;
+    assert(!editek_package_apply_manifest_capabilities("calculator",
+                                                        &launched_process));
+    assert(launched_process.capabilities == 0);
     assert(!editek_package_uninstall("calculator"));
     char private_readback[64] = {0};
     size_t private_bytes = 0;
