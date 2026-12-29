@@ -8,7 +8,7 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 - Verify repository code and CI evidence before changing a feature's status.
 - Every feature change must include focused host tests where practical, negative/error-path coverage, and an integration test when it crosses a kernel/service boundary.
 - A successful build or host-side test proves only the checks actually run; it does not prove full feature usability.
-- Keep ISO generation in CI. Defer user-led ISO installation/manual testing until the consolidated acceptance gate is ready.
+- Keep ISO generation in CI. CI must never boot or test generated ISO files; the owner performs all ISO boot, installation, and interactive testing manually later.
 - Do not merge a change solely because it compiles. Require its relevant checks to pass and review the diff for scope and safety.
 
 ## Priority 0 — Establish a trustworthy development baseline
@@ -97,7 +97,7 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 - [ ] Add USB host/HID support for declared target controllers.
 - [ ] Publish a tested hardware compatibility list.
 
-**Acceptance:** each advertised device has a reproducible emulator or hardware test; unsupported devices fail safely and are documented.
+**Acceptance:** each advertised device has a reproducible host-side test or owner-led hardware validation; unsupported devices fail safely and are documented.
 
 ### P3.2 Network stack
 - [ ] Add a network-device abstraction and a first supported Ethernet driver.
