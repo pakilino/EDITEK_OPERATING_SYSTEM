@@ -51,6 +51,19 @@ static void test_z_order_and_hit_testing(void) {
     assert(!edi_wm_focus(&wm, 9999));
 }
 
+
+static void test_z_order_rollover(void) {
+    edi_window_manager_t wm;
+    uint32_t back, front;
+    edi_wm_init(&wm, 800, 600);
+    assert(edi_wm_create(&wm, 10, 10, 300, 200, &back));
+    assert(edi_wm_create(&wm, 100, 80, 300, 200, &front));
+    wm.next_z_order = UINT32_MAX;
+    assert(edi_wm_focus(&wm, back));
+    assert(wm.next_z_order == 4);
+    assert(edi_wm_hit_test(&wm, 150, 100) == (int32_t)back);
+}
+
 static void test_minimize_maximize_restore(void) {
     edi_window_manager_t wm;
     uint32_t id;
@@ -80,6 +93,7 @@ int main(void) {
     test_lifecycle_and_capacity();
     test_bounds_and_resize();
     test_z_order_and_hit_testing();
+    test_z_order_rollover();
     test_minimize_maximize_restore();
     puts("window manager tests: PASS");
     return 0;
