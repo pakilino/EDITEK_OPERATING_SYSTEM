@@ -447,8 +447,13 @@ static int open_app_window(struct limine_framebuffer *fb, int app) {
         uint32_t height = fb->height < 360 ? fb->height - 20 : 300;
         if (width < 100) width = fb->width;
         if (height < 80) height = fb->height;
-        uint32_t x = fb->width > width ? (fb->width - width) / 2 : 0;
-        uint32_t y = fb->height > height ? (fb->height - height) / 2 : 0;
+        uint32_t max_x = fb->width > width ? fb->width - width : 0;
+        uint32_t max_y = fb->height > height ? fb->height - height : 0;
+        uint32_t offset = (uint32_t)(app - 1) * 28u;
+        uint32_t x = max_x / 2u + offset;
+        uint32_t y = max_y / 2u + offset;
+        if (x > max_x) x = max_x;
+        if (y > max_y) y = max_y;
         if (!edi_wm_create(&desktop_window_manager, x, y, width, height, &id))
             return 0;
         app_window_ids[app] = id;
