@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+void boot_diag(const char *message) { (void)message; }
 void *kmalloc(size_t size) { return malloc(size); }
 void kfree(void *pointer) { free(pointer); }
 
