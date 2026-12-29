@@ -1,4 +1,5 @@
 #include "elf_loader.h"
+#include "paging.h"
 
 #include <assert.h>
 #include <stdint.h>
@@ -17,6 +18,81 @@ typedef struct __attribute__((packed)) {
     uint32_t type, flags;
     uint64_t offset, vaddr, paddr, filesz, memsz, align;
 } test_elf_program_header_t;
+
+
+#define TEST_PAGE_COUNT 256u
+static uint8_t test_pages[TEST_PAGE_COUNT][VMM_PAGE_SIZE];
+static uint8_t test_page_used[TEST_PAGE_COUNT];
+static int allocations_before_failure = -1;
+static uint64_t active_root;
+
+static uint64_t test_alloc_page(void *context) {
+    (void)context;
+    if (allocations_before_failure == 0) return 0;
+    if (allocations_before_failure > 0) --allocations_before_failure;
+    for (size_t i = 1; i < TEST_PAGE_COUNT; ++i) {
+        if (!test_page_used[i]) {
+            test_page_used[i] = 1;
+            memset(test_pages[i], 0xA5, VMM_PAGE_SIZE);
+            return (uint64_t)i * VMM_PAGE_SIZE;
+        }
+    }
+    return 0;
+}
+
+static void test_free_page(void *context, uint64_t physical) {
+    (void)context;
+    assert((physical & (VMM_PAGE_SIZE - 1u)) == 0);
+    size_t index = (size_t)(physical / VMM_PAGE_SIZE);
+    assert(index > 0 && index < TEST_PAGE_COUNT && test_page_used[index]);
+    test_page_used[index] = 0;
+}
+
+static void *test_phys_to_virt(void *context, uint64_t physical) {
+    (void)context;
+    if (physical & (VMM_PAGE_SIZE - 1u)) return NULL;
+    size_t index = (size_t)(physical / VMM_PAGE_SIZE);
+    if (!index || index >= TEST_PAGE_COUNT || !test_page_used[index])
+        return NULL;
+    return test_pages[index];
+}
+
+static void test_invalidate(void *context, uint64_t address) {
+    (void)context; (void)address;
+}
+
+static int test_activate(void *context, uint64_t root) {
+    (void)context;
+    active_root = root;
+    return 1;
+}
+
+static vmm_space_t test_kernel_space;
+static editek_as_manager_t test_as_manager;
+
+static void reset_page_allocator(void) {
+    memset(test_pages, 0, sizeof(test_pages));
+    memset(test_page_used, 0, sizeof(test_page_used));
+    allocations_before_failure = -1;
+    active_root = 0;
+}
+
+static void init_test_process(editek_process_t *process) {
+    memset(process, 0, sizeof(*process));
+    uint64_t kernel_root = test_alloc_page(NULL);
+    assert(kernel_root);
+    assert(vmm_space_init(&test_kernel_space, kernel_root, NULL,
+                          test_alloc_page, test_free_page,
+                          test_phys_to_virt, test_invalidate));
+    assert(editek_as_manager_init(&test_as_manager, &test_kernel_space,
+                                  test_activate, NULL));
+    assert(editek_as_create(&test_as_manager, &process->address_space));
+}
+
+static void destroy_test_process(editek_process_t *process) {
+    assert(editek_as_destroy(&process->address_space));
+    test_free_page(NULL, test_kernel_space.root_physical);
+}
 
 static void make_valid_image(uint8_t *bytes, size_t size) {
     memset(bytes, 0, size);
@@ -157,6 +233,78 @@ static void test_overlapping_and_excessive_segments(void) {
     assert(!editek_elf_validate(bytes, sizeof(bytes), &info));
 }
 
+
+static void test_load_zeroes_segments_and_stack(void) {
+    uint8_t bytes[8192];
+    editek_process_t process;
+    editek_elf_loaded_image_t loaded;
+    make_valid_image(bytes, sizeof(bytes));
+    reset_page_allocator();
+    init_test_process(&process);
+    assert(editek_elf_load(&process, bytes, sizeof(bytes), 0x700000, &loaded));
+    assert(loaded.entry == 0x400000);
+    assert(loaded.stack_top == 0x700000);
+    assert(loaded.segment_count == 1);
+
+    uint64_t physical = 0, flags = 0;
+    assert(editek_as_translate(&process.address_space, 0x400000,
+                               &physical, &flags));
+    assert((flags & VMM_PAGE_USER) != 0);
+    assert((flags & VMM_PAGE_WRITABLE) == 0);
+    uint8_t *segment_page = test_phys_to_virt(NULL,
+        physical & ~(uint64_t)(VMM_PAGE_SIZE - 1u));
+    assert(segment_page);
+    assert(memcmp(segment_page, bytes + 4096, 16) == 0);
+    for (size_t i = 16; i < VMM_PAGE_SIZE; ++i)
+        assert(segment_page[i] == 0);
+
+    uint64_t stack_base = loaded.stack_top -
+        EDI_ELF_STACK_PAGES * VMM_PAGE_SIZE;
+    assert(editek_as_translate(&process.address_space, stack_base,
+                               &physical, &flags));
+    assert((flags & (VMM_PAGE_USER | VMM_PAGE_WRITABLE | VMM_PAGE_NO_EXEC)) ==
+           (VMM_PAGE_USER | VMM_PAGE_WRITABLE | VMM_PAGE_NO_EXEC));
+    uint8_t *stack_page = test_phys_to_virt(NULL,
+        physical & ~(uint64_t)(VMM_PAGE_SIZE - 1u));
+    assert(stack_page);
+    for (size_t i = 0; i < VMM_PAGE_SIZE; ++i)
+        assert(stack_page[i] == 0);
+    destroy_test_process(&process);
+}
+
+static void test_load_failure_rolls_back_user_mappings(void) {
+    uint8_t bytes[8192];
+    editek_process_t process;
+    editek_elf_loaded_image_t loaded;
+    uint64_t physical = 0, flags = 0;
+    make_valid_image(bytes, sizeof(bytes));
+    reset_page_allocator();
+    init_test_process(&process);
+    /* Segment mapping succeeds; stack mapping fails part-way through. */
+    allocations_before_failure = 5;
+    assert(!editek_elf_load(&process, bytes, sizeof(bytes), 0x700000, &loaded));
+    allocations_before_failure = -1;
+    assert(!editek_as_translate(&process.address_space, 0x400000,
+                                &physical, &flags));
+    assert(!editek_as_translate(&process.address_space, 0x6fc000,
+                                &physical, &flags));
+    destroy_test_process(&process);
+}
+
+static void test_load_rejects_stack_overlap_without_mapping(void) {
+    uint8_t bytes[8192];
+    editek_process_t process;
+    editek_elf_loaded_image_t loaded;
+    uint64_t physical = 0, flags = 0;
+    make_valid_image(bytes, sizeof(bytes));
+    reset_page_allocator();
+    init_test_process(&process);
+    assert(!editek_elf_load(&process, bytes, sizeof(bytes), 0x404000, &loaded));
+    assert(!editek_as_translate(&process.address_space, 0x400000,
+                                &physical, &flags));
+    destroy_test_process(&process);
+}
+
 int main(void) {
     test_valid_image();
     test_header_and_image_bounds();
@@ -164,5 +312,8 @@ int main(void) {
     test_virtual_address_and_entry_constraints();
     test_unsupported_program_headers();
     test_overlapping_and_excessive_segments();
+    test_load_zeroes_segments_and_stack();
+    test_load_failure_rolls_back_user_mappings();
+    test_load_rejects_stack_overlap_without_mapping();
     return 0;
 }
