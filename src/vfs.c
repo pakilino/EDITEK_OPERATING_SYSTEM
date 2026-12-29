@@ -273,22 +273,24 @@ int vfs_write_file_data(int node, const void *data, size_t size) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type != VFS_FILE || (!data && size)) return 0;
 
+    char preview_buffer[VFS_CONTENT_MAX] = {0};
+    size_t preview = size < VFS_CONTENT_MAX - 1u
+        ? size : VFS_CONTENT_MAX - 1u;
+    const uint8_t *bytes = (const uint8_t *)data;
+    for (size_t i = 0; i < preview; ++i) preview_buffer[i] = (char)bytes[i];
+
     if (storage_active) {
         if (!editekfs_write_file((unsigned)node, data, size)) return 0;
-        nodes[node].size = size;
-        for (size_t i = 0; i < VFS_CONTENT_MAX; ++i) content_storage[node][i] = 0;
-        size_t preview = size < VFS_CONTENT_MAX - 1u
-            ? size : VFS_CONTENT_MAX - 1u;
-        const uint8_t *bytes = (const uint8_t *)data;
-        for (size_t i = 0; i < preview; ++i) content_storage[node][i] = (char)bytes[i];
+        for (size_t i = 0; i < VFS_CONTENT_MAX; ++i)
+            content_storage[node][i] = preview_buffer[i];
         nodes[node].content = content_storage[node];
+        nodes[node].size = size;
         return 1;
     }
 
     if (size >= VFS_CONTENT_MAX) return 0;
-    for (size_t i = 0; i < VFS_CONTENT_MAX; ++i) content_storage[node][i] = 0;
-    const uint8_t *bytes = (const uint8_t *)data;
-    for (size_t i = 0; i < size; ++i) content_storage[node][i] = (char)bytes[i];
+    for (size_t i = 0; i < VFS_CONTENT_MAX; ++i)
+        content_storage[node][i] = preview_buffer[i];
     nodes[node].content = content_storage[node];
     nodes[node].size = size;
     return 1;
