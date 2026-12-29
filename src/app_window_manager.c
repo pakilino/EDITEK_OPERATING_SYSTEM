@@ -24,8 +24,10 @@ typedef struct {
 static volatile uint32_t windows_lock;
 
 static uint64_t lock_windows(void) {
-    uint64_t flags;
+    uint64_t flags = 0;
+#ifdef EDI_KERNEL_BUILD
     __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) :: "memory");
+#endif
     while (__atomic_exchange_n(&windows_lock, 1u, __ATOMIC_ACQUIRE))
         __asm__ volatile("pause");
     return flags;
@@ -33,7 +35,11 @@ static uint64_t lock_windows(void) {
 
 static void unlock_windows(uint64_t flags) {
     __atomic_store_n(&windows_lock, 0u, __ATOMIC_RELEASE);
+#ifdef EDI_KERNEL_BUILD
     if (flags & (1ULL << 9)) __asm__ volatile("sti" ::: "memory");
+#else
+    (void)flags;
+#endif
 }
 
 uint64_t editek_window_snapshot_lock(void) { return lock_windows(); }
