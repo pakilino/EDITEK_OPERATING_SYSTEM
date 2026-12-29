@@ -21,6 +21,7 @@
 #include "acpi.h"
 #include "apic.h"
 #include "window_manager.h"
+#include "app_window_manager.h"
 #include "taskbar.h"
 #include "installer_flow.h"
 #include "app_package.h"
@@ -1031,6 +1032,61 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     }
     rect_clip_reset();
 }
+static void draw_user_windows(struct limine_framebuffer *fb) {
+    volatile uint32_t *pixels = (volatile uint32_t *)fb->address;
+    uint64_t pitch = fb->pitch / 4u;
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
+        editek_window_snapshot_t window;
+        if (!editek_window_get_snapshot(i, &window)) continue;
+        uint64_t frame_width = (uint64_t)window.width + 16u;
+        uint64_t frame_height = (uint64_t)window.height + 42u;
+        int x = window.x;
+        int y = window.y;
+        if (frame_width < fb->width &&
+            (uint64_t)x + frame_width > fb->width)
+            x = (int)(fb->width - frame_width);
+        if (frame_height < fb->height &&
+            (uint64_t)y + frame_height > fb->height)
+            y = (int)(fb->height - frame_height);
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+
+        rect(pixels, pitch, fb->width, fb->height, x + 5, y + 6,
+             frame_width, frame_height, rgb(fb, 4, 9, 18));
+        rect(pixels, pitch, fb->width, fb->height, x, y,
+             frame_width, frame_height, rgb(fb, 86, 112, 145));
+        rect(pixels, pitch, fb->width, fb->height, x + 1, y + 1,
+             frame_width - 2u, frame_height - 2u,
+             rgb(fb, 22, 36, 57));
+        rect(pixels, pitch, fb->width, fb->height, x + 2, y + 2,
+             frame_width - 4u, 28u, rgb(fb, 35, 108, 190));
+        draw_text(fb, x + 10, y + 10, window.title,
+                  rgb(fb, 248, 250, 255), 1);
+        rect(pixels, pitch, fb->width, fb->height,
+             x + (int)frame_width - 24, y + 7, 16, 16,
+             rgb(fb, 190, 55, 66));
+        rect(pixels, pitch, fb->width, fb->height,
+             x + (int)frame_width - 20, y + 14, 8, 2,
+             rgb(fb, 255, 255, 255));
+        rect(pixels, pitch, fb->width, fb->height, x + 8, y + 34,
+             window.width, window.height, rgb(fb, 24, 36, 56));
+
+        for (uint32_t row = 0; row < window.height; ++row) {
+            uint64_t screen_y = (uint64_t)y + 34u + row;
+            if (screen_y >= fb->height) break;
+            for (uint32_t col = 0; col < window.width; ++col) {
+                uint64_t screen_x = (uint64_t)x + 8u + col;
+                if (screen_x >= fb->width) break;
+                uint32_t color = window.pixels[(size_t)row *
+                                                window.width + col];
+                pixels[screen_y * pitch + screen_x] =
+                    rgb(fb, (uint8_t)(color >> 16),
+                        (uint8_t)(color >> 8), (uint8_t)color);
+            }
+        }
+    }
+}
+
 static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
     desktop(fb, app);
     uint32_t last_z = 0;
@@ -2083,7 +2139,9 @@ static void desktop_task(void *argument) {
         if(key==0x3D) { open_app_window(fb,3); active_app=3; menu_open=0; } /* F3 opens About */
         if(key==0x3E) { open_app_window(fb,4); active_app=4; menu_open=0; } /* F4 opens Diagnostics */
         if(key==0x3F) { open_app_window(fb,5); active_app=5; menu_open=0; installer_confirm=0; edi_installer_flow_reset(&desktop_app_state[5].installer.flow); } /* F5 opens Installer */
-        if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
+        int user_window_redraw = editek_window_take_redraw_request();
+        if(key>=0 || user_window_redraw)
+            redraw(fb,menu_open,active_app,mouse_x,mouse_y);
         reap_exited_user_processes();
         scheduler_yield();
     }
@@ -2173,6 +2231,7 @@ void kmain(void) {
         boot_diag("EDITEK BOOT ERROR: KERNEL HEAP INITIALIZATION FAILED\r\n");
         halt_forever();
     }
+    editek_window_manager_init();
     boot_diag("EDITEK HEAP: PAGE-BACKED KERNEL ALLOCATOR READY\r\n");
     if (!editek_as_manager_init(&kernel_address_spaces, &kernel_address_space,
                                 kernel_activate_address_space, 0) ||
