@@ -359,7 +359,7 @@ static desktop_app_state_t desktop_app_state[6] = {
     [1] = {.files = {
         .directory = 0, .selected = 0, .preview = -1, .scroll = 0,
         .mode = 0, .input = {0}, .input_length = 0,
-        .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT  F7 IMPORT"
+        .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT  U UNINSTALL  F7 IMPORT  A APPS"
     }},
     [5] = {.installer = {
         .confirm = 0,
@@ -428,6 +428,7 @@ static char files_key_char(int key) {
 }
 static int files_is_executable_node(const vfs_node_t *entry);
 static int files_is_package_node(const vfs_node_t *entry);
+static void files_open_applications_directory(void);
 static void files_finish_input(int save) {
     int selected = vfs_child_at(files_directory, (size_t)files_selected);
     int result = 0;
@@ -533,7 +534,8 @@ static int files_import_fat32_packages(void) {
         }
     }
     if (installed) {
-        files_status = "FAT32 PACKAGES IMPORTED - OPEN APPLICATIONS";
+        files_open_applications_directory();
+        files_status = "PACKAGES IMPORTED - APPLICATIONS OPEN";
         boot_diag("EDITEK PACKAGE IMPORT: INSTALLS COMPLETED\r\n");
     } else if (found) {
         files_status = "NO NEW PACKAGES - CHECK DUPLICATES OR STORAGE";
@@ -562,6 +564,24 @@ static int files_name_equal(const char *left, const char *right) {
     size_t i = 0;
     while (left && right && left[i] && right[i] && left[i] == right[i]) ++i;
     return left && right && left[i] == right[i];
+}
+
+static void files_open_applications_directory(void) {
+    int root = vfs_root();
+    for (size_t i = 0; i < vfs_child_count(root); ++i) {
+        int child = vfs_child_at(root, i);
+        const vfs_node_t *node = vfs_get(child);
+        if (node && node->type == VFS_DIRECTORY &&
+            files_name_equal(node->name, "APPLICATIONS")) {
+            files_directory = child;
+            files_selected = 0;
+            files_scroll = 0;
+            files_preview = -1;
+            files_status = "INSTALLED APPLICATIONS";
+            return;
+        }
+    }
+    files_status = "NO INSTALLED APPLICATIONS";
 }
 
 static void files_begin_uninstall_selected(void) {
@@ -846,7 +866,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+20,y+(int)wh-60,files_input,muted,1);
                 draw_text(fb,x+20,y+(int)wh-42,"ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
             } else {
-                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN ENTER BACKSPACE  E EDIT  U UNINSTALL  F7 IMPORT",muted,1);
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN ENTER BACKSPACE  E EDIT  U UNINSTALL  F7 IMPORT  A APPS",muted,1);
                 draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
             }
         }
@@ -1985,6 +2005,7 @@ static void desktop_task(void *argument) {
                 if(files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
                 if(files_preview<0 && key==0x16) files_begin_uninstall_selected(); /* U */
                 if(files_preview<0 && key==0x41) files_import_fat32_packages(); /* F7 */
+                if(files_preview<0 && key==0x1E) files_open_applications_directory(); /* A */
                 if(files_preview<0 && key==0x32) {
                     int id=vfs_child_at(files_directory,(size_t)files_selected);
                     const vfs_node_t *entry=vfs_get(id);

@@ -29,7 +29,7 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Native window-manager core integrated into the framebuffer desktop: window focus/z-order, hit testing, move/resize, minimize, maximize/restore, and close.
 - Prototype Start menu and built-in Files, Settings, About, Diagnostics, and Installer windows.
 - Binary-safe VFS operations and EDITEKFS v2 persistent storage, including payload checksums, bounded file extents, and v1-to-v2 copy migration.
-- Native EDITEKX1 (.EDX) executables can be produced from the supported static ELF64 toolchain input and launched from Files; legacy static ELF64 files remain a compatibility path. EDITEKP1 (.EDP) packages have a host-side builder, kernel-side validation and VFS install/uninstall APIs, and a basic Files action that installs an already-visible package when selected and a confirmed U-key uninstall action for installed application folders.
+- Native EDITEKX1 (.EDX) executables can be produced from the supported static ELF64 toolchain input and launched from Files; legacy static ELF64 files remain a compatibility path. EDITEKP1 (.EDP) packages have a host-side builder, kernel-side validation and VFS install/uninstall APIs, and a basic Files workflow: Enter installs an already-visible .EDP package, F7 imports .EDP files from mounted FAT32 root directories, A opens installed applications, and U plus Enter confirms uninstall.
 - Cooperative user-thread yield, validated syscall dispatch, and process/thread lifecycle foundations.
 - Installer migration flow with separate source/destination selection and explicit confirmation.
 - ATA PIO storage path for the supported legacy IDE development target, plus serial boot diagnostics.
