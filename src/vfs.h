@@ -2,6 +2,7 @@
 #define EDITEK_VFS_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include "blockdev.h"
 
 #define VFS_NAME_MAX 24
@@ -16,9 +17,10 @@ typedef enum {
 
 typedef struct {
     const char *name;
-    const char *content;
+    const char *content; /* short preview for display; not a binary-safe API */
     int parent;
     vfs_type_t type;
+    size_t size;
 } vfs_node_t;
 
 void vfs_init(void);
@@ -30,9 +32,14 @@ int vfs_child_at(int directory, size_t index);
 const vfs_node_t *vfs_get(int node);
 int vfs_create_directory(int parent, const char *name);
 int vfs_create_file(int parent, const char *name, const char *content);
+int vfs_create_file_data(int parent, const char *name,
+                         const void *data, size_t size);
 int vfs_rename(int node, const char *name);
 int vfs_write_file(int node, const char *content);
+int vfs_write_file_data(int node, const void *data, size_t size);
 size_t vfs_read_file(int node, char *buffer, size_t capacity);
+int vfs_read_file_data(int node, uint64_t offset, void *buffer,
+                       size_t length, size_t *bytes_read);
 int vfs_move(int node, int new_parent);
 int vfs_copy_file(int node, int new_parent, const char *new_name);
 int vfs_delete(int node);
