@@ -33,8 +33,12 @@ static int mock_flush(block_device_t *device) {
 }
 
 static void test_inline_nodes_and_mount(block_device_t *device) {
-    editekfs_node_t in = {2, 0, "HELLO.TXT", "EDITEK DISK DATA"};
+    editekfs_node_t in = {0};
     editekfs_node_t out;
+    in.type = 2;
+    in.parent = 0;
+    memcpy(in.name, "HELLO.TXT", sizeof("HELLO.TXT"));
+    memcpy(in.content, "EDITEK DISK DATA", sizeof("EDITEK DISK DATA"));
     assert(!editekfs_mount(device));
     assert(editekfs_format(device));
     assert(editekfs_is_mounted());
