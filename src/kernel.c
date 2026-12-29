@@ -20,9 +20,10 @@
 #include "apic.h"
 #include "window_manager.h"
 
-/* EDITEK OS framebuffer desktop preview.
- * This is the first graphical shell milestone; input and window management
- * will be added in later kernel milestones.
+/* EDITEK OS framebuffer desktop shell.
+ * Application windows are tracked by the native window manager; input,
+ * drawing order, focus, movement, resizing, minimize and close are routed
+ * through its window records.
  */
 __attribute__((used, section(".limine_requests_start")))
 static volatile uint64_t requests_start[] = LIMINE_REQUESTS_START_MARKER;
