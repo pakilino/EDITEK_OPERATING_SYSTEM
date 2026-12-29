@@ -262,8 +262,13 @@ static int64_t syscall_window_close(editek_process_t *process,
 static int64_t syscall_brk(editek_process_t *process, uint64_t requested) {
     if (!process || !process->address_space.initialized ||
         !process->user_heap_base ||
+        process->user_heap_base >= EDITEK_USER_TOP ||
         process->user_heap_break < process->user_heap_base ||
-        process->user_heap_limit <= process->user_heap_base)
+        process->user_heap_break > process->user_heap_limit ||
+        process->user_heap_limit <= process->user_heap_base ||
+        process->user_heap_limit >= EDITEK_USER_TOP ||
+        (process->user_heap_base & (VMM_PAGE_SIZE - 1u)) ||
+        (process->user_heap_limit & (VMM_PAGE_SIZE - 1u)))
         return -1;
     if (!requested) return (int64_t)process->user_heap_break;
     if (requested < process->user_heap_base ||
