@@ -8,7 +8,7 @@
 #define EDITEKFS_MAX_NODES 64u
 #define EDITEKFS_NAME_MAX 24u
 #define EDITEKFS_CONTENT_MAX 160u
-#define EDITEKFS_VERSION 2u
+#define EDITEKFS_VERSION 3u
 
 typedef struct {
     uint8_t type;
@@ -18,6 +18,7 @@ typedef struct {
     uint64_t file_size;
     uint64_t data_lba;
     uint32_t data_sectors;
+    uint64_t data_checksum;
 } editekfs_node_t;
 
 /* Formatting is destructive and must be requested explicitly by an installer. */
