@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "fat32.h"
+#include "process.h"
 
 #define EDI_PACKAGE_MAGIC "EDITEKP1"
 #define EDI_PACKAGE_VERSION 1u
@@ -69,5 +70,7 @@ int editek_package_install_from_fat32(fat32_fs_t *filesystem,
 int editek_package_uninstall(const char *app_id);
 int editek_package_get_manifest(const char *app_id,
                                 editek_package_manifest_t *manifest);
+int editek_package_apply_manifest_capabilities(const char *app_id,
+                                                editek_process_t *process);
 
 #endif
