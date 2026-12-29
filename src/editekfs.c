@@ -105,7 +105,7 @@ int editekfs_format(block_device_t *device) {
     super->data_start_lba = FS_DATA_LBA;
     super->data_sector_count = device->sector_count - FS_DATA_LBA;
     if (!blockdev_write(device, FS_SUPER_LBA, 1, sector)) return 0;
-    mounted_super = *super;
+    bytes_copy(&mounted_super, super, sizeof(mounted_super));
 
     bytes_zero(sector, sizeof(sector));
     for (unsigned i = 0; i < EDITEKFS_MAX_NODES; ++i)
@@ -205,7 +205,8 @@ int editekfs_write_node(unsigned node, const editekfs_node_t *value) {
          value->parent >= (int16_t)EDITEKFS_MAX_NODES || value->name[0] == 0)) ||
         !valid_text(value->name, sizeof(value->name))) return 0;
 
-    editekfs_node_t normalized = *value;
+    editekfs_node_t normalized;
+    bytes_copy(&normalized, value, sizeof(normalized));
     if (normalized.type == 2u && normalized.file_size == 0 &&
         normalized.content[0] != 0)
         normalized.file_size = bounded_text_length(normalized.content,
@@ -287,7 +288,8 @@ int editekfs_write_file(unsigned node, const void *data, size_t size) {
     editekfs_node_t current;
     if (!editekfs_read_node(node, &current) || current.type != 2u) return 0;
 
-    editekfs_node_t updated = current;
+    editekfs_node_t updated;
+    bytes_copy(&updated, &current, sizeof(updated));
     bytes_zero(updated.content, sizeof(updated.content));
     updated.file_size = size;
     updated.data_lba = 0;
@@ -376,7 +378,7 @@ int editekfs_mount(block_device_t *device) {
         super->data_sector_count != super->device_sectors - super->data_start_lba)
         return 0;
 
-    mounted_super = *super;
+    bytes_copy(&mounted_super, super, sizeof(mounted_super));
     mounted_device = device;
     for (unsigned i = 0; i < EDITEKFS_MAX_NODES; ++i) {
         editekfs_node_t node;
