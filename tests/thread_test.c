@@ -122,6 +122,22 @@ int main(void) {
     assert(editek_process_exit(p,0));
     assert(!editek_thread_create(&tm,p->pid,"late",worker,0));
     assert(editek_process_reap(&pm,p->pid));
+
+    /* Thread IDs must stop at UINT32_MAX rather than wrap and collide. */
+    p = editek_process_create(&pm, 0, "tid-limit-owner");
+    assert(p);
+    tm.next_tid = UINT32_MAX;
+    editek_thread_t *last_id =
+        editek_thread_create(&tm, p->pid, "last-id", worker, 0);
+    assert(last_id && last_id->tid == UINT32_MAX);
+    assert(tm.next_tid == 0);
+    assert(!editek_thread_create(&tm, p->pid, "wrapped-id", worker, 0));
+    assert(editek_thread_exit(last_id, 0));
+    assert(editek_thread_reap(&tm, UINT32_MAX));
+    assert(editek_thread_count(&tm) == 0);
+    assert(editek_process_exit(p, 0));
+    assert(editek_process_reap(&pm, p->pid));
+
     puts("thread manager tests passed");
     return 0;
 }
