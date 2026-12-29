@@ -23,6 +23,9 @@ static uint64_t heap_mapped_pages[32];
 static size_t heap_mapped_count;
 static unsigned heap_map_calls;
 static unsigned heap_map_fail_on_call;
+static uint64_t owned_test_mappings[4];
+static size_t owned_test_mapping_count;
+static uint64_t owned_test_map_fail_address;
 
 const uint8_t editek_user_test_start[] = {0x90};
 const uint8_t editek_user_test_end[] = {0x90, 0x90};
@@ -78,6 +81,11 @@ int editek_as_map_owned(editek_address_space_t *space,
             heap_mapped_count >= sizeof(heap_mapped_pages) / sizeof(heap_mapped_pages[0]))
             return 0;
         heap_mapped_pages[heap_mapped_count++] = virtual_address;
+    } else {
+        if (virtual_address == owned_test_map_fail_address ||
+            owned_test_mapping_count >= sizeof(owned_test_mappings) / sizeof(owned_test_mappings[0]))
+            return 0;
+        owned_test_mappings[owned_test_mapping_count++] = virtual_address;
     }
     return 1;
 }
@@ -96,7 +104,13 @@ int editek_as_unmap_owned(editek_address_space_t *space,
         }
         return 0;
     }
-    return 1;
+    for (size_t i = 0; i < owned_test_mapping_count; ++i) {
+        if (owned_test_mappings[i] == virtual_address) {
+            owned_test_mappings[i] = owned_test_mappings[--owned_test_mapping_count];
+            return 1;
+        }
+    }
+    return 0;
 }
 
 editek_process_t *scheduler_current_process(void) {
@@ -151,6 +165,15 @@ int main(void) {
     heap_map_fail_on_call = 0;
 
     editek_syscall_test_reset();
+
+    /* If stack mapping fails, test-image setup must release its code mapping. */
+    owned_test_mapping_count = 0;
+    owned_test_map_fail_address = 0x901000u;
+    assert(!editek_syscall_prepare_test_image(&test_process, 0x800000u,
+                                               0x902000u));
+    assert(owned_test_mapping_count == 0u);
+    owned_test_map_fail_address = 0;
+
     editek_syscall_frame_t frame = valid_frame(EDITEK_SYS_GETPID);
     editek_syscall_dispatch(&frame);
     assert(frame.rax == 42);
