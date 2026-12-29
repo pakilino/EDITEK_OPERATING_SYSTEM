@@ -59,7 +59,14 @@ int main(void) {
     assert(!editek_tss_set_kernel_stack(0x0000800000000000ULL));
     assert(editek_tss_set_kernel_stack(0x0000000000100000ULL));
     assert(editek_tss_kernel_stack() == 0x0000000000100000ULL);
+    /* Rejected updates must not destroy the last valid privilege stack. */
+    assert(!editek_tss_set_kernel_stack(0x0000000000100001ULL));
+    assert(editek_tss_kernel_stack() == 0x0000000000100000ULL);
+    assert(!editek_tss_set_kernel_stack(0x0000800000000000ULL));
+    assert(editek_tss_kernel_stack() == 0x0000000000100000ULL);
     assert(editek_tss_set_kernel_stack(0xFFFF800000001000ULL));
+    assert(editek_tss_kernel_stack() == 0xFFFF800000001000ULL);
+    assert(!editek_tss_set_kernel_stack(0xFFFF800000001008ULL));
     assert(editek_tss_kernel_stack() == 0xFFFF800000001000ULL);
 
     puts("EDITEK GDT/TSS TEST: PASS");
