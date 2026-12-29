@@ -1089,6 +1089,16 @@ static void draw_user_windows(struct limine_framebuffer *fb) {
                         (uint8_t)(color >> 8), (uint8_t)color);
             }
         }
+        uint32_t grip_color = rgb(fb, 145, 164, 188);
+        rect(pixels, pitch, fb->width, fb->height,
+             x + (int)window.width + 8, y + (int)window.height + 35,
+             7u, 1u, grip_color);
+        rect(pixels, pitch, fb->width, fb->height,
+             x + (int)window.width + 10, y + (int)window.height + 37,
+             5u, 1u, grip_color);
+        rect(pixels, pitch, fb->width, fb->height,
+             x + (int)window.width + 12, y + (int)window.height + 39,
+             3u, 1u, grip_color);
         editek_window_release_snapshot(window.handle);
     }
 }

@@ -68,8 +68,25 @@ int main(void) {
     }
     editek_window_event_t event;
     assert(editek_window_poll_event(1, handle, &event) == 0);
+
+    assert(editek_window_focus_at(320, 260) == handle);
+    assert(editek_window_post_mouse_event(320, 260, 1u, 1));
+    assert(editek_window_post_mouse_event(400, 350, 1u, 0));
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(snapshot.width == 202 && snapshot.height == 172);
+    assert(snapshot.pixels[79u * snapshot.width + 119u] == 0x00AA5500u);
+    assert(snapshot.pixels[171u * snapshot.width + 201u] == 0x00182438u);
+    editek_window_release_snapshot(handle);
+    assert(editek_window_post_mouse_event(400, 350, 0u, 1));
+    assert(editek_window_poll_event(1, handle, &event) == 1);
+    assert(event.type == EDITEK_WINDOW_EVENT_MOUSE_BUTTON);
+    assert(editek_window_poll_event(1, handle, &event) == 1);
+    assert(event.type == EDITEK_WINDOW_EVENT_MOUSE_MOVE);
+    assert(editek_window_poll_event(1, handle, &event) == 1);
+    assert(event.type == EDITEK_WINDOW_EVENT_MOUSE_BUTTON);
+
     assert(editek_window_focus_at(200, 150) == handle);
-    assert(editek_window_post_mouse_event(310, 160, 1u, 1));
+    assert(editek_window_post_mouse_event(392, 160, 1u, 1));
     assert(editek_window_poll_event(1, handle, &event) == 1);
     assert(event.type == EDITEK_WINDOW_EVENT_CLOSE_REQUEST);
 

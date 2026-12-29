@@ -54,6 +54,7 @@ static int next_handle = 1;
 static uint64_t next_z_order = 1;
 static int focused_handle;
 static int dragging_handle;
+static int resizing_handle;
 static int drag_offset_x, drag_offset_y;
 static uint32_t screen_width, screen_height;
 static int redraw_requested;
@@ -150,6 +151,7 @@ void editek_window_manager_init(void) {
     next_z_order = 1;
     focused_handle = 0;
     dragging_handle = 0;
+    resizing_handle = 0;
     drag_offset_x = drag_offset_y = 0;
     screen_width = screen_height = 0;
     redraw_requested = 0;
@@ -203,6 +205,8 @@ int editek_window_create(uint32_t owner_pid, const char *title,
         windows[i].event_count = 0;
         raise_window_locked(&windows[i]);
         focused_handle = handle;
+        dragging_handle = 0;
+        resizing_handle = 0;
         for (size_t j = 0; j < EDITEK_WINDOW_TITLE_MAX; ++j)
             windows[i].title[j] = j < title_length ? title[j] : 0;
         redraw_requested = 1;
@@ -281,6 +285,7 @@ int editek_window_close(uint32_t owner_pid, int handle) {
     window->event_count = 0;
     if (focused_handle == handle) focused_handle = 0;
     if (dragging_handle == handle) dragging_handle = 0;
+    if (resizing_handle == handle) resizing_handle = 0;
     redraw_requested = 1;
     uint32_t *pixels = 0;
     if (!window->readers) {
@@ -384,13 +389,17 @@ int editek_window_focus_at(int screen_x, int screen_y) {
         if (!best || window->z_order > best->z_order) best = window;
     }
     if (best) {
-        if (focused_handle != best->handle) dragging_handle = 0;
+        if (focused_handle != best->handle) {
+            dragging_handle = 0;
+            resizing_handle = 0;
+        }
         raise_window_locked(best);
         focused_handle = best->handle;
         redraw_requested = 1;
     } else {
         focused_handle = 0;
         dragging_handle = 0;
+        resizing_handle = 0;
     }
     int handle = best ? best->handle : 0;
     unlock_windows(flags);
@@ -417,6 +426,48 @@ int editek_window_post_key_event(uint32_t key) {
     return 1;
 }
 
+static int resize_window_surface(int handle, uint32_t width,
+                                  uint32_t height) {
+    if (width < WINDOW_MIN_WIDTH || width > WINDOW_MAX_WIDTH ||
+        height < WINDOW_MIN_HEIGHT || height > WINDOW_MAX_HEIGHT)
+        return 0;
+    size_t pixel_count = (size_t)width * height;
+    if (pixel_count > SIZE_MAX / sizeof(uint32_t)) return 0;
+    uint32_t *new_pixels = (uint32_t *)kmalloc(pixel_count * sizeof(uint32_t));
+    if (!new_pixels) return 0;
+
+    uint64_t flags = lock_windows();
+    window_entry_t *window = 0;
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i)
+        if (windows[i].used && windows[i].handle == handle) {
+            window = &windows[i];
+            break;
+        }
+    if (!window || window->readers) {
+        unlock_windows(flags);
+        kfree(new_pixels);
+        return 0;
+    }
+
+    for (size_t i = 0; i < pixel_count; ++i)
+        new_pixels[i] = WINDOW_DEFAULT_COLOR;
+    uint32_t copy_width = window->width < width ? window->width : width;
+    uint32_t copy_height = window->height < height ? window->height : height;
+    for (uint32_t y = 0; y < copy_height; ++y)
+        for (uint32_t x = 0; x < copy_width; ++x)
+            new_pixels[(size_t)y * width + x] =
+                window->pixels[(size_t)y * window->width + x];
+
+    uint32_t *old_pixels = window->pixels;
+    window->pixels = new_pixels;
+    window->width = width;
+    window->height = height;
+    redraw_requested = 1;
+    unlock_windows(flags);
+    if (old_pixels) kfree(old_pixels);
+    return 1;
+}
+
 int editek_window_post_mouse_event(int screen_x, int screen_y,
                                    uint32_t buttons, int button_changed) {
     uint64_t flags = lock_windows();
@@ -434,20 +485,35 @@ int editek_window_post_mouse_event(int screen_x, int screen_y,
         screen_x >= window->x + (int)window->width - 8 &&
         screen_x <= window->x + (int)window->width + 8 &&
         screen_y >= window->y + 7 && screen_y <= window->y + 23;
+    int resize_hit = button_changed && (buttons & 1u) &&
+        screen_x >= window->x + (int)window->width &&
+        screen_x <= window->x + (int)window->width + 16 &&
+        screen_y >= window->y + (int)window->height + 26 &&
+        screen_y <= window->y + (int)window->height + 42;
+    int resize_requested = 0;
+    int resize_handle = 0;
+    uint32_t requested_width = window->width;
+    uint32_t requested_height = window->height;
 
     if (close_hit) {
         dragging_handle = 0;
+        resizing_handle = 0;
+    } else if (resize_hit) {
+        dragging_handle = 0;
+        resizing_handle = window->handle;
     } else if (button_changed && (buttons & 1u)) {
         if (screen_y >= window->y + 2 && screen_y <= window->y + 30) {
             dragging_handle = window->handle;
+            resizing_handle = 0;
             drag_offset_x = screen_x - window->x;
             drag_offset_y = screen_y - window->y;
         } else {
             dragging_handle = 0;
+            resizing_handle = 0;
         }
-    } else if (button_changed && !(buttons & 1u) &&
-               dragging_handle == window->handle) {
-        dragging_handle = 0;
+    } else if (button_changed && !(buttons & 1u)) {
+        if (dragging_handle == window->handle) dragging_handle = 0;
+        if (resizing_handle == window->handle) resizing_handle = 0;
     } else if (!button_changed && (buttons & 1u) &&
                dragging_handle == window->handle) {
         int new_x = screen_x - drag_offset_x;
@@ -467,6 +533,29 @@ int editek_window_post_mouse_event(int screen_x, int screen_y,
             window->y = new_y;
             redraw_requested = 1;
         }
+    } else if (!button_changed && (buttons & 1u) &&
+               resizing_handle == window->handle) {
+        int width = screen_x - (window->x + 8);
+        int height = screen_y - (window->y + 34);
+        if (width < (int)WINDOW_MIN_WIDTH) width = (int)WINDOW_MIN_WIDTH;
+        if (height < (int)WINDOW_MIN_HEIGHT) height = (int)WINDOW_MIN_HEIGHT;
+        if (width > (int)WINDOW_MAX_WIDTH) width = (int)WINDOW_MAX_WIDTH;
+        if (height > (int)WINDOW_MAX_HEIGHT) height = (int)WINDOW_MAX_HEIGHT;
+        uint32_t max_width = screen_width > (uint32_t)window->x + 16u
+            ? screen_width - (uint32_t)window->x - 16u
+            : WINDOW_MIN_WIDTH;
+        uint32_t max_height = screen_height > (uint32_t)window->y + 42u
+            ? screen_height - (uint32_t)window->y - 42u
+            : WINDOW_MIN_HEIGHT;
+        if (max_width < WINDOW_MIN_WIDTH) max_width = WINDOW_MIN_WIDTH;
+        if (max_height < WINDOW_MIN_HEIGHT) max_height = WINDOW_MIN_HEIGHT;
+        if ((uint32_t)width > max_width) width = (int)max_width;
+        if ((uint32_t)height > max_height) height = (int)max_height;
+        requested_width = (uint32_t)width;
+        requested_height = (uint32_t)height;
+        resize_requested = requested_width != window->width ||
+                           requested_height != window->height;
+        resize_handle = window->handle;
     }
 
     editek_window_event_t event = {
@@ -480,6 +569,9 @@ int editek_window_post_mouse_event(int screen_x, int screen_y,
     };
     push_event_locked(window, &event);
     unlock_windows(flags);
+    if (resize_requested)
+        (void)resize_window_surface(resize_handle, requested_width,
+                                    requested_height);
     return 1;
 }
 
