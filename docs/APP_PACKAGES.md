@@ -71,3 +71,8 @@ Each loaded native application receives an initially uncommitted heap after its 
 ### SDK heap allocator
 
 The SDK provides `editek_malloc`, `editek_free`, `editek_calloc`, and `editek_realloc`. The allocator obtains aligned memory from the process user heap, reuses freed blocks, splits large free blocks, and coalesces adjacent free blocks. Its metadata is process-local; the underlying heap remains bounded by the per-process limit and allocation failure returns `NULL`.
+
+
+## Task Manager and cooperative application stopping
+
+Open the built-in Task Manager from the Start menu or with Ctrl+Shift+Esc. It lists process IDs, application names, states, heap usage, and private-data roots. Select a process, press E, then press Enter to confirm a cooperative exit request; Escape cancels the confirmation. The desktop process is protected from stop requests. The kernel honors a request at the application's next syscall boundary, closes its windows, and reclaims it after its threads exit. An application that stays in user code without making another syscall can remain in the STOPPING state. This is a cooperative close mechanism, not a forced kill.
