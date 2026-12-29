@@ -35,10 +35,10 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Prototype Start menu and built-in Files, Settings, About, Diagnostics, and Installer windows.
 - Binary-safe VFS operations and EDITEKFS v2 persistent storage, including payload checksums, bounded file extents, and v1-to-v2 copy migration.
 - Native EDITEKX1 (.EDX) executables can be produced from the supported static ELF64 toolchain input and launched from Files; legacy static ELF64 files remain a compatibility path. EDITEKP1 (.EDP) packages have a host-side builder, kernel-side validation and VFS install/uninstall APIs, and a basic Files workflow: Enter installs an already-visible .EDP package, F7 imports .EDP files from mounted FAT32 root and nested directories using validated printable-ASCII long filenames; the .EDP suffix is matched case-insensitively. A opens installed applications, and U plus Enter confirms uninstall.
-- Cooperative user-thread yield, validated syscall dispatch, process/thread lifecycle foundations, and sandboxed per-application file read/write/delete calls under `/HOME/<app-id>/`.
+- Cooperative user-thread yield, validated syscall dispatch, process/thread lifecycle foundations, and sandboxed per-application file read/write/delete/list calls under `/HOME/<app-id>/`, with bounded filename validation and uninstall-retained private data.
 - Installer migration flow with separate source/destination selection and explicit confirmation.
 - Read-only FAT32 root-directory reader with validated printable-ASCII long filenames; F7 imports .EDP packages from mounted ATA partitions.
-- Minimal native application SDK for getpid/write/yield/exit; `make sdk-hello` builds a sample .EDX executable and .EDP package.
+- Minimal native application SDK for process ID, diagnostic output, yield/exit, process-owned windows, and per-application private file read/write/delete/list; `make sdk-hello` builds a sample .EDX executable and .EDP package.
 - ATA PIO storage path for the supported legacy IDE development target, plus serial boot diagnostics.
 
 ### Not yet complete
