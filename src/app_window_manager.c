@@ -17,7 +17,27 @@ typedef struct {
     uint32_t height;
     char title[EDITEK_WINDOW_TITLE_MAX];
     uint32_t *pixels;
+    uint32_t readers;
+    int closing;
 } window_entry_t;
+
+static volatile uint32_t windows_lock;
+
+static uint64_t lock_windows(void) {
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) :: "memory");
+    while (__atomic_exchange_n(&windows_lock, 1u, __ATOMIC_ACQUIRE))
+        __asm__ volatile("pause");
+    return flags;
+}
+
+static void unlock_windows(uint64_t flags) {
+    __atomic_store_n(&windows_lock, 0u, __ATOMIC_RELEASE);
+    if (flags & (1ULL << 9)) __asm__ volatile("sti" ::: "memory");
+}
+
+uint64_t editek_window_snapshot_lock(void) { return lock_windows(); }
+void editek_window_snapshot_unlock(uint64_t flags) { unlock_windows(flags); }
 
 static window_entry_t windows[EDITEK_WINDOW_MAX];
 static int next_handle = 1;
@@ -75,8 +95,11 @@ void editek_window_manager_init(void) {
         windows[i].pixels = 0;
         windows[i].width = 0;
         windows[i].height = 0;
+        windows[i].readers = 0;
+        windows[i].closing = 0;
         windows[i].title[0] = 0;
     }
+    windows_lock = 0;
     next_handle = 1;
     redraw_requested = 0;
 }
@@ -102,8 +125,9 @@ int editek_window_create(uint32_t owner_pid, const char *title,
     for (size_t i = 0; i < pixels_count; ++i)
         pixels[i] = WINDOW_DEFAULT_COLOR;
 
+    uint64_t flags = lock_windows();
     for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
-        if (windows[i].used) continue;
+        if (windows[i].used || windows[i].closing) continue;
         int handle = next_handle++;
         if (next_handle <= 0) next_handle = 1;
         windows[i].used = 1;
@@ -114,21 +138,27 @@ int editek_window_create(uint32_t owner_pid, const char *title,
         windows[i].width = width;
         windows[i].height = height;
         windows[i].pixels = pixels;
+        windows[i].readers = 0;
+        windows[i].closing = 0;
         for (size_t j = 0; j < EDITEK_WINDOW_TITLE_MAX; ++j)
             windows[i].title[j] = j < title_length ? title[j] : 0;
         redraw_requested = 1;
+        unlock_windows(flags);
         return handle;
     }
+    unlock_windows(flags);
     kfree(pixels);
     return -1;
 }
-
 int editek_window_fill_rect(uint32_t owner_pid, int handle,
                             const editek_window_rect_t *rect) {
+    uint64_t flags = lock_windows();
     window_entry_t *window = find_window(owner_pid, handle);
     if (!window || !rect || !rect->width || !rect->height ||
-        rect->x >= window->width || rect->y >= window->height)
+        rect->x >= window->width || rect->y >= window->height) {
+        unlock_windows(flags);
         return 0;
+    }
     uint32_t width = rect->width;
     uint32_t height = rect->height;
     if (width > window->width - rect->x) width = window->width - rect->x;
@@ -138,15 +168,18 @@ int editek_window_fill_rect(uint32_t owner_pid, int handle,
         for (uint32_t x = 0; x < width; ++x)
             window->pixels[(size_t)(rect->y + y) * window->width +
                            rect->x + x] = color;
+    unlock_windows(flags);
     return 1;
 }
-
 int editek_window_draw_text(uint32_t owner_pid, int handle,
                             uint32_t x, uint32_t y, const char *text,
                             uint32_t color) {
+    uint64_t flags = lock_windows();
     window_entry_t *window = find_window(owner_pid, handle);
-    if (!window || !text || x >= window->width || y >= window->height)
+    if (!window || !text || x >= window->width || y >= window->height) {
+        unlock_windows(flags);
         return 0;
+    }
     color &= 0x00FFFFFFu;
     for (size_t index = 0; text[index] && index < EDITEK_WINDOW_TEXT_MAX;
          ++index) {
@@ -159,30 +192,44 @@ int editek_window_draw_text(uint32_t owner_pid, int handle,
                     window->pixels[(size_t)(y + row) * window->width +
                                    (size_t)left + col] = color;
     }
+    unlock_windows(flags);
     return 1;
 }
-
 int editek_window_present(uint32_t owner_pid, int handle) {
-    if (!find_window(owner_pid, handle)) return 0;
+    uint64_t flags = lock_windows();
+    if (!find_window(owner_pid, handle)) {
+        unlock_windows(flags);
+        return 0;
+    }
     redraw_requested = 1;
+    unlock_windows(flags);
     return 1;
 }
-
 int editek_window_close(uint32_t owner_pid, int handle) {
+    uint64_t flags = lock_windows();
     window_entry_t *window = find_window(owner_pid, handle);
-    if (!window) return 0;
-    kfree(window->pixels);
-    window->pixels = 0;
+    if (!window) {
+        unlock_windows(flags);
+        return 0;
+    }
     window->used = 0;
-    window->handle = 0;
-    window->owner_pid = 0;
-    window->width = 0;
-    window->height = 0;
-    window->title[0] = 0;
+    window->closing = 1;
     redraw_requested = 1;
+    uint32_t *pixels = 0;
+    if (!window->readers) {
+        pixels = window->pixels;
+        window->pixels = 0;
+        window->handle = 0;
+        window->owner_pid = 0;
+        window->width = 0;
+        window->height = 0;
+        window->title[0] = 0;
+        window->closing = 0;
+    }
+    unlock_windows(flags);
+    if (pixels) kfree(pixels);
     return 1;
 }
-
 void editek_window_close_process(uint32_t owner_pid) {
     if (!owner_pid) return;
     for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i)
@@ -193,10 +240,16 @@ void editek_window_close_process(uint32_t owner_pid) {
 int editek_window_get_snapshot(size_t index,
                                editek_window_snapshot_t *snapshot) {
     if (!snapshot) return 0;
+    uint64_t flags = lock_windows();
     size_t current = 0;
     for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
         if (!windows[i].used) continue;
         if (current++ != index) continue;
+        if (windows[i].readers == UINT32_MAX) {
+            unlock_windows(flags);
+            return 0;
+        }
+        ++windows[i].readers;
         snapshot->handle = windows[i].handle;
         snapshot->owner_pid = windows[i].owner_pid;
         snapshot->x = windows[i].x;
@@ -206,13 +259,39 @@ int editek_window_get_snapshot(size_t index,
         snapshot->pixels = windows[i].pixels;
         for (size_t j = 0; j < EDITEK_WINDOW_TITLE_MAX; ++j)
             snapshot->title[j] = windows[i].title[j];
+        unlock_windows(flags);
         return 1;
     }
+    unlock_windows(flags);
     return 0;
 }
 
+void editek_window_release_snapshot(int handle) {
+    uint32_t *pixels = 0;
+    uint64_t flags = lock_windows();
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
+        window_entry_t *window = &windows[i];
+        if (window->handle != handle || !window->readers) continue;
+        --window->readers;
+        if (window->closing && !window->readers) {
+            pixels = window->pixels;
+            window->pixels = 0;
+            window->handle = 0;
+            window->owner_pid = 0;
+            window->width = 0;
+            window->height = 0;
+            window->title[0] = 0;
+            window->closing = 0;
+        }
+        break;
+    }
+    unlock_windows(flags);
+    if (pixels) kfree(pixels);
+}
 int editek_window_take_redraw_request(void) {
+    uint64_t flags = lock_windows();
     int requested = redraw_requested;
     redraw_requested = 0;
+    unlock_windows(flags);
     return requested;
 }
