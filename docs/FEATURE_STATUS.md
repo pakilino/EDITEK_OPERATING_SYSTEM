@@ -9,7 +9,9 @@ This matrix distinguishes source implementation, automated test coverage, and ow
 | Default branch | [main at 68383a5](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/commit/68383a5d8f2cfe852c610003b6ae87d3d781cea7) | Current default-branch source revision at the time of this snapshot |
 | Mainline build | [Workflow #1930](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52505671356) | Existing automated checks and BIOS/UEFI ISO packaging completed successfully |
 | Owner-confirmed desktop baseline | [Workflow #1931](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52520204366), commit `a28b4404cf5e9f1bca8a1bed9f4a51c0974662a2` | Owner reported that this ISO booted to a good desktop |
-| Isolated syscall-self-test correction | [Workflow #1933](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52533759020), commit `e8350ee80d265addcb94c5d4ae003ac1b626e3a7` | The candidate correction builds successfully; no owner boot confirmation is recorded |
+| Owner-confirmed desktop build | [Workflow #1933](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52533759020), commit `e8350ee80d265addcb94c5d4ae003ac1b626e3a7` | Owner confirmed this build boots to a good desktop |
+| Latest owner-confirmed desktop build | [Workflow #1994](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52549994349), commit `21c20f4cb4604ded2e3bbd855f16d95e18a6a102` | Owner confirmed this build boots to a good desktop; its workflow completed successfully |
+| Diagnostics follow-up | [Workflow #1995](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52550939741), commit `bab87f3631f7de4712b7a087c27301ed9749ec4a` | Timer diagnostic line endings corrected; all existing workflow steps and ISO packaging completed successfully. ISO not boot-tested by CI |
 
 The #1781 source commit remains preserved on [`rebuild/from-1781`](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/tree/rebuild/from-1781). Workflow success means only that the listed workflow steps passed. No CI workflow boot-tests the ISO.
 
