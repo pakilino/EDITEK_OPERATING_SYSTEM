@@ -27,8 +27,12 @@ typedef struct __attribute__((packed)) {
 
 _Static_assert(sizeof(tss64_t) == 104, "x86-64 TSS must be 104 bytes");
 _Static_assert(offsetof(tss64_t, rsp0) == 4, "TSS RSP0 offset mismatch");
+_Static_assert(offsetof(tss64_t, ist1) == 36, "TSS IST1 offset mismatch");
 _Static_assert(offsetof(tss64_t, iomap_base) == 102, "TSS I/O map offset mismatch");
 
+#define EDITEK_DOUBLE_FAULT_STACK_SIZE 4096u
+static uint8_t double_fault_stack[EDITEK_DOUBLE_FAULT_STACK_SIZE]
+    __attribute__((aligned(16)));
 static uint64_t gdt[7] __attribute__((aligned(16)));
 static tss64_t tss __attribute__((aligned(16)));
 extern void editek_load_gdt(const gdtr_t *gdtr);
@@ -59,6 +63,8 @@ int editek_gdt_init(void) {
     gdt[4] = 0x00AFFA000000FFFFULL; /* ring 3, executable, long mode */
 
     tss = (tss64_t){0};
+    tss.ist1 = (uint64_t)(uintptr_t)(double_fault_stack +
+                                      sizeof(double_fault_stack));
     tss.iomap_base = (uint16_t)sizeof(tss);
 
     uint64_t base = (uint64_t)(uintptr_t)&tss;
