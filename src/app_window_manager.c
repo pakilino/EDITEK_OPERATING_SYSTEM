@@ -137,6 +137,9 @@ void editek_window_manager_init(void) {
         windows[i].height = 0;
         windows[i].readers = 0;
         windows[i].closing = 0;
+        windows[i].z_order = 0;
+        windows[i].event_head = 0;
+        windows[i].event_count = 0;
         windows[i].title[0] = 0;
     }
     windows_lock = 0;
@@ -186,10 +189,7 @@ int editek_window_create(uint32_t owner_pid, const char *title,
         windows[i].event_count = 0;
         raise_window_locked(&windows[i]);
         focused_handle = handle;
-        windows[i].z_order = 0;
-        windows[i].event_head = 0;
-        windows[i].event_count = 0;
-        for (size_t j = 0; j < EDITEK_WINDOW_TITLE_MAX; ++j
+        for (size_t j = 0; j < EDITEK_WINDOW_TITLE_MAX; ++j)
             windows[i].title[j] = j < title_length ? title[j] : 0;
         redraw_requested = 1;
         unlock_windows(flags);
