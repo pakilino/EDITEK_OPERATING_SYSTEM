@@ -1995,6 +1995,7 @@ static void desktop_task(void *argument) {
         static int keyboard_extended_prefix;
         static uint32_t keyboard_modifier_keys;
         static uint32_t keyboard_caps_lock;
+        static int keyboard_caps_lock_down;
         int key=keyboard_read();
         if (key == 0xE0) {
             keyboard_extended_prefix = 1;
@@ -2015,8 +2016,13 @@ static void desktop_task(void *argument) {
                 if (released) keyboard_modifier_keys &= ~modifier_key;
                 else keyboard_modifier_keys |= modifier_key;
             }
-            if (!extended && base_code == 0x3Au && !released)
-                keyboard_caps_lock ^= 1u;
+            if (!extended && base_code == 0x3Au) {
+                if (released) keyboard_caps_lock_down = 0;
+                else if (!keyboard_caps_lock_down) {
+                    keyboard_caps_lock ^= 1u;
+                    keyboard_caps_lock_down = 1;
+                }
+            }
 
             uint32_t modifiers = 0;
             if (keyboard_modifier_keys & (1u | 2u))
