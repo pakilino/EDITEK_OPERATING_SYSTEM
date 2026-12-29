@@ -48,10 +48,10 @@ int main(void) {
 - Drawing supports filled rectangles and a compact 5×7 text font.
 - Window handles are scoped to the creating process. Other processes cannot draw into or close those windows.
 - Windows are composited over the built-in desktop when presented. The most recently created or clicked window receives focus and is drawn above older windows; presenting updated content does not steal focus. Drag a window by its title bar; movement is clamped to the framebuffer bounds. Drag the bottom-right resize grip to change its dimensions within the supported size and screen limits.
-- `editek_window_poll_event(handle, &event)` retrieves queued key, mouse-move, mouse-button, and close-request events. Keyboard events include make and break state for PS/2 set-1 scancodes; bit 8 of the code marks an E0-prefixed extended key. The modifiers field reports Shift, Ctrl, Alt, and Caps Lock. Mouse coordinates are relative to the window's client area.
+- `editek_window_poll_event(handle, &event)` retrieves queued key, mouse-move, mouse-button, and close-request events. Keyboard events include make and break state for PS/2 set-1 scancodes; bit 8 of the code marks an E0-prefixed extended key. Mouse coordinates are relative to the window's client area.
 - Each window has a 16-event queue. When full, the oldest event is discarded so new input remains responsive. Polling returns 1 when an event is copied, 0 when the queue is empty, and -1 for an invalid handle or user buffer.
 - Clicking the title-bar close control sends a close-request event; the application must close its own window. Closing a window or exiting its owner process releases its surface.
 
-Pause/Break sequence decoding, configurable keyboard layouts and Unicode input, mouse wheel support, user-controlled resizing beyond the bounded corner grip, clipboard integration between windows, shared-memory surfaces, and a complete widget toolkit are future milestones. The current API is a native drawing and presentation foundation, not yet a full desktop application framework.
+Pause/Break sequence decoding, keyboard layout translation, mouse wheel support, user-controlled resizing beyond the bounded corner grip, clipboard integration between windows, shared-memory surfaces, and a complete widget toolkit are future milestones. The current API is a native drawing and presentation foundation, not yet a full desktop application framework.
 
 CI runs host-side manager tests and compiles the kernel. It does not boot or test generated ISO files; the owner performs all ISO testing later.
