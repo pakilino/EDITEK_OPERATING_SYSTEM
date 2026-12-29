@@ -8,7 +8,7 @@ The default branch `main` is at `68383a5d8f2cfe852c610003b6ae87d3d781cea7`; its 
 
 A separate capability correction at `e8350ee80d265addcb94c5d4ae003ac1b626e3a7` passed build workflow #1933, but it is still an isolated candidate branch and has not been reported as manually boot-tested. Do not equate its successful build with a verified boot fix.
 
-The current P0 work remains isolated in draft PR [#115](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/115) on `feat/p0-baseline-reconciliation`; it is not merged. The latest confirmed successful P0 push run is [#2029](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52560818507) at `36d642e9a310e9033c26b822f14b45166d065a79`. It includes host-side coverage for process/thread ID exhaustion, allocation-failure cleanup, complete syscall/interrupt frame layouts, and address-space mapping rollback. Later changes are still being checked; do not treat in-progress runs as passing. These checks build the ISO artifact but do not boot it.
+The current P0 work remains isolated in draft PR [#115](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/115) on `feat/p0-baseline-reconciliation`; it is not merged. The branch head is `69f0cd55dc846ec33c7a1e62bb342538c27f3cb5`. After baseline #2005, GitHub Actions records 29 workflow runs (#2006–#2034): 26 completed successfully, 3 failed, and none are active. This exceeds the requested 20 successful runs by 6. The latest two successful runs are [#2033](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52561058343) and [#2034](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52561071315), both at the current branch head. The successful checks cover host regression tests, kernel compilation, kernel ELF verification, BIOS/UEFI ISO creation, checksum generation, and artifact upload. They do not boot or manually validate the ISO.
 
 The default branch includes the framebuffer desktop and native window manager, process-owned windows, native EDITEKX1 executables and EDITEKP1 packages, VFS/EDITEKFS v2 storage, FAT32 package import, Notepad, Task Manager, process/thread/syscall foundations, and host-side tests across memory, paging, CPU discovery, GDT/TSS, interrupt-frame ABI, syscalls, storage, and desktop state. The exact implemented, automated-tested, manually-tested, incomplete, and unsupported status is maintained in [FEATURE_STATUS.md](FEATURE_STATUS.md).
 
@@ -57,6 +57,8 @@ The default branch includes the framebuffer desktop and native window manager, p
 - [x] Document the current x86-64/long-mode requirement and optional APIC/NX fallbacks; owner validation is still needed to publish a tested compatibility list.
 
 **Acceptance:** focused tests cover success and rejection paths; Host-test output identifies the failure source without relying on ambiguous text parsing.
+
+**Syscall/scheduler audit evidence (2026-12-29):** `src/gdt_load.S` executes `LGDT`, reloads CS and the kernel data/stack selectors, then executes `LTR` for selector `0x28`. `kmain()` calls GDT/TSS initialization before IDT initialization. The TSS `RSP0` is populated by the managed scheduler with the selected thread's kernel-stack top before switching into that thread; the user-mode syscall self-test enters ring 3 from such a managed thread. The syscall assembly saves a 160-byte register/privilege-return frame, matching the compile-time offsets in `tests/syscall_frame_test.c`, and enables interrupts before C dispatch. A timer interrupt during dispatch therefore nests on the current thread's kernel stack; the scheduler's saved context and interrupt frame are per-thread. These are source/host-test findings, not proof of actual ring transitions or nested hardware interrupt delivery. Hardware validation remains owner-led.
 
 ## Priority 1 — Complete the application-facing desktop foundation
 
@@ -156,10 +158,10 @@ The default branch includes the framebuffer desktop and native window manager, p
 
 ## Immediate execution order
 
-1. Reconcile documentation and establish a commit-linked feature/CI matrix.
-2. Finish and validate the native SDK controls and desktop input/focus behavior.
-3. Complete native executable/package lifecycle with host-side format, manifest, and storage tests.
-4. Expand hardware discovery and add the first explicitly supported network device.
-5. Complete isolation, installer/recovery, and the unified release gate.
+1. Finish the P0 syscall/interrupt/scheduler error-path audit and add focused regression coverage where behavior can be tested without privileged execution.
+2. Complete owner-led validation of ring transitions, TSS `RSP0`, nested timer interrupts, and real interrupt-controller delivery; do not boot-test ISOs in CI.
+3. Close the P0 CI evidence gaps within the existing workflow constraints; do not add workflows or edit workflow YAML without authorization.
+4. Finish native SDK controls and desktop input/focus behavior.
+5. Complete native executable/package lifecycle, storage integrity, isolation, installer/recovery, and the unified release gate.
 
 Update this backlog as pull requests land. Checkboxes should be marked complete only with links to code and passing evidence.
