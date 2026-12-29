@@ -160,6 +160,30 @@ int main(void) {
     assert(editek_process_count(&manager) == 0);
     assert(allocated_page_count() == 1);
 
+    /* Process names are bounded and process IDs must never wrap. */
+    char long_name[EDI_PROCESS_NAME_MAX + 8u];
+    for (unsigned i = 0; i < sizeof(long_name) - 1u; ++i)
+        long_name[i] = 'p';
+    long_name[sizeof(long_name) - 1u] = 0;
+    editek_process_t *bounded_name =
+        editek_process_create(&manager, 0, long_name);
+    assert(bounded_name && bounded_name->name[EDI_PROCESS_NAME_MAX] == 0);
+    for (unsigned i = 0; i < EDI_PROCESS_NAME_MAX; ++i)
+        assert(bounded_name->name[i] == 'p');
+    assert(editek_process_exit(bounded_name, 0));
+    assert(editek_process_reap(&manager, bounded_name->pid));
+
+    manager.next_pid = UINT32_MAX;
+    editek_process_t *last_pid =
+        editek_process_create(&manager, 0, "last-pid");
+    assert(last_pid && last_pid->pid == UINT32_MAX);
+    assert(manager.next_pid == 0);
+    assert(!editek_process_create(&manager, 0, "wrapped-pid"));
+    assert(editek_process_exit(last_pid, 0));
+    assert(editek_process_reap(&manager, UINT32_MAX));
+    assert(editek_process_count(&manager) == 0);
+    assert(allocated_page_count() == 1);
+
     puts("process manager tests passed");
     return 0;
 }
