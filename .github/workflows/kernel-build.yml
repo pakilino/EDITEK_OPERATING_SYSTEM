@@ -29,6 +29,9 @@ jobs:
       - name: Run taskbar slot and window routing tests
         run: make test-taskbar
 
+      - name: Run installer migration flow state tests
+        run: make test-installer-flow
+
       - name: Run ACPI discovery tests
         run: make test-acpi
 
