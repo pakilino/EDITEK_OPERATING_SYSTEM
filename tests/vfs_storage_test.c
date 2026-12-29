@@ -78,13 +78,17 @@ int main(void) {
     assert(memcmp(app_output, app_payload, sizeof(app_payload)) == 0);
     assert(vfs_rename(app, "APP2.ELF"));
     assert(vfs_move(app, 0));
+    int app_copy = vfs_copy_file(app, docs, "APP-COPY.ELF");
+    assert(app_copy >= 0);
+    assert(vfs_get(app_copy)->size == sizeof(app_payload));
+    assert(vfs_copy_file(app, docs, "APP-COPY.ELF") == -1);
 
     /* Reinitialize the RAM VFS and reload the same disk image. */
     vfs_init();
     assert(vfs_attach_storage(&device));
     docs = vfs_child_at(0, 0);
     assert(docs == 1);
-    assert(vfs_child_count(docs) == 1);
+    assert(vfs_child_count(docs) == 2);
     created = vfs_child_at(docs, 0);
     assert(created >= 0);
     assert(strcmp(vfs_get(created)->name, "RENAMED.TXT") == 0);
@@ -93,6 +97,14 @@ int main(void) {
     assert(vfs_get(app) && strcmp(vfs_get(app)->name, "APP2.ELF") == 0);
     assert(vfs_parent(app) == 0);
     assert(vfs_get(app)->size == sizeof(app_payload));
+    assert(vfs_get(app_copy) &&
+           strcmp(vfs_get(app_copy)->name, "APP-COPY.ELF") == 0);
+    assert(vfs_get(app_copy)->size == sizeof(app_payload));
+    memset(app_output, 0, sizeof(app_output));
+    assert(vfs_read_file_data(app_copy, 0, app_output, sizeof(app_output),
+                              &bytes_read));
+    assert(bytes_read == sizeof(app_payload));
+    assert(memcmp(app_output, app_payload, sizeof(app_payload)) == 0);
     memset(app_output, 0, sizeof(app_output));
     assert(vfs_read_file_data(app, 0, app_output, sizeof(app_output),
                               &bytes_read));
