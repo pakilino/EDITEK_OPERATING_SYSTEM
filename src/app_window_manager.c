@@ -232,9 +232,13 @@ int editek_window_close(uint32_t owner_pid, int handle) {
 }
 void editek_window_close_process(uint32_t owner_pid) {
     if (!owner_pid) return;
-    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i)
-        if (windows[i].used && windows[i].owner_pid == owner_pid)
-            (void)editek_window_close(owner_pid, windows[i].handle);
+    for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i) {
+        uint64_t flags = lock_windows();
+        int handle = windows[i].used && windows[i].owner_pid == owner_pid
+            ? windows[i].handle : 0;
+        unlock_windows(flags);
+        if (handle > 0) (void)editek_window_close(owner_pid, handle);
+    }
 }
 
 int editek_window_get_snapshot(size_t index,
