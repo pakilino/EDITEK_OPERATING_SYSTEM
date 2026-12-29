@@ -71,3 +71,8 @@ Each loaded native application receives an initially uncommitted heap after its 
 ### SDK heap allocator
 
 The SDK provides `editek_malloc`, `editek_free`, `editek_calloc`, and `editek_realloc`. The allocator obtains aligned memory from the process user heap, reuses freed blocks, splits large free blocks, and coalesces adjacent free blocks. Its metadata is process-local; the underlying heap remains bounded by the per-process limit and allocation failure returns `NULL`.
+
+
+### Freestanding C library subset
+
+Native applications can use the SDK's limited standard C names for allocation (`malloc`, `free`, `calloc`, `realloc`), integer helpers (`abs`, `atoi`), and common string/memory operations. This is not a full ISO C or POSIX runtime.
