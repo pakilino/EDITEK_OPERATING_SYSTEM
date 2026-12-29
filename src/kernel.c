@@ -1296,6 +1296,7 @@ void kmain(void) {
         ? "EDITEK IOAPIC: ISA IRQ12 MOUSE ROUTED TO VECTOR 0x4C\r\n"
         : "EDITEK IOAPIC: MOUSE IRQ ROUTING UNAVAILABLE - POLLING FALLBACK\r\n");
     uint64_t keyboard_irq_reported = 0, mouse_irq_reported = 0;
+    int mouse_packet_reported = 0;
     int window_dragging=0, drag_offset_x=0, drag_offset_y=0;
     uint8_t packet[3]={0,0,0}, previous_buttons=0;
     redraw(fb,menu_open,active_app,mouse_x,mouse_y);
@@ -1318,6 +1319,12 @@ void kmain(void) {
             if(packet_index==3) {
                 packet_index=0;
                 if(!(packet[0]&0xC0u)) {
+                    if (!mouse_packet_reported) {
+                        mouse_packet_reported = 1;
+                        boot_diag(mouse_irq_active
+                            ? "EDITEK INPUT: PS/2 MOUSE PACKET RECEIVED VIA IRQ\\r\\n"
+                            : "EDITEK INPUT: PS/2 MOUSE PACKET RECEIVED VIA POLLING\\r\\n");
+                    }
                     int dx=(int)(int8_t)packet[1], dy=(int)(int8_t)packet[2];
                     mouse_x+=dx; mouse_y-=dy;
                     if(mouse_x<0) mouse_x=0;
