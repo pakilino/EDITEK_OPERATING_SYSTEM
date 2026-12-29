@@ -1296,13 +1296,13 @@ static void desktop(struct limine_framebuffer *fb, int active_app) {
     rect(p,pitch,w,h,278,by+10,22,22,rgb(fb,221,155,55));
     draw_text(fb,306,(int)by+(int)(barh/2)-3,"ABOUT",white,1);
     /* One taskbar entry per open built-in window, including minimized ones. */
-    static const char *const task_labels[6] = {"","F","S","A","D","I"};
+    static const char *const task_labels[7] = {"","F","S","A","D","I","T"};
     uint64_t task_start = EDI_TASKBAR_START_X;
     uint64_t task_width = EDI_TASKBAR_TILE_WIDTH;
     uint64_t task_gap = EDI_TASKBAR_GAP;
     size_t task_capacity = edi_taskbar_capacity((uint32_t)w);
     size_t task_index = 0;
-    for (int app = 1; app <= 5 && task_index < task_capacity; ++app) {
+    for (int app = 1; app <= 6 && task_index < task_capacity; ++app) {
         uint32_t id = window_for_app(app);
         const edi_window_t *window = edi_wm_get(&desktop_window_manager, id);
         if (!window) continue;
