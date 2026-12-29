@@ -75,7 +75,7 @@ No manual boot result is recorded here for #1930 or #1933. Do not infer one from
 - PMM host tests cover HHDM conversion bounds, invalid/empty maps, and arithmetic overflow cases.
 - VMM host tests cover root validation, invalid physical addresses and flags, canonical-address edges, invalid unmaps, and rollback of intermediate page-table allocations after forced allocation exhaustion.
 - APIC routing tests cover unique I/O APIC GSI ranges, gaps, overlapping ranges, null inputs, and 32-bit upper-bound arithmetic. The APIC initialization path now retains each I/O APIC's MADT-provided GSI base instead of assuming it is zero.
-- CPU discovery host tests reject a null output pointer.
+- CPU discovery host tests reject a null output pointer and verify that the unsupported-NX path disables NX page mappings without executing privileged MSR instructions.
 - GDT/TSS host tests inspect the loaded descriptor table contents, code/data segment descriptors, 64-bit TSS descriptor base/limit, I/O-map offset, and kernel-stack alignment/canonical-address policy. The privileged LGDT/LTR instructions themselves are stubbed in host tests.
 - The complete branch passed [workflow #1961](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52542124055), including all 48 workflow steps. This is host/build/ISO-packaging evidence only.
 
