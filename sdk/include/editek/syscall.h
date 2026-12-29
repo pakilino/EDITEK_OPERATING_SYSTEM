@@ -99,6 +99,7 @@ typedef struct {
     int32_t x;
     int32_t y;
     uint32_t buttons;
+    uint32_t modifiers;
 } edi_window_event_t;
 
 #define EDI_WINDOW_EVENT_KEY_DOWN 1u
@@ -106,6 +107,10 @@ typedef struct {
 #define EDI_WINDOW_EVENT_MOUSE_MOVE 3u
 #define EDI_WINDOW_EVENT_MOUSE_BUTTON 4u
 #define EDI_WINDOW_EVENT_CLOSE_REQUEST 5u
+#define EDI_KEY_MOD_SHIFT 1u
+#define EDI_KEY_MOD_CTRL 2u
+#define EDI_KEY_MOD_ALT 4u
+#define EDI_KEY_MOD_CAPS_LOCK 8u
 
 /* Native process-owned window surfaces; colors use 0x00RRGGBB. */
 static inline int editek_window_create(const char *title,
