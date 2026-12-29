@@ -478,6 +478,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     rect(p,pitch,w,h,x+2,y+2,ww-4,wh-4,panel);
     rect(p,pitch,w,h,x+2,y+2,ww-4,32,blue);
     draw_text(fb,x+14,y+13,app==1?"FILES":(app==2?"SETTINGS":(app==3?"ABOUT":(app==4?"DIAGNOSTICS":"INSTALLER"))),white,1);
+    rect(p,pitch,w,h,x+(int)ww-54,y+10,14,14,rgb(fb,190,145,55));
+    rect(p,pitch,w,h,x+(int)ww-50,y+16,6,2,white);
     rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
     rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
     rect(p,pitch,w,h,x+(int)ww-12,y+(int)wh-12,8,8,muted);
@@ -1411,6 +1413,13 @@ void kmain(void) {
                             int wy=active_window ? (int)active_window->y : 0;
                             if(mouse_x>=wx+ww-34 && mouse_x<=wx+ww-10 &&
                                mouse_y>=wy+5 && mouse_y<=wy+30) { close_app_window(active_app); active_app=0; window_dragging=0; }
+                            else if(mouse_x>=wx+ww-60 && mouse_x<=wx+ww-36 &&
+                                    mouse_y>=wy+5 && mouse_y<=wy+30) {
+                                (void)edi_wm_minimize(&desktop_window_manager,
+                                                      window_for_app(active_app));
+                                active_app=0;
+                                window_dragging=0;
+                            }
                             else if(mouse_x>=wx+ww-18 && mouse_x<=wx+ww-2 &&
                                     mouse_y>=wy+wh-18 && mouse_y<=wy+wh-2) {
                                 window_dragging=2;
