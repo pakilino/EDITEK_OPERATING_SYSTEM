@@ -1401,9 +1401,10 @@ void kmain(void) {
                     }
                     if (!(buttons&1u)) window_dragging=0;
                     if((buttons&1u) && !(previous_buttons&1u)) {
-                        int32_t hit_id = edi_wm_hit_test(&desktop_window_manager,
-                                                         (uint32_t)mouse_x,
-                                                         (uint32_t)mouse_y);
+                        int32_t hit_id = menu_open ? -1 :
+                            edi_wm_hit_test(&desktop_window_manager,
+                                            (uint32_t)mouse_x,
+                                            (uint32_t)mouse_y);
                         if (hit_id >= 0) {
                             int hit_app = app_for_window((uint32_t)hit_id);
                             if (hit_app) {
