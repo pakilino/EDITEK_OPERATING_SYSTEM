@@ -21,7 +21,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean test-window-manager test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean test-window-manager test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -110,6 +110,11 @@ test-interrupt-frame:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/interrupt_frame_test.c -o /tmp/editek-interrupt-frame-test
 	/tmp/editek-interrupt-frame-test
 	rm -f /tmp/editek-interrupt-frame-test
+test-syscall:
+	$(CC) -std=c11 -Wall -Wextra -Werror -fno-builtin -I src src/syscall.c tests/syscall_test.c -o /tmp/editek-syscall-test
+	/tmp/editek-syscall-test
+	rm -f /tmp/editek-syscall-test
+
 test-syscall-frame:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/syscall_frame_test.c -o /tmp/editek-syscall-frame-test
 	/tmp/editek-syscall-frame-test
