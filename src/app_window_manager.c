@@ -119,6 +119,7 @@ static void push_event_locked(window_entry_t *window,
     window->events[index].x = event->x;
     window->events[index].y = event->y;
     window->events[index].buttons = event->buttons;
+    window->events[index].modifiers = event->modifiers;
     ++window->event_count;
 }
 
@@ -406,7 +407,8 @@ int editek_window_focus_at(int screen_x, int screen_y) {
     return handle;
 }
 
-int editek_window_post_key_event(uint32_t key, int released) {
+int editek_window_post_key_event(uint32_t key, int released,
+                                 uint32_t modifiers) {
     uint64_t flags = lock_windows();
     window_entry_t *window = 0;
     for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i)
@@ -421,7 +423,7 @@ int editek_window_post_key_event(uint32_t key, int released) {
     editek_window_event_t event = {
         released ? EDITEK_WINDOW_EVENT_KEY_UP :
                     EDITEK_WINDOW_EVENT_KEY_DOWN,
-        key, 0, 0, 0
+        key, 0, 0, 0, modifiers
     };
     push_event_locked(window, &event);
     unlock_windows(flags);
@@ -567,7 +569,7 @@ int editek_window_post_mouse_event(int screen_x, int screen_y,
         buttons,
         screen_x - (window->x + 8),
         screen_y - (window->y + 34),
-        buttons
+        buttons, 0
     };
     push_event_locked(window, &event);
     unlock_windows(flags);
@@ -597,6 +599,7 @@ int editek_window_poll_event(uint32_t owner_pid, int handle,
     event->x = queued->x;
     event->y = queued->y;
     event->buttons = queued->buttons;
+    event->modifiers = queued->modifiers;
     window->event_head = (window->event_head + 1u) %
                          EDITEK_WINDOW_EVENT_CAPACITY;
     --window->event_count;
