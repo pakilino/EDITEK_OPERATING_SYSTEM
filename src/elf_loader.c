@@ -274,7 +274,6 @@ static int load_validated_image(editek_process_t *process,
                 !editek_as_map_owned(&process->address_space, va, flags))
                 goto fail;
             mapped[mapped_count++] = va;
-        if (!zero_user_page(process, va)) goto fail;
             if (!zero_user_page(process, va)) goto fail;
         }
 
@@ -310,6 +309,7 @@ static int load_validated_image(editek_process_t *process,
                                  VMM_PAGE_NO_EXEC))
             goto fail;
         mapped[mapped_count++] = va;
+        if (!zero_user_page(process, va)) goto fail;
     }
 
     out->entry = info->entry;
