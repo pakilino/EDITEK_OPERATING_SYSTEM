@@ -41,10 +41,12 @@ The default branch includes the framebuffer desktop and native window manager, p
 **Acceptance:** CI summary makes it clear which capability was tested and which was not; no broad "OS passed" claim is based only on compilation.
 
 ### P0.3 Kernel safety and diagnostics audit
-- [ ] Audit exception/IDT/GDT/TSS initialization order and error paths.
-- [ ] Validate interrupt acknowledgement, handler registration, and spurious-interrupt behavior for supported controllers.
+- [ ] Complete the exception/IDT/GDT/TSS initialization-order and error-path audit, including owner validation of privileged transition paths.
+- [ ] Validate interrupt acknowledgement and spurious-interrupt delivery on supported controllers. Host tests now verify IDT gate registration and GSI-range selection, but cannot prove real controller delivery.
 - [x] Add bounds/overflow tests for physical and virtual memory allocation and mapping, including VMM allocation rollback.
-- [ ] Add diagnostic tests for invalid pointers, invalid syscall arguments, and unrecoverable faults.
+- [x] Add host-side GDT/TSS descriptor-layout and stack-policy tests, plus IDT gate registration tests.
+- [x] Existing syscall host tests exercise invalid user pointers and invalid syscall arguments.
+- [ ] Add owner-validated unrecoverable exception/fault-path tests beyond serial page-fault address diagnostics.
 - [x] Document the current x86-64/long-mode requirement and optional APIC/NX fallbacks; owner validation is still needed to publish a tested compatibility list.
 
 **Acceptance:** focused tests cover success and rejection paths; Host-test output identifies the failure source without relying on ambiguous text parsing.
