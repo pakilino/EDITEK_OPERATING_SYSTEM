@@ -510,7 +510,7 @@ static int files_import_fat32_packages(void) {
         files_status = "NO FAT32 PARTITIONS FOUND";
         return 0;
     }
-    fat32_dirent_t entries[64];
+    static fat32_dirent_t entries[64];
     size_t found = 0, installed = 0, failed = 0;
     for (size_t volume_index = 0; volume_index < storage_partition_count; ++volume_index) {
         fat32_fs_t *volume = &fat32_volumes[volume_index];
