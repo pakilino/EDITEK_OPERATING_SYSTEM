@@ -99,9 +99,11 @@ static int copy_to_user_bytes(editek_process_t *process, uint64_t destination,
    critical section non-preemptible: otherwise a timer can switch to a thread
    that spins on this lock while the owner is suspended on the same CPU. */
 static uint64_t clipboard_acquire(void) {
-    uint64_t interrupt_flags;
+    uint64_t interrupt_flags = 0;
+#ifndef EDITEK_HOST_TEST
     __asm__ volatile("pushfq; popq %0; cli"
                      : "=r"(interrupt_flags) :: "memory");
+#endif
     while (__sync_lock_test_and_set(&system_clipboard_lock, 1u))
         __asm__ volatile("pause");
     return interrupt_flags;
@@ -109,8 +111,12 @@ static uint64_t clipboard_acquire(void) {
 
 static void clipboard_release(uint64_t interrupt_flags) {
     __sync_lock_release(&system_clipboard_lock);
+#ifndef EDITEK_HOST_TEST
     if (interrupt_flags & (1ULL << 9))
         __asm__ volatile("sti" ::: "memory");
+#else
+    (void)interrupt_flags;
+#endif
 }
 
 static int64_t syscall_clipboard_set(editek_process_t *process,
