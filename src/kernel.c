@@ -392,7 +392,8 @@ static void files_finish_input(int save) {
         result = vfs_rename(selected, files_input);
     } else if (save && files_mode == 4) {
         const vfs_node_t *target = vfs_get(files_preview);
-        if (target && target->size <= VFS_CONTENT_MAX)
+        if (target && target->size <= VFS_CONTENT_MAX &&
+            !files_is_elf_node(target))
             result = vfs_write_file(files_preview, files_input);
     }
     files_status = !save ? "INPUT CANCELLED" :
@@ -421,6 +422,14 @@ static void files_clamp_selection(void) {
     if (count == 0) files_selected = 0;
     else if ((size_t)files_selected >= count) files_selected = (int)count - 1;
 }
+static int launch_user_app_from_vfs(int node);
+static int files_is_elf_node(const vfs_node_t *entry) {
+    if (!entry || entry->type != VFS_FILE || entry->size < 4u ||
+        !entry->content) return 0;
+    const uint8_t *bytes = (const uint8_t *)entry->content;
+    return bytes[0] == 0x7Fu && bytes[1] == 'E' &&
+           bytes[2] == 'L' && bytes[3] == 'F';
+}
 static void files_open_selected(void) {
     if (files_preview >= 0) { files_preview = -1; return; }
     int node = vfs_child_at(files_directory, (size_t)files_selected);
@@ -429,6 +438,15 @@ static void files_open_selected(void) {
     if (entry->type == VFS_DIRECTORY) {
         files_directory = node;
         files_selected = 0;
+    } else if (files_is_elf_node(entry)) {
+        if (launch_user_app_from_vfs(node)) {
+            files_status = "ELF APPLICATION STARTED";
+            boot_diag("EDITEK APP: USER ELF LAUNCH ACCEPTED\\r\\n");
+            files_preview = -1;
+        } else {
+            files_status = "APP LAUNCH FAILED - INVALID ELF OR RESOURCES";
+            files_preview = node;
+        }
     } else {
         files_preview = node;
     }
@@ -1636,7 +1654,10 @@ void kmain(void) {
                 }
                 if(files_preview>=0 && key==0x12) {
                     const vfs_node_t *entry=vfs_get(files_preview);
-                    if(entry && entry->type==VFS_FILE) files_begin_input(4,entry->content);
+                    if(entry && entry->type==VFS_FILE &&
+                       !files_is_elf_node(entry) &&
+                       entry->size <= VFS_CONTENT_MAX)
+                        files_begin_input(4,entry->content);
                 }
             }
         }
