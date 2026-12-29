@@ -35,7 +35,7 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Prototype Start menu and built-in Files, Settings, About, Diagnostics, and Installer windows.
 - Binary-safe VFS operations and EDITEKFS v2 persistent storage, including payload checksums, bounded file extents, and v1-to-v2 copy migration.
 - Native EDITEKX1 (.EDX) executables can be produced from the supported static ELF64 toolchain input and launched from Files; legacy static ELF64 files remain a compatibility path. EDITEKP1 (.EDP) packages have a host-side builder, kernel-side validation and VFS install/uninstall APIs, and a basic Files workflow: Enter installs an already-visible .EDP package, F7 imports .EDP files from mounted FAT32 root and nested directories using validated printable-ASCII long filenames; the .EDP suffix is matched case-insensitively. A opens installed applications, and U plus Enter confirms uninstall.
-- Cooperative user-thread yield, validated syscall dispatch, process/thread lifecycle foundations, and sandboxed per-application file read/write/delete calls under `/HOME/<app-id>/`.
+- Cooperative user-thread yield, validated syscall dispatch, process/thread lifecycle foundations, sandboxed per-application file read/write/delete calls under `/HOME/<app-id>/`, and manifest-granted capabilities for native windows and private-file access.
 - Installer migration flow with separate source/destination selection and explicit confirmation.
 - Read-only FAT32 root-directory reader with validated printable-ASCII long filenames; F7 imports .EDP packages from mounted ATA partitions.
 - Minimal native application SDK for getpid/write/yield/exit; `make sdk-hello` builds a sample .EDX executable and .EDP package.
@@ -47,7 +47,7 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Production-ready process lifecycle, robust preemptive scheduling, full syscall services, and independently isolated GUI application instances.
 - Complete USB/HID and broad hardware driver support.
 - Network stack, supported network adapters, and Wi-Fi.
-- User accounts, complete permission/capability enforcement, and process isolation. The current private-file API is a narrow per-package storage boundary, not a complete security model.
+- User accounts, complete permission/capability enforcement, and process isolation. Basic package-manifest grants now gate native windows and private-file read/write operations; this is not yet a complete security model.
 - Complete graphical package browser, package update/rollback, publisher signatures, per-app capability enforcement, dynamic linking, and Windows PE/`.exe` compatibility. The current launcher supports native EDITEKX1 and the documented static ELF64 compatibility subset; the SDK currently exposes only the small syscall set documented in `docs/SDK.md`.
 - Production-grade installer, updater, recovery environment, and backup/restore. The current installer work covers a guarded v1-to-v2 filesystem migration path, not the complete release installer.
 - Owner-led interactive VirtualBox and physical-hardware validation at a later stage.
