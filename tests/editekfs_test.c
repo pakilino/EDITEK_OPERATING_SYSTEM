@@ -81,7 +81,7 @@ static void test_inline_nodes_and_mount(block_device_t *device) {
     assert(strcmp(out.content, "EDITEK DISK DATA") == 0);
     assert(out.file_size == strlen("EDITEK DISK DATA"));
 
-    /* Simulate reboot: the on-disk version-2 metadata must mount again. */
+    /* Simulate reboot: the on-disk version-3 metadata must mount again. */
     assert(editekfs_mount(device));
     memset(&out, 0, sizeof(out));
     assert(editekfs_read_node(3, &out));
