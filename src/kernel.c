@@ -655,12 +655,12 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             draw_text(fb,x+20,y+172,"ENTER CONFIRM  ESC CANCEL",muted,1);
         } else {
             draw_text(fb,x+20,y+82,"SELECT TARGET PARTITION",muted,1);
-            size_t visible = storage_partition_count < 5 ? storage_partition_count : 5;
+            size_t visible = storage_partition_count < 5u ? storage_partition_count : 5u;
             for (size_t i=0; i<visible; ++i) {
                 int row_y=y+112+(int)i*28;
                 if ((int)i==installer_selected)
                     rect(p,pitch,w,h,x+16,row_y-3,ww-32,24,pale);
-                draw_text(fb,x+28,row_y,"PARTITION",i==installer_selected?white:muted,1);
+                draw_text(fb,x+28,row_y,"PARTITION",(int)i==installer_selected?white:muted,1);
                 char number[3] = {(char)('0'+(i+1)/10),(char)('0'+(i+1)%10),0};
                 draw_text(fb,x+104,row_y,number,i==installer_selected?white:muted,1);
                 if (storage_partition_types[i]==0xEEu)
