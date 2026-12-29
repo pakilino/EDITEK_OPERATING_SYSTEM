@@ -285,6 +285,8 @@ static void test_segment_permissions_and_sizes(void) {
     test_elf_program_header_t *program =
         (test_elf_program_header_t *)(bytes + sizeof(test_elf_header_t));
 
+    program->flags = 6; /* readable + writable data is valid */
+    assert(editek_elf_validate(bytes, sizeof(bytes), &info));
     program->flags = 7; /* writable + executable is rejected */
     assert(!editek_elf_validate(bytes, sizeof(bytes), &info));
     program->flags = 5;
