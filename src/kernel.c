@@ -1992,9 +1992,20 @@ static void desktop_task(void *argument) {
                 }
             }
         }
+        static int keyboard_extended_prefix;
         int key=keyboard_read();
-        if (key >= 0 && editek_window_post_key_event((uint32_t)key))
+        if (key == 0xE0) {
+            keyboard_extended_prefix = 1;
             key = -1;
+        } else if (key >= 0) {
+            int extended = keyboard_extended_prefix;
+            keyboard_extended_prefix = 0;
+            int released = (key & 0x80) != 0;
+            uint32_t key_code = (uint32_t)(key & 0x7F) |
+                                (extended ? 0x100u : 0u);
+            int routed = editek_window_post_key_event(key_code, released);
+            if (routed || released || extended) key = -1;
+        }
         if (key==0x0F && !files_mode && !menu_open) {
             int next_app = focus_next_app_window(active_app);
             if (next_app) active_app = next_app;
