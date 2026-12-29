@@ -70,11 +70,35 @@ static uint32_t rgb(const struct limine_framebuffer *fb,
     return p;
 }
 
+static int rect_clip_enabled;
+static uint64_t rect_clip_left, rect_clip_top, rect_clip_right, rect_clip_bottom;
+
+static void rect_clip_set(uint64_t x, uint64_t y, uint64_t width, uint64_t height) {
+    rect_clip_left = x;
+    rect_clip_top = y;
+    rect_clip_right = x + width;
+    rect_clip_bottom = y + height;
+    rect_clip_enabled = 1;
+}
+
+static void rect_clip_reset(void) {
+    rect_clip_enabled = 0;
+}
+
 static void rect(volatile uint32_t *p, uint64_t pitch, uint64_t sw, uint64_t sh,
                  int64_t x, int64_t y, uint64_t w, uint64_t h, uint32_t c) {
     if (x < 0 || y < 0 || (uint64_t)x >= sw || (uint64_t)y >= sh) return;
     if (w > sw - (uint64_t)x) w = sw - (uint64_t)x;
     if (h > sh - (uint64_t)y) h = sh - (uint64_t)y;
+    if (rect_clip_enabled) {
+        uint64_t ux = (uint64_t)x, uy = (uint64_t)y;
+        if (ux >= rect_clip_right || uy >= rect_clip_bottom ||
+            ux + w <= rect_clip_left || uy + h <= rect_clip_top) return;
+        if (ux < rect_clip_left) { w -= rect_clip_left - ux; x = (int64_t)rect_clip_left; ux = rect_clip_left; }
+        if (uy < rect_clip_top) { h -= rect_clip_top - uy; y = (int64_t)rect_clip_top; uy = rect_clip_top; }
+        if (w > rect_clip_right - ux) w = rect_clip_right - ux;
+        if (h > rect_clip_bottom - uy) h = rect_clip_bottom - uy;
+    }
     for (uint64_t yy = 0; yy < h; ++yy)
         for (uint64_t xx = 0; xx < w; ++xx)
             p[((uint64_t)y + yy) * pitch + (uint64_t)x + xx] = c;
@@ -514,6 +538,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     rect(p,pitch,w,h,x+(int)ww-28,y+10,14,14,rgb(fb,180,55,65));
     rect(p,pitch,w,h,x+(int)ww-24,y+16,6,2,white);
     rect(p,pitch,w,h,x+(int)ww-12,y+(int)wh-12,8,8,muted);
+    rect_clip_set((uint64_t)(x + 2), (uint64_t)(y + 34),
+                  ww > 4 ? ww - 4 : 0, wh > 36 ? wh - 36 : 0);
     if(app==1) {
         draw_text(fb,x+20,y+52,"FILE MANAGER",white,1);
         if (files_preview >= 0) {
@@ -610,6 +636,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             draw_text(fb,x+20,y+94+(int)(i-first)*22,diag_line_at(i),muted,1);
         draw_text(fb,x+20,y+(int)wh-28,"F4 OPENS THIS VIEW  ESC CLOSES",white,1);
     }
+    rect_clip_reset();
 }
 static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
     desktop(fb);
