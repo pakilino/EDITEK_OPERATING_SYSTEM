@@ -30,6 +30,34 @@ static void save_note(void) {
         ? "Saved NOTE.TXT" : "Save failed";
 }
 
+static void copy_note(void) {
+    int64_t count = editek_clipboard_set(note, note_length);
+    status_text = count == (int64_t)note_length
+        ? "Copied entire note" : "Clipboard copy failed";
+}
+
+static void cut_note(void) {
+    int64_t count = editek_clipboard_set(note, note_length);
+    if (count == (int64_t)note_length) {
+        note_length = 0;
+        note[0] = 0;
+        status_text = "Cut entire note";
+    } else {
+        status_text = "Clipboard cut failed";
+    }
+}
+
+static void paste_note(void) {
+    int64_t count = editek_clipboard_get(note, NOTE_CAPACITY - 1u);
+    if (count < 0) {
+        status_text = "Clipboard paste failed";
+        return;
+    }
+    note_length = (size_t)count;
+    note[note_length] = 0;
+    status_text = "Pasted clipboard";
+}
+
 static void draw_note(void) {
     edi_window_rect_t background = {
         .x = 0u, .y = 0u, .width = WINDOW_WIDTH,
@@ -39,7 +67,7 @@ static void draw_note(void) {
     (void)editek_window_draw_text(window_handle, 16u, 12u,
                                   "EDITEK NOTEPAD", 0x00FFFFFFu);
     (void)editek_window_draw_text(window_handle, 16u, 30u,
-                                  "CTRL+S SAVE   ESC CLOSE   BACKSPACE DELETE",
+                                  "CTRL+S SAVE   CTRL+C COPY   CTRL+X CUT   CTRL+V PASTE   ESC CLOSE",
                                   0x00A8D8FFu);
     (void)editek_window_draw_text(window_handle, 16u, 48u,
                                   status_text, 0x00FFD080u);
@@ -103,8 +131,12 @@ int main(void) {
         if (event.type != EDI_WINDOW_EVENT_KEY_DOWN) continue;
 
         if (event.code == 0x01u) close_editor(0); /* Escape */
-        if ((event.modifiers & EDI_KEY_MOD_CTRL) && event.code == 0x1Fu) {
-            save_note();
+        if (event.modifiers & EDI_KEY_MOD_CTRL) {
+            if (event.code == 0x1Fu) save_note();       /* Ctrl+S */
+            else if (event.code == 0x2Eu) copy_note(); /* Ctrl+C */
+            else if (event.code == 0x2Du) cut_note();  /* Ctrl+X */
+            else if (event.code == 0x2Fu) paste_note();/* Ctrl+V */
+            else continue;
             draw_note();
             continue;
         }
