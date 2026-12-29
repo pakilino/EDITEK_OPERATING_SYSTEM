@@ -16,8 +16,8 @@ The current FAT32 module is a read-only block-device filesystem reader intended 
 - Long file names (LFN).
 - Nested directory traversal.
 - FAT32 writes or formatting.
-- Automatic discovery and mounting of FAT32 partitions in the desktop.
-- Automatic partition discovery/mounting and a graphical package import workflow.
+- Long filenames (LFN), nested directory traversal, FAT32 writes or formatting.
+- Hot-plug/USB mass-storage support and browsing nested FAT32 directories.
 - USB mass-storage support.
 
-The driver and package-import API are exercised by host-side tests only. The package API can install a supplied FAT32 root-directory file after a caller mounts a FAT32 volume. Automatic partition discovery/mounting and the Files/Installer import UI are still future work. CI does not boot or test an ISO.
+The kernel scans detected ATA partitions for read-only FAT32 volumes. In Files, press F7 to import .EDP files from the root directory of mounted FAT32 volumes. Only 8.3 root entries are supported; LFN, nested directories, hot-plug, and USB mass storage remain future work. Host-side tests cover the reader and package-import API. CI does not boot or test an ISO.
