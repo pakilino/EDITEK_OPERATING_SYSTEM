@@ -1520,7 +1520,7 @@ void kmain(void) {
             }
         }
         int key=keyboard_read();
-        if (key==0x0F) {
+        if (key==0x0F && !files_mode && !menu_open) {
             int next_app = focus_next_app_window(active_app);
             if (next_app) active_app = next_app;
         }
