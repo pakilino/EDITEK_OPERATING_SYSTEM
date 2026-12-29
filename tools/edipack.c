@@ -245,7 +245,7 @@ int main(int argc, char **argv) {
     }
     uint32_t permission_flags = 0;
     if (!parse_permissions(permissions_arg, &permission_flags)) {
-        fprintf(stderr, "Invalid application permissions.\\n");
+        fprintf(stderr, "Invalid application permissions.\n");
         return 2;
     }
 
