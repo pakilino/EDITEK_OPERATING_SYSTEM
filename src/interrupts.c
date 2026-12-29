@@ -28,6 +28,7 @@ extern void editek_apic_timer_stub(void);
 extern void editek_keyboard_irq1_stub(void);
 extern void editek_mouse_irq12_stub(void);
 extern void editek_syscall_stub(void);
+extern void editek_apic_spurious_stub(void);
 extern uint64_t *scheduler_on_timer(uint64_t *frame);
 static volatile uint64_t timer_tick_count;
 static volatile uint8_t keyboard_queue[64];
@@ -66,6 +67,9 @@ void editek_idt_init(void) {
     set_gate(0x41, editek_keyboard_irq1_stub, selector);
     set_gate(0x4C, editek_mouse_irq12_stub, selector);
     set_gate(0x80, editek_syscall_stub, selector);
+    /* APIC spurious-vector interrupts are acknowledged by hardware semantics;
+       the handler must return without issuing an EOI. */
+    set_gate(0xFF, editek_apic_spurious_stub, selector);
     idt[0x80].attributes = 0xEE; /* Present, DPL 3, 64-bit interrupt gate. */
     boot_diag("EDITEK IDT: EXCEPTION GATES SET\r\n");
     idtr_t descriptor = { (uint16_t)(sizeof(idt) - 1), (uint64_t)(uintptr_t)idt };
