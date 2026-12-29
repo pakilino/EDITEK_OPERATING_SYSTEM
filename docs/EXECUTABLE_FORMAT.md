@@ -1,8 +1,20 @@
-# EDITEK OS executable format (development subset)
+# EDITEK OS executable formats (development subset)
+
+## Native EDITEKX1 v1
+
+EDITEKX1 is the native x86-64 executable container used by EDITEK OS. Files use the .EDX extension. The fixed 64-byte header identifies the format version and architecture, records the entry point and image size, and points to up to 16 fixed-size segment descriptors. Each segment specifies a virtual address, file offset/size, memory size, permission flags, and 4096-byte alignment. The checksum covers the segment table and payload.
+
+The host-side edxpack tool converts the supported static ELF64 input into EDITEKX1. ELF is therefore a toolchain input and compatibility fallback; the kernel can validate and load either the native EDITEKX1 image or the legacy ELF64 subset. The Files application recognizes both formats.
+
+The loader rejects malformed ranges, unsupported architecture/version, overlapping virtual segments, invalid entry points, unknown flags, and writable+executable (W+X) segments. Read/write data segments are valid; executable segments are mapped read-only unless the format explicitly grants write permission.
+
+EDITEKX1 v1 does not provide dynamic linking, relocations, shared libraries, PIE/ASLR, or Windows PE/.exe compatibility. The native package installer and application package lifecycle remain separate unfinished work.
+
+## Legacy ELF64 compatibility
 
 ## Current support
 
-The current loader accepts a deliberately small static ELF64 executable subset:
+The legacy ELF compatibility loader accepts a deliberately small static ELF64 executable subset:
 
 - ELF class: 64-bit.
 - Byte order: little-endian.
@@ -25,15 +37,15 @@ The loader rejects dynamic-linker requirements (`PT_INTERP`), dynamic sections (
 
 `editek_elf_load()` requires an already-created process address space. It maps owned user pages for each loadable segment, copies the file-backed bytes, relies on zeroed pages for the zero-filled tail, and maps a four-page writable, non-executable user stack at the supplied stack top. If mapping or copying fails, pages mapped during that load attempt are unmapped.
 
-The current implementation uses a bounded mapping journal sized for up to 256 image pages plus the four stack pages. Images exceeding that page budget fail rather than being partially retained.
+The current implementation allocates a bounded mapping journal sized from the validated segment page counts plus the four stack pages. If mapping or copying fails, all pages created by that attempt are unmapped.
 
 ## Important integration status
 
-ELF validation and loading are kernel facilities, and the repository has a user-mode syscall self-test. The graphical file manager does **not** yet launch arbitrary ELF files. A complete launch service still needs to connect VFS file selection, ELF loading, process/thread creation, user-mode entry, scheduler responsiveness, syscall handling, and safe process/thread reaping. Track that work in [issue #63](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/issues/63).
+ELF validation and loading are kernel facilities, and the repository has a user-mode syscall self-test. The Files application can request launch for recognized static ELF64 or EDITEKX1 files. The loader and process/thread launch path are still a limited development subset; the ring-3 runtime self-test is compiled into the kernel but is not executed by CI. Track that work in [issue #63](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/issues/63).
 
 ## CI and ISO policy
 
-Host-side ELF validation tests and the freestanding kernel build run in GitHub Actions. CI may create and upload an ISO artifact, but it must not boot or test generated ISO files. ISO testing is reserved for the owner's later manual testing.
+Host-side ELF and EDITEKX1 validation/converter tests and the freestanding kernel build run in GitHub Actions. CI may create and upload an ISO artifact, but it must not boot or test generated ISO files. ISO testing is reserved for the owner's later manual testing.
 
 
 ## Current user-mode syscall ABI
