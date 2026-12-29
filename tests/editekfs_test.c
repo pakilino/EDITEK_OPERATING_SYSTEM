@@ -373,22 +373,22 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     assert(editekfs_mount(device));
 
     /* A corrupted extent field invalidates the node checksum and mount. */
-    uint8_t saved_extent_byte = disk[2u + 8u][40];
-    disk[2u + 8u][40] ^= 0x01u;
+    uint8_t saved_extent_byte = disk[2u + 12u][40];
+    disk[2u + 12u][40] ^= 0x01u;
     assert(!editekfs_mount(device));
-    disk[2u + 8u][40] = saved_extent_byte;
+    disk[2u + 12u][40] = saved_extent_byte;
     assert(editekfs_mount(device));
 
     /* Even a validly checksummed node cannot claim another file's extent. */
-    test_node_sector_t saved_node7, overlapping_node;
-    memcpy(&saved_node7, &disk[2u + 7u][0], sizeof(saved_node7));
-    memcpy(&overlapping_node, &disk[2u + 8u][0], sizeof(overlapping_node));
+    test_node_sector_t saved_node8, overlapping_node;
+    memcpy(&saved_node8, &disk[2u + 8u][0], sizeof(saved_node8));
+    memcpy(&overlapping_node, &disk[2u + 12u][0], sizeof(overlapping_node));
     memset(overlapping_node.name, 0, sizeof(overlapping_node.name));
     memcpy(overlapping_node.name, "OVERLAP.BIN", sizeof("OVERLAP.BIN"));
     overlapping_node.checksum = test_node_checksum(&overlapping_node);
-    memcpy(&disk[2u + 7u][0], &overlapping_node, sizeof(overlapping_node));
+    memcpy(&disk[2u + 8u][0], &overlapping_node, sizeof(overlapping_node));
     assert(!editekfs_mount(device));
-    memcpy(&disk[2u + 7u][0], &saved_node7, sizeof(saved_node7));
+    memcpy(&disk[2u + 8u][0], &saved_node8, sizeof(saved_node8));
     assert(editekfs_mount(device));
 }
 
