@@ -5,6 +5,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define USER_MIN 0x10000ULL
+#define USER_TOP 0x0000800000000000ULL
+#define PAGE_MASK (VMM_PAGE_SIZE - 1u)
+#define MAX_IMAGE (64u * 1024u * 1024u)
+#define MAX_MAPPED_PAGES (MAX_IMAGE / VMM_PAGE_SIZE + EDI_ELF_STACK_PAGES)
+
 static int zero_user_page(editek_process_t *process, uint64_t address) {
     uint64_t physical = 0, flags = 0;
     if (!editek_as_translate(&process->address_space, address, &physical, &flags) ||
@@ -16,11 +22,6 @@ static int zero_user_page(editek_process_t *process, uint64_t address) {
     return 1;
 }
 
-#define USER_MIN 0x10000ULL
-#define USER_TOP 0x0000800000000000ULL
-#define PAGE_MASK (VMM_PAGE_SIZE - 1u)
-#define MAX_IMAGE (64u * 1024u * 1024u)
-#define MAX_MAPPED_PAGES (MAX_IMAGE / VMM_PAGE_SIZE + EDI_ELF_STACK_PAGES)
 
 typedef struct __attribute__((packed)) {
     uint8_t ident[16];
