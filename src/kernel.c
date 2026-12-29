@@ -914,13 +914,9 @@ static uint32_t desktop_process_id;
 #define EDITEK_USER_STACK_TOP 0x00007FFFFFFF0000ULL
 #define EDITEK_MAX_EXECUTABLE_SIZE (64u * 1024u * 1024u)
 
-typedef struct {
-    uint64_t entry;
-    uint64_t stack_top;
-} user_app_context_t;
-
 static void user_app_thread_entry(void *argument) {
-    user_app_context_t *context = (user_app_context_t *)argument;
+    editek_app_thread_context_t *context =
+        (editek_app_thread_context_t *)argument;
     if (!context) return;
     uint64_t entry = context->entry;
     uint64_t stack_top = context->stack_top;
@@ -928,58 +924,75 @@ static void user_app_thread_entry(void *argument) {
     editek_enter_user_mode(entry, stack_top);
 }
 
-static int launch_user_app_from_vfs(int node_id) {
-    const vfs_node_t *file = vfs_get(node_id);
-    if (!file || file->type != VFS_FILE || !files_is_elf_node(file) ||
-        file->size < 64u || file->size > EDITEK_MAX_EXECUTABLE_SIZE ||
-        !desktop_process_id) return 0;
-
-    uint8_t *image = (uint8_t *)kmalloc(file->size);
-    if (!image) return 0;
-    size_t bytes_read = 0;
-    if (!vfs_read_file_data(node_id, 0, image, file->size, &bytes_read) ||
-        bytes_read != file->size) {
-        kfree(image);
-        return 0;
-    }
-
-    editek_process_t *process = editek_process_create(
-        &kernel_process_manager, desktop_process_id, "EDITEK APPLICATION");
-    if (!process) {
-        kfree(image);
-        return 0;
-    }
-
-    editek_elf_loaded_image_t loaded;
-    if (!editek_elf_load(process, image, file->size,
-                         EDITEK_USER_STACK_TOP, &loaded)) {
-        kfree(image);
-        (void)editek_process_exit(process, -1);
-        (void)editek_process_reap(&kernel_process_manager, process->pid);
-        return 0;
-    }
-    kfree(image);
-
-    user_app_context_t *context =
-        (user_app_context_t *)kmalloc(sizeof(*context));
-    if (!context) {
-        (void)editek_process_exit(process, -1);
-        (void)editek_process_reap(&kernel_process_manager, process->pid);
-        return 0;
-    }
-    context->entry = loaded.entry;
-    context->stack_top = loaded.stack_top;
+static void *app_heap_allocate(void *context, size_t size) {
+    (void)context;
+    return kmalloc(size);
+}
+static void app_heap_deallocate(void *context, void *memory) {
+    (void)context;
+    kfree(memory);
+}
+static int app_vfs_read(void *context, int node_id, uint64_t offset,
+                        void *buffer, size_t length, size_t *bytes_read) {
+    (void)context;
+    return vfs_read_file_data(node_id,offset,buffer,length,bytes_read);
+}
+static editek_process_t *app_process_create(void *context,uint32_t parent,
+                                             const char *name) {
+    (void)context;
+    return editek_process_create(&kernel_process_manager,parent,name);
+}
+static int app_elf_load(void *context,editek_process_t *process,
+                        const void *image,size_t size,uint64_t stack_top,
+                        editek_elf_loaded_image_t *loaded) {
+    (void)context;
+    return editek_elf_load(process,image,size,stack_top,loaded);
+}
+static int app_thread_create(void *context,uint32_t process_id,
+                             const char *name,void (*entry)(void *),
+                             void *argument) {
+    (void)context;
     __asm__ volatile("cli" ::: "memory");
-    editek_thread_t *thread_created = scheduler_create_thread(
-        process->pid, "user-application", user_app_thread_entry, context);
+    editek_thread_t *thread=scheduler_create_thread(
+        process_id,name,entry,argument);
     __asm__ volatile("sti" ::: "memory");
-    if (!thread_created) {
-        kfree(context);
-        (void)editek_process_exit(process, -1);
-        (void)editek_process_reap(&kernel_process_manager, process->pid);
-        return 0;
-    }
-    return 1;
+    return thread!=0;
+}
+static int app_process_exit(void *context,editek_process_t *process,
+                            int32_t code) {
+    (void)context;
+    return editek_process_exit(process,code);
+}
+static int app_process_reap(void *context,uint32_t process_id) {
+    (void)context;
+    return editek_process_reap(&kernel_process_manager,process_id);
+}
+
+static int launch_user_app_from_vfs(int node_id) {
+    const vfs_node_t *file=vfs_get(node_id);
+    if(!file||file->type!=VFS_FILE||!files_is_elf_node(file)||
+       !desktop_process_id) return 0;
+
+    editek_app_launch_ops_t operations={0};
+    operations.allocate=app_heap_allocate;
+    operations.deallocate=app_heap_deallocate;
+    operations.read_file=app_vfs_read;
+    operations.create_process=app_process_create;
+    operations.load_image=app_elf_load;
+    operations.create_thread=app_thread_create;
+    operations.exit_process=app_process_exit;
+    operations.reap_process=app_process_reap;
+
+    editek_app_launch_config_t config={
+        .parent_pid=desktop_process_id,
+        .max_image_size=EDITEK_MAX_EXECUTABLE_SIZE,
+        .stack_top=EDITEK_USER_STACK_TOP,
+        .process_name="EDITEK APPLICATION",
+        .thread_name="user-application",
+        .thread_entry=user_app_thread_entry
+    };
+    uint32_t process_id=0;
+    return editek_app_launch(&operations,&config,node_id,file->size,&process_id);
 }
 
 static void reap_exited_user_processes(void) {
