@@ -2064,30 +2064,39 @@ void kmain(void) {
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
     disk_vfs_ready = 0;
     storage_partition_count = 0;
+    fat32_volume_count = 0;
     for (size_t i = 0; i < storage_count; ++i) {
         mbr_partition_t entries[MBR_PRIMARY_PARTITIONS];
         size_t entry_count = partition_scan(&storage_devices[i], entries,
-                                                  MBR_PRIMARY_PARTITIONS);
+                                             MBR_PRIMARY_PARTITIONS);
         for (size_t j = 0; j < entry_count; ++j) {
             if (storage_partition_count >= EDITEK_MAX_PARTITIONS)
                 break;
-            partition_blockdev_t *view = &storage_partitions[storage_partition_count];
-            if (!partition_view_init(view, &storage_devices[i], entries[j].start_lba,
-                                     entries[j].sector_count)) continue;
-            storage_partition_types[storage_partition_count] = entries[j].type;
+            size_t partition_index = storage_partition_count;
+            partition_blockdev_t *view = &storage_partitions[partition_index];
+            if (!partition_view_init(view, &storage_devices[i],
+                                     entries[j].start_lba,
+                                     entries[j].sector_count))
+                continue;
+            storage_partition_types[partition_index] = entries[j].type;
             ++storage_partition_count;
-            if (vfs_attach_storage(&view->device)) {
+
+            if (fat32_mount(&fat32_volumes[partition_index], &view->device)) {
+                ++fat32_volume_count;
+                boot_diag("EDITEK STORAGE: READ-ONLY FAT32 PARTITION FOUND\r\n");
+            }
+            if (!disk_vfs_ready && vfs_attach_storage(&view->device)) {
                 disk_vfs_ready = 1;
                 if (entries[j].type == 0xEEu)
                     boot_diag("EDITEK PARTITION: GPT FOUND\r\n");
                 else
                     boot_diag("EDITEK PARTITION: MBR FOUND\r\n");
                 boot_diag("EDITEK VFS: DISK FILESYSTEM MOUNTED\r\n");
-                break;
             }
         }
-        if (disk_vfs_ready) break;
     }
+    if (fat32_volume_count)
+        boot_diag("EDITEK STORAGE: FAT32 PACKAGE IMPORT SOURCE READY\r\n");
     if (!disk_vfs_ready)
         boot_diag("EDITEK VFS: USING RAM FILESYSTEM - NO VALID EDITEKFS PARTITION\r\n");
 #ifdef EDITEK_QEMU_STORAGE_TEST
