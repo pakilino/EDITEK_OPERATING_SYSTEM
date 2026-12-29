@@ -589,15 +589,8 @@ static int focus_next_app_window(int current_app) {
 }
 
 static int focus_topmost_app_window(void) {
-    const edi_window_t *top = NULL;
-    for (size_t i = 0; i < EDI_WM_MAX_WINDOWS; ++i) {
-        const edi_window_t *candidate = &desktop_window_manager.windows[i];
-        if (!candidate->used || !candidate->visible || candidate->minimized ||
-            !app_for_window(candidate->id)) continue;
-        if (!top || candidate->z_order > top->z_order) top = candidate;
-    }
-    if (!top || !edi_wm_focus(&desktop_window_manager, top->id)) return 0;
-    return app_for_window(top->id);
+    return edi_taskbar_focus_topmost_app(&desktop_window_manager,
+                                         app_window_ids);
 }
 
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
