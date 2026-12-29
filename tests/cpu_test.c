@@ -1,4 +1,5 @@
 #include "cpu.h"
+#include "paging.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
