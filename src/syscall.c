@@ -3,6 +3,7 @@
 #include "paging.h"
 #include "scheduler.h"
 #include "app_data.h"
+#include "vfs.h"
 #include <stddef.h>
 #include <stdint.h>
 
