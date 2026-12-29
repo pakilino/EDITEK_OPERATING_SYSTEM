@@ -469,6 +469,28 @@ static void close_app_window(int app) {
     app_window_ids[app] = 0;
 }
 
+static int focus_next_app_window(int current_app) {
+    const edi_window_t *current = edi_wm_get(&desktop_window_manager,
+                                               window_for_app(current_app));
+    uint32_t current_z = current ? current->z_order : 0;
+    const edi_window_t *next = NULL;
+    const edi_window_t *lowest = NULL;
+    for (size_t i = 0; i < EDI_WM_MAX_WINDOWS; ++i) {
+        const edi_window_t *candidate = &desktop_window_manager.windows[i];
+        if (!candidate->used || !candidate->visible || candidate->minimized ||
+            !app_for_window(candidate->id)) continue;
+        if (!lowest || candidate->z_order < lowest->z_order)
+            lowest = candidate;
+        if (candidate->z_order > current_z &&
+            (!next || candidate->z_order < next->z_order))
+            next = candidate;
+    }
+    const edi_window_t *chosen = next ? next : lowest;
+    if (!chosen || !edi_wm_focus(&desktop_window_manager, chosen->id))
+        return 0;
+    return app_for_window(chosen->id);
+}
+
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
     const edi_window_t *window = edi_wm_get(&desktop_window_manager,
                                              window_for_app(app));
@@ -1498,6 +1520,10 @@ void kmain(void) {
             }
         }
         int key=keyboard_read();
+        if (key==0x0F) {
+            int next_app = focus_next_app_window(active_app);
+            if (next_app) active_app = next_app;
+        }
         if (key==0x39 && !active_app) menu_open=!menu_open;
         if (key==0x01) {
             if (active_app==1 && files_mode) files_finish_input(0);
