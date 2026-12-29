@@ -122,7 +122,7 @@ test-interrupt-frame: test-interrupt-idt
 	/tmp/editek-interrupt-frame-test
 	rm -f /tmp/editek-interrupt-frame-test
 test-syscall:
-	$(CC) -std=c11 -Wall -Wextra -Werror -fno-builtin -I src src/syscall.c src/app_window_manager.c src/app_data.c src/vfs.c src/editekfs.c src/blockdev.c tests/syscall_test.c -o /tmp/editek-syscall-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -fno-builtin -DEDITEK_HOST_TEST -I src src/syscall.c src/app_window_manager.c src/app_data.c src/vfs.c src/editekfs.c src/blockdev.c tests/syscall_test.c -o /tmp/editek-syscall-test
 	/tmp/editek-syscall-test
 	rm -f /tmp/editek-syscall-test
 
