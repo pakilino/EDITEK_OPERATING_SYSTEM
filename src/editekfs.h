@@ -29,6 +29,7 @@ int editekfs_read_node(unsigned node, editekfs_node_t *out);
 int editekfs_write_node(unsigned node, const editekfs_node_t *value);
 /* Binary-safe whole-file replacement and offset-based reads. */
 int editekfs_write_file(unsigned node, const void *data, size_t size);
+int editekfs_copy_file(unsigned source_node, unsigned destination_node);
 int editekfs_read_file(unsigned node, uint64_t offset, void *buffer,
                        size_t length, size_t *bytes_read);
 int editekfs_is_mounted(void);
