@@ -1109,6 +1109,7 @@ static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,in
         if (window_app) draw_app_window(fb, window_app);
         last_z = next->z_order;
     }
+    draw_user_windows(fb);
     (void)app;
     if(menu_open) draw_start_menu(fb);
     draw_cursor(fb,mx,my);
