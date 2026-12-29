@@ -343,6 +343,9 @@ typedef struct {
 typedef struct {
     int selected;
     int confirm;
+    int migration_mode; /* 0 normal, 1 source, 2 destination, 3 confirm */
+    int migration_source;
+    int migration_destination;
     const char *status;
 } installer_window_state_t;
 
@@ -358,7 +361,9 @@ static desktop_app_state_t desktop_app_state[6] = {
         .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT"
     }},
     [5] = {.installer = {
-        .selected = 0, .confirm = 0, .status = "SELECT A TARGET PARTITION"
+        .selected = 0, .confirm = 0, .migration_mode = 0,
+        .migration_source = -1, .migration_destination = -1,
+        .status = "SELECT A TARGET PARTITION"
     }}
 };
 
@@ -372,6 +377,9 @@ static desktop_app_state_t desktop_app_state[6] = {
 #define files_status desktop_app_state[1].files.status
 #define installer_selected desktop_app_state[5].installer.selected
 #define installer_confirm desktop_app_state[5].installer.confirm
+#define installer_migration_mode desktop_app_state[5].installer.migration_mode
+#define installer_migration_source desktop_app_state[5].installer.migration_source
+#define installer_migration_destination desktop_app_state[5].installer.migration_destination
 #define installer_status desktop_app_state[5].installer.status
 
 #define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
@@ -554,6 +562,9 @@ static void reset_app_window_state(int app) {
     } else if (app == 5) {
         installer_selected = 0;
         installer_confirm = 0;
+        installer_migration_mode = 0;
+        installer_migration_source = -1;
+        installer_migration_destination = -1;
         installer_status = "SELECT A TARGET PARTITION";
     }
 }
