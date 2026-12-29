@@ -16,6 +16,7 @@
 #include "sync.h"
 #include "syscall.h"
 #include "elf_loader.h"
+#include "executable_format.h"
 #include "acpi.h"
 #include "apic.h"
 #include "window_manager.h"
@@ -419,7 +420,7 @@ static char files_key_char(int key) {
     if (key == 0x0C) return '-';
     return 0;
 }
-static int files_is_elf_node(const vfs_node_t *entry);
+static int files_is_executable_node(const vfs_node_t *entry);
 static void files_finish_input(int save) {
     int selected = vfs_child_at(files_directory, (size_t)files_selected);
     int result = 0;
@@ -435,7 +436,7 @@ static void files_finish_input(int save) {
     } else if (save && files_mode == 4) {
         const vfs_node_t *target = vfs_get(files_preview);
         if (target && target->size <= VFS_CONTENT_MAX &&
-            !files_is_elf_node(target))
+            !files_is_executable_node(target))
             result = vfs_write_file(files_preview, files_input);
     }
     files_status = !save ? "INPUT CANCELLED" :
@@ -465,12 +466,18 @@ static void files_clamp_selection(void) {
     else if ((size_t)files_selected >= count) files_selected = (int)count - 1;
 }
 static int launch_user_app_from_vfs(int node);
-static int files_is_elf_node(const vfs_node_t *entry) {
+static int files_is_executable_node(const vfs_node_t *entry) {
     if (!entry || entry->type != VFS_FILE || entry->size < 4u ||
         !entry->content) return 0;
     const uint8_t *bytes = (const uint8_t *)entry->content;
-    return bytes[0] == 0x7Fu && bytes[1] == 'E' &&
-           bytes[2] == 'L' && bytes[3] == 'F';
+    int elf = bytes[0] == 0x7Fu && bytes[1] == 'E' &&
+              bytes[2] == 'L' && bytes[3] == 'F';
+    int native = entry->size >= sizeof(EDI_EXECUTABLE_MAGIC) - 1u &&
+                 bytes[0] == 'E' && bytes[1] == 'D' &&
+                 bytes[2] == 'I' && bytes[3] == 'T' &&
+                 bytes[4] == 'E' && bytes[5] == 'K' &&
+                 bytes[6] == 'X' && bytes[7] == '1';
+    return elf || native;
 }
 static void files_open_selected(void) {
     if (files_preview >= 0) { files_preview = -1; return; }
@@ -480,13 +487,13 @@ static void files_open_selected(void) {
     if (entry->type == VFS_DIRECTORY) {
         files_directory = node;
         files_selected = 0;
-    } else if (files_is_elf_node(entry)) {
+    } else if (files_is_executable_node(entry)) {
         if (launch_user_app_from_vfs(node)) {
-            files_status = "ELF APPLICATION STARTED";
-            boot_diag("EDITEK APP: USER ELF LAUNCH ACCEPTED\r\n");
+            files_status = "APPLICATION STARTED";
+            boot_diag("EDITEK APP: NATIVE EXECUTABLE LAUNCH ACCEPTED\r\n");
             files_preview = -1;
         } else {
-            files_status = "APP LAUNCH FAILED - INVALID ELF OR RESOURCES";
+            files_status = "APP LAUNCH FAILED - INVALID EXECUTABLE OR RESOURCES";
             files_preview = node;
         }
     } else {
@@ -665,8 +672,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             const vfs_node_t *entry = vfs_get(files_preview);
             draw_text(fb,x+20,y+82,entry ? entry->name : "FILE",muted,1);
             draw_text(fb,x+20,y+112,"BACKSPACE RETURNS  E EDIT FILE",muted,1);
-            if (files_is_elf_node(entry)) {
-                draw_text(fb,x+20,y+148,"ELF EXECUTABLE",white,1);
+            if (files_is_executable_node(entry)) {
+                draw_text(fb,x+20,y+148,"NATIVE EXECUTABLE",white,1);
                 draw_text(fb,x+20,y+174,"PRESS ENTER TO LAUNCH",muted,1);
             } else if (entry && entry->size > VFS_CONTENT_MAX) {
                 draw_text(fb,x+20,y+148,"BINARY DATA - TEXT PREVIEW DISABLED",muted,1);
@@ -695,8 +702,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                           (int)i==files_selected ? white : muted,1);
                 if (entry && entry->type == VFS_DIRECTORY)
                     draw_text(fb,x+(int)ww-92,row_y,"FOLDER",muted,1);
-                else if (files_is_elf_node(entry))
-                    draw_text(fb,x+(int)ww-92,row_y,"ELF APP",muted,1);
+                else if (files_is_executable_node(entry))
+                    draw_text(fb,x+(int)ww-92,row_y,"APP",muted,1);
                 else if (entry && entry->size > VFS_CONTENT_MAX)
                     draw_text(fb,x+(int)ww-92,row_y,"BINARY",muted,1);
                 else
@@ -1127,7 +1134,7 @@ static int app_elf_load(void *context,editek_process_t *process,
                         const void *image,size_t size,uint64_t stack_top,
                         editek_elf_loaded_image_t *loaded) {
     (void)context;
-    return editek_elf_load(process,image,size,stack_top,loaded);
+    return editek_executable_load(process,image,size,stack_top,loaded);
 }
 static int app_thread_create(void *context,uint32_t process_id,
                              const char *name,void (*entry)(void *),
@@ -1154,7 +1161,7 @@ static int app_process_reap(void *context,uint32_t process_id) {
 
 static int launch_user_app_from_vfs(int node_id) {
     const vfs_node_t *file=vfs_get(node_id);
-    if(!file||file->type!=VFS_FILE||!files_is_elf_node(file)||
+    if(!file||file->type!=VFS_FILE||!files_is_executable_node(file)||
        !desktop_process_id) return 0;
 
     editek_app_launch_ops_t operations={0};
@@ -1847,7 +1854,7 @@ static void desktop_task(void *argument) {
                 if(files_preview>=0 && key==0x12) {
                     const vfs_node_t *entry=vfs_get(files_preview);
                     if(entry && entry->type==VFS_FILE &&
-                       !files_is_elf_node(entry) &&
+                       !files_is_executable_node(entry) &&
                        entry->size <= VFS_CONTENT_MAX)
                         files_begin_input(4,entry->content);
                 }
