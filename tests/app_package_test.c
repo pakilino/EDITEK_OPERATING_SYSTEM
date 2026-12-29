@@ -1,4 +1,5 @@
 #include "app_package.h"
+#include "process.h"
 #include "app_data.h"
 #include "elf_loader.h"
 #include "executable_format.h"
@@ -71,6 +72,7 @@ static size_t make_package(uint8_t *package, size_t capacity) {
     memcpy(manifest->version, "1.0.0", sizeof("1.0.0"));
     memcpy(manifest->executable_name, "CALCULATOR.EDX",
            sizeof("CALCULATOR.EDX"));
+    manifest->flags = EDI_PROCESS_CAP_ALL;
     memcpy(package + executable_offset, executable, executable_size);
     header->checksum = editek_package_checksum(
         manifest, sizeof(*manifest), package + executable_offset,
@@ -95,6 +97,7 @@ static void test_package_validation_and_rejection(void) {
     assert(editek_package_validate(package, size, &view));
     assert(strcmp(view.manifest->app_id, "calculator") == 0);
     assert(view.executable_size == 128u);
+    assert(view.manifest->flags == EDI_PROCESS_CAP_ALL);
 
     editek_package_header_t *header = (editek_package_header_t *)package;
     uint64_t original_checksum = header->checksum;
@@ -105,6 +108,15 @@ static void test_package_validation_and_rejection(void) {
     editek_package_manifest_t *manifest =
         (editek_package_manifest_t *)(package + header->manifest_offset);
     memcpy(manifest->app_id, "../escape", sizeof("../escape"));
+    header->checksum = editek_package_checksum(
+        manifest, sizeof(*manifest), package + header->executable_offset,
+        (size_t)header->executable_size);
+    assert(!editek_package_validate(package, size, &view));
+
+    size = make_package(package, sizeof(package));
+    header = (editek_package_header_t *)package;
+    manifest = (editek_package_manifest_t *)(package + header->manifest_offset);
+    manifest->flags = 0x80000000u;
     header->checksum = editek_package_checksum(
         manifest, sizeof(*manifest), package + header->executable_offset,
         (size_t)header->executable_size);
@@ -141,6 +153,7 @@ static void test_install_get_manifest_and_uninstall(void) {
     editek_package_manifest_t manifest;
     assert(editek_package_get_manifest("calculator", &manifest));
     assert(strcmp(manifest.display_name, "EDITEK Calculator") == 0);
+    assert(manifest.flags == EDI_PROCESS_CAP_ALL);
     static const char private_note[] = "keep app data after uninstall";
     assert(editek_app_file_write("calculator", "note.txt", private_note,
                                  sizeof(private_note) - 1u));
