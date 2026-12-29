@@ -5,7 +5,7 @@
 #define FS_NODE_LBA  2u
 #define FS_DATA_LBA  (FS_NODE_LBA + EDITEKFS_MAX_NODES)
 #define FS_SUPER_MAGIC "EDITEKFS"
-#define FS_NODE_MAGIC 0x45444E32u
+#define FS_NODE_MAGIC 0x45444E33u
 
 typedef struct __attribute__((packed)) {
     uint8_t magic[8];
@@ -30,7 +30,7 @@ typedef struct __attribute__((packed)) {
     uint32_t checksum;
     uint8_t reserved[512u - 4u - 1u - 2u -
                      (EDITEKFS_NAME_MAX + 1u) - 8u - 8u - 4u -
-                     8u - 0u + EDITEKFS_CONTENT_MAX - 4u];
+                     8u - EDITEKFS_CONTENT_MAX - 4u];
 } fs_node_sector_t;
 
 _Static_assert(sizeof(fs_super_t) == 512u, "EDITEKFS superblock must be one sector");
