@@ -51,3 +51,68 @@ int editek_elf_load(editek_process_t*proc,const void*image,size_t size,uint64_t 
  out->entry=info.entry;out->stack_top=stack_top;out->segment_count=info.segment_count;return 1;
 fail: while(count)(void)editek_as_unmap_owned(&proc->address_space,mapped[--count]);return 0;
 }
+static void app_launch_abandon_process(const editek_app_launch_ops_t *ops,
+                                      editek_process_t *process) {
+ if(!ops||!process) return;
+ uint32_t pid=process->pid;
+ (void)ops->exit_process(ops->context,process,-1);
+ (void)ops->reap_process(ops->context,pid);
+}
+
+int editek_app_launch(const editek_app_launch_ops_t *ops,
+                      const editek_app_launch_config_t *config,
+                      int node_id, size_t file_size, uint32_t *process_id) {
+ if(process_id) *process_id=0;
+ if(!ops||!config||node_id<0||!ops->allocate||!ops->deallocate||
+    !ops->read_file||!ops->create_process||!ops->load_image||
+    !ops->create_thread||!ops->exit_process||!ops->reap_process||
+    !config->process_name||!config->thread_name||!config->thread_entry)
+  return 0;
+ size_t image_limit=config->max_image_size;
+ if(!image_limit||image_limit>MAX_IMAGE) image_limit=MAX_IMAGE;
+ if(file_size<sizeof(ehdr_t)||file_size>image_limit) return 0;
+
+ void *image=ops->allocate(ops->context,file_size);
+ if(!image) return 0;
+ size_t bytes_read=0;
+ if(!ops->read_file(ops->context,node_id,0,image,file_size,&bytes_read)||
+    bytes_read!=file_size) {
+  ops->deallocate(ops->context,image);
+  return 0;
+ }
+
+ editek_process_t *process=ops->create_process(
+     ops->context,config->parent_pid,config->process_name);
+ if(!process) {
+  ops->deallocate(ops->context,image);
+  return 0;
+ }
+
+ editek_elf_loaded_image_t loaded={0};
+ int loaded_ok=ops->load_image(ops->context,process,image,file_size,
+                               config->stack_top,&loaded);
+ ops->deallocate(ops->context,image);
+ if(!loaded_ok) {
+  app_launch_abandon_process(ops,process);
+  return 0;
+ }
+
+ editek_app_thread_context_t *thread_context=
+     (editek_app_thread_context_t *)ops->allocate(
+         ops->context,sizeof(*thread_context));
+ if(!thread_context) {
+  app_launch_abandon_process(ops,process);
+  return 0;
+ }
+ thread_context->entry=loaded.entry;
+ thread_context->stack_top=loaded.stack_top;
+ if(!ops->create_thread(ops->context,process->pid,config->thread_name,
+                        config->thread_entry,thread_context)) {
+  ops->deallocate(ops->context,thread_context);
+  app_launch_abandon_process(ops,process);
+  return 0;
+ }
+ if(process_id) *process_id=process->pid;
+ return 1;
+}
+
