@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include "blockdev.h"
 
-#define FAT32_NAME_MAX 12u
+#define FAT32_NAME_MAX 255u
 
 typedef struct {
     char name[FAT32_NAME_MAX + 1u];
@@ -29,7 +29,7 @@ typedef struct {
     int mounted;
 } fat32_fs_t;
 
-/* Read-only FAT32 access. Long filenames and writes are not supported yet. */
+/* Read-only FAT32 access. Printable-ASCII long names and 8.3 aliases are supported. */
 int fat32_mount(fat32_fs_t *fs, block_device_t *device);
 int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
                     size_t capacity, size_t *count);
