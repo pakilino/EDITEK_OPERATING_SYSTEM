@@ -36,7 +36,7 @@ The default branch includes the framebuffer desktop and native window manager, p
 - [ ] Separate compile, host-unit, static-analysis, and ISO-artifact creation results. Do not add CI jobs that boot or test generated ISOs.
 - [ ] Make logs and failure diagnostics available as workflow artifacts.
 - [ ] Add timeouts and deterministic cleanup for host-side test processes and artifact packaging.
-- [ ] Ensure a failed required job fails the overall workflow.
+- [x] Ensure a failed required job fails the overall workflow; failed required test steps produced failed workflow runs during P0 regression checks.
 
 **Acceptance:** CI summary makes it clear which capability was tested and which was not; no broad "OS passed" claim is based only on compilation.
 
