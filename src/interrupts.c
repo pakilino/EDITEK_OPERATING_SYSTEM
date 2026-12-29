@@ -62,6 +62,9 @@ void editek_idt_init(void) {
     boot_diag("EDITEK IDT: CODE SELECTOR READ\r\n");
     for (unsigned i = 0; i < 32; ++i)
         set_gate(i, editek_isr_table[i], selector);
+    /* A dedicated TSS IST stack isolates double faults from a damaged
+       current kernel stack and prevents an immediate triple-fault escalation. */
+    idt[8].ist = 1;
     set_gate(32, editek_irq0_stub, selector);
     set_gate(0x40, editek_apic_timer_stub, selector);
     set_gate(0x41, editek_keyboard_irq1_stub, selector);
