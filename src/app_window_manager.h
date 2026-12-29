@@ -1,5 +1,5 @@
-#ifndef EDITEK_WINDOW_MANAGER_H
-#define EDITEK_WINDOW_MANAGER_H
+#ifndef EDITEK_APP_WINDOW_MANAGER_H
+#define EDITEK_APP_WINDOW_MANAGER_H
 
 #include <stddef.h>
 #include <stdint.h>
