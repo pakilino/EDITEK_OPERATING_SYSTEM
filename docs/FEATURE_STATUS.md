@@ -1,0 +1,71 @@
+# EDITEK OS — Evidence-based feature status
+
+This matrix distinguishes source implementation, automated test coverage, and owner-reported manual validation. "Implemented prototype" does not mean production-ready.
+
+## Repository and build evidence
+
+| Item | Evidence | What it establishes |
+|---|---|---|
+| Default branch | [main at 68383a5](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/commit/68383a5d8f2cfe852c610003b6ae87d3d781cea7) | Current default-branch source revision at the time of this snapshot |
+| Mainline build | [Workflow #1930](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52505671356) | Existing automated checks and BIOS/UEFI ISO packaging completed successfully |
+| Owner-confirmed desktop baseline | [Workflow #1931](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52520204366), commit `a28b4404cf5e9f1bca8a1bed9f4a51c0974662a2` | Owner reported that this ISO booted to a good desktop |
+| Isolated syscall-self-test correction | [Workflow #1933](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52533759020), commit `e8350ee80d265addcb94c5d4ae003ac1b626e3a7` | The candidate correction builds successfully; no owner boot confirmation is recorded |
+
+The #1781 source commit remains preserved on [`rebuild/from-1781`](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/tree/rebuild/from-1781). Workflow success means only that the listed workflow steps passed. No CI workflow boot-tests the ISO.
+
+## Implemented prototype functionality
+
+- Limine-based x86-64 BIOS/UEFI ISO build path and freestanding kernel.
+- Framebuffer desktop prototype, basic keyboard/mouse input, and native window-manager state handling.
+- Process-owned native windows with drawing and input-event interfaces.
+- Native EDITEKX1 executable format and EDITEKP1 package format, package validation, and basic install/launch flows.
+- VFS and EDITEKFS v2 persistent-storage foundations; ATA PIO path for the documented legacy IDE development target.
+- FAT32 read-only package discovery/import path.
+- Prototype Files, Settings, Diagnostics, Installer, Task Manager, and Notepad functionality.
+- Process/thread, syscall, user-heap, and per-application private-data foundations.
+
+These are limited prototype implementations. The README and roadmap describe their current constraints; none should be interpreted as a complete production feature.
+
+## Automated-tested capabilities
+
+The existing `EDITEK OS build` workflow includes host-side checks for:
+
+- Physical memory allocation and invalid frees (`make test-memory`).
+- Virtual-memory mapping, translation, unmapping, and permission flags (`make test-paging`).
+- CPU feature discovery (`make test-cpu`).
+- GDT/TSS validation and interrupt-frame ABI layout (`make test-gdt`, `make test-interrupt-frame`).
+- Syscall dispatch, pointer validation, and syscall-entry frame ABI (`make test-syscall`, `make test-syscall-frame`).
+- Process/address-space, thread, synchronization, PCI, ACPI, heap, VFS, block-device, EDITEKFS, partition, FAT32, ELF-loader, package, SDK, and window-manager state paths.
+
+The workflow also builds and validates the kernel and packages a BIOS/UEFI ISO. The interrupt-frame test is an ABI/layout check; it is not an end-to-end hardware interrupt or spurious-interrupt test. The memory and paging tests cover selected host-side paths, not all hardware memory configurations.
+
+## Manually tested by the owner
+
+- The owner reported that the ISO from #1931, built from the #1781 source commit on `rebuild/from-1781`, booted and displayed a good desktop.
+
+No manual boot result is recorded here for #1930 or #1933. Do not infer one from successful CI.
+
+## Incomplete
+
+- Fully interactive desktop and complete application set.
+- Production-ready preemptive scheduler, process lifecycle, and fault isolation.
+- Complete USB/HID, display, audio, and broad storage-driver support.
+- Network stack, supported Ethernet adapters, and Wi-Fi.
+- User accounts, complete security model, and comprehensive capability enforcement.
+- Complete package browser, publisher authentication/signatures, dependencies, update/rollback, and recovery.
+- Production-grade installer, updater, backup, and recovery environment.
+
+## Unsupported or not claimed
+
+- Windows PE `.exe` binary compatibility.
+- Universal x86-64 PC or device compatibility.
+- General Wi-Fi support.
+- Production readiness or safe use on primary computers and important data.
+
+## P0 gaps still requiring engineering work
+
+- End-to-end interrupt behavior tests, including controller acknowledgement and spurious-interrupt handling for explicitly supported interrupt-controller configurations.
+- Exception/fault-path diagnostics coverage beyond frame-layout assertions.
+- Broader boundary and overflow tests for physical and virtual memory operations.
+- A precise documented minimum CPU/platform contract based on actual boot requirements.
+- A CI summary that distinguishes host tests, kernel compilation, and ISO artifact creation without implying ISO boot validation.
