@@ -65,7 +65,7 @@ The manifest-to-process grant operation is centralized and host-tested: a valid 
 
 ### Bounded user heap
 
-Each loaded native application receives an initially uncommitted heap after its highest ELF load segment and before a guard page protecting the user stack. The current maximum is 64 MiB per process. `editek_brk(NULL)` queries the current break; `editek_brk(new_break)` grows or shrinks it, and `editek_sbrk(bytes)` returns the previous break after successful growth. New pages are user-writable and non-executable. Growth rolls back if any page allocation fails. This is a low-level heap interface; a complete `malloc`/free runtime remains future work.
+Each loaded native application receives an initially uncommitted heap after its highest ELF load segment and before a guard page protecting the user stack. The current maximum is 64 MiB per process. `editek_brk(NULL)` queries the current break; `editek_brk(new_break)` grows or shrinks it, and `editek_sbrk(bytes)` returns the previous break after successful growth. New pages are user-writable and non-executable. Growth rolls back if any page allocation fails. This is a low-level heap interface; the standard allocation functions are now available through a small freestanding wrapper layer; a complete ISO C library remains future work.
 
 
 ### SDK heap allocator
