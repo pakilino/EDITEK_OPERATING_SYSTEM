@@ -111,6 +111,9 @@ jobs:
 
       - name: Create BIOS and UEFI bootable ISO
         run: bash scripts/build-iso.sh
+ 
+      - name: Generate ISO SHA-256 checksum
+        run: sha256sum build/editek-os-x86_64.iso > build/editek-os-x86_64.iso.sha256
 
       - name: Upload EDITEK OS build artifacts
         uses: actions/upload-artifact@v4
@@ -118,5 +121,6 @@ jobs:
           name: editek-os-x86_64-bootable-iso
           path: |
             build/editek-os-x86_64.iso
+            build/editek-os-x86_64.iso.sha256
             build/editek-kernel.elf
           if-no-files-found: error
