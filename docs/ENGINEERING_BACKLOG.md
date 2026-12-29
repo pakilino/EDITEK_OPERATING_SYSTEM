@@ -4,11 +4,13 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 
 ## Current verified snapshot
 
-The default branch contains a native framebuffer window-manager core; binary-safe VFS and EDITEKFS v2 storage with checksums, bounded extents, best-fit allocation, and v1-to-v2 copy migration; a guarded installer migration flow; process/thread and syscall foundations; and a limited Files-to-user-process launch path. The kernel accepts native EDITEKX1 v1 executables and a static ELF64 compatibility subset. Host-side edxpack and edipack tools create .EDX executables and .EDP application packages. The kernel validates packages and installs their executable and manifest under /APPLICATIONS/<app-id>; Files can install an already-visible .EDP package when selected.
+The default branch `main` is at `68383a5d8f2cfe852c610003b6ae87d3d781cea7`; its latest recorded successful build is [#1930](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52505671356). The owner-confirmed bootable desktop baseline is #1781 at `a28b4404cf5e9f1bca8a1bed9f4a51c0974662a2`, preserved on `rebuild/from-1781`; the owner reported that its ISO booted with a good desktop.
 
-The current package workflow does not yet provide external USB/FAT32 package import, a full application manager, update/rollback, signed publisher verification, per-app capability enforcement, dynamic linking, or Windows PE/.exe compatibility. The ring-3 runtime self-test is compiled into the kernel but is not executed by CI.
+A separate capability correction at `e8350ee80d265addcb94c5d4ae003ac1b626e3a7` passed build workflow #1933, but it is still an isolated candidate branch and has not been reported as manually boot-tested. Do not equate its successful build with a verified boot fix.
 
-**ISO policy:** GitHub Actions runs host-side tests, builds the freestanding kernel, creates a BIOS/UEFI ISO, and uploads the artifact with a SHA-256 sidecar. CI must not boot or test generated ISO files. ISO testing, installation, and interactive validation are reserved for the owner’s later manual testing.
+The default branch includes the framebuffer desktop and native window manager, process-owned windows, native EDITEKX1 executables and EDITEKP1 packages, VFS/EDITEKFS v2 storage, FAT32 package import, Notepad, Task Manager, process/thread/syscall foundations, and host-side tests across memory, paging, CPU discovery, GDT/TSS, interrupt-frame ABI, syscalls, storage, and desktop state. The exact implemented, automated-tested, manually-tested, incomplete, and unsupported status is maintained in [FEATURE_STATUS.md](FEATURE_STATUS.md).
+
+**ISO policy:** GitHub Actions runs host-side tests, builds the freestanding kernel, creates a BIOS/UEFI ISO, and uploads artifacts with a SHA-256 sidecar. CI must not boot or test generated ISO files. ISO testing, installation, and interactive validation are reserved for the owner’s later manual testing.
 
 ## Working rules
 
