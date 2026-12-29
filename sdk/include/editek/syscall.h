@@ -93,6 +93,19 @@ typedef struct {
     const char *text;
 } edi_window_text_t;
 
+typedef struct {
+    uint32_t type;
+    uint32_t code;
+    int32_t x;
+    int32_t y;
+    uint32_t buttons;
+} edi_window_event_t;
+
+#define EDI_WINDOW_EVENT_KEY_DOWN 1u
+#define EDI_WINDOW_EVENT_MOUSE_MOVE 2u
+#define EDI_WINDOW_EVENT_MOUSE_BUTTON 3u
+#define EDI_WINDOW_EVENT_CLOSE_REQUEST 4u
+
 /* Native process-owned window surfaces; colors use 0x00RRGGBB. */
 static inline int editek_window_create(const char *title,
                                        uint32_t width, uint32_t height) {
@@ -120,6 +133,13 @@ static inline int editek_window_present(int handle) {
     if (handle <= 0) return -1;
     return (int)editek_syscall3(EDI_SYS_WINDOW_PRESENT,
         (uint64_t)(uint32_t)handle, 0, 0);
+}
+
+static inline int editek_window_poll_event(int handle,
+                                              edi_window_event_t *event) {
+    if (handle <= 0 || !event) return -1;
+    return (int)editek_syscall3(EDI_SYS_WINDOW_POLL_EVENT,
+        (uint64_t)(uint32_t)handle, (uint64_t)(uintptr_t)event, 0);
 }
 
 static inline int editek_window_close(int handle) {
