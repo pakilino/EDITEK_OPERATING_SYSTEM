@@ -340,6 +340,30 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     assert(editekfs_mount(device));
 }
 
+static void test_v1_header_probe(void) {
+    test_make_v1_volume(migration_source_disk);
+    block_device_t source = {
+        "legacy-v1", MOCK_SECTORS, mock_read, mock_write, mock_flush,
+        migration_source_disk
+    };
+    assert(editekfs_is_v1(&source));
+
+    uint32_t version = 2;
+    memcpy(&migration_source_disk[1][8], &version, sizeof(version));
+    assert(!editekfs_is_v1(&source));
+    version = 1;
+    memcpy(&migration_source_disk[1][8], &version, sizeof(version));
+
+    uint8_t saved_magic = migration_source_disk[1][0];
+    migration_source_disk[1][0] ^= 0xFFu;
+    assert(!editekfs_is_v1(&source));
+    migration_source_disk[1][0] = saved_magic;
+
+    reads_before_failure = 0;
+    assert(!editekfs_is_v1(&source));
+    reads_before_failure = -1;
+}
+
 static void test_safe_v1_copy_migration(void) {
     test_make_v1_volume(migration_source_disk);
     memset(migration_destination_disk, 0xA5, sizeof(migration_destination_disk));
@@ -461,6 +485,7 @@ int main(void) {
     test_binary_multisector_roundtrip(&device);
     test_extents_and_failed_replacement(&device);
     test_capacity_and_version_rejection(&device);
+    test_v1_header_probe();
     test_safe_v1_copy_migration();
     test_v1_migration_rejects_corruption_and_preserves_source();
     return 0;
