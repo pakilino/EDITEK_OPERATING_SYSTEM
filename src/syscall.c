@@ -301,6 +301,11 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         return;
     }
     uint64_t number=frame->rax;
+    if (process->termination_requested) {
+        editek_window_close_process(process->pid);
+        (void)scheduler_exit_current(process->exit_code);
+        for (;;) __asm__ volatile("cli; hlt");
+    }
     if(number==EDITEK_SYS_GETPID) {
         test_pid_seen=1;
         frame->rax=process->pid;
