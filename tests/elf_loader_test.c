@@ -383,6 +383,11 @@ static void test_load_zeroes_segments_and_stack(void) {
     assert(loaded.entry == 0x400000);
     assert(loaded.stack_top == 0x700000);
     assert(loaded.segment_count == 1);
+    assert(process.user_heap_base > 0x400000u);
+    assert(process.user_heap_break == process.user_heap_base);
+    assert(process.user_heap_limit > process.user_heap_base);
+    assert(process.user_heap_limit - process.user_heap_base <=
+           64u * 1024u * 1024u);
 
     uint64_t physical = 0, flags = 0;
     assert(editek_as_translate(&process.address_space, 0x400000,
