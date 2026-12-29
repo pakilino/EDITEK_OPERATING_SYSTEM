@@ -1,4 +1,5 @@
 #include "app_package.h"
+#include "elf_loader.h"
 #include "executable_format.h"
 #include "paging.h"
 #include "vfs.h"
