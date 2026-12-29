@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo test-installer-flow test-taskbar test-window-manager test-app-window-manager test-sdk-keyboard test-sdk-heap test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo test-installer-flow test-taskbar test-window-manager test-app-window-manager test-sdk-keyboard test-sdk-heap test-sdk-string test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -151,6 +151,10 @@ test-acpi:
 	/tmp/editek-acpi-test
 	rm -f /tmp/editek-acpi-test
 
+test-sdk-string: | $(BUILD)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I sdk/include tests/sdk_string_test.c sdk/string.c -o $(BUILD)/sdk-string-test
+	$(BUILD)/sdk-string-test
+
 test-sdk-heap: | $(BUILD)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I sdk/include tests/sdk_heap_test.c sdk/heap.c -o $(BUILD)/sdk-heap-test
 	$(BUILD)/sdk-heap-test
@@ -207,7 +211,7 @@ test-fat32:
 	/tmp/editek-fat32-test
 	rm -f /tmp/editek-fat32-test
 
-$(BUILD)/hello.o: examples/hello/hello.c sdk/include/editek/syscall.h sdk/include/editek/stdlib.h | $(BUILD)
+$(BUILD)/hello.o: examples/hello/hello.c sdk/include/editek/syscall.h sdk/include/stdlib.h sdk/include/string.h | $(BUILD)
 	$(CC) --target=x86_64-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-sse2 -mno-mmx -mno-80387 -fno-asynchronous-unwind-tables -fno-unwind-tables -I sdk/include -c $< -o $@
 
 $(BUILD)/hello_start.o: sdk/runtime/start.S | $(BUILD)
@@ -219,8 +223,14 @@ $(BUILD)/sdk_heap.o: sdk/heap.c sdk/include/editek/stdlib.h | $(BUILD)
 $(BUILD)/sdk_heap_brk.o: sdk/heap_brk.c sdk/include/editek/syscall.h | $(BUILD)
 	$(CC) --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-sse2 -mno-mmx -mno-80387 -fno-asynchronous-unwind-tables -fno-unwind-tables -I sdk/include -c $< -o $@
 
-$(BUILD)/hello.elf: $(BUILD)/hello.o $(BUILD)/hello_start.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o sdk/linker.ld
-	$(LD) -nostdlib -static -z max-page-size=0x1000 -T sdk/linker.ld -o $@ $(BUILD)/hello_start.o $(BUILD)/hello.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o
+$(BUILD)/sdk_stdlib.o: sdk/stdlib.c sdk/include/stdlib.h sdk/include/editek/stdlib.h | $(BUILD)
+	$(CC) --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-sse2 -mno-mmx -mno-80387 -fno-asynchronous-unwind-tables -fno-unwind-tables -I sdk/include -c $< -o $@
+
+$(BUILD)/sdk_string.o: sdk/string.c sdk/include/string.h | $(BUILD)
+	$(CC) --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -mno-red-zone -mno-sse -mno-sse2 -mno-mmx -mno-80387 -fno-asynchronous-unwind-tables -fno-unwind-tables -I sdk/include -c $< -o $@
+
+$(BUILD)/hello.elf: $(BUILD)/hello.o $(BUILD)/hello_start.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_stdlib.o $(BUILD)/sdk_string.o sdk/linker.ld
+	$(LD) -nostdlib -static -z max-page-size=0x1000 -T sdk/linker.ld -o $@ $(BUILD)/hello_start.o $(BUILD)/hello.o $(BUILD)/sdk_heap.o $(BUILD)/sdk_heap_brk.o $(BUILD)/sdk_stdlib.o $(BUILD)/sdk_string.o
 
 $(BUILD)/HELLO.EDX: $(BUILD)/hello.elf $(BUILD)/edxpack
 	$(BUILD)/edxpack $< $@
