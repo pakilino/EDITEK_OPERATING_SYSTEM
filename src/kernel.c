@@ -359,7 +359,7 @@ static desktop_app_state_t desktop_app_state[6] = {
     [1] = {.files = {
         .directory = 0, .selected = 0, .preview = -1, .scroll = 0,
         .mode = 0, .input = {0}, .input_length = 0,
-        .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT  F7 IMPORT"
+        .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT  U UNINSTALL  F7 IMPORT  A APPS"
     }},
     [5] = {.installer = {
         .confirm = 0,
