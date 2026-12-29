@@ -254,7 +254,12 @@ static void scheduler_yield_managed_internal(int reap_dead) {
     if(reap_dead) managed_reap_pending();
 }
 static void scheduler_yield_managed(void) {
+    uint64_t interrupt_flags;
+    __asm__ volatile("pushfq; popq %0; cli"
+                     : "=r"(interrupt_flags) :: "memory");
     scheduler_yield_managed_internal(1);
+    if (interrupt_flags & (1ULL << 9))
+        __asm__ volatile("sti" ::: "memory");
 }
 
 static void task_bootstrap(void) {
