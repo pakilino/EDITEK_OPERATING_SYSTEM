@@ -26,10 +26,11 @@ static void test_destination_must_be_distinct_and_confirmation_gated(void) {
     edi_installer_flow_move(&flow, 4, 1);
     assert(flow.selected == 1);
     assert(edi_installer_flow_select_destination(&flow, 4));
+    assert(flow.selected == 1);
     assert(flow.mode == EDI_INSTALLER_FLOW_CONFIRM);
     assert(edi_installer_flow_can_confirm(&flow, 4));
     edi_installer_flow_move(&flow, 4, 1);
-    assert(flow.selected == 2);
+    assert(flow.selected == 1);
 }
 
 static void test_scroll_tracks_selection_for_long_partition_lists(void) {
