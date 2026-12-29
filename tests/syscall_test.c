@@ -2,6 +2,7 @@
 #include "address_space.h"
 #include "paging.h"
 #include "app_window_manager.h"
+#include "vfs.h"
 
 #include <assert.h>
 #include <stdint.h>
@@ -88,6 +89,8 @@ static editek_syscall_frame_t valid_frame(uint64_t number) {
 int main(void) {
     memset(&test_process, 0, sizeof(test_process));
     test_process.pid = 42;
+    memcpy(test_process.name, "testapp", sizeof("testapp"));
+    vfs_init();
     test_process.address_space.initialized = 1;
     test_process.address_space.vmm.phys_to_virt = mock_phys_to_virt;
     memset(user_code_page, 0, sizeof(user_code_page));
@@ -118,6 +121,38 @@ int main(void) {
     editek_syscall_dispatch(&frame);
     assert(frame.rax == 0);
     assert(yield_count == 1);
+
+    /* Private application files are isolated by the process identity. */
+    memcpy(user_data_page + 0x300u, "note.txt", sizeof("note.txt"));
+    memcpy(user_data_page + 0x400u, "OK", 2u);
+    frame = valid_frame(EDITEK_SYS_FILE_WRITE);
+    frame.rdi = 0x402300u;
+    frame.rsi = 0x402400u;
+    frame.rdx = 2u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 2u);
+
+    frame = valid_frame(EDITEK_SYS_FILE_READ);
+    frame.rdi = 0x402300u;
+    frame.rsi = 0x402500u;
+    frame.rdx = 16u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 2u);
+    assert(user_data_page[0x500u] == 'O' &&
+           user_data_page[0x501u] == 'K');
+
+    frame = valid_frame(EDITEK_SYS_FILE_DELETE);
+    frame.rdi = 0x402300u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 0u);
+
+    memcpy(user_data_page + 0x300u, "../other", sizeof("../other"));
+    frame = valid_frame(EDITEK_SYS_FILE_WRITE);
+    frame.rdi = 0x402300u;
+    frame.rsi = 0x402400u;
+    frame.rdx = 2u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
 
     frame = valid_frame(EDITEK_SYS_WRITE);
     frame.rdi = USER_TOP - 1u;
