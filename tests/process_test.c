@@ -85,7 +85,7 @@ int main(void) {
     assert(parent && parent->pid == 1);
     assert(parent->state == EDI_PROCESS_CREATED);
     assert(parent->kernel_stack_virtual && parent->kernel_stack_physical);
-    assert(parent->capabilities == 0);
+    assert(parent->capabilities == 0 && parent->termination_requested == 0);
     assert(parent->user_heap_base == 0 && parent->user_heap_break == 0 &&
            parent->user_heap_limit == 0);
     assert(!editek_process_has_capability(parent, EDI_PROCESS_CAP_WINDOW));
@@ -113,8 +113,11 @@ int main(void) {
     assert(editek_process_set_ready(parent));
     assert(editek_process_set_running(parent));
 
+    assert(editek_process_request_exit(child, -9));
+    assert(child->termination_requested && child->exit_code == -9);
     assert(editek_process_exit(child, 23));
     assert(child->exit_code == 23);
+    assert(!editek_process_request_exit(child, 0));
     assert(!editek_process_set_running(child));
 
     /* A process address space must never be destroyed while it is active. */
@@ -126,7 +129,7 @@ int main(void) {
     uint32_t child_pid = child->pid;
     assert(editek_process_reap(&manager, child_pid));
     assert(!editek_process_find(&manager, child_pid));
-    assert(child->capabilities == 0);
+    assert(child->capabilities == 0 && child->termination_requested == 0);
     assert(child->user_heap_base == 0 && child->user_heap_break == 0 &&
            child->user_heap_limit == 0);
     assert(editek_process_count(&manager) == 1);
