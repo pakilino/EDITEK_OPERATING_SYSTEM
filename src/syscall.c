@@ -2,6 +2,7 @@
 #include "address_space.h"
 #include "paging.h"
 #include "scheduler.h"
+#include "app_window_manager.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -19,6 +20,7 @@ static volatile uint32_t test_pid_seen;
 static volatile uint32_t test_write_seen;
 static volatile uint32_t test_exit_seen;
 static volatile uint32_t test_yield_seen;
+static volatile uint32_t test_window_seen;
 
 static int user_range_readable(editek_process_t *process,uint64_t address,
                                uint64_t length) {
@@ -50,6 +52,20 @@ static int copy_user_bytes(editek_process_t *process,uint8_t *destination,
     return 1;
 }
 
+static int copy_user_string(editek_process_t *process, uint64_t source,
+                            char *destination, size_t capacity) {
+    if (!destination || !capacity) return 0;
+    for (size_t i = 0; i < capacity; ++i) {
+        if (source > UINT64_MAX - i ||
+            !copy_user_bytes(process, (uint8_t *)&destination[i],
+                             source + i, 1u))
+            return 0;
+        if (!destination[i]) return 1;
+    }
+    destination[capacity - 1u] = 0;
+    return 0;
+}
+
 static int valid_user_context(editek_process_t *process,
                                const editek_syscall_frame_t *frame) {
     uint64_t physical=0,flags=0;
@@ -60,6 +76,58 @@ static int valid_user_context(editek_process_t *process,
     if(!editek_as_translate(&process->address_space,frame->rsp-1u,&physical,&flags) ||
        !(flags&VMM_PAGE_USER) || !(flags&VMM_PAGE_WRITABLE)) return 0;
     return 1;
+}
+
+static int64_t syscall_window_create(editek_process_t *process,
+                                      uint64_t title_address,
+                                      uint64_t width, uint64_t height) {
+    char title[EDITEK_WINDOW_TITLE_MAX];
+    if (!process || width > UINT32_MAX || height > UINT32_MAX ||
+        !copy_user_string(process, title_address, title, sizeof(title)))
+        return -1;
+    return editek_window_create(process->pid, title,
+                                (uint32_t)width, (uint32_t)height);
+}
+
+static int64_t syscall_window_fill_rect(editek_process_t *process,
+                                        uint64_t handle,
+                                        uint64_t rect_address) {
+    editek_window_rect_t rect;
+    if (!process || handle > INT32_MAX ||
+        !copy_user_bytes(process, (uint8_t *)&rect, rect_address,
+                         sizeof(rect)))
+        return -1;
+    return editek_window_fill_rect(process->pid, (int)handle, &rect) ? 0 : -1;
+}
+
+static int64_t syscall_window_draw_text(editek_process_t *process,
+                                        uint64_t handle,
+                                        uint64_t text_args_address) {
+    editek_window_text_t args;
+    char text[EDITEK_WINDOW_TEXT_MAX];
+    if (!process || handle > INT32_MAX ||
+        !copy_user_bytes(process, (uint8_t *)&args, text_args_address,
+                         sizeof(args)) ||
+        !copy_user_string(process, (uint64_t)(uintptr_t)args.text,
+                          text, sizeof(text)))
+        return -1;
+    return editek_window_draw_text(process->pid, (int)handle,
+                                   args.x, args.y, text, args.color) ? 0 : -1;
+}
+
+static int64_t syscall_window_present(editek_process_t *process,
+                                      uint64_t handle) {
+    if (!process || handle > INT32_MAX ||
+        !editek_window_present(process->pid, (int)handle))
+        return -1;
+    test_window_seen = 1;
+    return 0;
+}
+
+static int64_t syscall_window_close(editek_process_t *process,
+                                    uint64_t handle) {
+    if (!process || handle > INT32_MAX) return -1;
+    return editek_window_close(process->pid, (int)handle) ? 0 : -1;
 }
 
 void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
@@ -97,10 +165,34 @@ void editek_syscall_dispatch(editek_syscall_frame_t *frame) {
         test_yield_seen=1;
         return;
     }
+    if(number==EDITEK_SYS_WINDOW_CREATE) {
+        frame->rax=(uint64_t)syscall_window_create(process, frame->rdi,
+                                                   frame->rsi, frame->rdx);
+        return;
+    }
+    if(number==EDITEK_SYS_WINDOW_FILL_RECT) {
+        frame->rax=(uint64_t)syscall_window_fill_rect(process, frame->rdi,
+                                                      frame->rsi);
+        return;
+    }
+    if(number==EDITEK_SYS_WINDOW_DRAW_TEXT) {
+        frame->rax=(uint64_t)syscall_window_draw_text(process, frame->rdi,
+                                                      frame->rsi);
+        return;
+    }
+    if(number==EDITEK_SYS_WINDOW_PRESENT) {
+        frame->rax=(uint64_t)syscall_window_present(process, frame->rdi);
+        return;
+    }
+    if(number==EDITEK_SYS_WINDOW_CLOSE) {
+        frame->rax=(uint64_t)syscall_window_close(process, frame->rdi);
+        return;
+    }
     if(number==EDITEK_SYS_EXIT) {
         if(process && frame->rdi==0 && test_pid_seen && test_write_seen &&
-           test_yield_seen)
+           test_yield_seen && test_window_seen)
             test_exit_seen=1;
+        if (process) editek_window_close_process(process->pid);
         (void)scheduler_exit_current((int32_t)frame->rdi);
         for(;;) __asm__ volatile("cli; hlt");
     }
@@ -134,7 +226,9 @@ int editek_syscall_prepare_test_image(editek_process_t *process,
 
 void editek_syscall_test_reset(void) {
     test_pid_seen=0; test_write_seen=0; test_exit_seen=0; test_yield_seen=0;
+    test_window_seen=0;
 }
 int editek_syscall_test_passed(void) {
-    return test_pid_seen && test_write_seen && test_yield_seen && test_exit_seen;
+    return test_pid_seen && test_write_seen && test_yield_seen &&
+           test_window_seen && test_exit_seen;
 }
