@@ -6,6 +6,7 @@
 #include "ata_pio.h"
 #include "editekfs.h"
 #include "partition.h"
+#include "fat32.h"
 #include "scheduler.h"
 #include "cpu.h"
 #include "paging.h"
@@ -358,7 +359,7 @@ static desktop_app_state_t desktop_app_state[6] = {
     [1] = {.files = {
         .directory = 0, .selected = 0, .preview = -1, .scroll = 0,
         .mode = 0, .input = {0}, .input_length = 0,
-        .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT"
+        .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT  F7 IMPORT"
     }},
     [5] = {.installer = {
         .confirm = 0,
@@ -386,6 +387,8 @@ static desktop_app_state_t desktop_app_state[6] = {
 #define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
 static partition_blockdev_t storage_partitions[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
+static fat32_fs_t fat32_volumes[EDITEK_MAX_PARTITIONS];
+static size_t fat32_volume_count;
 static size_t storage_partition_count;
 static int disk_vfs_ready;
 
@@ -499,6 +502,47 @@ static int files_install_selected_package(int node_id) {
     return result;
 }
 
+static int files_import_fat32_packages(void) {
+    if (!fat32_volume_count) {
+        files_status = "NO FAT32 PARTITIONS FOUND";
+        return 0;
+    }
+    fat32_dirent_t entries[64];
+    size_t found = 0, installed = 0, failed = 0;
+    for (size_t volume_index = 0; volume_index < storage_partition_count; ++volume_index) {
+        fat32_fs_t *volume = &fat32_volumes[volume_index];
+        if (!volume->mounted) continue;
+        size_t count = 0;
+        if (!fat32_list_root(volume, entries, 64u, &count)) {
+            ++failed;
+            continue;
+        }
+        for (size_t i = 0; i < count; ++i) {
+            const fat32_dirent_t *entry = &entries[i];
+            if (entry->attributes & 0x10u) continue;
+            size_t length = 0;
+            while (length < sizeof(entry->name) && entry->name[length]) ++length;
+            if (length < 5u || entry->name[length-4u] != '.' ||
+                entry->name[length-3u] != 'E' || entry->name[length-2u] != 'D' ||
+                entry->name[length-1u] != 'P') continue;
+            ++found;
+            if (editek_package_install_from_fat32(volume, entry, NULL)) ++installed;
+            else ++failed;
+        }
+    }
+    if (installed) {
+        files_status = "FAT32 PACKAGES IMPORTED - OPEN APPLICATIONS";
+        boot_diag("EDITEK PACKAGE IMPORT: INSTALLS COMPLETED\r\n");
+    } else if (found) {
+        files_status = "NO NEW PACKAGES - CHECK DUPLICATES OR STORAGE";
+        boot_diag("EDITEK PACKAGE IMPORT: NO INSTALLS\r\n");
+    } else {
+        files_status = "NO .EDP PACKAGES IN FAT32 ROOT";
+        boot_diag("EDITEK PACKAGE IMPORT: NO PACKAGE FILES FOUND\r\n");
+    }
+    (void)failed;
+    return (int)installed;
+}
 static int files_is_executable_node(const vfs_node_t *entry) {
     if (!entry || entry->type != VFS_FILE || entry->size < 4u ||
         !entry->content) return 0;
@@ -763,7 +807,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+20,y+(int)wh-60,files_input,muted,1);
                 draw_text(fb,x+20,y+(int)wh-42,"ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
             } else {
-                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN ENTER BACKSPACE  E EDIT",muted,1);
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN ENTER BACKSPACE  E EDIT  F7 IMPORT",muted,1);
                 draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
             }
         }
@@ -1888,6 +1932,7 @@ static void desktop_task(void *argument) {
                 if(key==0x0E) files_go_parent();
                 if(files_preview<0 && key==0x2E) files_begin_input(1,0); /* C */
                 if(files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
+                if(files_preview<0 && key==0x41) files_import_fat32_packages(); /* F7 */
                 if(files_preview<0 && key==0x32) {
                     int id=vfs_child_at(files_directory,(size_t)files_selected);
                     const vfs_node_t *entry=vfs_get(id);
@@ -2020,30 +2065,39 @@ void kmain(void) {
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
     disk_vfs_ready = 0;
     storage_partition_count = 0;
+    fat32_volume_count = 0;
     for (size_t i = 0; i < storage_count; ++i) {
         mbr_partition_t entries[MBR_PRIMARY_PARTITIONS];
         size_t entry_count = partition_scan(&storage_devices[i], entries,
-                                                  MBR_PRIMARY_PARTITIONS);
+                                             MBR_PRIMARY_PARTITIONS);
         for (size_t j = 0; j < entry_count; ++j) {
             if (storage_partition_count >= EDITEK_MAX_PARTITIONS)
                 break;
-            partition_blockdev_t *view = &storage_partitions[storage_partition_count];
-            if (!partition_view_init(view, &storage_devices[i], entries[j].start_lba,
-                                     entries[j].sector_count)) continue;
-            storage_partition_types[storage_partition_count] = entries[j].type;
+            size_t partition_index = storage_partition_count;
+            partition_blockdev_t *view = &storage_partitions[partition_index];
+            if (!partition_view_init(view, &storage_devices[i],
+                                     entries[j].start_lba,
+                                     entries[j].sector_count))
+                continue;
+            storage_partition_types[partition_index] = entries[j].type;
             ++storage_partition_count;
-            if (vfs_attach_storage(&view->device)) {
+
+            if (fat32_mount(&fat32_volumes[partition_index], &view->device)) {
+                ++fat32_volume_count;
+                boot_diag("EDITEK STORAGE: READ-ONLY FAT32 PARTITION FOUND\r\n");
+            }
+            if (!disk_vfs_ready && vfs_attach_storage(&view->device)) {
                 disk_vfs_ready = 1;
                 if (entries[j].type == 0xEEu)
                     boot_diag("EDITEK PARTITION: GPT FOUND\r\n");
                 else
                     boot_diag("EDITEK PARTITION: MBR FOUND\r\n");
                 boot_diag("EDITEK VFS: DISK FILESYSTEM MOUNTED\r\n");
-                break;
             }
         }
-        if (disk_vfs_ready) break;
     }
+    if (fat32_volume_count)
+        boot_diag("EDITEK STORAGE: FAT32 PACKAGE IMPORT SOURCE READY\r\n");
     if (!disk_vfs_ready)
         boot_diag("EDITEK VFS: USING RAM FILESYSTEM - NO VALID EDITEKFS PARTITION\r\n");
 #ifdef EDITEK_QEMU_STORAGE_TEST

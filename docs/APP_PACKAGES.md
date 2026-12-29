@@ -26,7 +26,7 @@ The executable filename defaults to the uppercased application ID plus .EDX. Use
 
 ## Install from the Files application
 
-When an .EDP package is already present in an EDITEKFS-visible directory, select it in Files and press Enter. Files validates and installs the package under /APPLICATIONS/<app-id>/. The original package file is left in place. The package installer is not yet a graphical package browser. A read-only FAT32 API can supply a root-directory .EDP file to the installer, but automatic partition discovery/mounting and a Files/Installer import UI are not implemented.
+When an .EDP package is already present in an EDITEKFS-visible directory, select it in Files and press Enter. Files validates and installs the package under /APPLICATIONS/<app-id>/. The original package file is left in place. The package installer is not yet a graphical package browser. The kernel scans ATA partitions for read-only FAT32 volumes. In Files, press F7 to import .EDP packages from each mounted FAT32 root directory. The current reader supports 8.3 root entries only; it does not support LFN, nested folders, USB, or hot-plug.
 
 ## Kernel-side package API
 
