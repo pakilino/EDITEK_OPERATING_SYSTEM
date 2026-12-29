@@ -47,6 +47,9 @@ jobs:
       - name: Run interrupt frame ABI tests
         run: make test-interrupt-frame
 
+      - name: Run system-call entry frame ABI tests
+        run: make test-syscall-frame
+
       - name: Run synchronization and IPC primitive tests
         run: make test-sync
 
