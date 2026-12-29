@@ -18,7 +18,15 @@
 #define EDI_SYS_FILE_READ 10u
 #define EDI_SYS_FILE_WRITE 11u
 #define EDI_SYS_FILE_DELETE 12u
+#define EDI_SYS_FILE_LIST 13u
 #define EDI_SYS_FILE_IO_MAX 512u
+#define EDI_SYS_FILE_NAME_MAX 24u
+#define EDI_SYS_FILE_LIST_MAX 64u
+
+typedef struct {
+    char name[EDI_SYS_FILE_NAME_MAX + 1u];
+    uint64_t size;
+} edi_file_entry_t;
 
 #define EDI_KEY_MOD_SHIFT 1u
 #define EDI_KEY_MOD_CTRL 2u
@@ -180,6 +188,14 @@ static inline int64_t editek_file_write(const char *name,
 static inline int64_t editek_file_delete(const char *name) {
     if (!name) return -1;
     return editek_syscall1(EDI_SYS_FILE_DELETE, (uint64_t)(uintptr_t)name);
+}
+
+/* List regular files in this application's private data directory. */
+static inline int64_t editek_file_list(edi_file_entry_t *entries,
+                                       size_t capacity) {
+    if (!entries || !capacity || capacity > EDI_SYS_FILE_LIST_MAX) return -1;
+    return editek_syscall2(EDI_SYS_FILE_LIST,
+        (uint64_t)(uintptr_t)entries, (uint64_t)capacity);
 }
 
 typedef struct {
