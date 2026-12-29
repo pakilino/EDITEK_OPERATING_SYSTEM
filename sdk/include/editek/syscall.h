@@ -16,6 +16,79 @@
 #define EDI_SYS_WINDOW_CLOSE 8u
 #define EDI_SYS_WINDOW_POLL_EVENT 9u
 
+/* Convert a set-1 make/break event code to a basic US-layout ASCII byte.
+ * Bit 8 marks an E0-prefixed key. Key-up events should not be translated. */
+static inline char editek_keycode_to_ascii(uint32_t keycode,
+                                           uint32_t modifiers) {
+    if (keycode & 0x100u) return 0;
+    uint8_t scancode = (uint8_t)keycode;
+    if (scancode >= 0x02u && scancode <= 0x0Bu) {
+        static const char plain[] = "1234567890";
+        static const char shifted[] = "!@#$%^&*()";
+        uint32_t index = scancode - 0x02u;
+        return (modifiers & EDI_KEY_MOD_SHIFT) ? shifted[index] : plain[index];
+    }
+
+    char letter = 0;
+    switch (scancode) {
+        case 0x1Eu: letter = 'a'; break;
+        case 0x30u: letter = 'b'; break;
+        case 0x2Eu: letter = 'c'; break;
+        case 0x20u: letter = 'd'; break;
+        case 0x12u: letter = 'e'; break;
+        case 0x21u: letter = 'f'; break;
+        case 0x22u: letter = 'g'; break;
+        case 0x23u: letter = 'h'; break;
+        case 0x17u: letter = 'i'; break;
+        case 0x24u: letter = 'j'; break;
+        case 0x25u: letter = 'k'; break;
+        case 0x26u: letter = 'l'; break;
+        case 0x32u: letter = 'm'; break;
+        case 0x31u: letter = 'n'; break;
+        case 0x18u: letter = 'o'; break;
+        case 0x19u: letter = 'p'; break;
+        case 0x10u: letter = 'q'; break;
+        case 0x13u: letter = 'r'; break;
+        case 0x1Fu: letter = 's'; break;
+        case 0x14u: letter = 't'; break;
+        case 0x16u: letter = 'u'; break;
+        case 0x2Fu: letter = 'v'; break;
+        case 0x11u: letter = 'w'; break;
+        case 0x2Du: letter = 'x'; break;
+        case 0x15u: letter = 'y'; break;
+        case 0x2Cu: letter = 'z'; break;
+        default: break;
+    }
+    if (letter) {
+        if (modifiers & EDI_KEY_MOD_CTRL)
+            return (char)(letter - 'a' + 1);
+        if (!!(modifiers & EDI_KEY_MOD_SHIFT) !=
+            !!(modifiers & EDI_KEY_MOD_CAPS_LOCK))
+            return (char)(letter - 'a' + 'A');
+        return letter;
+    }
+
+    int shift = (modifiers & EDI_KEY_MOD_SHIFT) != 0;
+    switch (scancode) {
+        case 0x0Cu: return shift ? '_' : '-';
+        case 0x0Du: return shift ? '+' : '=';
+        case 0x0Eu: return '\b';
+        case 0x0Fu: return '\t';
+        case 0x1Au: return shift ? '{' : '[';
+        case 0x1Bu: return shift ? '}' : ']';
+        case 0x1Cu: return '\n';
+        case 0x27u: return shift ? ':' : ';';
+        case 0x28u: return shift ? '"' : '\'';
+        case 0x29u: return shift ? '~' : '`';
+        case 0x2Bu: return shift ? '|' : '\\';
+        case 0x33u: return shift ? '<' : ',';
+        case 0x34u: return shift ? '>' : '.';
+        case 0x35u: return shift ? '?' : '/';
+        case 0x39u: return ' ';
+        default: return 0;
+    }
+}
+
 static inline int64_t editek_syscall0(uint64_t number) {
     register uint64_t rax __asm__("rax") = number;
     __asm__ volatile("int $0x80"
