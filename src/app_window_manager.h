@@ -49,6 +49,7 @@ typedef struct {
 } editek_window_snapshot_t;
 
 void editek_window_manager_init(void);
+void editek_window_manager_set_screen_size(uint32_t width, uint32_t height);
 uint64_t editek_window_snapshot_lock(void);
 void editek_window_snapshot_unlock(uint64_t irq_flags);
 int editek_window_create(uint32_t owner_pid, const char *title,
