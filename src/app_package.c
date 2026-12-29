@@ -1,0 +1,257 @@
+#include "app_package.h"
+#include "elf_loader.h"
+#include "vfs.h"
+
+#define EDI_PACKAGE_MAX_EXECUTABLE (64u * 1024u * 1024u)
+#define EDI_PACKAGE_MAX_SIZE (EDI_PACKAGE_MAX_EXECUTABLE + 4096u)
+
+static void package_zero(void *memory, size_t size) {
+    uint8_t *bytes = (uint8_t *)memory;
+    for (size_t i = 0; i < size; ++i) bytes[i] = 0;
+}
+
+static int package_bytes_equal(const void *left, const void *right,
+                               size_t size) {
+    const uint8_t *a = (const uint8_t *)left;
+    const uint8_t *b = (const uint8_t *)right;
+    for (size_t i = 0; i < size; ++i)
+        if (a[i] != b[i]) return 0;
+    return 1;
+}
+
+static int package_strings_equal(const char *left, const char *right) {
+    size_t i = 0;
+    while (left[i] && right[i] && left[i] == right[i]) ++i;
+    return left[i] == right[i];
+}
+
+static size_t bounded_length(const char *text, size_t capacity) {
+    size_t length = 0;
+    while (length < capacity && text[length]) ++length;
+    return length;
+}
+
+static int safe_component(const char *text, size_t capacity,
+                          size_t maximum, int allow_dots) {
+    size_t length = bounded_length(text, capacity);
+    if (!length || length > maximum || length == capacity ||
+        (length == 1u && text[0] == '.') ||
+        (length == 2u && text[0] == '.' && text[1] == '.'))
+        return 0;
+    for (size_t i = 0; i < length; ++i) {
+        unsigned char c = (unsigned char)text[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '-' ||
+              (allow_dots && c == '.')))
+            return 0;
+    }
+    return 1;
+}
+
+static int valid_manifest(const editek_package_manifest_t *manifest) {
+    if (!manifest || manifest->flags != 0 || manifest->reserved != 0 ||
+        !safe_component(manifest->app_id, sizeof(manifest->app_id),
+                        EDI_PACKAGE_APP_ID_MAX, 1) ||
+        !safe_component(manifest->version, sizeof(manifest->version),
+                        EDI_PACKAGE_VERSION_TEXT_MAX, 1) ||
+        !safe_component(manifest->executable_name,
+                        sizeof(manifest->executable_name),
+                        EDI_PACKAGE_EXECUTABLE_NAME_MAX, 1))
+        return 0;
+    size_t display_length =
+        bounded_length(manifest->display_name, sizeof(manifest->display_name));
+    if (!display_length ||
+        display_length > EDI_PACKAGE_DISPLAY_NAME_MAX ||
+        display_length == sizeof(manifest->display_name))
+        return 0;
+    for (size_t i = 0; i < display_length; ++i) {
+        unsigned char c = (unsigned char)manifest->display_name[i];
+        if (c < 32u || c > 126u) return 0;
+    }
+    const char *name = manifest->executable_name;
+    size_t name_length =
+        bounded_length(name, sizeof(manifest->executable_name));
+    return name_length >= 5u &&
+           name[name_length - 4u] == '.' &&
+           name[name_length - 3u] == 'E' &&
+           name[name_length - 2u] == 'D' &&
+           name[name_length - 1u] == 'X';
+}
+
+static int range_valid(uint64_t offset, uint64_t length, size_t size) {
+    return offset <= size && length <= (uint64_t)size - offset;
+}
+
+uint64_t editek_package_checksum(const void *manifest, size_t manifest_size,
+                                 const void *executable,
+                                 size_t executable_size) {
+    if ((!manifest && manifest_size) || (!executable && executable_size))
+        return 0;
+    uint64_t hash = 14695981039346656037ULL;
+    const uint8_t *parts[2] = {(const uint8_t *)manifest,
+                               (const uint8_t *)executable};
+    size_t lengths[2] = {manifest_size, executable_size};
+    for (size_t part = 0; part < 2u; ++part) {
+        for (size_t i = 0; i < lengths[part]; ++i) {
+            hash ^= parts[part][i];
+            hash *= 1099511628211ULL;
+        }
+    }
+    return hash;
+}
+
+int editek_package_validate(const void *package, size_t package_size,
+                            editek_package_view_t *view) {
+    if (view) package_zero(view, sizeof(*view));
+    if (!package || package_size < sizeof(editek_package_header_t) +
+                                  sizeof(editek_package_manifest_t) +
+                                  sizeof(editek_executable_header_t) ||
+        package_size > EDI_PACKAGE_MAX_SIZE)
+        return 0;
+    const uint8_t *bytes = (const uint8_t *)package;
+    const editek_package_header_t *header =
+        (const editek_package_header_t *)bytes;
+    if (!package_bytes_equal(header->magic, EDI_PACKAGE_MAGIC, 8) ||
+        header->version != EDI_PACKAGE_VERSION ||
+        header->architecture != EDI_PACKAGE_ARCH_X86_64 ||
+        header->header_size != sizeof(*header) ||
+        header->manifest_size != sizeof(editek_package_manifest_t) ||
+        header->package_size != package_size ||
+        header->manifest_offset != sizeof(*header) ||
+        !header->executable_size ||
+        header->executable_size > EDI_PACKAGE_MAX_EXECUTABLE ||
+        !range_valid(header->manifest_offset, header->manifest_size,
+                     package_size) ||
+        !range_valid(header->executable_offset, header->executable_size,
+                     package_size) ||
+        header->executable_offset !=
+            header->manifest_offset + header->manifest_size ||
+        header->executable_offset + header->executable_size != package_size)
+        return 0;
+
+    const editek_package_manifest_t *manifest =
+        (const editek_package_manifest_t *)(bytes + header->manifest_offset);
+    const uint8_t *executable = bytes + header->executable_offset;
+    editek_elf_image_info_t executable_info;
+    if (!package_bytes_equal(executable, EDI_EXECUTABLE_MAGIC, 8) ||
+        !valid_manifest(manifest) ||
+        header->checksum != editek_package_checksum(
+            manifest, header->manifest_size,
+            executable, (size_t)header->executable_size) ||
+        !editek_executable_validate(executable,
+            (size_t)header->executable_size, &executable_info))
+        return 0;
+    if (view) {
+        view->manifest = manifest;
+        view->executable = executable;
+        view->executable_size = (size_t)header->executable_size;
+    }
+    return 1;
+}
+
+static int find_child(int directory, const char *name) {
+    size_t count = vfs_child_count(directory);
+    for (size_t i = 0; i < count; ++i) {
+        int child = vfs_child_at(directory, i);
+        const vfs_node_t *node = vfs_get(child);
+        if (node && node->name && package_strings_equal(node->name, name))
+            return child;
+    }
+    return -1;
+}
+
+static int ensure_applications_directory(int *created) {
+    if (created) *created = 0;
+    int root = vfs_root();
+    int applications = find_child(root, "APPLICATIONS");
+    if (applications >= 0) {
+        const vfs_node_t *node = vfs_get(applications);
+        return node && node->type == VFS_DIRECTORY ? applications : -1;
+    }
+    applications = vfs_create_directory(root, "APPLICATIONS");
+    if (applications >= 0 && created) *created = 1;
+    return applications;
+}
+
+int editek_package_install(const void *package, size_t package_size,
+                           editek_package_install_result_t *result) {
+    if (result) package_zero(result, sizeof(*result));
+    editek_package_view_t view;
+    if (!editek_package_validate(package, package_size, &view)) return 0;
+
+    int applications_created = 0;
+    int applications = ensure_applications_directory(&applications_created);
+    if (applications < 0) return 0;
+    if (find_child(applications, view.manifest->app_id) >= 0) {
+        if (applications_created) (void)vfs_delete(applications);
+        return 0;
+    }
+
+    int app_directory =
+        vfs_create_directory(applications, view.manifest->app_id);
+    if (app_directory < 0) {
+        if (applications_created) (void)vfs_delete(applications);
+        return 0;
+    }
+    int executable = vfs_create_file_data(app_directory,
+        view.manifest->executable_name, view.executable,
+        view.executable_size);
+    if (executable < 0) {
+        (void)vfs_delete(app_directory);
+        if (applications_created) (void)vfs_delete(applications);
+        return 0;
+    }
+    int manifest = vfs_create_file_data(app_directory,
+        EDI_PACKAGE_MANIFEST_FILE, view.manifest,
+        sizeof(*view.manifest));
+    if (manifest < 0) {
+        (void)vfs_delete(executable);
+        (void)vfs_delete(app_directory);
+        if (applications_created) (void)vfs_delete(applications);
+        return 0;
+    }
+    if (result) {
+        result->applications_directory = applications;
+        result->application_directory = app_directory;
+        result->executable_file = executable;
+        result->manifest_file = manifest;
+    }
+    return 1;
+}
+
+int editek_package_uninstall(const char *app_id) {
+    if (!app_id || !safe_component(app_id, EDI_PACKAGE_APP_ID_MAX + 1u,
+                                   EDI_PACKAGE_APP_ID_MAX, 1))
+        return 0;
+    int applications = find_child(vfs_root(), "APPLICATIONS");
+    if (applications < 0) return 0;
+    int app_directory = find_child(applications, app_id);
+    if (app_directory < 0) return 0;
+    while (vfs_child_count(app_directory)) {
+        int child = vfs_child_at(app_directory, 0);
+        const vfs_node_t *node = vfs_get(child);
+        if (!node || node->type != VFS_FILE || !vfs_delete(child))
+            return 0;
+    }
+    return vfs_delete(app_directory);
+}
+
+int editek_package_get_manifest(const char *app_id,
+                                editek_package_manifest_t *manifest) {
+    if (!app_id || !manifest ||
+        !safe_component(app_id, EDI_PACKAGE_APP_ID_MAX + 1u,
+                        EDI_PACKAGE_APP_ID_MAX, 1))
+        return 0;
+    int applications = find_child(vfs_root(), "APPLICATIONS");
+    if (applications < 0) return 0;
+    int app_directory = find_child(applications, app_id);
+    if (app_directory < 0) return 0;
+    int manifest_node = find_child(app_directory, EDI_PACKAGE_MANIFEST_FILE);
+    if (manifest_node < 0) return 0;
+    size_t bytes_read = 0;
+    if (!vfs_read_file_data(manifest_node, 0, manifest,
+                            sizeof(*manifest), &bytes_read) ||
+        bytes_read != sizeof(*manifest) || !valid_manifest(manifest))
+        return 0;
+    return package_strings_equal(manifest->app_id, app_id);
+}

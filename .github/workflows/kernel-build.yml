@@ -92,6 +92,12 @@ jobs:
       - name: Run native EDITEK executable converter tests
         run: make test-edxpack
 
+      - name: Run EDITEK package validation and install tests
+        run: make test-app-package
+
+      - name: Run native EDITEK package builder tests
+        run: make test-edipack
+
       - name: Build freestanding kernel
         run: make
 

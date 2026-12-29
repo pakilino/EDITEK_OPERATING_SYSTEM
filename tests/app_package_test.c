@@ -1,0 +1,156 @@
+#include "app_package.h"
+#include "elf_loader.h"
+#include "executable_format.h"
+#include "paging.h"
+#include "vfs.h"
+#include <assert.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+void boot_diag(const char *message) { (void)message; }
+void *kmalloc(size_t size) { return malloc(size); }
+void kfree(void *pointer) { free(pointer); }
+
+static size_t make_executable(uint8_t *image, size_t capacity) {
+    const size_t payload_offset = 112u;
+    const size_t image_size = payload_offset + 16u;
+    assert(capacity >= image_size);
+    memset(image, 0, image_size);
+    editek_executable_header_t *header =
+        (editek_executable_header_t *)image;
+    memcpy(header->magic, EDI_EXECUTABLE_MAGIC, 8);
+    header->version = EDI_EXECUTABLE_VERSION;
+    header->architecture = EDI_EXECUTABLE_ARCH_X86_64;
+    header->header_size = sizeof(*header);
+    header->segment_count = 1u;
+    header->entry = 0x400000u;
+    header->image_size = image_size;
+    header->segment_table_offset = sizeof(*header);
+    header->payload_offset = payload_offset;
+    editek_executable_segment_t *segment =
+        (editek_executable_segment_t *)(image + sizeof(*header));
+    segment->virtual_address = 0x400000u;
+    segment->file_offset = payload_offset;
+    segment->file_size = 16u;
+    segment->memory_size = VMM_PAGE_SIZE;
+    segment->flags = EDI_EXECUTABLE_FLAG_READ | EDI_EXECUTABLE_FLAG_EXEC;
+    segment->alignment = EDI_EXECUTABLE_PAGE_SIZE;
+    for (unsigned i = 0; i < 16u; ++i)
+        image[payload_offset + i] = (uint8_t)(0x40u + i);
+    header->checksum = editek_executable_checksum(image, image_size);
+    return image_size;
+}
+
+static size_t make_package(uint8_t *package, size_t capacity) {
+    uint8_t executable[256];
+    size_t executable_size = make_executable(executable, sizeof(executable));
+    size_t manifest_offset = sizeof(editek_package_header_t);
+    size_t executable_offset = manifest_offset +
+                               sizeof(editek_package_manifest_t);
+    size_t package_size = executable_offset + executable_size;
+    assert(capacity >= package_size);
+    memset(package, 0, package_size);
+    editek_package_header_t *header =
+        (editek_package_header_t *)package;
+    memcpy(header->magic, EDI_PACKAGE_MAGIC, 8);
+    header->version = EDI_PACKAGE_VERSION;
+    header->architecture = EDI_PACKAGE_ARCH_X86_64;
+    header->header_size = sizeof(*header);
+    header->manifest_size = sizeof(editek_package_manifest_t);
+    header->manifest_offset = manifest_offset;
+    header->executable_offset = executable_offset;
+    header->executable_size = executable_size;
+    header->package_size = package_size;
+    editek_package_manifest_t *manifest =
+        (editek_package_manifest_t *)(package + manifest_offset);
+    memcpy(manifest->app_id, "calculator", sizeof("calculator"));
+    memcpy(manifest->display_name, "EDITEK Calculator",
+           sizeof("EDITEK Calculator"));
+    memcpy(manifest->version, "1.0.0", sizeof("1.0.0"));
+    memcpy(manifest->executable_name, "CALCULATOR.EDX",
+           sizeof("CALCULATOR.EDX"));
+    memcpy(package + executable_offset, executable, executable_size);
+    header->checksum = editek_package_checksum(
+        manifest, sizeof(*manifest), package + executable_offset,
+        executable_size);
+    return package_size;
+}
+
+static int find_named_child(int parent, const char *name) {
+    for (size_t i = 0; i < vfs_child_count(parent); ++i) {
+        int child = vfs_child_at(parent, i);
+        const vfs_node_t *node = vfs_get(child);
+        if (node && node->name && strcmp(node->name, name) == 0)
+            return child;
+    }
+    return -1;
+}
+
+static void test_package_validation_and_rejection(void) {
+    uint8_t package[512];
+    size_t size = make_package(package, sizeof(package));
+    editek_package_view_t view;
+    assert(editek_package_validate(package, size, &view));
+    assert(strcmp(view.manifest->app_id, "calculator") == 0);
+    assert(view.executable_size == 128u);
+
+    editek_package_header_t *header = (editek_package_header_t *)package;
+    uint64_t original_checksum = header->checksum;
+    header->checksum ^= 1u;
+    assert(!editek_package_validate(package, size, &view));
+    header->checksum = original_checksum;
+
+    editek_package_manifest_t *manifest =
+        (editek_package_manifest_t *)(package + header->manifest_offset);
+    memcpy(manifest->app_id, "../escape", sizeof("../escape"));
+    header->checksum = editek_package_checksum(
+        manifest, sizeof(*manifest), package + header->executable_offset,
+        (size_t)header->executable_size);
+    assert(!editek_package_validate(package, size, &view));
+
+    size = make_package(package, sizeof(package));
+    header = (editek_package_header_t *)package;
+    header->architecture = 3u;
+    assert(!editek_package_validate(package, size, &view));
+}
+
+static void test_install_get_manifest_and_uninstall(void) {
+    uint8_t package[512];
+    size_t size = make_package(package, sizeof(package));
+    editek_package_install_result_t installed;
+    vfs_init();
+    assert(editek_package_install(package, size, &installed));
+    assert(installed.applications_directory >= 0);
+    assert(installed.application_directory >= 0);
+    assert(installed.executable_file >= 0);
+    assert(installed.manifest_file >= 0);
+
+    const vfs_node_t *executable = vfs_get(installed.executable_file);
+    assert(executable && executable->type == VFS_FILE &&
+           executable->size == 128u);
+    uint8_t actual[128];
+    size_t bytes_read = 0;
+    assert(vfs_read_file_data(installed.executable_file, 0, actual,
+                              sizeof(actual), &bytes_read));
+    assert(bytes_read == sizeof(actual));
+    assert(memcmp(actual, package + sizeof(editek_package_header_t) +
+                  sizeof(editek_package_manifest_t), sizeof(actual)) == 0);
+
+    editek_package_manifest_t manifest;
+    assert(editek_package_get_manifest("calculator", &manifest));
+    assert(strcmp(manifest.display_name, "EDITEK Calculator") == 0);
+    assert(!editek_package_install(package, size, NULL));
+    assert(editek_package_uninstall("calculator"));
+    assert(!editek_package_get_manifest("calculator", &manifest));
+    assert(!editek_package_uninstall("calculator"));
+
+    int applications = find_named_child(vfs_root(), "APPLICATIONS");
+    assert(applications >= 0 && vfs_child_count(applications) == 0);
+}
+
+int main(void) {
+    test_package_validation_and_rejection();
+    test_install_get_manifest_and_uninstall();
+    return 0;
+}

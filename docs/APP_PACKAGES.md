@@ -1,0 +1,44 @@
+# EDITEK application packages (EDITEKP1)
+
+EDITEK package files use the .EDP extension. Version 1 is a fixed-layout container for one native EDITEKX1 .EDX executable and a small manifest.
+
+## Package layout
+
+- 64-byte header: magic EDITEKP1, format version, x86-64 architecture, manifest range, executable range, total package size, and FNV-1a 64-bit checksum.
+- 136-byte manifest: application ID, display name, version string, executable filename, and reserved flags.
+- Native EDITEKX1 executable payload.
+
+The manifest fields are bounded, NUL-terminated ASCII strings. Application IDs and filenames reject path separators, dot-directory components, and unsupported characters. Package v1 requires reserved capability flags to be zero. The checksum detects accidental corruption; it is not a cryptographic signature and does not authenticate a publisher.
+
+The executable payload must be a valid native EDITEKX1 v1 image. The package validator checks the package layout and checksum, then delegates segment, address-range, permission, and executable-entry validation to the native executable loader.
+
+## Build and create a package
+
+Build the host-side package builder:
+
+    make edipack
+
+Create a package from a native executable:
+
+    build/edipack --id calculator --name "EDITEK Calculator" --version 1.0.0 --executable build/CALCULATOR.EDX --output build/CALCULATOR.EDP
+
+The executable filename defaults to the uppercased application ID plus .EDX. Use --executable-name NAME.EDX to override it.
+
+## Kernel-side package API
+
+The kernel package API provides:
+
+- Validation of EDITEKP1 metadata, checksum, manifest fields, and native executable payload.
+- Installation under /APPLICATIONS/<app-id>/ with the executable and PACKAGE.MF manifest.
+- Duplicate application-ID rejection.
+- Rollback of partially created VFS nodes when installation fails.
+- Manifest lookup and uninstall of the package's files.
+
+The installer writes through the VFS binary-safe APIs. When EDITEKFS storage is mounted, file data is persisted by the filesystem. Without persistent storage, the current RAM-only VFS imposes a small per-file limit and installations are volatile. A graphical package browser, update/rollback flow, publisher signatures, per-app capability grants, and private application data are not yet implemented.
+
+## Tests
+
+    make test-app-package
+    make test-edipack
+
+GitHub Actions runs these host-side tests and creates/uploads the ISO artifact. CI must not boot or test generated ISO files; the owner performs all ISO testing later.
