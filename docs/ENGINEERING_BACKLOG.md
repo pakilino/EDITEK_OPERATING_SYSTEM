@@ -8,6 +8,8 @@ The default branch `main` is at `68383a5d8f2cfe852c610003b6ae87d3d781cea7`; its 
 
 A separate capability correction at `e8350ee80d265addcb94c5d4ae003ac1b626e3a7` passed build workflow #1933, but it is still an isolated candidate branch and has not been reported as manually boot-tested. Do not equate its successful build with a verified boot fix.
 
+The current P0 work remains isolated in draft PR [#115](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/115) on `feat/p0-baseline-reconciliation`; it is not merged. The latest confirmed successful P0 push run is [#2029](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52560818507) at `36d642e9a310e9033c26b822f14b45166d065a79`. It includes host-side coverage for process/thread ID exhaustion, allocation-failure cleanup, complete syscall/interrupt frame layouts, and address-space mapping rollback. Later changes are still being checked; do not treat in-progress runs as passing. These checks build the ISO artifact but do not boot it.
+
 The default branch includes the framebuffer desktop and native window manager, process-owned windows, native EDITEKX1 executables and EDITEKP1 packages, VFS/EDITEKFS v2 storage, FAT32 package import, Notepad, Task Manager, process/thread/syscall foundations, and host-side tests across memory, paging, CPU discovery, GDT/TSS, interrupt-frame ABI, syscalls, storage, and desktop state. The exact implemented, automated-tested, manually-tested, incomplete, and unsupported status is maintained in [FEATURE_STATUS.md](FEATURE_STATUS.md).
 
 **ISO policy:** GitHub Actions runs host-side tests, builds the freestanding kernel, creates a BIOS/UEFI ISO, and uploads artifacts with a SHA-256 sidecar. CI must not boot or test generated ISO files. ISO testing, installation, and interactive validation are reserved for the owner’s later manual testing.
@@ -46,6 +48,9 @@ The default branch includes the framebuffer desktop and native window manager, p
 - [ ] Validate interrupt acknowledgement and spurious-interrupt delivery on supported controllers. Host tests now verify IDT gate registration and GSI-range selection, but cannot prove real controller delivery.
 - [x] Add bounds/overflow tests for physical and virtual memory allocation and mapping, including VMM allocation rollback.
 - [x] Add host-side GDT/TSS descriptor-layout and stack-policy tests, plus IDT gate registration tests.
+- [x] Extend syscall and interrupt frame tests to assert every saved-register offset and total frame size against the assembly entry layout.
+- [x] Add process/thread ID exhaustion and bounded-name tests, plus process/thread stack-allocation and translation-failure cleanup tests.
+- [x] Add address-space tests for invalid user-range operations and rollback after each intermediate page-table allocation failure.
 - [x] Correct APIC timer/PIT fallback diagnostic line endings; existing workflow #1995 passed all required checks and generated the BIOS/UEFI ISO artifact.
 - [x] Existing syscall host tests exercise invalid user pointers and invalid syscall arguments.
 - [ ] Add owner-validated unrecoverable exception/fault-path tests beyond serial page-fault address diagnostics.
