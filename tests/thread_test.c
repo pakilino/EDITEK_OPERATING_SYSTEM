@@ -58,6 +58,13 @@ int main(void) {
     assert(editek_thread_reap(&tm,1));
     assert(!editek_thread_find(&tm,1) && editek_thread_count(&tm)==0);
 
+    /* The stopping process cannot own the later capacity-test threads. */
+    uint32_t stopping_pid = p->pid;
+    assert(editek_process_exit(p, 0));
+    assert(editek_process_reap(&pm, stopping_pid));
+    p = editek_process_create(&pm, 0, "capacity-owner");
+    assert(p);
+
     /* Fill the fixed thread table, reject overflow, then verify slot reuse. */
     editek_thread_t *threads[EDI_THREAD_MAX];
     uint32_t tids[EDI_THREAD_MAX];
