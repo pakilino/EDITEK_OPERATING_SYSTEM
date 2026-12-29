@@ -19,7 +19,7 @@ static void usage(const char *program) {
     fprintf(stderr,
         "Usage: %s --id APP_ID --name DISPLAY_NAME --version VERSION "
         "--executable FILE.EDX --output FILE.EDP [--executable-name NAME.EDX] "
-        "[--permissions window,file-read,file-write]\n",
+        "[--permissions window,file-read,file-write,clipboard-read,clipboard-write]\n",
         program);
 }
 
