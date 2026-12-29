@@ -202,6 +202,52 @@ static void make_volume(void) {
         disk[4][i] = (uint8_t)(((i + 512u) * 3u) & 0xFFu);
 }
 
+
+static void test_nested_directory_listing(block_device_t *device) {
+    make_volume();
+    uint8_t *root = disk[2];
+    uint8_t *folder = root + 32u;
+    memset(folder, 0, 32u);
+    memcpy(folder, "APPS       ", 11u);
+    folder[11] = 0x10u;
+    put16(folder + 20u, 0u);
+    put16(folder + 26u, 5u);
+    put32(folder + 28u, 0u);
+    fat_entry(5u, 0x0FFFFFFFu);
+
+    uint8_t *subdirectory = disk[5];
+    memset(subdirectory, 0, BLOCKDEV_SECTOR_SIZE);
+    memcpy(subdirectory, "NESTED  EDP", 11u);
+    subdirectory[11] = 0x20u;
+    put16(subdirectory + 20u, 0u);
+    put16(subdirectory + 26u, 3u);
+    put32(subdirectory + 28u, 700u);
+
+    fat32_fs_t fs = {0};
+    assert(fat32_mount(&fs, device));
+    fat32_dirent_t entries[4];
+    size_t count = 0;
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "APPS") == 0);
+    assert((entries[1].attributes & 0x10u) != 0u);
+    assert(entries[1].first_cluster == 5u);
+
+    assert(fat32_list_directory(&fs, entries[1].first_cluster,
+                                entries, 4u, &count));
+    assert(count == 1u);
+    assert(strcmp(entries[0].name, "NESTED.EDP") == 0);
+    uint8_t recovered[700];
+    assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
+                           sizeof(recovered)));
+    for (unsigned i = 0; i < sizeof(recovered); ++i)
+        assert(recovered[i] == (uint8_t)((i * 3u) & 0xFFu));
+
+    assert(!fat32_list_directory(&fs, 1u, entries, 4u, &count));
+    assert(!fat32_list_directory(&fs, fs.max_cluster + 1u,
+                                 entries, 4u, &count));
+}
+
 int main(void) {
     block_device_t device = {
         "fat32-test", TEST_SECTORS, disk_read, disk_write, disk_flush, 0
@@ -248,6 +294,7 @@ int main(void) {
 
     test_lfn_names(&device);
     test_active_fat_selection(&device);
+    test_nested_directory_listing(&device);
 
     /* Invalid sector geometry must not mount. */
     make_volume();
