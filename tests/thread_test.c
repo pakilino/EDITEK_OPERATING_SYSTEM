@@ -50,6 +50,8 @@ int main(void) {
     assert(!editek_thread_set_running(t));
     assert(editek_thread_set_blocked(t));
     assert(editek_thread_set_ready(t));
+    assert(editek_process_request_exit(p, -1));
+    assert(!editek_thread_create(&tm, p->pid, "late", worker, 0));
     assert(editek_thread_exit(t,42) && t->exit_code==42);
     assert(!editek_thread_set_running(t));
     assert(!editek_thread_reap(&tm,999));
