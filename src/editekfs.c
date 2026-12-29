@@ -105,14 +105,13 @@ int editekfs_format(block_device_t *device) {
     super->data_start_lba = FS_DATA_LBA;
     super->data_sector_count = device->sector_count - FS_DATA_LBA;
     if (!blockdev_write(device, FS_SUPER_LBA, 1, sector)) return 0;
+    mounted_super = *super;
 
     bytes_zero(sector, sizeof(sector));
     for (unsigned i = 0; i < EDITEKFS_MAX_NODES; ++i)
         if (!blockdev_write(device, FS_NODE_LBA + i, 1, sector)) return 0;
     if (!blockdev_flush(device)) return 0;
     mounted_device = device;
-    bytes_copy(&mounted_super, sector, 0);
-    mounted_super = *super;
     return 1;
 }
 
