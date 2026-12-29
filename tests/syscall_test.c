@@ -3,6 +3,7 @@
 #include "paging.h"
 #include "app_window_manager.h"
 #include "vfs.h"
+#include "app_data.h"
 
 #include <assert.h>
 #include <stdint.h>
@@ -131,6 +132,29 @@ int main(void) {
     frame.rdx = 2u;
     editek_syscall_dispatch(&frame);
     assert(frame.rax == 2u);
+
+    /* File listing returns only this process's private directory entries. */
+    frame = valid_frame(EDITEK_SYS_FILE_LIST);
+    frame.rdi = 0x402600u;
+    frame.rsi = 4u;
+    editek_syscall_dispatch(&frame);
+    assert(frame.rax == 1u);
+    editek_app_file_entry_t listed_entry;
+    memcpy(&listed_entry, user_data_page + 0x600u, sizeof(listed_entry));
+    assert(strcmp(listed_entry.name, "note.txt") == 0);
+    assert(listed_entry.size == 2u);
+
+    frame = valid_frame(EDITEK_SYS_FILE_LIST);
+    frame.rdi = USER_TOP - 1u;
+    frame.rsi = 4u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_FILE_LIST);
+    frame.rdi = 0x402600u;
+    frame.rsi = EDITEK_SYS_FILE_LIST_MAX + 1u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
 
     frame = valid_frame(EDITEK_SYS_FILE_READ);
     frame.rdi = 0x402300u;
