@@ -8,7 +8,21 @@ static uint64_t a(void*x){M*m=x;for(int i=0;i<N;i++)if(!m->used[i]){m->used[i]=1
 static void f(void*x,uint64_t p){M*m=x;for(int i=0;i<N;i++)if(m->p[i]==p)m->used[i]=0;}
 static void*v(void*x,uint64_t p){M*m=x;for(int i=0;i<N;i++)if(m->p[i]==p)return m->t[i];return 0;}
 static void inv(void*x,uint64_t p){(void)p;((M*)x)->inv++;}
+static void test_failed_map_rolls_back_allocations(void) {
+ M m={0};
+ for(int i=0;i<N;i++)m.p[i]=0x200000+(uint64_t)i*4096;
+ m.used[0]=1;
+ for(int i=2;i<N;i++)m.used[i]=1; /* Allow one intermediate table, then force failure. */
+
+ vmm_space_t s;
+ assert(vmm_space_init(&s,m.p[0],&m,a,f,v,inv));
+ assert(!vmm_map_page(&s,0x0000400000000000ULL,0x300000,VMM_PAGE_WRITABLE));
+ assert(!m.used[1]); /* The partially created table must be detached and freed. */
+ assert(m.inv==0);
+}
+
 int main(void){
+ test_failed_map_rolls_back_allocations();
  M m={0};for(int i=0;i<N;i++)m.p[i]=0x100000+(uint64_t)i*4096;m.used[0]=1;
  vmm_space_t s;
  assert(!vmm_space_init(&s,0,&m,a,f,v,inv));
