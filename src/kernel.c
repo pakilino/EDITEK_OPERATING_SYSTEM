@@ -1133,10 +1133,13 @@ static int app_thread_create(void *context,uint32_t process_id,
                              const char *name,void (*entry)(void *),
                              void *argument) {
     (void)context;
-    __asm__ volatile("cli" ::: "memory");
+    uint64_t interrupt_flags;
+    __asm__ volatile("pushfq; popq %0; cli"
+                     : "=r"(interrupt_flags) :: "memory");
     editek_thread_t *thread=scheduler_create_thread(
         process_id,name,entry,argument);
-    __asm__ volatile("sti" ::: "memory");
+    if (interrupt_flags & (1ULL << 9))
+        __asm__ volatile("sti" ::: "memory");
     return thread!=0;
 }
 static int app_process_exit(void *context,editek_process_t *process,
