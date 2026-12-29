@@ -7,6 +7,11 @@
 #define EDITEK_WINDOW_MAX 8u
 #define EDITEK_WINDOW_TITLE_MAX 32u
 #define EDITEK_WINDOW_TEXT_MAX 128u
+#define EDITEK_WINDOW_EVENT_CAPACITY 16u
+#define EDITEK_WINDOW_EVENT_KEY_DOWN 1u
+#define EDITEK_WINDOW_EVENT_MOUSE_MOVE 2u
+#define EDITEK_WINDOW_EVENT_MOUSE_BUTTON 3u
+#define EDITEK_WINDOW_EVENT_CLOSE_REQUEST 4u
 
 typedef struct {
     uint32_t x;
@@ -23,6 +28,14 @@ typedef struct {
     uint32_t reserved;
     const char *text;
 } editek_window_text_t;
+
+typedef struct {
+    uint32_t type;
+    uint32_t code;
+    int32_t x;
+    int32_t y;
+    uint32_t buttons;
+} editek_window_event_t;
 
 typedef struct {
     int handle;
@@ -51,6 +64,12 @@ void editek_window_close_process(uint32_t owner_pid);
 int editek_window_get_snapshot(size_t index,
                                editek_window_snapshot_t *snapshot);
 void editek_window_release_snapshot(int handle);
+int editek_window_focus_at(int screen_x, int screen_y);
+int editek_window_post_key_event(uint32_t key);
+int editek_window_post_mouse_event(int screen_x, int screen_y,
+                                   uint32_t buttons, int button_changed);
+int editek_window_poll_event(uint32_t owner_pid, int handle,
+                             editek_window_event_t *event);
 int editek_window_take_redraw_request(void);
 
 #endif
