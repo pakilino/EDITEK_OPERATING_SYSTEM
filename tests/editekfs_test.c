@@ -16,20 +16,34 @@ typedef struct __attribute__((packed)) {
     uint32_t data_sectors;
     uint8_t content[EDITEKFS_CONTENT_MAX];
     uint32_t checksum;
+    uint32_t data_checksum;
+    uint32_t data_checksum_magic;
     uint8_t reserved[512u - 4u - 1u - 2u -
                      (EDITEKFS_NAME_MAX + 1u) - 8u - 8u - 4u -
-                     EDITEKFS_CONTENT_MAX - 4u];
+                     EDITEKFS_CONTENT_MAX - 12u];
 } test_node_sector_t;
 
 _Static_assert(sizeof(test_node_sector_t) == 512u, "test node sector size");
 
-static uint32_t test_node_checksum(const test_node_sector_t *node) {
-    const uint8_t *bytes = (const uint8_t *)node;
-    uint32_t hash = 2166136261u;
-    size_t end = offsetof(test_node_sector_t, checksum);
-    for (size_t i = 0; i < end; ++i) {
+static uint32_t test_hash_bytes(uint32_t hash,
+                                  const uint8_t *bytes, size_t length) {
+    for (size_t i = 0; i < length; ++i) {
         hash ^= bytes[i];
         hash *= 16777619u;
+    }
+    return hash;
+}
+
+static uint32_t test_node_checksum(const test_node_sector_t *node) {
+    const uint8_t *bytes = (const uint8_t *)node;
+    uint32_t hash = test_hash_bytes(2166136261u, bytes,
+                                    offsetof(test_node_sector_t, checksum));
+    if (node->data_checksum_magic == EDITEKFS_DATA_CHECKSUM_MAGIC) {
+        hash = test_hash_bytes(hash, (const uint8_t *)&node->data_checksum,
+                               sizeof(node->data_checksum));
+        hash = test_hash_bytes(hash,
+                               (const uint8_t *)&node->data_checksum_magic,
+                               sizeof(node->data_checksum_magic));
     }
     return hash;
 }
@@ -126,6 +140,8 @@ static void test_binary_multisector_roundtrip(block_device_t *device) {
     assert(node.file_size == sizeof(payload));
     assert(node.data_sectors == 3);
     assert(node.data_lba >= 66);
+    assert(node.data_checksum_magic == EDITEKFS_DATA_CHECKSUM_MAGIC);
+    assert(node.data_checksum != 0);
 
     size_t read = 0;
     memset(output, 0, sizeof(output));
@@ -144,6 +160,24 @@ static void test_binary_multisector_roundtrip(block_device_t *device) {
     assert(editekfs_read_file(7, 0, output, sizeof(output), &read));
     assert(read == sizeof(payload));
     assert(memcmp(output, payload, sizeof(payload)) == 0);
+
+    /* A partial read must still detect corruption elsewhere in the file. */
+    uint8_t saved_payload_byte = disk[node.data_lba + 2u][17];
+    disk[node.data_lba + 2u][17] ^= 0x80u;
+    read = 99;
+    assert(!editekfs_read_file(7, 0, output, 1, &read));
+    assert(read == 0);
+    disk[node.data_lba + 2u][17] = saved_payload_byte;
+    assert(editekfs_read_file(7, 0, output, 1, &read));
+    assert(read == 1 && output[0] == payload[0]);
+
+    /* Payload-checksum metadata is itself covered by the node checksum. */
+    test_node_sector_t saved_node;
+    memcpy(&saved_node, &disk[2u + 7u][0], sizeof(saved_node));
+    disk[2u + 7u][offsetof(test_node_sector_t, data_checksum)] ^= 1u;
+    editekfs_node_t damaged;
+    assert(!editekfs_read_node(7, &damaged));
+    memcpy(&disk[2u + 7u][0], &saved_node, sizeof(saved_node));
 
     /* Metadata read succeeds, then the payload-sector read is forced to fail. */
     reads_before_failure = 1;
