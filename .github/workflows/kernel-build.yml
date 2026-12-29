@@ -89,6 +89,9 @@ jobs:
       - name: Run ELF64 executable loader validation tests
         run: make test-elf-loader
 
+      - name: Run native EDITEK executable converter tests
+        run: make test-edxpack
+
       - name: Build freestanding kernel
         run: make
 

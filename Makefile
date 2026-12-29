@@ -1,4 +1,5 @@
 CC := clang
+HOSTCC ?= gcc
 LD := ld.lld
 
 BUILD := build
@@ -21,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean test-installer-flow test-taskbar test-window-manager test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean edxpack test-edxpack test-installer-flow test-taskbar test-window-manager test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -159,3 +160,12 @@ test-installer-flow:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/installer_flow.c tests/installer_flow_test.c -o /tmp/editek-installer-flow-test
 	/tmp/editek-installer-flow-test
 	rm -f /tmp/editek-installer-flow-test
+
+
+$(BUILD)/edxpack: tools/edxpack.c src/executable_format.h | $(BUILD)
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src tools/edxpack.c -o $@
+
+edxpack: $(BUILD)/edxpack
+
+test-edxpack: $(BUILD)/edxpack
+	python3 tests/edxpack_test.py $(BUILD)/edxpack

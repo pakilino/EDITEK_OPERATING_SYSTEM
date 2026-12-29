@@ -1,10 +1,14 @@
 #include "elf_loader.h"
+#include "executable_format.h"
 #include "paging.h"
 
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
+
+void *kmalloc(size_t size) { return malloc(size); }
+void kfree(void *pointer) { free(pointer); }
 
 typedef struct __attribute__((packed)) {
     uint8_t ident[16];
@@ -281,6 +285,21 @@ static void test_segment_permissions_and_sizes(void) {
     test_elf_program_header_t *program =
         (test_elf_program_header_t *)(bytes + sizeof(test_elf_header_t));
 
+    test_elf_header_t *header = (test_elf_header_t *)bytes;
+    test_elf_program_header_t *data =
+        (test_elf_program_header_t *)(bytes + sizeof(*header) +
+                                      sizeof(*program));
+    header->phnum = 2;
+    memset(data, 0, sizeof(*data));
+    data->type = 1;
+    data->flags = 6; /* readable + writable data is valid */
+    data->offset = 0;
+    data->vaddr = 0x401000;
+    data->filesz = 0;
+    data->memsz = 4096;
+    data->align = 4096;
+    assert(editek_elf_validate(bytes, sizeof(bytes), &info));
+    header->phnum = 1;
     program->flags = 7; /* writable + executable is rejected */
     assert(!editek_elf_validate(bytes, sizeof(bytes), &info));
     program->flags = 5;
@@ -533,6 +552,135 @@ static void test_app_launch_rejects_bad_sizes_before_allocation(void) {
     assert(fake.alloc_calls==0);
 }
 
+
+static size_t make_native_test_image(uint8_t *image, size_t capacity) {
+    const size_t payload_offset =
+        (sizeof(editek_executable_header_t) +
+         2u * sizeof(editek_executable_segment_t) + 15u) & ~15u;
+    const size_t image_size = payload_offset + 24u;
+    assert(capacity >= image_size);
+    memset(image, 0, image_size);
+    editek_executable_header_t *header =
+        (editek_executable_header_t *)image;
+    memcpy(header->magic, EDI_EXECUTABLE_MAGIC, 8);
+    header->version = EDI_EXECUTABLE_VERSION;
+    header->architecture = EDI_EXECUTABLE_ARCH_X86_64;
+    header->header_size = sizeof(*header);
+    header->segment_count = 2u;
+    header->entry = 0x400000u;
+    header->image_size = image_size;
+    header->segment_table_offset = sizeof(*header);
+    header->payload_offset = payload_offset;
+    editek_executable_segment_t *segments =
+        (editek_executable_segment_t *)(image + header->segment_table_offset);
+    segments[0].virtual_address = 0x400000u;
+    segments[0].file_offset = payload_offset;
+    segments[0].file_size = 16u;
+    segments[0].memory_size = VMM_PAGE_SIZE;
+    segments[0].flags = EDI_EXECUTABLE_FLAG_READ | EDI_EXECUTABLE_FLAG_EXEC;
+    segments[0].alignment = EDI_EXECUTABLE_PAGE_SIZE;
+    segments[1].virtual_address = 0x401000u;
+    segments[1].file_offset = payload_offset + 16u;
+    segments[1].file_size = 8u;
+    segments[1].memory_size = VMM_PAGE_SIZE;
+    segments[1].flags = EDI_EXECUTABLE_FLAG_READ | EDI_EXECUTABLE_FLAG_WRITE;
+    segments[1].alignment = EDI_EXECUTABLE_PAGE_SIZE;
+    for (unsigned i = 0; i < 16u; ++i)
+        image[payload_offset + i] = (uint8_t)(0xB0u + i);
+    for (unsigned i = 0; i < 8u; ++i)
+        image[payload_offset + 16u + i] = (uint8_t)(0xD0u + i);
+    header->checksum = editek_executable_checksum(image, image_size);
+    return image_size;
+}
+
+static void test_native_executable_validation(void) {
+    uint8_t image[256];
+    size_t size = make_native_test_image(image, sizeof(image));
+    editek_elf_image_info_t info;
+    assert(editek_executable_validate(image, size, &info));
+    assert(info.entry == 0x400000u && info.segment_count == 2u);
+    assert(info.segments[0].offset == 144u);
+    assert(info.segments[0].file_size == 16u);
+    assert(info.segments[1].flags == 6u);
+
+    editek_executable_header_t *header = (editek_executable_header_t *)image;
+    editek_executable_segment_t *segment =
+        (editek_executable_segment_t *)(image + header->segment_table_offset);
+    header->version++;
+    assert(!editek_executable_validate(image, size, &info));
+    header->version = EDI_EXECUTABLE_VERSION;
+    header->architecture = 3u;
+    assert(!editek_executable_validate(image, size, &info));
+    header->architecture = EDI_EXECUTABLE_ARCH_X86_64;
+    segment->flags = 7u;
+    header->checksum = editek_executable_checksum(image, size);
+    assert(!editek_executable_validate(image, size, &info));
+    segment->flags = 5u;
+    segment->file_offset = 0u;
+    header->checksum = editek_executable_checksum(image, size);
+    assert(!editek_executable_validate(image, size, &info));
+    segment->file_offset = header->payload_offset;
+    segment->file_size = segment->memory_size + 1u;
+    header->checksum = editek_executable_checksum(image, size);
+    assert(!editek_executable_validate(image, size, &info));
+    segment->file_size = 16u;
+    header->entry = 0x500000u;
+    header->checksum = editek_executable_checksum(image, size);
+    assert(!editek_executable_validate(image, size, &info));
+}
+
+static void test_native_executable_load(void) {
+    reset_page_allocator();
+    editek_process_t process;
+    init_test_process(&process);
+    uint8_t image[256];
+    size_t size = make_native_test_image(image, sizeof(image));
+    editek_elf_loaded_image_t loaded;
+    unsigned baseline = 0;
+    for (size_t i = 0; i < TEST_PAGE_COUNT; ++i)
+        if (test_page_used[i]) ++baseline;
+
+    assert(!editek_executable_load(&process, image, size, 0x4000u, &loaded));
+    unsigned after_reject = 0;
+    for (size_t i = 0; i < TEST_PAGE_COUNT; ++i)
+        if (test_page_used[i]) ++after_reject;
+    assert(after_reject == baseline);
+
+    assert(editek_executable_load(&process, image, size, 0x540000u, &loaded));
+    assert(loaded.entry == 0x400000u && loaded.stack_top == 0x540000u);
+    assert(loaded.segment_count == 2u);
+
+    uint64_t physical = 0, flags = 0;
+    assert(editek_as_translate(&process.address_space, 0x400000u,
+                               &physical, &flags));
+    assert((flags & VMM_PAGE_USER) && !(flags & VMM_PAGE_WRITABLE) &&
+           !(flags & VMM_PAGE_NO_EXEC));
+    uint8_t *rx = test_phys_to_virt(NULL, physical & ~(VMM_PAGE_SIZE - 1u));
+    assert(rx);
+    for (unsigned i = 0; i < 16u; ++i)
+        assert(rx[i] == (uint8_t)(0xB0u + i));
+    for (size_t i = 16u; i < VMM_PAGE_SIZE; ++i) assert(rx[i] == 0);
+
+    assert(editek_as_translate(&process.address_space, 0x401000u,
+                               &physical, &flags));
+    assert((flags & VMM_PAGE_USER) && (flags & VMM_PAGE_WRITABLE) &&
+           (flags & VMM_PAGE_NO_EXEC));
+    uint8_t *rw = test_phys_to_virt(NULL, physical & ~(VMM_PAGE_SIZE - 1u));
+    assert(rw);
+    for (unsigned i = 0; i < 8u; ++i)
+        assert(rw[i] == (uint8_t)(0xD0u + i));
+    for (size_t i = 8u; i < VMM_PAGE_SIZE; ++i) assert(rw[i] == 0);
+
+    assert(editek_as_translate(&process.address_space, 0x53C000u,
+                               &physical, &flags));
+    assert((flags & VMM_PAGE_USER) && (flags & VMM_PAGE_WRITABLE) &&
+           (flags & VMM_PAGE_NO_EXEC));
+    uint8_t *stack = test_phys_to_virt(NULL, physical & ~(VMM_PAGE_SIZE - 1u));
+    assert(stack);
+    for (size_t i = 0; i < VMM_PAGE_SIZE; ++i) assert(stack[i] == 0);
+    destroy_test_process(&process);
+}
+
 int main(void) {
     test_valid_image();
     test_header_and_image_bounds();
@@ -548,5 +696,7 @@ int main(void) {
     test_app_launch_rolls_back_load_and_thread_failures();
     test_app_launch_rejects_incomplete_loaded_metadata();
     test_app_launch_rejects_bad_sizes_before_allocation();
+    test_native_executable_validation();
+    test_native_executable_load();
     return 0;
 }
