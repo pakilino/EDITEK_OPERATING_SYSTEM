@@ -406,7 +406,7 @@ int editek_window_focus_at(int screen_x, int screen_y) {
     return handle;
 }
 
-int editek_window_post_key_event(uint32_t key) {
+int editek_window_post_key_event(uint32_t key, int released) {
     uint64_t flags = lock_windows();
     window_entry_t *window = 0;
     for (size_t i = 0; i < EDITEK_WINDOW_MAX; ++i)
@@ -419,7 +419,9 @@ int editek_window_post_key_event(uint32_t key) {
         return 0;
     }
     editek_window_event_t event = {
-        EDITEK_WINDOW_EVENT_KEY_DOWN, key, 0, 0, 0
+        released ? EDITEK_WINDOW_EVENT_KEY_UP :
+                    EDITEK_WINDOW_EVENT_KEY_DOWN,
+        key, 0, 0, 0
     };
     push_event_locked(window, &event);
     unlock_windows(flags);
