@@ -66,7 +66,7 @@ No manual boot result is recorded here for #1930 or #1933. Do not infer one from
 
 - The existing workflow is a single sequential job. It has focused host-test steps, kernel compilation, and ISO packaging, but no separate static-analysis job, no explicit job timeout, and no consolidated feature-by-feature test summary. The existing workflow has not been changed and no new workflow has been added.
 - The interrupt audit found that the local APIC was configured with spurious vector 0xFF while the IDT did not install a gate for that vector. The candidate branch now installs a minimal return stub for vector 0xFF. Per the APIC spurious-interrupt rule, the stub deliberately does not issue an EOI.
-- The same candidate adds CR2 (the faulting linear address) to the serial diagnostics for page-fault exceptions. The change needs its latest build checks to pass; host CI cannot prove the hardware exception or interrupt path at runtime.
+- The same candidate adds CR2 (the faulting linear address) to the serial diagnostics for page-fault exceptions. The combined changes passed [workflow #1943](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52539294037); host CI cannot prove the hardware exception or interrupt path at runtime.
 - CPU discovery is x86-64-only and the boot path requires long mode. APIC and NX are optional paths with PIC/PIT and NX-disabled fallbacks respectively; this is the current code behavior, not a promise of broad CPU compatibility.
 
 ## P0 gaps still requiring engineering work
