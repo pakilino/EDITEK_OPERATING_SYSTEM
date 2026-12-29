@@ -114,6 +114,8 @@ jobs:
         run: make sdk-hello
       - name: Build and validate native SDK Window Demo package
         run: make sdk-window-demo
+      - name: Build and validate native EDITEK Notepad package
+        run: make sdk-notepad
 
       - name: Build freestanding kernel
         run: make
@@ -169,4 +171,14 @@ jobs:
             build/window_demo.elf
             build/WINDOW_DEMO.EDX
             build/WINDOW_DEMO.EDP
+          if-no-files-found: error
+
+      - name: Upload native EDITEK Notepad application package
+        uses: actions/upload-artifact@v4
+        with:
+          name: editek-native-notepad-application
+          path: |
+            build/notepad.elf
+            build/NOTEPAD.EDX
+            build/NOTEPAD.EDP
           if-no-files-found: error
