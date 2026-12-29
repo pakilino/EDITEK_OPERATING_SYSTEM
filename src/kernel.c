@@ -1439,24 +1439,24 @@ void kmain(void) {
                             uint64_t mh=fb->height<330?fb->height-70:280;
                             int my0=(int)fb->height-(int)mh-52;
                             if(mouse_x>=8 && mouse_x<=348) {
-                                if(mouse_y>=my0+82 && mouse_y<=my0+116) open_app_window(fb,1); active_app=1;
-                                else if(mouse_y>=my0+120 && mouse_y<=my0+154) open_app_window(fb,2); active_app=2;
-                                else if(mouse_y>=my0+158 && mouse_y<=my0+192) open_app_window(fb,3); active_app=3;
-                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) open_app_window(fb,5); active_app=5;
-                                else if(mouse_y>=my0+228 && mouse_y<=my0+258) open_app_window(fb,4); active_app=4;
+                                if(mouse_y>=my0+82 && mouse_y<=my0+116) { open_app_window(fb,1); active_app=1; }
+                                else if(mouse_y>=my0+120 && mouse_y<=my0+154) { open_app_window(fb,2); active_app=2; }
+                                else if(mouse_y>=my0+158 && mouse_y<=my0+192) { open_app_window(fb,3); active_app=3; }
+                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) { open_app_window(fb,5); active_app=5; }
+                                else if(mouse_y>=my0+228 && mouse_y<=my0+258) { open_app_window(fb,4); active_app=4; }
                                 if(active_app) menu_open=0;
                             }
                         } else {
                             uint64_t barh=fb->height<300?28:44;
                             if(mouse_y >= (int)fb->height-(int)barh) {
                                 if(mouse_x>=8 && mouse_x<=76) menu_open=1;
-                                else if(mouse_x>=86 && mouse_x<=164) open_app_window(fb,1); active_app=1;
-                                else if(mouse_x>=170 && mouse_x<=270) open_app_window(fb,2); active_app=2;
-                                else if(mouse_x>=274 && mouse_x<=370) open_app_window(fb,3); active_app=3;
+                                else if(mouse_x>=86 && mouse_x<=164) { open_app_window(fb,1); active_app=1; }
+                                else if(mouse_x>=170 && mouse_x<=270) { open_app_window(fb,2); active_app=2; }
+                                else if(mouse_x>=274 && mouse_x<=370) { open_app_window(fb,3); active_app=3; }
                             } else if(mouse_x>=12 && mouse_x<=112) {
-                                if(mouse_y>=48 && mouse_y<=126) open_app_window(fb,1); active_app=1;
-                                else if(mouse_y>=140 && mouse_y<=218) open_app_window(fb,2); active_app=2;
-                                else if(mouse_y>=232 && mouse_y<=310) open_app_window(fb,3); active_app=3;
+                                if(mouse_y>=48 && mouse_y<=126) { open_app_window(fb,1); active_app=1; }
+                                else if(mouse_y>=140 && mouse_y<=218) { open_app_window(fb,2); active_app=2; }
+                                else if(mouse_y>=232 && mouse_y<=310) { open_app_window(fb,3); active_app=3; }
                             }
                         }
                     }
