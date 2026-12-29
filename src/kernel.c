@@ -964,8 +964,11 @@ static int launch_user_app_from_vfs(int node_id) {
     }
     context->entry = loaded.entry;
     context->stack_top = loaded.stack_top;
-    if (!scheduler_create_thread(process->pid, "user-application",
-                                 user_app_thread_entry, context)) {
+    __asm__ volatile("cli" ::: "memory");
+    int thread_created = scheduler_create_thread(
+        process->pid, "user-application", user_app_thread_entry, context);
+    __asm__ volatile("sti" ::: "memory");
+    if (!thread_created) {
         kfree(context);
         (void)editek_process_exit(process, -1);
         (void)editek_process_reap(&kernel_process_manager, process->pid);
