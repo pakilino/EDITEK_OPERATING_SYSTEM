@@ -68,16 +68,50 @@ static void test_overlapping_and_overflow_ranges(void) {
     assert(pmm_free_count() == 5);
 }
 
+static void test_direct_map_bounds(void) {
+    struct limine_memmap_entry usable = {
+        .base = 0x400000ULL, .length = 0x2000ULL, .type = LIMINE_MEMMAP_USABLE
+    };
+    struct limine_memmap_entry *entries[] = { &usable };
+    struct limine_memmap_response map = { .revision = 0, .entry_count = 1, .entries = entries };
+
+    const uint64_t hhdm = 0xFFFF800000000000ULL;
+    assert(pmm_init(&map, hhdm));
+    assert((uintptr_t)pmm_phys_to_virt(0) == (uintptr_t)hhdm);
+    assert((uintptr_t)pmm_phys_to_virt(0x1234) == (uintptr_t)(hhdm + 0x1234));
+    assert(!pmm_phys_to_virt(PMM_MAX_PHYS_BYTES));
+    assert(!pmm_phys_to_virt(UINT64_MAX));
+
+    assert(pmm_init(&map, UINT64_MAX - 0x1000ULL));
+    assert(!pmm_phys_to_virt(0x2000ULL));
+}
+
 static void test_invalid_map(void) {
     assert(!pmm_init(0, 0));
     struct limine_memmap_response empty = { .revision = 0, .entry_count = 0, .entries = 0 };
     assert(!pmm_init(&empty, 0));
+
+    struct limine_memmap_entry *null_entry[] = { 0 };
+    struct limine_memmap_response null_entries = {
+        .revision = 0, .entry_count = 1, .entries = null_entry
+    };
+    assert(!pmm_init(&null_entries, 0));
+
+    struct limine_memmap_entry unusable = {
+        .base = 0x100000ULL, .length = 0x1000ULL, .type = LIMINE_MEMMAP_RESERVED
+    };
+    struct limine_memmap_entry *reserved_entries[] = { &unusable };
+    struct limine_memmap_response reserved_only = {
+        .revision = 0, .entry_count = 1, .entries = reserved_entries
+    };
+    assert(!pmm_init(&reserved_only, 0));
 }
 
 int main(void) {
     test_high_memory_allocation();
     test_invalid_free_and_alignment();
     test_overlapping_and_overflow_ranges();
+    test_direct_map_bounds();
     test_invalid_map();
     puts("EDITEK PMM TEST: PASS");
     return 0;
