@@ -32,6 +32,8 @@ static int disk_write(block_device_t *device, uint64_t lba,
 }
 static int disk_flush(block_device_t *device) { (void)device; return 1; }
 
+static void make_volume(void);
+
 static void fat_entry(uint32_t cluster, uint32_t value) {
     put32(&disk[1][cluster * 4u], value);
 }
