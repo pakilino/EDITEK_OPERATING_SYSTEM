@@ -237,6 +237,7 @@ static int load_validated_image(editek_process_t *process,
     uint64_t stack_base =
         stack_top - EDI_ELF_STACK_PAGES * VMM_PAGE_SIZE;
     uint64_t page_capacity = EDI_ELF_STACK_PAGES;
+    uint64_t heap_base = USER_MIN;
 
     for (uint32_t i = 0; i < info->segment_count; ++i) {
         const editek_elf_segment_t *segment = &info->segments[i];
@@ -244,6 +245,7 @@ static int load_validated_image(editek_process_t *process,
         uint64_t rounded = (end + PAGE_MASK) & ~PAGE_MASK;
         if (segment->virtual_address < stack_top && rounded > stack_base)
             return 0;
+        if (rounded > heap_base) heap_base = rounded;
 
         uint64_t pages = (rounded - segment->virtual_address) /
                          VMM_PAGE_SIZE;
@@ -251,6 +253,12 @@ static int load_validated_image(editek_process_t *process,
             return 0;
         page_capacity += pages;
     }
+
+    uint64_t heap_limit = stack_base - VMM_PAGE_SIZE;
+    if (heap_base >= heap_limit) return 0;
+    uint64_t maximum_heap = 64ULL * 1024ULL * 1024ULL;
+    if (heap_limit - heap_base > maximum_heap)
+        heap_limit = heap_base + maximum_heap;
 
     if (page_capacity > SIZE_MAX / sizeof(uint64_t)) return 0;
     uint64_t *mapped = kmalloc((size_t)page_capacity * sizeof(*mapped));
@@ -313,6 +321,9 @@ static int load_validated_image(editek_process_t *process,
         if (!zero_user_page(process, va)) goto fail;
     }
 
+    process->user_heap_base = heap_base;
+    process->user_heap_break = heap_base;
+    process->user_heap_limit = heap_limit;
     out->entry = info->entry;
     out->stack_top = stack_top;
     out->segment_count = info->segment_count;
