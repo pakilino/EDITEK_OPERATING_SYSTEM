@@ -70,6 +70,24 @@ int main(void) {
     assert(editek_app_data_root_ensure("abcdefghijklmnopqrstuvwx"));
     assert(!editek_app_data_root_ensure("abcdefghijklmnopqrstuvwxy"));
 
+    static const char settings[] = "theme=dark";
+    assert(editek_app_file_write("hello", "prefs.ini",
+                                 settings, sizeof(settings) - 1u));
+    editek_app_file_entry_t entries[4];
+    size_t entry_count = 0;
+    assert(editek_app_file_list("hello", entries, 4u, &entry_count));
+    assert(entry_count == 2u);
+    assert(strcmp(entries[0].name, "note.txt") == 0);
+    assert(entries[0].size == sizeof(replacement) - 1u);
+    assert(strcmp(entries[1].name, "prefs.ini") == 0);
+    assert(entries[1].size == sizeof(settings) - 1u);
+    entry_count = 0;
+    assert(!editek_app_file_list("hello", entries, 1u, &entry_count));
+    assert(entry_count == 2u);
+    assert(editek_app_file_list("other", entries, 4u, &entry_count));
+    assert(entry_count == 0u);
+
+    assert(editek_app_file_delete("hello", "prefs.ini"));
     assert(editek_app_file_delete("hello", "note.txt"));
     assert(!editek_app_file_read("hello", "note.txt", readback,
                                  sizeof(readback), &bytes_read));
