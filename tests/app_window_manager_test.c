@@ -8,6 +8,7 @@ void kfree(void *pointer) { free(pointer); }
 
 int main(void) {
     editek_window_manager_init();
+    editek_window_manager_set_screen_size(640u, 480u);
     assert(editek_window_create(0, "Invalid", 120, 80) < 0);
     assert(editek_window_create(1, "Invalid", 40, 40) < 0);
 
@@ -42,6 +43,13 @@ int main(void) {
     assert(editek_window_focus_at(80, 80) == handle);
     assert(editek_window_focus_at(5, 5) == 0);
     assert(editek_window_focus_at(80, 80) == handle);
+    assert(editek_window_post_mouse_event(80, 70, 1u, 1));
+    assert(editek_window_post_mouse_event(200, 150, 1u, 0));
+    assert(editek_window_get_snapshot(0, &snapshot));
+    assert(snapshot.x == 190 && snapshot.y == 144);
+    editek_window_release_snapshot(handle);
+    assert(editek_window_post_mouse_event(200, 150, 0u, 1));
+
     for (uint32_t key = 0; key < 20u; ++key)
         assert(editek_window_post_key_event(key));
     for (uint32_t key = 4u; key < 20u; ++key) {
@@ -52,8 +60,8 @@ int main(void) {
     }
     editek_window_event_t event;
     assert(editek_window_poll_event(1, handle, &event) == 0);
-    assert(editek_window_focus_at(80, 80) == handle);
-    assert(editek_window_post_mouse_event(190, 80, 1u, 1));
+    assert(editek_window_focus_at(200, 150) == handle);
+    assert(editek_window_post_mouse_event(310, 160, 1u, 1));
     assert(editek_window_poll_event(1, handle, &event) == 1);
     assert(event.type == EDITEK_WINDOW_EVENT_CLOSE_REQUEST);
 
