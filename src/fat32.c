@@ -26,7 +26,8 @@ static uint32_t fat32_next_cluster(fat32_fs_t *fs, uint32_t cluster) {
     if (!fs || !fs->mounted || cluster < 2u || cluster > fs->max_cluster)
         return 0;
     uint64_t byte_offset = (uint64_t)cluster * 4u;
-    uint64_t fat_sector = fs->reserved_sectors +
+    uint64_t fat_sector = (uint64_t)fs->reserved_sectors +
+                          (uint64_t)fs->active_fat * fs->sectors_per_fat +
                           byte_offset / FAT32_SECTOR_SIZE;
     uint64_t fat_bytes = (uint64_t)fs->sectors_per_fat * FAT32_SECTOR_SIZE;
     if (byte_offset + 4u > fat_bytes) return 0;
@@ -107,13 +108,15 @@ int fat32_mount(fat32_fs_t *fs, block_device_t *device) {
     uint32_t fat_size32 = read_le32(boot + 36);
     uint32_t root_cluster = read_le32(boot + 44) & 0x0FFFFFFFu;
     uint32_t ext_flags = read_le16(boot + 40);
+    uint32_t active_fat = (ext_flags & 0x0080u)
+        ? (ext_flags & 0x000Fu) : 0u;
     uint32_t total = total32 ? total32 : total16;
 
     if (bytes_per_sector != FAT32_SECTOR_SIZE ||
         !power_of_two(sectors_per_cluster) || sectors_per_cluster > 128u ||
         !reserved || (fats != 1u && fats != 2u) ||
         root_entries != 0u || fat_size16 != 0u || !fat_size32 ||
-        (ext_flags & 0x0080u && (ext_flags & 0x000Fu) != 0u) ||
+        ((ext_flags & 0x0080u) && active_fat >= fats) ||
         !total || total > device->sector_count || root_cluster < 2u)
         return 0;
 
@@ -134,6 +137,7 @@ int fat32_mount(fat32_fs_t *fs, block_device_t *device) {
     fs->sectors_per_cluster = sectors_per_cluster;
     fs->reserved_sectors = reserved;
     fs->fat_count = fats;
+    fs->active_fat = active_fat;
     fs->sectors_per_fat = fat_size32;
     fs->root_cluster = root_cluster;
     fs->total_sectors = total;

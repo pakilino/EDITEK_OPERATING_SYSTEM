@@ -32,8 +32,60 @@ static int disk_write(block_device_t *device, uint64_t lba,
 }
 static int disk_flush(block_device_t *device) { (void)device; return 1; }
 
+static void make_volume(void);
+
 static void fat_entry(uint32_t cluster, uint32_t value) {
     put32(&disk[1][cluster * 4u], value);
+}
+static void fat_entry_copy(uint32_t copy, uint32_t cluster,
+                           uint32_t value) {
+    put32(&disk[1u + copy][cluster * 4u], value);
+}
+static void test_active_fat_selection(block_device_t *device) {
+    make_volume();
+
+    uint8_t root_sector[BLOCKDEV_SECTOR_SIZE];
+    uint8_t first_data[BLOCKDEV_SECTOR_SIZE];
+    uint8_t second_data[BLOCKDEV_SECTOR_SIZE];
+    memcpy(root_sector, disk[2], sizeof(root_sector));
+    memcpy(first_data, disk[3], sizeof(first_data));
+    memcpy(second_data, disk[4], sizeof(second_data));
+
+    /* Move the data region after two FAT copies. */
+    memcpy(disk[3], root_sector, sizeof(root_sector));
+    memcpy(disk[4], first_data, sizeof(first_data));
+    memcpy(disk[5], second_data, sizeof(second_data));
+    memset(disk[1], 0, BLOCKDEV_SECTOR_SIZE);
+    memset(disk[2], 0, BLOCKDEV_SECTOR_SIZE);
+    disk[0][16] = 2u;
+    put16(disk[0] + 40, 0x0081u); /* Mirroring off; FAT 1 is active. */
+
+    /* FAT 0 deliberately has a prematurely terminated file chain. */
+    fat_entry_copy(0u, 2u, 0x0FFFFFFFu);
+    fat_entry_copy(0u, 3u, 0x0FFFFFFFu);
+    fat_entry_copy(1u, 2u, 0x0FFFFFFFu);
+    fat_entry_copy(1u, 3u, 4u);
+    fat_entry_copy(1u, 4u, 0x0FFFFFFFu);
+
+    fat32_fs_t fs = {0};
+    assert(fat32_mount(&fs, device));
+    assert(fs.fat_count == 2u);
+    assert(fs.active_fat == 1u);
+
+    fat32_dirent_t entries[2];
+    size_t count = 0;
+    assert(fat32_list_root(&fs, entries, 2u, &count));
+    assert(count == 1u);
+    uint8_t recovered[700];
+    assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
+                           sizeof(recovered)));
+    for (unsigned i = 0; i < sizeof(recovered); ++i)
+        assert(recovered[i] == (uint8_t)((i * 3u) & 0xFFu));
+
+    /* An unavailable active FAT index must be rejected at mount time. */
+    put16(disk[0] + 40, 0x0082u);
+    fs.mounted = 0;
+    assert(!fat32_mount(&fs, device));
 }
 static void make_volume(void) {
     memset(disk, 0, sizeof(disk));
@@ -110,6 +162,8 @@ int main(void) {
         disk[2][offset] = 0xE5u;
     fat_entry(2u, 2u);
     assert(!fat32_list_root(&fs, entries, 4u, &count));
+
+    test_active_fat_selection(&device);
 
     /* Invalid sector geometry must not mount. */
     make_volume();

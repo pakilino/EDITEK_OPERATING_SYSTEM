@@ -19,6 +19,7 @@ typedef struct {
     uint32_t sectors_per_cluster;
     uint32_t reserved_sectors;
     uint32_t fat_count;
+    uint32_t active_fat;
     uint32_t sectors_per_fat;
     uint32_t root_cluster;
     uint32_t total_sectors;
