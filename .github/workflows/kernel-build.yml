@@ -2,9 +2,9 @@ name: EDITEK OS build
 
 on:
   push:
-    branches: [main, complete-os, "dev/**"]
+    branches: [main, complete-os, "dev/**", "feat/**"]
   pull_request:
-    branches: [main, complete-os]
+    branches: [main, complete-os, "ci/**"]
   workflow_dispatch:
 
 permissions:
