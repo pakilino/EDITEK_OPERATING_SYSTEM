@@ -424,34 +424,52 @@ static void files_move_selection(int direction) {
     }
 }
 
-static int app_window_x = -1;
-static int app_window_y = -1;
-static int app_window_width = -1;
-static int app_window_height = -1;
+static edi_window_manager_t desktop_window_manager;
+static uint32_t app_window_ids[6];
+
+static int app_for_window(uint32_t window_id) {
+    for (int app = 1; app <= 5; ++app)
+        if (app_window_ids[app] == window_id) return app;
+    return 0;
+}
+
+static uint32_t window_for_app(int app) {
+    return app >= 1 && app <= 5 ? app_window_ids[app] : 0;
+}
+
+static int open_app_window(struct limine_framebuffer *fb, int app) {
+    if (app < 1 || app > 5) return 0;
+    uint32_t id = app_window_ids[app];
+    if (!id || !edi_wm_get(&desktop_window_manager, id)) {
+        uint32_t width = fb->width < 520 ? fb->width - 20 : 500;
+        uint32_t height = fb->height < 360 ? fb->height - 20 : 300;
+        if (width < 100) width = fb->width;
+        if (height < 80) height = fb->height;
+        uint32_t x = fb->width > width ? (fb->width - width) / 2 : 0;
+        uint32_t y = fb->height > height ? (fb->height - height) / 2 : 0;
+        if (!edi_wm_create(&desktop_window_manager, x, y, width, height, &id))
+            return 0;
+        app_window_ids[app] = id;
+    }
+    return edi_wm_restore(&desktop_window_manager, id) &&
+           edi_wm_focus(&desktop_window_manager, id);
+}
+
+static void close_app_window(int app) {
+    uint32_t id = window_for_app(app);
+    if (!id) return;
+    (void)edi_wm_destroy(&desktop_window_manager, id);
+    app_window_ids[app] = 0;
+}
 
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
+    const edi_window_t *window = edi_wm_get(&desktop_window_manager,
+                                             window_for_app(app));
+    if (!window || !window->visible || window->minimized) return;
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
     uint64_t pitch=fb->pitch/4,w=fb->width,h=fb->height;
-    uint64_t default_ww=w<520?w-20:500, default_wh=h<360?h-20:300;
-    if(default_ww<100) default_ww=w; if(default_wh<80) default_wh=h;
-    if(app_window_width<0) app_window_width=(int)default_ww;
-    if(app_window_height<0) app_window_height=(int)default_wh;
-    int min_ww=w<280?(int)w:260, min_wh=h<200?(int)h:180;
-    int max_ww=(int)w, max_wh=(int)h;
-    if(app_window_width<min_ww) app_window_width=min_ww;
-    if(app_window_height<min_wh) app_window_height=min_wh;
-    if(app_window_width>max_ww) app_window_width=max_ww;
-    if(app_window_height>max_wh) app_window_height=max_wh;
-    uint64_t ww=(uint64_t)app_window_width, wh=(uint64_t)app_window_height;
-    if (app_window_x < 0 || app_window_y < 0) {
-        app_window_x = (int)((w-ww)/2);
-        app_window_y = (int)((h-wh)/2);
-    }
-    int max_x = w > ww ? (int)(w-ww) : 0;
-    int max_y = h > wh ? (int)(h-wh) : 0;
-    if (app_window_x > max_x) app_window_x = max_x;
-    if (app_window_y > max_y) app_window_y = max_y;
-    int x=app_window_x, y=app_window_y;
+    uint64_t ww=window->width, wh=window->height;
+    int x=(int)window->x, y=(int)window->y;
     uint32_t panel=rgb(fb,24,39,62), edge=rgb(fb,55,78,108);
     uint32_t blue=rgb(fb,35,126,235), white=rgb(fb,245,248,252);
     uint32_t muted=rgb(fb,155,177,204), pale=rgb(fb,34,54,82);
@@ -562,7 +580,21 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
 }
 static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
     desktop(fb);
-    if(app) draw_app_window(fb,app);
+    uint32_t last_z = 0;
+    for (size_t pass = 0; pass < EDI_WM_MAX_WINDOWS; ++pass) {
+        const edi_window_t *next = NULL;
+        for (size_t i = 0; i < EDI_WM_MAX_WINDOWS; ++i) {
+            const edi_window_t *candidate = &desktop_window_manager.windows[i];
+            if (!candidate->used || !candidate->visible || candidate->minimized ||
+                candidate->z_order <= last_z) continue;
+            if (!next || candidate->z_order < next->z_order) next = candidate;
+        }
+        if (!next) break;
+        int window_app = app_for_window(next->id);
+        if (window_app) draw_app_window(fb, window_app);
+        last_z = next->z_order;
+    }
+    (void)app;
     if(menu_open) draw_start_menu(fb);
     draw_cursor(fb,mx,my);
 }
@@ -1285,6 +1317,9 @@ void kmain(void) {
     boot_diag("EDITEK USER MODE SYSCALL TEST: PASS\r\n");
 
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
+    edi_wm_init(&desktop_window_manager, (uint32_t)fb->width,
+                (uint32_t)fb->height);
+    for (size_t i = 0; i < 6; ++i) app_window_ids[i] = 0;
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
     keyboard_irq_active = keyboard_irq_enable();
@@ -1333,34 +1368,49 @@ void kmain(void) {
                     if(mouse_y>=(int)fb->height) mouse_y=(int)fb->height-1;
                     uint8_t buttons=packet[0]&7u;
                     if (window_dragging && (buttons&1u) && active_app) {
-                        if(window_dragging==1) {
-                            int max_x=fb->width>(uint64_t)app_window_width?(int)(fb->width-(uint64_t)app_window_width):0;
-                            int max_y=fb->height>(uint64_t)app_window_height?(int)(fb->height-(uint64_t)app_window_height):0;
-                            app_window_x=mouse_x-drag_offset_x;
-                            app_window_y=mouse_y-drag_offset_y;
-                            if(app_window_x<0) app_window_x=0;
-                            if(app_window_y<0) app_window_y=0;
-                            if(app_window_x>max_x) app_window_x=max_x;
-                            if(app_window_y>max_y) app_window_y=max_y;
-                        } else {
-                            int nw=mouse_x-app_window_x, nh=mouse_y-app_window_y;
-                            int min_ww=fb->width<280?(int)fb->width:260;
-                            int min_wh=fb->height<200?(int)fb->height:180;
-                            int max_w=(int)fb->width-app_window_x, max_h=(int)fb->height-app_window_y;
-                            if(nw<min_ww) nw=min_ww;
-                            if(nh<min_wh) nh=min_wh;
-                            if(nw>max_w) nw=max_w;
-                            if(nh>max_h) nh=max_h;
-                            app_window_width=nw; app_window_height=nh;
+                        uint32_t id = window_for_app(active_app);
+                        const edi_window_t *window = edi_wm_get(&desktop_window_manager, id);
+                        if (window) {
+                            if (window_dragging == 1) {
+                                int nx = mouse_x - drag_offset_x;
+                                int ny = mouse_y - drag_offset_y;
+                                if (nx < 0) nx = 0;
+                                if (ny < 0) ny = 0;
+                                (void)edi_wm_move(&desktop_window_manager, id,
+                                                  (uint32_t)nx, (uint32_t)ny);
+                            } else {
+                                int nw = mouse_x - (int)window->x;
+                                int nh = mouse_y - (int)window->y;
+                                if (nw < 1) nw = 1;
+                                if (nh < 1) nh = 1;
+                                (void)edi_wm_resize(&desktop_window_manager, id,
+                                                    (uint32_t)nw, (uint32_t)nh);
+                            }
                         }
                     }
                     if (!(buttons&1u)) window_dragging=0;
                     if((buttons&1u) && !(previous_buttons&1u)) {
-                        if(active_app) {
-                            int ww=app_window_width, wh=app_window_height;
-                            int wx=app_window_x, wy=app_window_y;
+                        int32_t hit_id = edi_wm_hit_test(&desktop_window_manager,
+                                                         (uint32_t)mouse_x,
+                                                         (uint32_t)mouse_y);
+                        if (hit_id >= 0) {
+                            int hit_app = app_for_window((uint32_t)hit_id);
+                            if (hit_app) {
+                                active_app = hit_app;
+                                (void)edi_wm_focus(&desktop_window_manager,
+                                                   (uint32_t)hit_id);
+                            }
+                        }
+                        if(active_app && hit_id >= 0) {
+                            const edi_window_t *active_window =
+                                edi_wm_get(&desktop_window_manager,
+                                           window_for_app(active_app));
+                            int ww=active_window ? (int)active_window->width : 0;
+                            int wh=active_window ? (int)active_window->height : 0;
+                            int wx=active_window ? (int)active_window->x : 0;
+                            int wy=active_window ? (int)active_window->y : 0;
                             if(mouse_x>=wx+ww-34 && mouse_x<=wx+ww-10 &&
-                               mouse_y>=wy+5 && mouse_y<=wy+30) { active_app=0; window_dragging=0; }
+                               mouse_y>=wy+5 && mouse_y<=wy+30) { close_app_window(active_app); active_app=0; window_dragging=0; }
                             else if(mouse_x>=wx+ww-18 && mouse_x<=wx+ww-2 &&
                                     mouse_y>=wy+wh-18 && mouse_y<=wy+wh-2) {
                                 window_dragging=2;
@@ -1389,24 +1439,24 @@ void kmain(void) {
                             uint64_t mh=fb->height<330?fb->height-70:280;
                             int my0=(int)fb->height-(int)mh-52;
                             if(mouse_x>=8 && mouse_x<=348) {
-                                if(mouse_y>=my0+82 && mouse_y<=my0+116) active_app=1;
-                                else if(mouse_y>=my0+120 && mouse_y<=my0+154) active_app=2;
-                                else if(mouse_y>=my0+158 && mouse_y<=my0+192) active_app=3;
-                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) active_app=5;
-                                else if(mouse_y>=my0+228 && mouse_y<=my0+258) active_app=4;
+                                if(mouse_y>=my0+82 && mouse_y<=my0+116) open_app_window(fb,1); active_app=1;
+                                else if(mouse_y>=my0+120 && mouse_y<=my0+154) open_app_window(fb,2); active_app=2;
+                                else if(mouse_y>=my0+158 && mouse_y<=my0+192) open_app_window(fb,3); active_app=3;
+                                else if(mouse_y>=my0+194 && mouse_y<=my0+226) open_app_window(fb,5); active_app=5;
+                                else if(mouse_y>=my0+228 && mouse_y<=my0+258) open_app_window(fb,4); active_app=4;
                                 if(active_app) menu_open=0;
                             }
                         } else {
                             uint64_t barh=fb->height<300?28:44;
                             if(mouse_y >= (int)fb->height-(int)barh) {
                                 if(mouse_x>=8 && mouse_x<=76) menu_open=1;
-                                else if(mouse_x>=86 && mouse_x<=164) active_app=1;
-                                else if(mouse_x>=170 && mouse_x<=270) active_app=2;
-                                else if(mouse_x>=274 && mouse_x<=370) active_app=3;
+                                else if(mouse_x>=86 && mouse_x<=164) open_app_window(fb,1); active_app=1;
+                                else if(mouse_x>=170 && mouse_x<=270) open_app_window(fb,2); active_app=2;
+                                else if(mouse_x>=274 && mouse_x<=370) open_app_window(fb,3); active_app=3;
                             } else if(mouse_x>=12 && mouse_x<=112) {
-                                if(mouse_y>=48 && mouse_y<=126) active_app=1;
-                                else if(mouse_y>=140 && mouse_y<=218) active_app=2;
-                                else if(mouse_y>=232 && mouse_y<=310) active_app=3;
+                                if(mouse_y>=48 && mouse_y<=126) open_app_window(fb,1); active_app=1;
+                                else if(mouse_y>=140 && mouse_y<=218) open_app_window(fb,2); active_app=2;
+                                else if(mouse_y>=232 && mouse_y<=310) open_app_window(fb,3); active_app=3;
                             }
                         }
                     }
@@ -1423,7 +1473,7 @@ void kmain(void) {
                 installer_confirm=0;
                 installer_status="INSTALLATION CANCELLED";
             } else if(menu_open) menu_open=0;
-            else if(active_app) active_app=0;
+            else if(active_app) { close_app_window(active_app); active_app=0; }
         }
         if (active_app==5 && !disk_vfs_ready && storage_partition_count) {
             if (key==0x48 && !installer_confirm) {
@@ -1450,7 +1500,7 @@ void kmain(void) {
                             files_status="INSTALLATION COMPLETE - DISK STORAGE READY";
                             installer_status="INSTALLATION COMPLETE";
                             installer_confirm=0;
-                            active_app=1;
+                            open_app_window(fb,1); active_app=1;
                         } else {
                             installer_status="INSTALL FAILED - FILESYSTEM VERIFY ERROR";
                             installer_confirm=0;
@@ -1491,11 +1541,11 @@ void kmain(void) {
                 }
             }
         }
-        if(key==0x3B) { active_app=1; menu_open=0; } /* F1 opens Files */
-        if(key==0x3C) { active_app=2; menu_open=0; } /* F2 opens Settings */
-        if(key==0x3D) { active_app=3; menu_open=0; } /* F3 opens About */
-        if(key==0x3E) { active_app=4; menu_open=0; } /* F4 opens Diagnostics */
-        if(key==0x3F) { active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
+        if(key==0x3B) { open_app_window(fb,1); active_app=1; menu_open=0; } /* F1 opens Files */
+        if(key==0x3C) { open_app_window(fb,2); active_app=2; menu_open=0; } /* F2 opens Settings */
+        if(key==0x3D) { open_app_window(fb,3); active_app=3; menu_open=0; } /* F3 opens About */
+        if(key==0x3E) { open_app_window(fb,4); active_app=4; menu_open=0; } /* F4 opens Diagnostics */
+        if(key==0x3F) { open_app_window(fb,5); active_app=5; menu_open=0; installer_confirm=0; } /* F5 opens Installer */
         if(key>=0) redraw(fb,menu_open,active_app,mouse_x,mouse_y);
     }
 }
