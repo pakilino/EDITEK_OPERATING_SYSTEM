@@ -920,6 +920,7 @@ int fat32_create_file(fat32_fs_t *fs,
     }
 
 directory_scan_complete:
+    ;
     uint32_t extension_cluster = 0u;
     int extended_directory = 0;
     if (!have_free_slot) {
