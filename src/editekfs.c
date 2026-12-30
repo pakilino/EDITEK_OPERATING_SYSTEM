@@ -97,6 +97,21 @@ static uint32_t checksum_bytes(uint32_t hash,
     return hash;
 }
 
+static int valid_node_name(const char *name) {
+    if (!name || !name[0]) return 0;
+    size_t length = bounded_text_length(name, EDITEKFS_NAME_MAX + 1u);
+    if (!length || length > EDITEKFS_NAME_MAX ||
+        (length == 1u && name[0] == '.') ||
+        (length == 2u && name[0] == '.' && name[1] == '.'))
+        return 0;
+    for (size_t i = 0; i < length; ++i)
+        if ((unsigned char)name[i] < 0x20u ||
+            (unsigned char)name[i] == 0x7Fu ||
+            name[i] == '/' || name[i] == '\\\\')
+            return 0;
+    return 1;
+}
+
 static uint32_t file_data_checksum(const void *data, size_t size) {
     const uint8_t *bytes = (const uint8_t *)data;
     uint32_t hash = 2166136261u;
@@ -143,6 +158,7 @@ static int validate_node_tree(void) {
     for (unsigned i = 0; i < EDITEKFS_MAX_NODES; ++i) {
         editekfs_node_t node;
         if (!editekfs_read_node(i, &node)) return 0;
+        if (node.type && !valid_node_name(node.name)) return 0;
         types[i] = node.type;
         parents[i] = node.parent;
         bytes_copy(names[i], node.name, sizeof(names[i]));

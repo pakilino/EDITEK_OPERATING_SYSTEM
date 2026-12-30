@@ -513,6 +513,15 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     assert(!editekfs_mount(device));
     memcpy(disk[2u],saved_root,sizeof(saved_root));
     assert(editekfs_mount(device));
+
+    /* Invalid path components must not enter the mounted namespace. */
+    editekfs_node_t invalid_name={0};
+    invalid_name.type=2; invalid_name.parent=0;
+    memcpy(invalid_name.name,"BAD/NAME",sizeof("BAD/NAME"));
+    assert(editekfs_write_node(13,&invalid_name));
+    assert(!editekfs_mount(device));
+    memset(&disk[2u + 13u][0],0,BLOCKDEV_SECTOR_SIZE);
+    assert(editekfs_mount(device));
 }
 
 static void test_v1_header_probe(void) {

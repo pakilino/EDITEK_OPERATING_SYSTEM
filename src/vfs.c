@@ -112,9 +112,15 @@ static void text_copy(char *dst, const char *src, size_t capacity) {
 
 static int valid_name(const char *name) {
     size_t n = text_length(name);
-    if (!n || n > VFS_NAME_MAX) return 0;
+    if (!n || n > VFS_NAME_MAX ||
+        (n == 1u && name[0] == '.') ||
+        (n == 2u && name[0] == '.' && name[1] == '.'))
+        return 0;
     for (size_t i = 0; i < n; ++i)
-        if (name[i] == '/' || name[i] == '\\') return 0;
+        if ((unsigned char)name[i] < 0x20u ||
+            (unsigned char)name[i] == 0x7Fu ||
+            name[i] == '/' || name[i] == '\\')
+            return 0;
     return 1;
 }
 
