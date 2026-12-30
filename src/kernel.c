@@ -386,6 +386,7 @@ static desktop_app_state_t desktop_app_state[6] = {
 static int files_uninstall_pending;
 static int files_clipboard_node = -1;
 static int files_clipboard_cut;
+static uint32_t keyboard_current_modifiers;
 static char files_uninstall_app_id[EDI_PACKAGE_APP_ID_MAX + 1u];
 #define installer_selected desktop_app_state[5].installer.flow.selected
 #define installer_confirm desktop_app_state[5].installer.confirm
