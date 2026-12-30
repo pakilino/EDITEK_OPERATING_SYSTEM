@@ -900,11 +900,11 @@ static void files_partition_device_text(size_t index, char *out,
     const char *model = ata_pio_model(disk);
     if (model && model[0] && pos + 1u < capacity)
         out[pos++] = ' ';
-    for (size_t i = 0; model && model[i] && i < 12u &&
+    for (size_t i = 0; model && model[i] && i < 8u &&
          pos + 1u < capacity; ++i)
         out[pos++] = model[i];
     if (pos + 1u < capacity) out[pos++] = ' ';
-    uint64_t mib = disk->sector_count / 2048u;
+    uint64_t mib = disk->sector_count / 2097152u;
     char digits[20];
     size_t count = 0;
     do {
@@ -912,7 +912,7 @@ static void files_partition_device_text(size_t index, char *out,
         mib /= 10u;
     } while (mib && count < sizeof(digits));
     while (count && pos + 1u < capacity) out[pos++] = digits[--count];
-    const char suffix[] = " MiB";
+    const char suffix[] = " GiB";
     for (size_t i = 0; suffix[i] && pos + 1u < capacity; ++i)
         out[pos++] = suffix[i];
     out[pos] = 0;
@@ -1461,11 +1461,11 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 }
                 draw_text(fb,x+30,row_y,name,(int)i==files_selected?white:muted,1);
                 if (in_partitions) {
-                    char disk_text[64], size_text[24];
+                    char disk_text[48], size_text[24];
                     files_partition_device_text(i, disk_text, sizeof(disk_text));
                     draw_text(fb,x+170,row_y,disk_text,muted,1);
                     files_partition_size_text(i, size_text, sizeof(size_text));
-                    draw_text(fb,x+370,row_y,size_text,muted,1);
+                    draw_text(fb,x+400,row_y,size_text,muted,1);
                 }
                 draw_text(fb,x+(int)ww-104,row_y,kind,muted,1);
             }
