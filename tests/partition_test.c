@@ -134,6 +134,15 @@ static void test_gpt_64bit_partition_offsets(void) {
     assert(view.device.sector_count == partition_sectors);
     assert(blockdev_read(&view.device, 7u, 1u, recovered));
     assert(memcmp(payload, recovered, sizeof(payload)) == 0);
+
+    /* Writes and flushes must preserve the same 64-bit parent offset. */
+    memset(payload, 0x3Du, sizeof(payload));
+    assert(blockdev_write(&view.device, 7u, 1u, payload));
+    assert(memcmp(payload, sparse_data[3], sizeof(payload)) == 0);
+    assert(blockdev_flush(&view.device));
+    memset(recovered, 0, sizeof(recovered));
+    assert(blockdev_read(&view.device, 7u, 1u, recovered));
+    assert(memcmp(payload, recovered, sizeof(payload)) == 0);
 }
 
 int main(void) {
