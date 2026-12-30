@@ -165,6 +165,12 @@ static void draw_text(struct limine_framebuffer *fb, int x, int y,
     uint64_t pitch=fb->pitch/4;
     int start_x = x;
     for(;*s;s++) {
+        if (*s == '\r') {
+            if (s[1] == '\n') continue;
+            x = start_x;
+            y += (int)(9u * scale);
+            continue;
+        }
         if (*s == '\n') {
             x = start_x;
             y += (int)(9u * scale);
@@ -604,8 +610,32 @@ static void files_insert_char(char ch) {
     ++files_input_length;
     files_input[files_input_length] = 0;
 }
+static char files_editor_key_char(int key) {
+    char ch = files_key_char(key);
+    int shifted = (keyboard_modifier_keys & (1u | 2u)) != 0;
+    int upper = shifted ^ (keyboard_caps_lock != 0);
+    if (ch >= 'A' && ch <= 'Z' && !upper)
+        ch = (char)(ch - 'A' + 'a');
+    if (key == 0x0C) return shifted ? '_' : '-';
+    if (key == 0x0D) return shifted ? '+' : '=';
+    if (key == 0x33) return shifted ? '<' : ',';
+    if (key == 0x34) return shifted ? '>' : '.';
+    if (key == 0x35) return shifted ? '?' : '/';
+    if (key == 0x27) return shifted ? ':' : ';';
+    if (key == 0x28) return shifted ? '"' : '\'';
+    if (key == 0x2B) return shifted ? '|' : '\\';
+    if (key == 0x1A) return shifted ? '{' : '[';
+    if (key == 0x1B) return shifted ? '}' : ']';
+    if (key == 0x29) return shifted ? '~' : '`';
+    if (key >= 0x02 && key <= 0x0B && shifted) {
+        static const char symbols[] = "!@#$%^&*()";
+        return symbols[key - 0x02];
+    }
+    return ch;
+}
 static void files_append_key(int key) {
-    files_insert_char(files_key_char(key));
+    files_insert_char(files_mode == 4 ? files_editor_key_char(key)
+                                      : files_key_char(key));
 }
 static void files_insert_newline(void) {
     if (files_mode == 4) files_insert_char('\n');
@@ -691,6 +721,13 @@ static void draw_text_wrapped(struct limine_framebuffer *fb, int x, int y,
     int bottom = y + max_height;
     size_t line = 0;
     for (; *s; ++s) {
+        if (*s == '\r') {
+            if (s[1] == '\n') continue;
+            ++line;
+            x = start_x;
+            y += (int)(9u * scale);
+            continue;
+        }
         if (*s == '\n') {
             ++line;
             x = start_x;
