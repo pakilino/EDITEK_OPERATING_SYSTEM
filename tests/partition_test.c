@@ -79,6 +79,10 @@ int main(void) {
     assert(!blockdev_write(&view.device, 0, 1, data));
     assert(blockdev_flush(&view.device));
     assert(disk[10][0] == 0xA5);
+    assert(!partition_view_init_read_only(&view, &read_only_parent,
+                                          SECTORS - 10u, 20u));
+    assert(!partition_view_init_read_only(&view, &read_only_parent, 0u, 10u));
+    assert(!partition_view_init_read_only(&view, &read_only_parent, 10u, 0u));
 
     assert(!partition_view_init(&view, &diskdev, SECTORS - 10u, 20));
     assert(!partition_view_init(&view, &diskdev, 0, 10));
