@@ -37,6 +37,22 @@ int main(void) {
     assert(ata_pio_lba28_range_valid(1000, 255, 2000));
     assert(!ata_pio_lba28_range_valid(1000, 255, 1254));
 
+    /* LBA48 covers the full 48-bit address range without wrapping. */
+    const uint64_t lba48_limit = 0x0001000000000000ULL;
+    assert(ata_pio_lba48_range_valid(0u, 1u, 100u));
+    assert(ata_pio_lba48_range_valid(lba48_limit - 1u, 1u,
+                                     lba48_limit));
+    assert(!ata_pio_lba48_range_valid(lba48_limit, 1u,
+                                      lba48_limit + 1u));
+    assert(!ata_pio_lba48_range_valid(lba48_limit - 1u, 2u,
+                                      lba48_limit + 1u));
+    assert(!ata_pio_lba48_range_valid(UINT64_MAX, 2u, UINT64_MAX));
+    assert(!ata_pio_lba48_range_valid(0u, 0u, 100u));
+    assert(ata_pio_lba48_range_valid(1ULL << 32, 65535u,
+                                     lba48_limit));
+    assert(!ata_pio_lba48_range_valid(lba48_limit - 1u, 2u,
+                                      lba48_limit));
+
     /* IDENTIFY word 106 may advertise a non-512-byte logical sector. */
     assert(ata_pio_identify_512byte_sectors_valid(0, 0, 0));
     assert(ata_pio_identify_512byte_sectors_valid(0x4000u, 0, 0));
