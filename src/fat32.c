@@ -73,6 +73,120 @@ static int advance_chain(fat32_fs_t *fs, uint32_t *current,
     return 1;
 }
 
+static int cluster_lba(fat32_fs_t *fs, uint32_t cluster, uint64_t *lba);
+
+static void write_le32(uint8_t *p, uint32_t value) {
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+    p[2] = (uint8_t)(value >> 16);
+    p[3] = (uint8_t)(value >> 24);
+}
+
+static int fat32_read_fat_entry(fat32_fs_t *fs, uint32_t cluster,
+                                uint32_t *value) {
+    if (!fs || !fs->mounted || !value || cluster < 2u ||
+        cluster > fs->max_cluster) return 0;
+    uint64_t byte_offset = (uint64_t)cluster * 4u;
+    if (byte_offset + 4u > (uint64_t)fs->sectors_per_fat *
+                              FAT32_SECTOR_SIZE) return 0;
+    uint64_t lba = (uint64_t)fs->reserved_sectors +
+        (uint64_t)fs->active_fat * fs->sectors_per_fat +
+        byte_offset / FAT32_SECTOR_SIZE;
+    uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    if (!blockdev_read(fs->device, lba, 1, sector)) return 0;
+    *value = read_le32(sector + (byte_offset % FAT32_SECTOR_SIZE)) &
+             0x0FFFFFFFu;
+    return 1;
+}
+
+static int fat32_write_fat_entry(fat32_fs_t *fs, uint32_t cluster,
+                                 uint32_t value) {
+    if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
+        cluster < 2u || cluster > fs->max_cluster ||
+        value > 0x0FFFFFFFu) return 0;
+    uint64_t byte_offset = (uint64_t)cluster * 4u;
+    if (byte_offset + 4u > (uint64_t)fs->sectors_per_fat *
+                              FAT32_SECTOR_SIZE) return 0;
+    uint32_t first_fat = fs->fat_mirroring_enabled ? 0u : fs->active_fat;
+    uint32_t fat_limit = fs->fat_mirroring_enabled ? fs->fat_count
+                                                   : fs->active_fat + 1u;
+    uint32_t copy_count = fat_limit - first_fat;
+    if (!copy_count || copy_count > 2u) return 0;
+
+    uint8_t original[2][FAT32_SECTOR_SIZE]
+        __attribute__((aligned(2)));
+    uint8_t updated[2][FAT32_SECTOR_SIZE]
+        __attribute__((aligned(2)));
+    uint64_t lbas[2];
+    size_t offset = (size_t)(byte_offset % FAT32_SECTOR_SIZE);
+
+    for (uint32_t i = 0; i < copy_count; ++i) {
+        uint32_t fat = first_fat + i;
+        lbas[i] = (uint64_t)fs->reserved_sectors +
+            (uint64_t)fat * fs->sectors_per_fat +
+            byte_offset / FAT32_SECTOR_SIZE;
+        if (!blockdev_read(fs->device, lbas[i], 1, original[i])) return 0;
+        copy_bytes(updated[i], original[i], FAT32_SECTOR_SIZE);
+        uint32_t old_value = read_le32(updated[i] + offset);
+        write_le32(updated[i] + offset,
+                   (old_value & 0xF0000000u) | value);
+    }
+
+    uint32_t written = 0u;
+    for (; written < copy_count; ++written) {
+        if (!blockdev_write(fs->device, lbas[written], 1,
+                            updated[written])) {
+            /* A failed sector write may have partially reached the device. */
+            for (uint32_t rollback = 0; rollback <= written; ++rollback)
+                (void)blockdev_write(fs->device, lbas[rollback],
+                                     1, original[rollback]);
+            (void)blockdev_flush(fs->device);
+            return 0;
+        }
+    }
+    if (blockdev_flush(fs->device)) return 1;
+
+    /* Best-effort rollback keeps mirrored FAT copies consistent on errors. */
+    for (uint32_t rollback = 0; rollback < copy_count; ++rollback)
+        (void)blockdev_write(fs->device, lbas[rollback], 1,
+                             original[rollback]);
+    (void)blockdev_flush(fs->device);
+    return 0;
+}
+
+int fat32_allocate_cluster(fat32_fs_t *fs, uint32_t *cluster_out) {
+    if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
+        !cluster_out) return 0;
+    uint32_t candidate = fs->next_free_hint;
+    if (candidate < 2u || candidate > fs->max_cluster) candidate = 2u;
+    uint32_t free_cluster = 0u;
+    for (uint32_t scanned = 0; scanned < fs->cluster_count; ++scanned) {
+        uint32_t entry = 0u;
+        if (!fat32_read_fat_entry(fs, candidate, &entry)) return 0;
+        if (entry == 0u) {
+            free_cluster = candidate;
+            break;
+        }
+        candidate = candidate == fs->max_cluster ? 2u : candidate + 1u;
+    }
+    if (!free_cluster) return 0;
+
+    /* Zero all data sectors before marking this cluster allocated. */
+    uint64_t first_lba = 0u;
+    if (!cluster_lba(fs, free_cluster, &first_lba)) return 0;
+    uint8_t zero_sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2))) = {0};
+    for (uint32_t i = 0; i < fs->sectors_per_cluster; ++i)
+        if (!blockdev_write(fs->device, first_lba + i, 1, zero_sector))
+            return 0;
+    if (!blockdev_flush(fs->device)) return 0;
+    if (!fat32_write_fat_entry(fs, free_cluster, 0x0FFFFFFFu)) return 0;
+
+    fs->next_free_hint = free_cluster == fs->max_cluster
+        ? 2u : free_cluster + 1u;
+    *cluster_out = free_cluster;
+    return 1;
+}
+
 static int cluster_lba(fat32_fs_t *fs, uint32_t cluster, uint64_t *lba) {
     if (!fs || !fs->mounted || !lba || cluster < 2u ||
         cluster > fs->max_cluster)
@@ -138,6 +252,8 @@ int fat32_mount(fat32_fs_t *fs, block_device_t *device) {
     fs->reserved_sectors = reserved;
     fs->fat_count = fats;
     fs->active_fat = active_fat;
+    fs->fat_mirroring_enabled = (ext_flags & 0x0080u) == 0u;
+    fs->next_free_hint = 2u;
     fs->sectors_per_fat = fat_size32;
     fs->root_cluster = root_cluster;
     fs->total_sectors = total;
@@ -308,6 +424,8 @@ int fat32_list_directory(fat32_fs_t *fs, uint32_t directory_cluster,
                 destination->attributes = entry.attributes;
                 destination->first_cluster = entry.first_cluster;
                 destination->size = entry.size;
+                destination->directory_sector = first_lba + s;
+                destination->directory_offset = (uint16_t)offset;
                 ++*count;
                 reset_lfn(long_name, &lfn_expected, &lfn_checksum,
                           &lfn_valid);
@@ -377,4 +495,90 @@ int fat32_read_file(fat32_fs_t *fs, const fat32_dirent_t *file,
         if (chain_status != 1) return 0;
     }
     return 0;
+}
+
+
+/*
+ * Safe first-stage FAT32 writes: update an existing regular file only when
+ * its current cluster chain already has enough capacity. No cluster
+ * allocation, directory creation, or chain extension is performed here.
+ */
+int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
+                     const void *buffer, size_t length) {
+    if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
+        !file || (length && !buffer) || length > 0xFFFFFFFFu ||
+        (file->attributes & (0x01u | 0x08u | 0x10u)) ||
+        file->directory_offset > FAT32_SECTOR_SIZE - 32u ||
+        file->directory_sector >= fs->total_sectors)
+        return 0;
+    if (length && (file->first_cluster < 2u ||
+                   file->first_cluster > fs->max_cluster))
+        return 0;
+
+    uint64_t cluster_bytes =
+        (uint64_t)fs->sectors_per_cluster * FAT32_SECTOR_SIZE;
+    uint64_t needed_clusters = length
+        ? ((uint64_t)length + cluster_bytes - 1u) / cluster_bytes : 0u;
+    uint32_t cluster = file->first_cluster;
+    uint32_t slow = cluster, fast = cluster;
+
+    /* Validate the complete chain and prove it can hold the new file size. */
+    uint64_t chain_clusters = 0;
+    if (file->first_cluster >= 2u &&
+        file->first_cluster <= fs->max_cluster) {
+        for (; chain_clusters < fs->cluster_count; ++chain_clusters) {
+            uint32_t next = fat32_next_cluster(fs, cluster);
+            if (next == 0xFFFFFFFFu) {
+                ++chain_clusters;
+                break;
+            }
+            if (!next) return 0;
+            if (chain_clusters + 1u >= fs->cluster_count) return 0;
+            int status = advance_chain(fs, &cluster, &slow, &fast);
+            if (status != 1) return 0;
+        }
+    }
+    if (needed_clusters > chain_clusters) return 0;
+
+    const uint8_t *input = (const uint8_t *)buffer;
+    size_t written = 0;
+    cluster = file->first_cluster;
+    slow = fast = cluster;
+    for (uint64_t ci = 0; ci < needed_clusters; ++ci) {
+        uint64_t first_lba = 0;
+        if (!cluster_lba(fs, cluster, &first_lba)) return 0;
+        for (uint32_t si = 0; si < fs->sectors_per_cluster &&
+             written < length; ++si) {
+            size_t chunk = length - written;
+            if (chunk > FAT32_SECTOR_SIZE) chunk = FAT32_SECTOR_SIZE;
+            uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+            if (chunk != FAT32_SECTOR_SIZE &&
+                !blockdev_read(fs->device, first_lba + si, 1, sector))
+                return 0;
+            copy_bytes(sector, input + written, chunk);
+            if (!blockdev_write(fs->device, first_lba + si, 1, sector))
+                return 0;
+            written += chunk;
+        }
+        if (written < length) {
+            int status = advance_chain(fs, &cluster, &slow, &fast);
+            if (status != 1) return 0;
+        }
+    }
+    if (written != length || !blockdev_flush(fs->device)) return 0;
+
+    /* Update the directory entry size only after the data is durable. */
+    uint8_t directory_sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    if (!blockdev_read(fs->device, file->directory_sector, 1,
+                       directory_sector))
+        return 0;
+    directory_sector[file->directory_offset + 28u] = (uint8_t)length;
+    directory_sector[file->directory_offset + 29u] = (uint8_t)(length >> 8);
+    directory_sector[file->directory_offset + 30u] = (uint8_t)(length >> 16);
+    directory_sector[file->directory_offset + 31u] = (uint8_t)(length >> 24);
+    if (!blockdev_write(fs->device, file->directory_sector, 1,
+                        directory_sector) ||
+        !blockdev_flush(fs->device))
+        return 0;
+    return 1;
 }

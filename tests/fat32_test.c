@@ -6,6 +6,7 @@
 
 #define TEST_SECTORS 128u
 static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
+static uint64_t fail_write_lba = UINT64_MAX;
 
 static void put16(uint8_t *p, uint16_t value) {
     p[0] = (uint8_t)value; p[1] = (uint8_t)(value >> 8);
@@ -26,7 +27,7 @@ static int disk_write(block_device_t *device, uint64_t lba,
                       uint32_t count, const void *buffer) {
     (void)device;
     if (!buffer || !count || lba >= TEST_SECTORS ||
-        count > TEST_SECTORS - lba) return 0;
+        count > TEST_SECTORS - lba || lba == fail_write_lba) return 0;
     memcpy(&disk[lba][0], buffer, (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
 }
@@ -165,6 +166,18 @@ static void test_active_fat_selection(block_device_t *device) {
     for (unsigned i = 0; i < sizeof(recovered); ++i)
         assert(recovered[i] == (uint8_t)((i * 3u) & 0xFFu));
 
+    /* With mirroring disabled, only the selected FAT is modified. */
+    uint32_t allocated = 0u;
+    assert(fat32_allocate_cluster(&fs, &allocated));
+    assert(allocated == 5u);
+    assert(disk[1][allocated * 4u] == 0u);
+    assert(disk[2][allocated * 4u] == 0xFFu);
+    assert(disk[2][allocated * 4u + 1u] == 0xFFu);
+    assert(disk[2][allocated * 4u + 2u] == 0xFFu);
+    assert(disk[2][allocated * 4u + 3u] == 0x0Fu);
+    for (size_t i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
+        assert(disk[6][i] == 0u);
+
     /* An unavailable active FAT index must be rejected at mount time. */
     put16(disk[0] + 40, 0x0082u);
     fs.mounted = 0;
@@ -248,6 +261,160 @@ static void test_nested_directory_listing(block_device_t *device) {
                                  entries, 4u, &count));
 }
 
+static void test_in_place_file_write(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t entries[4];
+    size_t count = 0;
+    uint8_t replacement[600];
+    uint8_t recovered[600];
+
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 1u);
+    for (size_t i = 0; i < sizeof(replacement); ++i)
+        replacement[i] = (uint8_t)(0xA5u ^ (i * 7u));
+    assert(fat32_write_file(&fs, &entries[0], replacement,
+                            sizeof(replacement)));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(entries[0].size == sizeof(replacement));
+    assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
+                           sizeof(recovered)));
+    assert(memcmp(replacement, recovered, sizeof(replacement)) == 0);
+
+    fat32_dirent_t read_only = entries[0];
+    read_only.attributes |= 0x01u;
+    assert(!fat32_write_file(&fs, &read_only, replacement,
+                             sizeof(replacement)));
+    assert(!fat32_write_file(&fs, &entries[0], replacement, 1025u));
+
+    /* A remount must observe the persisted directory size and data. */
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(entries[0].size == sizeof(replacement));
+    assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
+                           sizeof(recovered)));
+    assert(memcmp(replacement, recovered, sizeof(replacement)) == 0);
+}
+
+static void test_cluster_allocation(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    assert(fat32_mount(&fs, device));
+    assert(fs.fat_mirroring_enabled == 1);
+    uint32_t allocated = 0u;
+    assert(fat32_allocate_cluster(&fs, &allocated));
+    assert(allocated == 5u);
+    assert(disk[1][allocated * 4u] == 0xFFu);
+    assert(disk[1][allocated * 4u + 1u] == 0xFFu);
+    assert(disk[1][allocated * 4u + 2u] == 0xFFu);
+    assert(disk[1][allocated * 4u + 3u] == 0x0Fu);
+    for (size_t i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
+        assert(disk[5][i] == 0u);
+    uint32_t second = 0u;
+    assert(fat32_allocate_cluster(&fs, &second));
+    assert(second == 6u);
+    assert(second != allocated);
+}
+
+static void test_mirrored_fat_allocation(block_device_t *device) {
+    make_volume();
+    uint8_t root[BLOCKDEV_SECTOR_SIZE];
+    uint8_t file_first[BLOCKDEV_SECTOR_SIZE];
+    uint8_t file_second[BLOCKDEV_SECTOR_SIZE];
+    uint8_t fat[BLOCKDEV_SECTOR_SIZE];
+    memcpy(root, disk[2], sizeof(root));
+    memcpy(file_first, disk[3], sizeof(file_first));
+    memcpy(file_second, disk[4], sizeof(file_second));
+    memcpy(fat, disk[1], sizeof(fat));
+    memcpy(disk[2], fat, sizeof(fat));
+    memcpy(disk[3], root, sizeof(root));
+    memcpy(disk[4], file_first, sizeof(file_first));
+    memcpy(disk[5], file_second, sizeof(file_second));
+    disk[0][16] = 2u;
+
+    fat32_fs_t fs = {0};
+    assert(fat32_mount(&fs, device));
+    assert(fs.fat_mirroring_enabled == 1);
+    uint32_t allocated = 0xDEADBEEFu;
+    /* Fail the second FAT copy: the first copy must be rolled back. */
+    fail_write_lba = 2u;
+    assert(!fat32_allocate_cluster(&fs, &allocated));
+    assert(allocated == 0xDEADBEEFu);
+    assert(disk[1][5u * 4u] == 0u);
+    assert(disk[2][5u * 4u] == 0u);
+    fail_write_lba = UINT64_MAX;
+
+    assert(fat32_allocate_cluster(&fs, &allocated));
+    assert(allocated == 5u);
+    for (uint32_t copy = 0; copy < 2u; ++copy) {
+        size_t offset = (size_t)allocated * 4u;
+        assert(disk[1u + copy][offset] == 0xFFu);
+        assert(disk[1u + copy][offset + 1u] == 0xFFu);
+        assert(disk[1u + copy][offset + 2u] == 0xFFu);
+        assert(disk[1u + copy][offset + 3u] == 0x0Fu);
+    }
+    for (size_t i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
+        assert(disk[6][i] == 0u);
+}
+
+static void test_active_fat_cluster_allocation(block_device_t *device) {
+    make_volume();
+    uint8_t root[BLOCKDEV_SECTOR_SIZE];
+    uint8_t first_data[BLOCKDEV_SECTOR_SIZE];
+    uint8_t second_data[BLOCKDEV_SECTOR_SIZE];
+    memcpy(root, disk[2], sizeof(root));
+    memcpy(first_data, disk[3], sizeof(first_data));
+    memcpy(second_data, disk[4], sizeof(second_data));
+    memcpy(disk[3], root, sizeof(root));
+    memcpy(disk[4], first_data, sizeof(first_data));
+    memcpy(disk[5], second_data, sizeof(second_data));
+    memset(disk[1], 0, BLOCKDEV_SECTOR_SIZE);
+    memset(disk[2], 0, BLOCKDEV_SECTOR_SIZE);
+    disk[0][16] = 2u;
+    put16(disk[0] + 40, 0x0081u); /* Mirroring off; FAT 1 active. */
+
+    for (uint32_t copy = 0; copy < 2u; ++copy) {
+        fat_entry_copy(copy, 2u, 0x0FFFFFFFu);
+        fat_entry_copy(copy, 3u, 4u);
+        fat_entry_copy(copy, 4u, 0x0FFFFFFFu);
+    }
+    /* FAT 0 marks cluster 5 occupied; active FAT 1 leaves it free. */
+    fat_entry_copy(0u, 5u, 0x0FFFFFF7u);
+
+    fat32_fs_t fs = {0};
+    assert(fat32_mount(&fs, device));
+    assert(fs.active_fat == 1u);
+    assert(fs.fat_mirroring_enabled == 0);
+    uint32_t allocated = 0u;
+    assert(fat32_allocate_cluster(&fs, &allocated));
+    assert(allocated == 5u);
+
+    size_t offset = 5u * 4u;
+    /* Inactive FAT 0 retains its bad-cluster marker. */
+    assert(disk[1][offset] == 0xF7u);
+    assert(disk[1][offset + 1u] == 0xFFu);
+    assert(disk[1][offset + 2u] == 0xFFu);
+    assert(disk[1][offset + 3u] == 0x0Fu);
+    /* Active FAT 1 receives the new end-of-chain marker. */
+    assert(disk[2][offset] == 0xFFu);
+    assert(disk[2][offset + 1u] == 0xFFu);
+    assert(disk[2][offset + 2u] == 0xFFu);
+    assert(disk[2][offset + 3u] == 0x0Fu);
+}
+
+static void test_cluster_allocation_exhaustion(block_device_t *device) {
+    make_volume();
+    for (uint32_t cluster = 5u; cluster <= 127u; ++cluster)
+        fat_entry(cluster, 0x0FFFFFFFu);
+    fat32_fs_t fs = {0};
+    assert(fat32_mount(&fs, device));
+    uint32_t untouched = 0xDEADBEEFu;
+    assert(!fat32_allocate_cluster(&fs, &untouched));
+    assert(untouched == 0xDEADBEEFu);
+}
+
 int main(void) {
     block_device_t device = {
         "fat32-test", TEST_SECTORS, disk_read, disk_write, disk_flush, 0
@@ -295,12 +462,17 @@ int main(void) {
     test_lfn_names(&device);
     test_active_fat_selection(&device);
     test_nested_directory_listing(&device);
+    test_in_place_file_write(&device);
+    test_cluster_allocation(&device);
+    test_mirrored_fat_allocation(&device);
+    test_active_fat_cluster_allocation(&device);
+    test_cluster_allocation_exhaustion(&device);
 
     /* Invalid sector geometry must not mount. */
     make_volume();
     put16(disk[0] + 11, 1024u);
     assert(!fat32_mount(&fs, &device));
 
-    puts("EDITEK FAT32 READ-ONLY TEST: PASS");
+    puts("EDITEK FAT32 READ/WRITE TEST: PASS");
     return 0;
 }
