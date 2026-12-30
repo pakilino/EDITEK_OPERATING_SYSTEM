@@ -2673,7 +2673,7 @@ void kmain(void) {
         else if (ahci_info.sata_port_count)
             boot_diag("EDITEK STORAGE: SATA PORT SETUP OR IDENTIFY FAILED\r\n");
     }
-    if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
+    if (ata_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
     disk_vfs_ready = 0;
     storage_partition_count = 0;
