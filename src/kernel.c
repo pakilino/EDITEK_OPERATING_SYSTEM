@@ -659,11 +659,29 @@ static int files_is_executable_node(const vfs_node_t *entry);
 static int files_is_package_node(const vfs_node_t *entry);
 static int files_is_package_manifest_node(const vfs_node_t *entry);
 static void files_open_applications_directory(void);
+static void files_load_fat_directory(void);
 static void files_finish_input(int save) {
+    int submitted_mode = files_mode;
     int selected = vfs_child_at(files_directory, (size_t)files_selected);
     int result = 0;
     int created_node = -1;
-    if (save && files_mode == 1) {
+    if (save && files_view_mode == 2 &&
+        (files_mode == 5 || files_mode == 6)) {
+        fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
+        fat32_dirent_t parent = {0};
+        fat32_dirent_t created = {0};
+        parent.attributes = 0x10u;
+        parent.first_cluster =
+            files_fat_cluster_stack[files_fat_depth - 1u];
+        if (volume->mounted && volume->device && volume->device->write &&
+            volume->device->flush) {
+            result = files_mode == 5
+                ? fat32_create_directory(volume, &parent, files_input, &created)
+                : fat32_create_file_lfn13(volume, &parent, files_input, &created);
+        } else {
+            files_status = "FAT32 VOLUME IS READ ONLY";
+        }
+    } else if (save && files_mode == 1) {
         created_node = vfs_create_directory(files_directory, files_input);
         result = created_node >= 0;
     } else if (save && files_mode == 2) {
@@ -682,11 +700,21 @@ static void files_finish_input(int save) {
             result = vfs_write_file_data(files_preview, files_input,
                                          files_input_length);
     }
-    files_status = !save ? "INPUT CANCELLED" :
-                   result ? "CHANGES SAVED" :
-                   (files_mode == 4 ? "SAVE FAILED - STORAGE OR FILESYSTEM ERROR" :
-                    "OPERATION FAILED - CHECK NAME OR CAPACITY");
+    if (!save) files_status = "INPUT CANCELLED";
+    else if (result) files_status = "CHANGES SAVED";
+    else if (submitted_mode == 5 || submitted_mode == 6) {
+        if (files_status[0] != 'F' || files_status[1] != 'A')
+            files_status = "FAT32 CREATE FAILED - CHECK NAME OR SPACE";
+    } else {
+        files_status = submitted_mode == 4
+            ? "SAVE FAILED - STORAGE OR FILESYSTEM ERROR"
+            : "OPERATION FAILED - CHECK NAME OR CAPACITY";
+    }
     files_mode = 0;
+    if (save && result && (submitted_mode == 5 || submitted_mode == 6)) {
+        files_load_fat_directory();
+        files_status = "FAT32 DIRECTORY UPDATED";
+    }
     if (result && files_preview >= 0)
         files_load_preview_text(files_preview);
     files_input_length = 0;
@@ -704,7 +732,8 @@ static void files_finish_input(int save) {
     files_clamp_selection();
 }
 static void files_insert_char(char ch) {
-    size_t limit = files_mode == 4 ? FILES_EDITOR_MAX : VFS_NAME_MAX;
+    size_t limit = files_mode == 4 ? FILES_EDITOR_MAX :
+                   (files_mode == 6 ? 13u : VFS_NAME_MAX);
     if (!ch || files_input_length >= limit ||
         files_input_length + 1u >= sizeof(files_input) ||
         files_input_cursor > files_input_length) return;
@@ -1357,10 +1386,16 @@ static void files_load_fat_directory(void) {
     }
     files_selected = 0;
     files_scroll = 0;
+    int writable = volume->device && volume->device->write &&
+                   volume->device->flush;
     files_status = files_fat_has_more
-        ? "FAT32 READ ONLY  PGDN NEXT PAGE  ENTER OPEN"
-        : (files_fat_page_start ? "FAT32 READ ONLY  PGUP PREVIOUS PAGE" :
-           "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP");
+        ? (writable ? "FAT32 PGDN NEXT PAGE  C DIR  N FILE  ENTER OPEN"
+                    : "FAT32 READ ONLY  PGDN NEXT PAGE  ENTER OPEN")
+        : (files_fat_page_start
+            ? (writable ? "FAT32 PGUP PREVIOUS PAGE" :
+                          "FAT32 READ ONLY  PGUP PREVIOUS PAGE")
+            : (writable ? "FAT32 C DIR  N FILE  ENTER OPEN  BACKSPACE UP"
+                        : "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP"));
 }
 static void files_open_selected(void) {
     if (files_view_mode == 1) {
@@ -1937,7 +1972,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 }
                 draw_text(fb,x+(int)ww-104,row_y,kind,muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B FILES  REBOOT TO RESCAN" : "ARROWS NAV  PGUP/PGDN  ENTER OPEN  R REFRESH  BACKSPACE UP",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B FILES  REBOOT TO RESCAN" : "ARROWS NAV  PGUP/PGDN  ENTER OPEN  C DIR  N FILE  BACKSPACE UP",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else {
             const vfs_node_t *directory = vfs_get(files_directory);
@@ -1984,10 +2019,14 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
             } else if (files_mode) {
                 draw_text(fb,x+20,y+(int)wh-78,
-                    files_mode==1?"NEW FOLDER NAME":files_mode==2?"NEW FILE NAME":
+                    (files_mode==1 || files_mode==5)?"NEW FOLDER NAME":
+                    (files_mode==2 || files_mode==6)?"NEW FILE NAME":
                     "RENAME TO",white,1);
                 draw_text(fb,x+20,y+(int)wh-60,files_input,muted,1);
                 draw_text(fb,x+20,y+(int)wh-42,"ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
+                if (files_mode == 6)
+                    draw_text(fb,x+20,y+(int)wh-24,
+                              "FAT32 FILE NAME: 1-13 ASCII CHARACTERS",muted,1);
             } else {
                 draw_text(fb,x+20,y+(int)wh-48,"ARROWS NAV  ENTER OPEN  B FAT32 VOLUMES  BACKSPACE UP  C DIR  N FILE  M RENAME  D DELETE  P COPY  X CUT  V PASTE  E EDIT",muted,1);
                 draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
@@ -3552,10 +3591,14 @@ static void desktop_task(void *argument) {
                 }
                 if(key==0x0E) files_go_parent();
                 if(files_view_mode == 0 && files_preview<0 && key==0x2E) files_begin_input(1,0); /* C */
+                if(files_view_mode == 2 && files_preview<0 && key==0x2E)
+                    files_begin_input(5,0); /* C: create FAT32 directory */
                 if(files_view_mode==0 && files_preview<0 && key==0x19) files_copy_selected(); /* P */
                 if(files_view_mode==0 && files_preview<0 && key==0x2D) files_cut_selected(); /* X */
                 if(files_view_mode==0 && files_preview<0 && key==0x2F) files_paste_clipboard(); /* V */
                 if(files_view_mode==0 && files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
+                if(files_view_mode==2 && files_preview<0 && key==0x31)
+                    files_begin_input(6,0); /* N: create FAT32 file */
                 if(files_view_mode==0 && files_preview<0 && key==0x16) files_begin_uninstall_selected(); /* U */
                 if(files_view_mode==0 && files_preview<0 && key==0x41) files_import_fat32_packages(); /* F7 */
                 if(files_view_mode==0 && files_preview<0 && key==0x1E) files_open_applications_directory(); /* A */
