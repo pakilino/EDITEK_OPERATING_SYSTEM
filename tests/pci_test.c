@@ -27,7 +27,7 @@ int main(void) {
     assert(!editek_ahci_decode_abar(0x1001u, &ahci_abar));
     assert(!editek_ahci_decode_abar(0x1002u, &ahci_abar));
     assert(!editek_ahci_decode_abar(0x1004u, &ahci_abar));
-    assert(!editek_ahci_decode_abar(0x1008u, &ahci_abar));
+    assert(!editek_ahci_decode_abar(0x1006u, &ahci_abar));
     assert(!editek_ahci_decode_abar(0x1000u, 0));
     assert(EDI_AHCI_MMIO_MIN_SIZE == 0x1100u);
     assert(editek_ahci_cap_port_count(31u) == 32u);
