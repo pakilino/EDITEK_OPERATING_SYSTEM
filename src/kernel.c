@@ -586,6 +586,7 @@ static char files_uninstall_app_id[EDI_PACKAGE_APP_ID_MAX + 1u];
 static int files_clipboard_node = -1;
 static int files_clipboard_cut;
 static int files_delete_pending_node = -1;
+static int files_fat_delete_pending;
 #define installer_selected desktop_app_state[5].installer.flow.selected
 #define installer_confirm desktop_app_state[5].installer.confirm
 #define installer_migration_mode desktop_app_state[5].installer.flow.mode
@@ -1396,6 +1397,31 @@ static int files_import_fat32_selected(void) {
     boot_diag("EDITEK FILE MANAGER: FAT32 FILE IMPORTED\r\n");
     return 1;
 }
+static void files_confirm_fat_delete(void) {
+    int index = files_preview;
+    files_fat_delete_pending = 0;
+    if (files_view_mode != 2 || index < 0 ||
+        (size_t)index >= files_fat_entry_count ||
+        files_fat_volume_index >= storage_partition_count) {
+        files_status = "NO FAT32 FILE SELECTED";
+        return;
+    }
+    fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
+    const fat32_dirent_t *entry = &files_fat_entries[index];
+    if (!volume->mounted || !volume->device || !volume->device->write ||
+        !volume->device->flush) {
+        files_status = "FAT32 VOLUME IS READ ONLY";
+        return;
+    }
+    if (!fat32_delete_file(volume, entry)) {
+        files_status = "DELETE FAILED - FILE PROTECTED OR STORAGE ERROR";
+        return;
+    }
+    files_preview = -1;
+    files_fat_preview_valid = 0;
+    files_load_fat_directory();
+    files_status = "FAT32 FILE DELETED";
+}
 static void files_load_fat_directory(void) {
     if (!files_fat_depth || files_fat_depth > 16u) {
         files_fat_entry_count = 0;
@@ -1932,7 +1958,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             draw_text(fb,x+20,y+82,entry ? entry->name : "FAT32 FILE",muted,1);
             if (entry) {
                 draw_text(fb,x+20,y+118,(entry->attributes & 0x01u)
-                    ? "READ ONLY FILE" : "FAT32 FILE - SOURCE READ ONLY",muted,1);
+                    ? "READ ONLY FILE" : "FAT32 FILE",muted,1);
                 draw_text(fb,x+20,y+148,"SIZE (BYTES):",muted,1);
                 char size_text[24];
                 size_t digits = 0;
@@ -1952,7 +1978,10 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     draw_text(fb,x+20,y+178,"BINARY OR NON-PRINTABLE FILE",muted,1);
                 }
             }
-            draw_text(fb,x+20,y+(int)wh-48,"I IMPORT  E EDIT (WRITABLE ASCII <=1024B)  R REFRESH",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,
+                      files_fat_delete_pending
+                        ? "DELETE THIS FILE? ENTER CONFIRM  ESC CANCEL"
+                        : "I IMPORT  E EDIT  D DELETE  R REFRESH",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else if (files_preview >= 0 && files_view_mode != 2) {
             const vfs_node_t *entry = vfs_get(files_preview);
@@ -3496,7 +3525,10 @@ static void desktop_task(void *argument) {
             if (menu_open) (void)editek_window_focus_at(-1, -1);
         }
         if (key==0x01) {
-            if (active_app==1 && files_uninstall_pending) {
+            if (active_app==1 && files_fat_delete_pending) {
+                files_fat_delete_pending = 0;
+                files_status = "FAT32 DELETE CANCELLED";
+            } else if (active_app==1 && files_uninstall_pending) {
                 files_uninstall_pending = 0;
                 files_uninstall_app_id[0] = 0;
                 files_status = "UNINSTALL CANCELLED";
@@ -3681,7 +3713,8 @@ static void desktop_task(void *argument) {
                 if(key==0x48 && files_preview<0) files_move_selection(-1);
                 if(key==0x50 && files_preview<0) files_move_selection(1);
                 if(key==0x1C) {
-                    if (files_delete_pending_node >= 0) files_confirm_delete();
+                    if (files_fat_delete_pending) files_confirm_fat_delete();
+                    else if (files_delete_pending_node >= 0) files_confirm_delete();
                     else if (files_uninstall_pending) files_confirm_uninstall();
                     else files_open_selected();
                 }
@@ -3712,6 +3745,10 @@ static void desktop_task(void *argument) {
                     files_import_fat32_selected(); /* I: import FAT32 file */
                 if(files_view_mode==2 && files_preview>=0 && key==0x12)
                     files_begin_fat_edit(); /* E: edit writable FAT32 text */
+                if(files_view_mode==2 && files_preview>=0 && key==0x20) {
+                    files_fat_delete_pending = 1;
+                    files_status = "DELETE FAT32 FILE? ENTER CONFIRM  ESC CANCEL";
+                }
                 if(files_view_mode==0 && files_preview>=0 && key==0x12)
                     files_begin_edit(files_preview);
             }
