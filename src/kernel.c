@@ -2661,7 +2661,8 @@ void kmain(void) {
         boot_diag("EDITEK STORAGE: NO AHCI CONTROLLER FOUND\r\n");
     }
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES + EDITEK_AHCI_MAX_PORTS];
-    size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
+    size_t ata_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
+    size_t storage_count = ata_count;
     if (ahci_ready) {
         size_t ahci_count = editek_ahci_start_storage(
             &ahci_info, storage_devices + storage_count,
