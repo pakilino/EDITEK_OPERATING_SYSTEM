@@ -4,7 +4,7 @@
 #include "vfs.h"
 #include "memory.h"
 #include "ata_pio.h"
-#include "ahci_probe.h"
+#include "ahci.h"
 #include "editekfs.h"
 #include "partition.h"
 #include "fat32.h"
@@ -2540,10 +2540,21 @@ void kmain(void) {
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     editek_ahci_controller_t ahci_controller;
-    if (editek_ahci_probe(&ahci_controller))
-        boot_diag("EDITEK STORAGE: AHCI CONTROLLER FOUND (DRIVER NOT YET ENABLED)\r\n");
-    else
-        boot_diag("EDITEK STORAGE: NO AHCI CONTROLLER FOUND\r\n");
+    if (editek_ahci_probe(&ahci_controller)) {
+        editek_ahci_info_t ahci_info;
+        if (editek_ahci_initialize(&kernel_address_space, &ahci_controller,
+                                   &ahci_info)) {
+            boot_diag("EDITEK STORAGE: AHCI CONTROLLER INITIALIZED; DMA DRIVER NOT YET ENABLED\\r\\n");
+            if (ahci_info.sata_port_count)
+                boot_diag("EDITEK STORAGE: ACTIVE SATA PORTS DISCOVERED\\r\\n");
+            else
+                boot_diag("EDITEK STORAGE: NO ACTIVE SATA DISKS FOUND\\r\\n");
+        } else {
+            boot_diag("EDITEK STORAGE: AHCI CONTROLLER INITIALIZATION FAILED\\r\\n");
+        }
+    } else {
+        boot_diag("EDITEK STORAGE: NO AHCI CONTROLLER FOUND\\r\\n");
+    }
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
     size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
