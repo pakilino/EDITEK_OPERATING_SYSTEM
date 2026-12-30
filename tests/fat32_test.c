@@ -751,19 +751,25 @@ int main(void) {
     assert(entries[0].size == 700u);
     assert(entries[0].first_cluster == 3u);
 
-    /* Paged listing must return a stable slice and report its end. */
+    /* Paged listing returns consecutive slices and detects a next page. */
     fat32_dirent_t page_entries[1];
     size_t page_count = 0;
-    int has_more = 1;
+    int has_more = 0;
+    uint8_t *second = &disk[2][32u];
+    memset(second, 0, 32u);
+    memcpy(second, "SECOND  TXT", 11u);
+    second[11] = 0x20u;
     assert(fat32_list_directory_page(&fs, fs.root_cluster, 0u,
                                      page_entries, 1u, &page_count,
                                      &has_more));
-    assert(page_count == 1u && !has_more);
+    assert(page_count == 1u && has_more);
     assert(strcmp(page_entries[0].name, "APP.EDP") == 0);
     assert(fat32_list_directory_page(&fs, fs.root_cluster, 1u,
                                      page_entries, 1u, &page_count,
                                      &has_more));
-    assert(page_count == 0u && !has_more);
+    assert(page_count == 1u && !has_more);
+    assert(strcmp(page_entries[0].name, "SECOND.TXT") == 0);
+    memset(second, 0, 32u);
 
     uint8_t recovered[700];
     assert(fat32_read_file(&fs, &entries[0], 0, recovered,
