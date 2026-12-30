@@ -2669,6 +2669,8 @@ void kmain(void) {
         storage_count += ahci_count;
         if (ahci_count)
             boot_diag("EDITEK STORAGE: AHCI SATA BLOCK DEVICES READY\r\n");
+        else if (ahci_info.sata_port_count)
+            boot_diag("EDITEK STORAGE: SATA PORT SETUP OR IDENTIFY FAILED\r\n");
     }
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
