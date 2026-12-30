@@ -339,6 +339,17 @@ static void test_fat32_install_persists_to_editekfs(void) {
     assert(fat32_list_root(&filesystem, entries, 4u, &count));
     assert(count == 1u);
     editek_package_install_result_t installed;
+
+    /* Fail manifest-node creation and verify install rollback removes its tree. */
+    fail_storage_write_lba = 2u + 10u;
+    assert(!editek_package_install_from_fat32(&filesystem, &entries[0],
+                                              &installed));
+    fail_storage_write_lba = UINT64_MAX;
+    assert(vfs_find_path("/APPLICATIONS") == -1);
+    vfs_init();
+    assert(vfs_attach_storage(&internal));
+    assert(vfs_find_path("/APPLICATIONS") == -1);
+
     assert(editek_package_install_from_fat32(&filesystem, &entries[0],
                                               &installed));
 
