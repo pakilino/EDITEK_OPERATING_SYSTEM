@@ -743,6 +743,11 @@ int main(void) {
     put16(disk[0] + 42u, 1u);
     assert(!fat32_mount(&fs, &device));
 
+    /* FAT32 uses the 32-bit total-sector BPB field, not TotSec16. */
+    make_volume();
+    put16(disk[0] + 19u, 1u);
+    assert(!fat32_mount(&fs, &device));
+
     /* Invalid sector geometry must not mount. */
     make_volume();
     put16(disk[0] + 11, 1024u);
