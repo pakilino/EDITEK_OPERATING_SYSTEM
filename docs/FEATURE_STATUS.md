@@ -161,3 +161,9 @@ Do not infer manual boot success for any other build from a successful workflow 
 - [#2511](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52824681035) passed with nested FAT32 directory creation, correct `.`/`..` entries, nested short-name file creation, and a freestanding kernel link.
 - [#2512](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52824964513) passed with extension of existing file chains, persistence after remount, and safe handling of uncertain directory-metadata write failures.
 - FAT32 creation currently supports short 8.3 names only. The installer still needs LFN creation for `limine.conf`, directory-chain extension, live-ISO module access, ESP identification, and the actual copy/verification flow.
+
+## MVP-3 LFN and EFI System Partition identification evidence (2026-12-30)
+
+- [#2515](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52825821971) passed with one-entry ASCII LFN creation up to 13 characters, including the `limine.conf` filename, file writing, remount, and content readback.
+- [#2516](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52826323252) passed with exact GPT EFI System Partition type-GUID detection and MBR type 0xEF detection. The partition list now labels detected FAT32 ESPs distinctly, without making them writable through the current UI.
+- Still not implemented: automatic ESP selection, internal Limine module requests, copy/install workflow, firmware boot-entry registration, and installed-disk boot validation.
