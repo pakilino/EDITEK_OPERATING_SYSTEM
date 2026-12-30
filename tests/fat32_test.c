@@ -704,6 +704,37 @@ static void test_create_file(block_device_t *device) {
 
 
 
+
+static void test_create_lfn_file(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t created, entries[4];
+    size_t count = 0u;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file_lfn13(&fs, 0, "limine.conf", &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "limine.conf") == 0);
+    assert(entries[1].attributes == 0x20u);
+    assert(entries[1].size == 0u);
+    assert(disk[2][32u + 11u] == 0x0Fu);
+    assert(disk[2][32u + 13u] == short_checksum(&disk[2][64u]));
+
+    uint8_t payload[700], recovered[700];
+    for (size_t i = 0; i < sizeof(payload); ++i)
+        payload[i] = (uint8_t)(i ^ 0x5Au);
+    assert(fat32_write_file(&fs, &entries[1], payload, sizeof(payload)));
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(strcmp(entries[1].name, "limine.conf") == 0);
+    assert(fat32_read_file(&fs, &entries[1], 0u, recovered,
+                           sizeof(recovered)));
+    assert(memcmp(payload, recovered, sizeof(payload)) == 0);
+    assert(!fat32_create_file_lfn13(&fs, 0, "limine.conf", &created));
+    assert(!fat32_create_file_lfn13(&fs, 0, "this-name-is-too-long", &created));
+}
+
 static void test_create_directories(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -1151,6 +1182,7 @@ int main(void) {
     test_create_and_extend_file(&device);
     test_create_file_in_subdirectory(&device);
     test_create_directories(&device);
+    test_create_lfn_file(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
     test_active_fat_cluster_allocation(&device);

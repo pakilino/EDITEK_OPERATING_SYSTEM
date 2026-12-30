@@ -53,6 +53,10 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
  */
 int fat32_create_file(fat32_fs_t *fs, const fat32_dirent_t *directory,
                       const char *name, fat32_dirent_t *created);
+/* Creates a file with one ASCII long-filename slot (1-13 chars). */
+int fat32_create_file_lfn13(fat32_fs_t *fs,
+                            const fat32_dirent_t *directory,
+                            const char *name, fat32_dirent_t *created);
 int fat32_create_directory(fat32_fs_t *fs,
                            const fat32_dirent_t *parent,
                            const char *name, fat32_dirent_t *created);
