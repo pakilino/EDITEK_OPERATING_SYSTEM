@@ -344,7 +344,7 @@ typedef struct {
     int selected;
     int preview;
     int scroll;
-    int mode; /* 1 folder, 2 file, 3 rename, 4 edit file */
+    int mode; /* 1 folder, 2 file, 3 rename, 4 edit, 5 copy-name */
     char input[VFS_CONTENT_MAX];
     size_t input_length;
     const char *status;
@@ -365,7 +365,7 @@ static desktop_app_state_t desktop_app_state[6] = {
     [1] = {.files = {
         .directory = 0, .selected = 0, .preview = -1, .scroll = 0,
         .mode = 0, .input = {0}, .input_length = 0,
-        .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT  U UNINSTALL  F7 IMPORT  A APPS"
+        .status = "C FOLDER N FILE M RENAME D DELETE E EDIT CTRL+C COPY CTRL+X CUT CTRL+V PASTE"
     }},
     [5] = {.installer = {
         .confirm = 0,
@@ -384,6 +384,8 @@ static desktop_app_state_t desktop_app_state[6] = {
 #define files_input_length desktop_app_state[1].files.input_length
 #define files_status desktop_app_state[1].files.status
 static int files_uninstall_pending;
+static int files_clipboard_node = -1;
+static int files_clipboard_cut;
 static char files_uninstall_app_id[EDI_PACKAGE_APP_ID_MAX + 1u];
 #define installer_selected desktop_app_state[5].installer.flow.selected
 #define installer_confirm desktop_app_state[5].installer.confirm
@@ -456,6 +458,15 @@ static void files_finish_input(int save) {
             !files_is_executable_node(target) && !files_is_package_node(target) &&
             !files_is_package_manifest_node(target))
             result = vfs_write_file(files_preview, files_input);
+    }
+    else if (save && files_mode == 5) {
+        const vfs_node_t *source = vfs_get(files_clipboard_node);
+        if (source && source->type == VFS_FILE &&
+            !files_is_package_manifest_node(source)) {
+            created_node = vfs_copy_file(files_clipboard_node,
+                                         files_directory, files_input);
+            result = created_node >= 0;
+        }
     }
     files_status = !save ? "INPUT CANCELLED" :
                    result ? "CHANGES SAVED" : "OPERATION FAILED - CHECK NAME OR CAPACITY";
@@ -631,6 +642,69 @@ static int files_name_equal(const char *left, const char *right) {
 static int files_is_package_manifest_node(const vfs_node_t *entry) {
     return entry && entry->type == VFS_FILE && entry->name &&
            files_name_equal(entry->name, EDI_PACKAGE_MANIFEST_FILE);
+}
+
+static void files_copy_selected(void) {
+    int node = vfs_child_at(files_directory, (size_t)files_selected);
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || entry->type != VFS_FILE) {
+        files_status = "SELECT A FILE TO COPY";
+        return;
+    }
+    if (files_is_package_manifest_node(entry)) {
+        files_status = "PACKAGE MANIFEST IS PROTECTED";
+        return;
+    }
+    files_clipboard_node = node;
+    files_clipboard_cut = 0;
+    files_status = "FILE COPIED TO CLIPBOARD - SELECT DESTINATION AND CTRL+V";
+}
+
+static void files_cut_selected(void) {
+    int node = vfs_child_at(files_directory, (size_t)files_selected);
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || node <= 0) {
+        files_status = "SELECT AN ITEM TO MOVE";
+        return;
+    }
+    if (files_is_package_manifest_node(entry)) {
+        files_status = "PACKAGE MANIFEST IS PROTECTED";
+        return;
+    }
+    files_clipboard_node = node;
+    files_clipboard_cut = 1;
+    files_status = "ITEM CUT - SELECT DESTINATION AND CTRL+V";
+}
+
+static void files_paste_clipboard(void) {
+    const vfs_node_t *source = vfs_get(files_clipboard_node);
+    if (!source || files_clipboard_node <= 0) {
+        files_clipboard_node = -1;
+        files_clipboard_cut = 0;
+        files_status = "CLIPBOARD IS EMPTY";
+        return;
+    }
+    if (files_is_package_manifest_node(source)) {
+        files_status = "PACKAGE MANIFEST IS PROTECTED";
+        return;
+    }
+    if (files_clipboard_cut) {
+        if (vfs_move(files_clipboard_node, files_directory)) {
+            files_clipboard_node = -1;
+            files_clipboard_cut = 0;
+            files_status = "ITEM MOVED";
+            files_clamp_selection();
+        } else {
+            files_status = "MOVE FAILED - CHECK DESTINATION";
+        }
+        return;
+    }
+    if (source->type != VFS_FILE) {
+        files_status = "FOLDER COPY IS NOT SUPPORTED YET";
+        return;
+    }
+    files_begin_input(5, 0);
+    files_status = "ENTER A NAME FOR THE COPIED FILE";
 }
 
 static void files_open_applications_directory(void) {
@@ -2201,6 +2275,7 @@ static void desktop_task(void *argument) {
                 modifiers |= EDITEK_KEY_MOD_ALT;
             if (keyboard_caps_lock)
                 modifiers |= EDITEK_KEY_MOD_CAPS_LOCK;
+            keyboard_current_modifiers = modifiers;
             if (!released && !extended && base_code == 0x01u &&
                 (modifiers & (EDITEK_KEY_MOD_CTRL | EDITEK_KEY_MOD_SHIFT)) ==
                 (EDITEK_KEY_MOD_CTRL | EDITEK_KEY_MOD_SHIFT))
@@ -2393,8 +2468,18 @@ static void desktop_task(void *argument) {
                     else files_open_selected();
                 }
                 if(key==0x0E) files_go_parent();
-                if(files_preview<0 && key==0x2E) files_begin_input(1,0); /* C */
-                if(files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
+                if (files_preview < 0 && !files_mode &&
+                    (keyboard_current_modifiers & EDITEK_KEY_MOD_CTRL)) {
+                    if (key == 0x2E) files_copy_selected();      /* Ctrl+C */
+                    else if (key == 0x2D) files_cut_selected();  /* Ctrl+X */
+                    else if (key == 0x2F) files_paste_clipboard(); /* Ctrl+V */
+                }
+                if(files_preview<0 && !files_mode &&
+                   key==0x2E &&
+                   !(keyboard_current_modifiers & EDITEK_KEY_MOD_CTRL))
+                    files_begin_input(1,0); /* C: new folder */
+                if(files_preview<0 && !files_mode && key==0x31)
+                    files_begin_input(2,0); /* N: new file */
                 if(files_preview<0 && key==0x16) files_begin_uninstall_selected(); /* U */
                 if(files_preview<0 && key==0x41) files_import_fat32_packages(); /* F7 */
                 if(files_preview<0 && key==0x1E) files_open_applications_directory(); /* A */
