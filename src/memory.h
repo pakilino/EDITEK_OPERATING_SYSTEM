@@ -11,6 +11,8 @@
 
 int pmm_init(const struct limine_memmap_response *memory_map, uint64_t hhdm_offset);
 uint64_t pmm_alloc_page(void);
+/* Allocate a page whose complete physical range is below the limit. */
+uint64_t pmm_alloc_page_below(uint64_t exclusive_physical_limit);
 int pmm_free_page(uint64_t physical_address);
 uint64_t pmm_free_count(void);
 void *pmm_phys_to_virt(uint64_t physical_address);
