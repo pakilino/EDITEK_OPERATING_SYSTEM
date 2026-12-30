@@ -25,6 +25,7 @@ int editek_ahci_parse_registers(const volatile uint32_t *abar,
  * This maps MMIO but deliberately does not enable DMA or issue disk I/O.
  */
 int editek_ahci_initialize(vmm_space_t *kernel_space,
+                           const editek_ahci_controller_t *controller,
                            editek_ahci_info_t *info);
 
 #endif
