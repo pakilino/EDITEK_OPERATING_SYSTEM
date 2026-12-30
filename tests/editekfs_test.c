@@ -480,8 +480,8 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     memcpy(invalid.name,"ORPHAN.BIN",sizeof("ORPHAN.BIN"));
     assert(editekfs_write_node(13,&invalid));
     assert(!editekfs_mount(device));
-    memset(&invalid,0,sizeof(invalid));
-    assert(editekfs_write_node(13,&invalid));
+    /* A rejected mount clears the mounted handle; repair the test image. */
+    memset(&disk[2u + 13u][0],0,BLOCKDEV_SECTOR_SIZE);
     assert(editekfs_mount(device));
 
     editekfs_node_t cycle_a={0}, cycle_b={0};
@@ -492,10 +492,9 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     assert(editekfs_write_node(13,&cycle_a));
     assert(editekfs_write_node(14,&cycle_b));
     assert(!editekfs_mount(device));
-    memset(&cycle_a,0,sizeof(cycle_a));
-    memset(&cycle_b,0,sizeof(cycle_b));
-    assert(editekfs_write_node(13,&cycle_a));
-    assert(editekfs_write_node(14,&cycle_b));
+    /* Repair both raw node sectors after the failed mount unmounts. */
+    memset(&disk[2u + 13u][0],0,BLOCKDEV_SECTOR_SIZE);
+    memset(&disk[2u + 14u][0],0,BLOCKDEV_SECTOR_SIZE);
     assert(editekfs_mount(device));
 }
 
