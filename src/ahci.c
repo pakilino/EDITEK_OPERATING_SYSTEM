@@ -554,12 +554,13 @@ static int ahci_block_flush(block_device_t *device) {
     return success;
 }
 
-size_t editek_ahci_start_storage(const editek_ahci_info_t *info,
+size_t editek_ahci_start_storage(editek_ahci_info_t *info,
                                  block_device_t *devices, size_t capacity) {
     if (!info || !ahci_global_registers || !devices || !capacity) return 0;
     editek_ahci_info_t current = *info;
     if (!editek_ahci_parse_registers(ahci_global_registers, &current))
         return 0;
+    *info = current;
     size_t prepared_count = 0u;
     uint64_t dma_limit = current.supports_64bit_dma
         ? PMM_MAX_PHYS_BYTES : 0x100000000ULL;
