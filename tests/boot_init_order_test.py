@@ -132,6 +132,9 @@ if "if (kernel_storage_setup_requested())" not in source or "open_app_window(fb,
 if "} else if(app==4) {" not in source:
     fail("Diagnostics application must render a real diagnostics panel")
 for diagnostic in (
+    "diagnostics_cpu.vendor",
+    "diagnostics_cpu.family",
+    "diagnostics_cpu.has_nx",
     "diagnostics_storage_device_count",
     "storage_partition_count",
     "fat32_volume_count",
