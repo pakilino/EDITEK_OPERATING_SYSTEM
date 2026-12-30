@@ -32,6 +32,24 @@ static void test_lba48_ranges(void) {
     assert(!ata_pio_lba48_range_valid(limit - 1u, 2u, limit + 1u));
 }
 
+static void test_identify_flush_capabilities(void) {
+    /* Word 83 validity gates both standard and extended flush commands. */
+    assert(ata_pio_identify_flush_supported(0x5000u, 0));
+    assert(!ata_pio_identify_flush_ext_supported(0x5000u, 0));
+    assert(ata_pio_identify_flush_ext_supported(0x6000u, 1));
+    assert(ata_pio_identify_flush_supported(0x6000u, 1));
+    assert(!ata_pio_identify_flush_supported(0xA000u, 1));
+    assert(!ata_pio_identify_flush_supported(0x4000u, 1));
+    assert(!ata_pio_identify_flush_ext_supported(0x6000u, 0));
+
+    /* An enabled or ambiguously enabled write cache needs a flush command. */
+    assert(!ata_pio_identify_write_cache_may_be_enabled(0u, 0u, 0u));
+    assert(!ata_pio_identify_write_cache_may_be_enabled(0x0020u, 0u, 0x4000u));
+    assert(ata_pio_identify_write_cache_may_be_enabled(0x0020u, 0x0020u, 0x4000u));
+    assert(!ata_pio_identify_write_cache_may_be_enabled(0x0020u, 0u, 0x4000u));
+    assert(ata_pio_identify_write_cache_may_be_enabled(0x0020u, 0u, 0u));
+}
+
 static void test_identify_logical_sector_size(void) {
     /* Invalid word 106 and legacy 512-byte sectors use ATA's default size. */
     assert(ata_pio_identify_512byte_sectors_valid(0u, 0u, 0u));
@@ -48,6 +66,7 @@ static void test_identify_logical_sector_size(void) {
 int main(void) {
     test_lba28_ranges();
     test_lba48_ranges();
+    test_identify_flush_capabilities();
     test_identify_logical_sector_size();
     puts("ATA PIO bounds and IDENTIFY tests passed");
     return 0;
