@@ -261,6 +261,11 @@ int fat32_mount(fat32_fs_t *fs, block_device_t *device) {
     fs->cluster_count = cluster_count;
     fs->max_cluster = max_cluster;
     fs->mounted = 1;
+    /* The root directory must already own an allocated cluster. */
+    if (!fat32_next_cluster(fs, root_cluster)) {
+        fs->mounted = 0;
+        return 0;
+    }
     return 1;
 }
 
