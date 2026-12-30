@@ -404,7 +404,7 @@ static desktop_app_state_t desktop_app_state[6] = {
         .confirm = 0,
         .flow = {.mode = EDI_INSTALLER_FLOW_NORMAL, .selected = 0,
                  .scroll = 0, .source = -1, .destination = -1},
-        .status = "SELECT A TARGET PARTITION"
+        .status = "SELECT A STORAGE PARTITION"
     }}
 };
 
@@ -1853,7 +1853,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+20,y+140,"GRAPHICAL SHELL PROTOTYPE",muted,1);
         draw_text(fb,x+20,y+176,"VERSION 0.1 DEVELOPMENT BUILD",muted,1);
     } else if(app==5) {
-        draw_text(fb,x+20,y+52,"EDITEK OS INSTALLER",white,1);
+        draw_text(fb,x+20,y+52,"EDITEK STORAGE SETUP",white,1);
         if (disk_vfs_ready) {
             draw_text(fb,x+20,y+92,"EDITEK VOLUME ALREADY MOUNTED",muted,1);
             draw_text(fb,x+20,y+126,"FILES ARE USING DISK STORAGE",muted,1);
@@ -1881,8 +1881,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                                     (size_t)installer_migration_destination);
             draw_text(fb,x+20,y+250,"ENTER CONFIRM  ESC CANCEL",muted,1);
         } else if (installer_confirm) {
-            draw_text(fb,x+20,y+82,"WARNING: PARTITION WILL BE ERASED",white,1);
-            draw_text(fb,x+20,y+108,"TARGET PARTITION",muted,1);
+            draw_text(fb,x+20,y+82,"WARNING: FORMATTING ERASES ALL PARTITION DATA",white,1);
+            draw_text(fb,x+20,y+108,"STORAGE PARTITION",muted,1);
             char selected_number[21];
             format_u64_decimal((uint64_t)installer_selected + 1u,
                                selected_number);
@@ -1899,7 +1899,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                                    source_number);
                 draw_text(fb,x+230,y+82,source_number,white,1);
             } else {
-                draw_text(fb,x+20,y+82,"SELECT TARGET PARTITION",muted,1);
+                draw_text(fb,x+20,y+82,"SELECT STORAGE PARTITION",muted,1);
             }
             size_t visible = storage_partition_count <
                     EDI_INSTALLER_FLOW_VISIBLE_ROWS
@@ -1932,7 +1932,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             else if (installer_migration_mode == 2)
                 draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER CHOOSE DESTINATION",muted,1);
             else
-                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER FORMAT  M MIGRATE V1",muted,1);
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER PREPARE STORAGE  M MIGRATE V1",muted,1);
         }
         draw_text(fb,x+20,y+(int)wh-28,installer_status,muted,1);
     } else if(app==6) {
@@ -3170,7 +3170,7 @@ static void desktop_task(void *argument) {
                     installer_confirm=1;
                     installer_status="CONFIRM TO FORMAT SELECTED PARTITION";
                 } else if ((size_t)installer_selected < storage_partition_count) {
-                    installer_status="INSTALLING EDITEK OS";
+                    installer_status="PREPARING EDITEK STORAGE";
                     if (editekfs_install(&storage_partitions[installer_selected].device)) {
                         vfs_init();
                         if (vfs_attach_storage(&storage_partitions[installer_selected].device)) {
@@ -3178,17 +3178,17 @@ static void desktop_task(void *argument) {
                             files_directory=0;
                             files_selected=0;
                             files_preview=-1;
-                            files_status="INSTALLATION COMPLETE - DISK STORAGE READY";
-                            installer_status="INSTALLATION COMPLETE";
+                            files_status="STORAGE READY - OS NOT YET BOOTABLE";
+                            installer_status="STORAGE PREPARED - BOOT INSTALL PENDING";
                             installer_confirm=0;
                             open_app_window(fb,1);
                             active_app=1;
                         } else {
-                            installer_status="INSTALL FAILED - FILESYSTEM VERIFY ERROR";
+                            installer_status="STORAGE FORMATTED - MOUNT VERIFICATION FAILED";
                             installer_confirm=0;
                         }
                     } else {
-                        installer_status="INSTALL FAILED - DISK WRITE ERROR";
+                        installer_status="STORAGE FORMAT/WRITE FAILED";
                         installer_confirm=0;
                     }
                 }
