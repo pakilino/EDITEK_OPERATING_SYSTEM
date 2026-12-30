@@ -182,6 +182,7 @@ int main(void) {
     read_only_parent.write = NULL;
     read_only_parent.flush = NULL;
     assert(partition_view_init_read_only(&view, &read_only_parent, 10, 20));
+    assert(view.device.write == 0);
     memset(out, 0, sizeof(out));
     assert(blockdev_read(&view.device, 0, 1, out));
     assert(memcmp(out, disk[10], sizeof(out)) == 0);
