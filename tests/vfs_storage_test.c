@@ -9,6 +9,8 @@ static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint8_t app_payload[1800];
 static uint8_t app_output[1800];
 static uint8_t app_replacement[900];
+static uint8_t text_payload[256];
+static uint8_t text_output[256];
 static uint64_t fail_write_lba = UINT64_MAX;
 
 void boot_diag(const char *message) { (void)message; }
@@ -110,6 +112,13 @@ int main(void) {
            sizeof("UPDATED ON DISK") - 1u);
     assert(strcmp(text, "UPDATED ON DISK") == 0);
 
+    /* Multi-line text larger than the inline preview must remain binary-safe. */
+    for (size_t i = 0; i < sizeof(text_payload); ++i)
+        text_payload[i] = (i % 40u == 39u) ? (uint8_t)'\n' :
+                          (uint8_t)('A' + (i % 26u));
+    assert(vfs_write_file_data(created, text_payload, sizeof(text_payload)));
+    assert(vfs_get(created)->size == sizeof(text_payload));
+
     assert(vfs_delete(start));
 
     for (size_t i = 0; i < sizeof(app_payload); ++i)
@@ -159,6 +168,11 @@ int main(void) {
     assert(backup_small >= 0 && backup_large >= 0);
     assert(strcmp(vfs_get(backup_small)->name, "RENAMED.TXT") == 0);
     assert(strcmp(vfs_get(backup_large)->name, "APP-COPY.ELF") == 0);
+    memset(text_output, 0, sizeof(text_output));
+    assert(vfs_read_file_data(backup_small, 0u, text_output,
+                              sizeof(text_output), &bytes_read));
+    assert(bytes_read == sizeof(text_payload));
+    assert(memcmp(text_output, text_payload, sizeof(text_payload)) == 0);
     memset(app_output, 0, sizeof(app_output));
     assert(vfs_read_file_data(backup_large, 0, app_output,
                               sizeof(app_output), &bytes_read));
@@ -167,6 +181,12 @@ int main(void) {
     created = vfs_child_at(docs, 0);
     assert(created >= 0);
     assert(strcmp(vfs_get(created)->name, "RENAMED.TXT") == 0);
+    memset(text_output, 0, sizeof(text_output));
+    assert(vfs_read_file_data(created, 0u, text_output,
+                              sizeof(text_output), &bytes_read));
+    assert(bytes_read == sizeof(text_payload));
+    assert(memcmp(text_output, text_payload, sizeof(text_payload)) == 0);
+    assert(vfs_write_file(created, "UPDATED ON DISK"));
     assert(vfs_read_file(created, text, sizeof(text)) == 15);
     assert(strcmp(text, "UPDATED ON DISK") == 0);
     assert(vfs_get(app) && strcmp(vfs_get(app)->name, "APP2.ELF") == 0);
