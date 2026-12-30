@@ -319,10 +319,11 @@ static void reset_lfn(char *name, uint8_t *expected,
 int fat32_list_directory(fat32_fs_t *fs, uint32_t directory_cluster,
                          fat32_dirent_t *entries, size_t capacity,
                          size_t *count) {
-    if (!fs || !fs->mounted || !count || (capacity && !entries) ||
+    if (!count) return 0;
+    *count = 0;
+    if (!fs || !fs->mounted || (capacity && !entries) ||
         directory_cluster < 2u || directory_cluster > fs->max_cluster)
         return 0;
-    *count = 0;
     uint32_t cluster = directory_cluster;
     uint32_t slow = cluster, fast = cluster;
     uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
@@ -448,6 +449,8 @@ int fat32_list_directory(fat32_fs_t *fs, uint32_t directory_cluster,
 
 int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
                     size_t capacity, size_t *count) {
+    if (!count) return 0;
+    *count = 0;
     if (!fs || !fs->mounted) return 0;
     return fat32_list_directory(fs, fs->root_cluster, entries, capacity,
                                 count);
