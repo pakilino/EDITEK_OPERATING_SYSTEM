@@ -67,6 +67,19 @@ int main(void) {
     assert(!blockdev_write(&view.device, 19, 2, data));
     assert(blockdev_flush(&view.device));
 
+    /* Read-only partition views work without parent write/flush callbacks. */
+    block_device_t read_only_parent = diskdev;
+    read_only_parent.write = NULL;
+    read_only_parent.flush = NULL;
+    assert(partition_view_init_read_only(&view, &read_only_parent, 10, 20));
+    memset(out, 0, sizeof(out));
+    assert(blockdev_read(&view.device, 0, 1, out));
+    assert(memcmp(out, disk[10], sizeof(out)) == 0);
+    memset(data, 0x5A, sizeof(data));
+    assert(!blockdev_write(&view.device, 0, 1, data));
+    assert(blockdev_flush(&view.device));
+    assert(disk[10][0] == 0xA5);
+
     assert(!partition_view_init(&view, &diskdev, 120, 20));
     assert(!partition_view_init(&view, &diskdev, 0, 10));
 

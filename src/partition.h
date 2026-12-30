@@ -18,6 +18,7 @@ typedef struct {
     block_device_t *parent;
     uint64_t start_lba;
     uint64_t sector_count;
+    int read_only;
 } partition_blockdev_t;
 
 /* Detects GPT first, then falls back to validated primary MBR entries. */
@@ -28,8 +29,12 @@ size_t partition_scan(block_device_t *disk,
 size_t partition_scan_mbr(block_device_t *disk,
                           mbr_partition_t *partitions, size_t capacity);
 
-/* Creates a bounded block-device view; writes cannot escape the partition. */
+/* Creates a bounded writable block-device view. */
 int partition_view_init(partition_blockdev_t *view, block_device_t *parent,
                         uint64_t start_lba, uint64_t sector_count);
+/* Creates a bounded read-only view, even when the parent has no write API. */
+int partition_view_init_read_only(partition_blockdev_t *view,
+                                  block_device_t *parent,
+                                  uint64_t start_lba, uint64_t sector_count);
 
 #endif

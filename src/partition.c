@@ -192,30 +192,49 @@ static int partition_read(block_device_t *device, uint64_t lba,
 static int partition_write(block_device_t *device, uint64_t lba,
                            uint32_t count, const void *buffer) {
     partition_blockdev_t *view = (partition_blockdev_t *)device->context;
-    if (!view || !count || lba >= view->sector_count ||
+    if (!view || view->read_only || !count || lba >= view->sector_count ||
         count > view->sector_count - lba) return 0;
     return blockdev_write(view->parent, view->start_lba + lba, count, buffer);
 }
 
 static int partition_flush(block_device_t *device) {
     partition_blockdev_t *view = (partition_blockdev_t *)device->context;
-    return view && blockdev_flush(view->parent);
+    if (!view) return 0;
+    return view->read_only ? 1 : blockdev_flush(view->parent);
 }
 
-int partition_view_init(partition_blockdev_t *view, block_device_t *parent,
-                        uint64_t start_lba, uint64_t sector_count) {
+static int partition_view_init_common(partition_blockdev_t *view,
+                                      block_device_t *parent,
+                                      uint64_t start_lba,
+                                      uint64_t sector_count,
+                                      int read_only) {
     if (!view || !parent || !sector_count || start_lba == 0 ||
         start_lba >= parent->sector_count ||
         sector_count > parent->sector_count - start_lba ||
-        !parent->read || !parent->write || !parent->flush) return 0;
+        !parent->read ||
+        (!read_only && (!parent->write || !parent->flush))) return 0;
     view->parent = parent;
     view->start_lba = start_lba;
     view->sector_count = sector_count;
-    view->device.name = "partition";
+    view->read_only = read_only;
+    view->device.name = read_only ? "partition-read-only" : "partition";
     view->device.sector_count = sector_count;
     view->device.read = partition_read;
     view->device.write = partition_write;
     view->device.flush = partition_flush;
     view->device.context = view;
     return 1;
+}
+
+int partition_view_init(partition_blockdev_t *view, block_device_t *parent,
+                        uint64_t start_lba, uint64_t sector_count) {
+    return partition_view_init_common(view, parent, start_lba,
+                                      sector_count, 0);
+}
+
+int partition_view_init_read_only(partition_blockdev_t *view,
+                                  block_device_t *parent,
+                                  uint64_t start_lba, uint64_t sector_count) {
+    return partition_view_init_common(view, parent, start_lba,
+                                      sector_count, 1);
 }
