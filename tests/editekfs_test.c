@@ -159,6 +159,11 @@ static void test_inline_nodes_and_mount(block_device_t *device) {
     assert(!editekfs_mount(device));
     assert(editekfs_format(device));
     assert(editekfs_is_mounted());
+    editekfs_node_t root = {0};
+    root.type = 1;
+    root.parent = -1;
+    memcpy(root.name, "EDITEK", sizeof("EDITEK"));
+    assert(editekfs_write_node(0, &root));
     assert(editekfs_write_node(3, &in));
     assert(editekfs_read_node(3, &out));
     assert(out.type == 2 && out.parent == 0);
@@ -368,6 +373,10 @@ static void test_best_fit_extent_allocation(block_device_t *device) {
     for(size_t i=0;i<sizeof(three_sectors);i++) three_sectors[i]=(uint8_t)(i*11u+13u);
 
     assert(editekfs_format(device));
+    editekfs_node_t root={0};
+    root.type=1; root.parent=-1;
+    memcpy(root.name,"EDITEK",sizeof("EDITEK"));
+    assert(editekfs_write_node(0,&root));
     editekfs_node_t node={0};
     node.type=2; node.parent=0;
     memcpy(node.name,"TWO.BIN",sizeof("TWO.BIN"));
@@ -463,6 +472,30 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     memcpy(&disk[2u + 8u][0], &overlapping_node, sizeof(overlapping_node));
     assert(!editekfs_mount(device));
     memcpy(&disk[2u + 8u][0], &saved_node8, sizeof(saved_node8));
+    assert(editekfs_mount(device));
+
+    /* Orphaned nodes and directory cycles must not mount as a usable volume. */
+    editekfs_node_t invalid={0};
+    invalid.type=2; invalid.parent=63;
+    memcpy(invalid.name,"ORPHAN.BIN",sizeof("ORPHAN.BIN"));
+    assert(editekfs_write_node(13,&invalid));
+    assert(!editekfs_mount(device));
+    memset(&invalid,0,sizeof(invalid));
+    assert(editekfs_write_node(13,&invalid));
+    assert(editekfs_mount(device));
+
+    editekfs_node_t cycle_a={0}, cycle_b={0};
+    cycle_a.type=1; cycle_a.parent=14;
+    memcpy(cycle_a.name,"CYCLE_A",sizeof("CYCLE_A"));
+    cycle_b.type=1; cycle_b.parent=13;
+    memcpy(cycle_b.name,"CYCLE_B",sizeof("CYCLE_B"));
+    assert(editekfs_write_node(13,&cycle_a));
+    assert(editekfs_write_node(14,&cycle_b));
+    assert(!editekfs_mount(device));
+    memset(&cycle_a,0,sizeof(cycle_a));
+    memset(&cycle_b,0,sizeof(cycle_b));
+    assert(editekfs_write_node(13,&cycle_a));
+    assert(editekfs_write_node(14,&cycle_b));
     assert(editekfs_mount(device));
 }
 

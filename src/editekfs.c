@@ -134,6 +134,52 @@ static int extents_overlap(uint64_t a_lba, uint32_t a_count,
     return a_lba < b_end && b_lba < a_end;
 }
 
+/* A mounted volume must describe one rooted, acyclic directory tree. */
+static int validate_node_tree(void) {
+    uint8_t types[EDITEKFS_MAX_NODES] = {0};
+    int16_t parents[EDITEKFS_MAX_NODES];
+    char names[EDITEKFS_MAX_NODES][EDITEKFS_NAME_MAX + 1u];
+
+    for (unsigned i = 0; i < EDITEKFS_MAX_NODES; ++i) {
+        editekfs_node_t node;
+        if (!editekfs_read_node(i, &node)) return 0;
+        types[i] = node.type;
+        parents[i] = node.parent;
+        bytes_copy(names[i], node.name, sizeof(names[i]));
+    }
+
+    if (types[0] != 1u || parents[0] != -1) return 0;
+
+    for (unsigned i = 1; i < EDITEKFS_MAX_NODES; ++i) {
+        if (!types[i]) continue;
+        if (parents[i] < 0 ||
+            parents[i] >= (int16_t)EDITEKFS_MAX_NODES ||
+            types[(unsigned)parents[i]] != 1u)
+            return 0;
+
+        size_t name_length = bounded_text_length(names[i], sizeof(names[i]));
+        for (unsigned j = 1; j < i; ++j) {
+            if (!types[j] || parents[j] != parents[i]) continue;
+            size_t other_length = bounded_text_length(names[j], sizeof(names[j]));
+            if (name_length == other_length &&
+                bytes_equal(names[i], names[j], name_length))
+                return 0;
+        }
+
+        int current = parents[i];
+        unsigned depth = 0;
+        while (current != 0) {
+            if (current < 0 ||
+                current >= (int)EDITEKFS_MAX_NODES ||
+                depth++ >= EDITEKFS_MAX_NODES ||
+                types[(unsigned)current] != 1u)
+                return 0;
+            current = parents[(unsigned)current];
+        }
+    }
+    return 1;
+}
+
 int editekfs_format(block_device_t *device) {
     mounted_device = 0;
     bytes_zero(&mounted_super, sizeof(mounted_super));
@@ -583,6 +629,10 @@ int editekfs_mount(block_device_t *device) {
                 return 0;
             }
         }
+    }
+    if (!validate_node_tree()) {
+        mounted_device = 0;
+        return 0;
     }
     return 1;
 }
