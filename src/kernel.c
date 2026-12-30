@@ -610,10 +610,9 @@ static void files_insert_char(char ch) {
     ++files_input_length;
     files_input[files_input_length] = 0;
 }
-static char files_editor_key_char(int key) {
+static char files_editor_key_char(int key, int shifted, int caps_lock) {
     char ch = files_key_char(key);
-    int shifted = (keyboard_modifier_keys & (1u | 2u)) != 0;
-    int upper = shifted ^ (keyboard_caps_lock != 0);
+    int upper = shifted ^ (caps_lock != 0);
     if (ch >= 'A' && ch <= 'Z' && !upper)
         ch = (char)(ch - 'A' + 'a');
     if (key == 0x0C) return shifted ? '_' : '-';
@@ -633,9 +632,10 @@ static char files_editor_key_char(int key) {
     }
     return ch;
 }
-static void files_append_key(int key) {
-    files_insert_char(files_mode == 4 ? files_editor_key_char(key)
-                                      : files_key_char(key));
+static void files_append_key(int key, int shifted, int caps_lock) {
+    files_insert_char(files_mode == 4
+        ? files_editor_key_char(key, shifted, caps_lock)
+        : files_key_char(key));
 }
 static void files_insert_newline(void) {
     if (files_mode == 4) files_insert_char('\n');
@@ -3146,7 +3146,9 @@ static void desktop_task(void *argument) {
                     if (files_mode == 4) files_insert_newline();
                     else files_finish_input(1);
                 } else if (key == 0x0E) files_backspace();
-                else files_append_key(key);
+                else files_append_key(key,
+                    (keyboard_modifier_keys & (1u | 2u)) != 0,
+                    keyboard_caps_lock);
             } else {
                 if (files_uninstall_pending && key != 0x1C) {
                     files_uninstall_pending = 0;
