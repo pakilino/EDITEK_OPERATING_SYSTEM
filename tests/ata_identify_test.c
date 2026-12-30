@@ -21,6 +21,9 @@ int main(void) {
     int lba48 = 0;
 
     words[49] = 1u << 9;
+    assert(!editek_ata_identify_supports_dma(words));
+    words[49] |= 1u << 8;
+    assert(editek_ata_identify_supports_dma(words));
     words[83] = 0x4400u;
     set_capacity28(words, 0x0FFFFFFFu);
     set_capacity48(words, 0x123456789ABCu);
@@ -29,6 +32,7 @@ int main(void) {
 
     memset(words, 0, sizeof(words));
     words[49] = 1u << 9;
+    assert(!editek_ata_identify_supports_dma(words));
     set_capacity28(words, 0x0FFFFFFFu);
     assert(editek_parse_ata_identify(words, &sectors, &lba48));
     assert(lba48 == 0 && sectors == 0x0FFFFFFFu);
