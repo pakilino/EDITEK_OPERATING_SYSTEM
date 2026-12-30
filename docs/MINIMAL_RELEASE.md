@@ -65,7 +65,7 @@ Security and safe storage behavior are not deferred: the MVP still needs basic m
 
 ## Initial hardware contract
 
-The first release must name a **specific tested hardware profile**, not claim compatibility with every x86-64 PC. The current code documents a legacy ATA PIO storage path and read-only FAT32 package discovery; this is not yet broad SATA/AHCI/NVMe/USB storage support. Until additional drivers are implemented and tested, the supported-disk claim must remain limited to the exact controller/device combinations actually validated.
+The first release must name a **specific tested hardware profile**, not claim compatibility with every x86-64 PC. The current code documents a legacy ATA PIO storage path using 28-bit LBA commands (at most 2^28 512-byte sectors, about 128 GiB addressable) and read-only FAT32 package discovery; the driver must not expose capacity beyond that limit. This is not yet broad SATA/AHCI/NVMe/USB storage support. Until additional drivers are implemented and tested, the supported-disk claim must remain limited to the exact controller/device combinations actually validated.
 
 A BIOS/UEFI bootable ISO means both boot paths are packaged; it does not prove that every PC firmware can boot them. List BIOS and UEFI support separately with the exact owner-validated test configuration.
 
