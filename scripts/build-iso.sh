@@ -19,6 +19,7 @@ done
 rm -rf "$ISO_ROOT"
 mkdir -p "$ISO_ROOT/boot" "$ISO_ROOT/EFI/BOOT"
 cp "$KERNEL" "$ISO_ROOT/boot/editek-kernel.elf"
+cp "$KERNEL" "$ISO_ROOT/boot/EDITEK-K.ELF"
 cp limine.conf "$ISO_ROOT/limine.conf"
 cp "$LIMINE_DIR/limine-bios.sys" "$ISO_ROOT/limine-bios.sys"
 cp "$LIMINE_DIR/limine-bios-cd.bin" "$ISO_ROOT/boot/limine-bios-cd.bin"

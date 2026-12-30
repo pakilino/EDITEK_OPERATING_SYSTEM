@@ -86,6 +86,11 @@ if "cmdline: editek.mode=live" not in limine_config:
     fail("live desktop entry is missing its explicit boot mode")
 if "cmdline: editek.mode=storage-setup" not in limine_config:
     fail("storage setup entry is missing its explicit boot mode")
+if "path: boot():/boot/EDITEK-K.ELF" not in limine_config:
+    fail("Limine must use the FAT32-compatible installed kernel filename")
+iso_builder = (ROOT / "scripts/build-iso.sh").read_text(encoding="utf-8")
+if 'cp "$KERNEL" "$ISO_ROOT/boot/EDITEK-K.ELF"' not in iso_builder:
+    fail("ISO builder must include the installed-kernel filename for module reuse")
 if limine_config.index(live_entry) > limine_config.index(storage_entry):
     fail("live desktop must remain the first/default Limine entry")
 if "LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID" not in source:
