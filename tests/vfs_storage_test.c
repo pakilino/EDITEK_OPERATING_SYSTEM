@@ -85,6 +85,23 @@ int main(void) {
     assert(created >= 0);
     assert(vfs_rename(created, "RENAMED.TXT"));
     assert(vfs_write_file(created, "UPDATED ON DISK"));
+
+    /* Failed metadata writes must roll back the in-memory VFS operation. */
+    fail_write_lba = 2u + (uint64_t)created;
+    assert(!vfs_rename(created, "FAILED-RENAME.TXT"));
+    assert(strcmp(vfs_get(created)->name, "RENAMED.TXT") == 0);
+    assert(!vfs_move(created, 0));
+    assert(vfs_parent(created) == docs);
+    assert(!vfs_write_file(created, "FAILED CONTENT"));
+    assert(vfs_get(created)->size == sizeof("UPDATED ON DISK") - 1u);
+    assert(!vfs_delete(created));
+    assert(vfs_get(created) != NULL);
+    assert(strcmp(vfs_get(created)->name, "RENAMED.TXT") == 0);
+    fail_write_lba = UINT64_MAX;
+    assert(vfs_read_file(created, text, sizeof(text)) ==
+           sizeof("UPDATED ON DISK") - 1u);
+    assert(strcmp(text, "UPDATED ON DISK") == 0);
+
     assert(vfs_delete(start));
 
     for (size_t i = 0; i < sizeof(app_payload); ++i)
