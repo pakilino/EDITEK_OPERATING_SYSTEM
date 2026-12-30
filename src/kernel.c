@@ -897,7 +897,7 @@ static void files_partition_size_text(size_t index, char *out,
         mib /= 10u;
     } while (mib && count < sizeof(digits));
     while (count && pos + 1u < capacity) out[pos++] = digits[--count];
-    const char suffix[] = " MB";
+    const char suffix[] = " MiB";
     for (size_t i = 0; suffix[i] && pos + 1u < capacity; ++i)
         out[pos++] = suffix[i];
     out[pos] = 0;
