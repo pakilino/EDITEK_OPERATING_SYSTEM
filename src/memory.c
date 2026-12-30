@@ -87,28 +87,44 @@ int pmm_init(const struct limine_memmap_response *memory_map, uint64_t hhdm_offs
     return 1;
 }
 
-uint64_t pmm_alloc_page(void) {
-    if (!free_frames)
-        return 0;
-    for (uint64_t frame = allocation_hint; frame < PMM_MAX_FRAMES; ++frame) {
-        if (!bit_test(used_bitmap, frame)) {
-            bit_set(used_bitmap, frame);
-            bit_set(allocated_bitmap, frame);
-            --free_frames;
-            allocation_hint = frame + 1;
-            return frame * PAGE_SIZE;
+static uint64_t pmm_alloc_page_limited(uint64_t exclusive_limit) {
+    if (!free_frames || exclusive_limit < PAGE_SIZE) return 0;
+    uint64_t max_frames = exclusive_limit / PAGE_SIZE;
+    if (max_frames > PMM_MAX_FRAMES) max_frames = PMM_MAX_FRAMES;
+    if (max_frames <= PMM_FIRST_FRAME) return 0;
+
+    uint64_t start = allocation_hint;
+    if (start < PMM_FIRST_FRAME) start = PMM_FIRST_FRAME;
+    if (start < max_frames) {
+        for (uint64_t frame = start; frame < max_frames; ++frame) {
+            if (!bit_test(used_bitmap, frame)) {
+                bit_set(used_bitmap, frame);
+                bit_set(allocated_bitmap, frame);
+                --free_frames;
+                allocation_hint = frame + 1u;
+                return frame * PAGE_SIZE;
+            }
         }
     }
-    for (uint64_t frame = PMM_FIRST_FRAME; frame < allocation_hint; ++frame) {
+    uint64_t wrap_end = start < max_frames ? start : max_frames;
+    for (uint64_t frame = PMM_FIRST_FRAME; frame < wrap_end; ++frame) {
         if (!bit_test(used_bitmap, frame)) {
             bit_set(used_bitmap, frame);
             bit_set(allocated_bitmap, frame);
             --free_frames;
-            allocation_hint = frame + 1;
+            allocation_hint = frame + 1u;
             return frame * PAGE_SIZE;
         }
     }
     return 0;
+}
+
+uint64_t pmm_alloc_page(void) {
+    return pmm_alloc_page_limited(PMM_MAX_PHYS_BYTES);
+}
+
+uint64_t pmm_alloc_page_below(uint64_t exclusive_physical_limit) {
+    return pmm_alloc_page_limited(exclusive_physical_limit);
 }
 
 int pmm_free_page(uint64_t physical_address) {
