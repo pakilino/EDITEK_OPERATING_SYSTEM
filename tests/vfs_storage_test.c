@@ -85,6 +85,13 @@ int main(void) {
     assert(vfs_get(app_copy)->size == sizeof(app_payload));
     assert(vfs_copy_file(app, docs, "APP-COPY.ELF") == -1);
 
+    /* Fail the final copied child and verify recursive-copy rollback. */
+    fail_write_lba = 2u + 7u;
+    assert(vfs_copy_node(docs, 0, "DOCS-FAILED") == -1);
+    fail_write_lba = UINT64_MAX;
+    assert(vfs_find_path("/DOCS-FAILED") == -1);
+    assert(vfs_child_count(0) == 2u);
+
     int docs_backup = vfs_copy_node(docs, 0, "DOCS-BACKUP");
     assert(docs_backup >= 0);
     assert(vfs_child_count(docs_backup) == 2u);
