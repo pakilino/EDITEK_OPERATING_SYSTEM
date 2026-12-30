@@ -7,6 +7,7 @@ This document defines the hardware profile the current MVP is being prepared for
 - x86-64 processor with long-mode support.
 - Firmware that can launch the Limine BIOS or UEFI boot path.
 - A firmware-provided framebuffer supported by the Limine boot protocol.
+- The Limine menu provides a normal entry and a Safe Mode entry (`editek.safe=1`) that skips AHCI initialization and leaves the legacy ATA PIO path available for troubleshooting.
 - At least one supported storage path:
   - SATA controller operating in AHCI mode, using the EDITEK AHCI DMA block driver; or
   - an ATA-compatible controller supported by the existing PIO driver.
