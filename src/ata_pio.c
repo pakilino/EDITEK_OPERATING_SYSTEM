@@ -1,4 +1,5 @@
 #include "ata_pio.h"
+#include "ata_identify.h"
 #include <stdint.h>
 
 #define ATA_PRIMARY_IO 0x1F0
@@ -107,28 +108,11 @@ static int identify(ata_device_t *d) {
     uint16_t identify_data[256];
     for (unsigned i = 0; i < 256; ++i)
         identify_data[i] = inw((uint16_t)(d->io + ATA_REG_DATA));
-    if (!(identify_data[49] & (1u << 9))) return 0;
-
-    /* LBA48 support is valid only when IDENTIFY word 83 has its validity
-       pattern and bit 10 set. Words 100-103 then contain the 48-bit sector
-       count. Fall back to LBA28 when the extended capacity is unusable. */
-    uint64_t sectors = (uint32_t)identify_data[60] |
-                       ((uint64_t)identify_data[61] << 16);
-    uint16_t command_sets = identify_data[83];
-    int lba48_supported = (command_sets & 0xC000u) == 0x4000u &&
-                          (command_sets & (1u << 10));
-    uint64_t sectors48 = (uint64_t)identify_data[100] |
-                         ((uint64_t)identify_data[101] << 16) |
-                         ((uint64_t)identify_data[102] << 32) |
-                         ((uint64_t)identify_data[103] << 48);
-    if (lba48_supported && sectors48 && sectors48 <= (1ULL << 48)) {
-        sectors = sectors48;
-        d->lba48 = 1;
-    } else {
-        d->lba48 = 0;
-        if (!sectors || sectors > 0x10000000ULL) return 0;
-    }
-    if (!sectors) return 0;
+    uint64_t sectors = 0u;
+    int lba48 = 0;
+    if (!editek_parse_ata_identify(identify_data, &sectors, &lba48))
+        return 0;
+    d->lba48 = (uint8_t)lba48;
     d->sectors = sectors;
     d->present = 1;
     return 1;
