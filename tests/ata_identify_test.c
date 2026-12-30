@@ -44,6 +44,7 @@ int main(void) {
     memset(words, 0, sizeof(words));
     set_capacity28(words, 1000u);
     assert(!editek_parse_ata_identify(words, &sectors, &lba48));
+    memset(words, 0, sizeof(words));
     words[49] = 1u << 9;
     assert(!editek_parse_ata_identify(words, &sectors, &lba48));
     set_capacity28(words, 0x10000001u);
