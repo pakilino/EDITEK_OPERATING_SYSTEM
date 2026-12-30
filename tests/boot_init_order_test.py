@@ -77,6 +77,22 @@ for token in (
     if position < 0 or closing < 0 or "halt_forever();" not in body[position:closing]:
         fail(f"boot failure path does not halt after failed step: {token}")
 
+limine_config = (ROOT / "limine.conf").read_text(encoding="utf-8")
+live_entry = "/EDITEK OS - Live Desktop"
+storage_entry = "/EDITEK OS - Storage Setup (Data Volume Only)"
+if live_entry not in limine_config or storage_entry not in limine_config:
+    fail("Limine must expose both live desktop and storage setup choices")
+if "cmdline: editek.mode=live" not in limine_config:
+    fail("live desktop entry is missing its explicit boot mode")
+if "cmdline: editek.mode=storage-setup" not in limine_config:
+    fail("storage setup entry is missing its explicit boot mode")
+if limine_config.index(live_entry) > limine_config.index(storage_entry):
+    fail("live desktop must remain the first/default Limine entry")
+if "LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID" not in source:
+    fail("kernel must request the Limine executable command line")
+
+print("PASS: Limine exposes explicit live and storage setup startup choices")
+print("PASS: kernel requests and parses the selected boot mode")
 print("PASS: critical GDT/IDT, CPU, memory, scheduler, timer, and user-mode boot ordering")
 print("PASS: critical initialization and self-test failures retain fail-stop handling")
 print("NOTE: source contract only; real hardware behavior remains owner-validated")
