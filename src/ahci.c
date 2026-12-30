@@ -2,6 +2,7 @@
 
 #include "pci.h"
 #include "memory.h"
+#include "ata_identify.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -477,27 +478,14 @@ static int ahci_issue(ahci_port_t *port, uint8_t command, uint64_t lba,
 static int ahci_identify(ahci_port_t *port) {
     if (!ahci_issue(port, AHCI_CMD_IDENTIFY, 0u, 0u, 0, AHCI_SECTOR_BYTES, 1))
         return 0;
-    const uint16_t *words = (const uint16_t *)port->bounce;
-    if (!(words[49] & (1u << 9))) return 0;
-    uint16_t command_sets = words[83];
-    uint64_t sectors28 = (uint32_t)words[60] |
-                         ((uint64_t)words[61] << 16);
-    uint64_t sectors48 = (uint64_t)words[100] |
-                         ((uint64_t)words[101] << 16) |
-                         ((uint64_t)words[102] << 32) |
-                         ((uint64_t)words[103] << 48);
-    int lba48 = (command_sets & 0xC000u) == 0x4000u &&
-                (command_sets & (1u << 10));
-    if (lba48 && sectors48 && sectors48 <= (1ULL << 48)) {
-        port->lba48 = 1u;
-        port->sectors = sectors48;
-    } else if (sectors28 && sectors28 <= 0x10000000ULL) {
-        port->lba48 = 0u;
-        port->sectors = sectors28;
-    } else {
+    uint64_t sectors = 0u;
+    int lba48 = 0;
+    if (!editek_parse_ata_identify((const uint16_t *)port->bounce,
+                                   &sectors, &lba48))
         return 0;
-    }
-    return port->sectors != 0u;
+    port->lba48 = (uint8_t)lba48;
+    port->sectors = sectors;
+    return 1;
 }
 
 static int ahci_block_transfer(block_device_t *device, uint64_t lba,
