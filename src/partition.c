@@ -88,8 +88,8 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
             last >= disk->sector_count) return 0;
         uint64_t count = last - first + 1u;
         for (size_t j = 0; j < found; ++j) {
-            uint64_t other_start = partitions[j].start_lba;
-            uint64_t other_count = partitions[j].sector_count;
+            uint64_t other_start = discovered[j].start_lba;
+            uint64_t other_count = discovered[j].sector_count;
             if (first < other_start + other_count &&
                 other_start < first + count) return 0;
         }
@@ -142,8 +142,8 @@ size_t partition_scan_mbr(block_device_t *disk,
         if (start == 0 || start >= disk->sector_count ||
             count > disk->sector_count - start) return 0;
         for (size_t j = 0; j < found; ++j) {
-            uint64_t other_start = partitions[j].start_lba;
-            uint64_t other_count = partitions[j].sector_count;
+            uint64_t other_start = discovered[j].start_lba;
+            uint64_t other_count = discovered[j].sector_count;
             if (start < other_start + other_count &&
                 other_start < start + count) return 0;
         }
