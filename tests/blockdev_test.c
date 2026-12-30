@@ -59,6 +59,10 @@ int main(void) {
     assert(!ata_pio_identify_lba48_supported(0xC400u));
     assert(!ata_pio_identify_lba48_supported(0x0400u));
     assert(!ata_pio_identify_lba48_supported(0x4000u));
+    assert(ata_pio_identify_lba48_sector_count(0x5678u, 0x1234u,
+                                                0xABCDu, 0xEF01u) ==
+           0xEF01ABCD12345678ULL);
+    assert(ata_pio_identify_lba48_sector_count(0u, 0u, 0u, 0u) == 0u);
 
     /* IDENTIFY word 106 may advertise a non-512-byte logical sector. */
     assert(ata_pio_identify_512byte_sectors_valid(0, 0, 0));
