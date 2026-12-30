@@ -794,12 +794,12 @@ static char files_editor_key_char(int key, int shifted, int caps_lock) {
     return ch;
 }
 static void files_append_key(int key, int shifted, int caps_lock) {
-    files_insert_char(files_mode == 4
+    files_insert_char((files_mode == 4 || files_mode == 7)
         ? files_editor_key_char(key, shifted, caps_lock)
         : files_key_char(key));
 }
 static void files_insert_newline(void) {
-    if (files_mode == 4) files_insert_char('\n');
+    if (files_mode == 4 || files_mode == 7) files_insert_char('\n');
 }
 static void files_backspace(void) {
     if (!files_input_cursor || files_input_cursor > files_input_length) return;
@@ -3628,21 +3628,21 @@ static void desktop_task(void *argument) {
         }
         if(active_app==1) {
             if (files_mode) {
-                if (files_mode == 4 && key == 0x1F &&
+                if ((files_mode == 4 || files_mode == 7) && key == 0x1F &&
                     (keyboard_modifier_keys & (4u | 8u)))
                     files_finish_input(1);
-                else if (files_mode == 4 && key == 0x4B)
+                else if ((files_mode == 4 || files_mode == 7) && key == 0x4B)
                     files_move_cursor(-1);
-                else if (files_mode == 4 && key == 0x4D)
+                else if ((files_mode == 4 || files_mode == 7) && key == 0x4D)
                     files_move_cursor(1);
-                else if (files_mode == 4 && key == 0x48)
+                else if ((files_mode == 4 || files_mode == 7) && key == 0x48)
                     files_move_cursor_vertical(-1);
-                else if (files_mode == 4 && key == 0x50)
+                else if ((files_mode == 4 || files_mode == 7) && key == 0x50)
                     files_move_cursor_vertical(1);
-                else if (files_mode == 4 && key == 0x53)
+                else if ((files_mode == 4 || files_mode == 7) && key == 0x53)
                     files_delete_at_cursor();
                 else if (key == 0x1C) {
-                    if (files_mode == 4) files_insert_newline();
+                    if (files_mode == 4 || files_mode == 7) files_insert_newline();
                     else files_finish_input(1);
                 } else if (key == 0x0E) files_backspace();
                 else files_append_key(key,
