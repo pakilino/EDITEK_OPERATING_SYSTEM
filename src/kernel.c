@@ -2544,16 +2544,16 @@ void kmain(void) {
         editek_ahci_info_t ahci_info;
         if (editek_ahci_initialize(&kernel_address_space, &ahci_controller,
                                    &ahci_info)) {
-            boot_diag("EDITEK STORAGE: AHCI CONTROLLER INITIALIZED; DMA DRIVER NOT YET ENABLED\\r\\n");
+            boot_diag("EDITEK STORAGE: AHCI CONTROLLER INITIALIZED; DMA DRIVER NOT YET ENABLED\r\n");
             if (ahci_info.sata_port_count)
-                boot_diag("EDITEK STORAGE: ACTIVE SATA PORTS DISCOVERED\\r\\n");
+                boot_diag("EDITEK STORAGE: ACTIVE SATA PORTS DISCOVERED\r\n");
             else
-                boot_diag("EDITEK STORAGE: NO ACTIVE SATA DISKS FOUND\\r\\n");
+                boot_diag("EDITEK STORAGE: NO ACTIVE SATA DISKS FOUND\r\n");
         } else {
-            boot_diag("EDITEK STORAGE: AHCI CONTROLLER INITIALIZATION FAILED\\r\\n");
+            boot_diag("EDITEK STORAGE: AHCI CONTROLLER INITIALIZATION FAILED\r\n");
         }
     } else {
-        boot_diag("EDITEK STORAGE: NO AHCI CONTROLLER FOUND\\r\\n");
+        boot_diag("EDITEK STORAGE: NO AHCI CONTROLLER FOUND\r\n");
     }
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
     size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
