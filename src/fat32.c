@@ -731,6 +731,7 @@ int fat32_create_file_lfn13(fat32_fs_t *fs,
         }
     }
 lfn_slots_found:
+    ;
     uint32_t extension_cluster = 0u;
     int extended_directory = 0;
     if (free_count < 2u) {
