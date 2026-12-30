@@ -469,7 +469,8 @@ static void files_finish_input(int save) {
         }
     }
     files_status = !save ? "INPUT CANCELLED" :
-                   result ? "CHANGES SAVED" : "OPERATION FAILED - CHECK NAME OR CAPACITY";
+                   result ? (files_mode == 5 ? "FILE COPIED" : "CHANGES SAVED") :
+                   "OPERATION FAILED - CHECK NAME OR CAPACITY";
     files_mode = 0;
     files_input_length = 0;
     files_input[0] = 0;
@@ -2398,6 +2399,8 @@ static void desktop_task(void *argument) {
                             &storage_partitions[installer_migration_source].device,
                             &storage_partitions[installer_migration_destination].device)) {
                         vfs_init();
+                        files_clipboard_node = -1;
+                        files_clipboard_cut = 0;
                         if (vfs_attach_storage(
                                 &storage_partitions[installer_migration_destination].device)) {
                             disk_vfs_ready=1;
@@ -2428,6 +2431,8 @@ static void desktop_task(void *argument) {
                     installer_status="INSTALLING EDITEK OS";
                     if (editekfs_install(&storage_partitions[installer_selected].device)) {
                         vfs_init();
+                        files_clipboard_node = -1;
+                        files_clipboard_cut = 0;
                         if (vfs_attach_storage(&storage_partitions[installer_selected].device)) {
                             disk_vfs_ready=1;
                             files_directory=0;
@@ -2496,8 +2501,15 @@ static void desktop_task(void *argument) {
                     const vfs_node_t *entry = vfs_get(id);
                     if (files_is_package_manifest_node(entry))
                         files_status = "PACKAGE MANIFEST IS PROTECTED";
-                    else
-                        files_status=vfs_delete(id) ? "ITEM DELETED" : "CANNOT DELETE - FOLDER MUST BE EMPTY";
+                    else {
+                        int deleted = vfs_delete(id);
+                        files_status = deleted ? "ITEM DELETED" :
+                            "CANNOT DELETE - FOLDER MUST BE EMPTY";
+                        if (deleted && files_clipboard_node == id) {
+                            files_clipboard_node = -1;
+                            files_clipboard_cut = 0;
+                        }
+                    }
                     files_clamp_selection();
                 }
                 if(files_preview>=0 && key==0x12) {
@@ -2623,6 +2635,8 @@ void kmain(void) {
     }
     boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\r\n");
     vfs_init();
+                        files_clipboard_node = -1;
+                        files_clipboard_cut = 0;
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     editek_ahci_controller_t ahci_controller;
     editek_ahci_info_t ahci_info = {0};
