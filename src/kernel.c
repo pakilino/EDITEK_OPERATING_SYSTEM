@@ -426,6 +426,8 @@ static uint32_t files_fat_cluster_stack[16];
 static size_t files_fat_depth;
 static fat32_dirent_t files_fat_entries[64];
 static size_t files_fat_entry_count;
+static size_t files_fat_page_start;
+static int files_fat_has_more;
 static char files_fat_preview[64];
 static int files_fat_preview_valid;
 static int disk_vfs_ready;
@@ -950,16 +952,20 @@ static void files_load_fat_directory(void) {
         return;
     }
     fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
-    if (!volume->mounted || !fat32_list_directory(
+    if (!volume->mounted || !fat32_list_directory_page(
             volume, files_fat_cluster_stack[files_fat_depth - 1u],
-            files_fat_entries, 64u, &files_fat_entry_count)) {
+            files_fat_page_start, files_fat_entries, 64u,
+            &files_fat_entry_count, &files_fat_has_more)) {
         files_fat_entry_count = 0;
         files_status = "FAT32 DIRECTORY READ FAILED";
         return;
     }
     files_selected = 0;
     files_scroll = 0;
-    files_status = "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP";
+    files_status = files_fat_has_more
+        ? "FAT32 READ ONLY  PGDN NEXT PAGE  ENTER OPEN"
+        : (files_fat_page_start ? "FAT32 READ ONLY  PGUP PREVIOUS PAGE" :
+           "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP");
 }
 static void files_open_selected(void) {
     if (files_view_mode == 1) {
@@ -974,6 +980,7 @@ static void files_open_selected(void) {
         }
         files_fat_volume_index = partition_index;
         files_fat_depth = 1u;
+        files_fat_page_start = 0;
         files_fat_cluster_stack[0] = fat32_volumes[partition_index].root_cluster;
         files_view_mode = 2;
         files_load_fat_directory();
@@ -989,6 +996,7 @@ static void files_open_selected(void) {
                 return;
             }
             files_fat_cluster_stack[files_fat_depth++] = entry->first_cluster;
+            files_fat_page_start = 0;
             files_load_fat_directory();
         } else {
             files_preview = files_selected;
@@ -1051,6 +1059,7 @@ static void files_go_parent(void) {
     if (files_view_mode == 2) {
         if (files_fat_depth > 1u) {
             --files_fat_depth;
+            files_fat_page_start = 0;
             files_load_fat_directory();
         } else {
             files_view_mode = 1;
@@ -2822,6 +2831,16 @@ static void desktop_task(void *argument) {
                     files_scroll = 0;
                     files_status = "EDITEK FILESYSTEM";
                 } /* B: return to EDITEKFS */
+                if (files_view_mode == 2 && files_preview < 0 &&
+                    key == 0x51 && files_fat_has_more) {
+                    files_fat_page_start += files_fat_entry_count;
+                    files_load_fat_directory();
+                } else if (files_view_mode == 2 && files_preview < 0 &&
+                           key == 0x49 && files_fat_page_start) {
+                    files_fat_page_start = files_fat_page_start > 64u
+                        ? files_fat_page_start - 64u : 0u;
+                    files_load_fat_directory();
+                }
                 if(key==0x48 && files_preview<0) files_move_selection(-1);
                 if(key==0x50 && files_preview<0) files_move_selection(1);
                 if(key==0x1C) {
