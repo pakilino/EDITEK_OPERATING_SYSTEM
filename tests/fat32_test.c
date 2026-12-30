@@ -360,7 +360,8 @@ static void test_empty_file_cluster_validation(block_device_t *device) {
     assert(fat32_list_root(&fs, entries, 2u, &count));
     assert(count == 1u && entries[0].first_cluster == 0u);
     assert(fat32_write_file(&fs, &entries[0], 0, 0u));
-    assert(read_le32(disk[2] + 28u) == 0u);
+    assert(disk[2][28] == 0u && disk[2][29] == 0u &&
+           disk[2][30] == 0u && disk[2][31] == 0u);
 }
 
 static void test_cluster_allocation(block_device_t *device) {
