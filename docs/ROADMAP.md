@@ -6,6 +6,12 @@ This is one integrated product target, not a sequence of user-facing stages. Wor
 
 **First-release direction:** EDITEK OS will target a smaller, genuinely usable real-PC MVP before the full long-term feature set is complete. The MVP's required scope and acceptance gates are defined in [MINIMAL_RELEASE.md](MINIMAL_RELEASE.md). This roadmap remains the long-term destination; deferred capabilities here must not block the first release unless they are necessary for the explicitly supported hardware profile or safe operation.
 
+## Boot regression recovery baseline — 2026-12-30
+
+The owner confirms that workflow [#2163](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52694378827), commit `241851da5865150f5c00e94062883b311ea476c8` on `feat/p0-baseline-reconciliation`, is the last ISO that reaches the working desktop. Later workflows on `feat/ahci-controller-discovery` are reported to boot but display a black screen. The AHCI branch diverged from an earlier common ancestor and is 132 commits behind the #2163 baseline; do not treat its successful CI builds as proof of a working desktop.
+
+Recovery work must start from the exact #2163 commit, preserve its working desktop and existing P0 functionality, then reintroduce later changes selectively with focused regression coverage. Do not boot or test generated ISOs in CI; the owner will perform manual ISO testing.
+
 ## Current baseline and honest status
 
 The default branch `main` is currently at commit `68383a5d8f2cfe852c610003b6ae87d3d781cea7`. Its latest recorded build is [workflow #1930](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52505671356), which completed successfully. This proves that the workflow's host-side checks, kernel build, and ISO packaging steps passed; it does not prove that this ISO boots or that the OS is generally usable.
