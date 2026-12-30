@@ -292,5 +292,39 @@ int main(void) {
         assert(entries[i].start_lba == 41u + i * 10u);
         assert(entries[i].sector_count == 5u);
     }
+    /* GPT entry arrays are also accepted at their full 128-entry bound. */
+    memset(disk, 0, sizeof(disk));
+    disk[0][510] = 0x55u; disk[0][511] = 0xAAu;
+    disk[0][446u + 4u] = 0xEEu;
+    put32(disk[0] + 446u + 8u, 1u);
+    put32(disk[0] + 446u + 12u, SECTORS - 1u);
+    header = disk[1];
+    memcpy(header, "EFI PART", 8u);
+    put32(header + 8u, 0x00010000u);
+    put32(header + 12u, 92u);
+    put64(header + 24u, 1u);
+    put64(header + 32u, SECTORS - 1u);
+    put64(header + 40u, 34u);
+    put64(header + 48u, 1900u);
+    put64(header + 72u, 2u);
+    put32(header + 80u, PARTITION_MAX_ENTRIES);
+    put32(header + 84u, 128u);
+    for (uint32_t i = 0; i < PARTITION_MAX_ENTRIES; ++i) {
+        uint8_t *gpt_entry = &disk[2][i * 128u];
+        gpt_entry[0] = 1u;
+        gpt_entry[16] = (uint8_t)(i + 1u);
+        uint64_t first = 40u + (uint64_t)i * 10u;
+        put64(gpt_entry + 32u, first);
+        put64(gpt_entry + 40u, first + 4u);
+    }
+    put32(header + 88u,
+          crc32_test(&disk[2][0], PARTITION_MAX_ENTRIES * 128u));
+    put32(header + 16u, crc32_test(header, 92u));
+    assert(partition_scan(&diskdev, entries, PARTITION_MAX_ENTRIES) ==
+           PARTITION_MAX_ENTRIES);
+    for (uint32_t i = 0; i < PARTITION_MAX_ENTRIES; ++i) {
+        assert(entries[i].start_lba == 40u + (uint64_t)i * 10u);
+        assert(entries[i].sector_count == 5u);
+    }
     return 0;
 }
