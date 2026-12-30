@@ -102,3 +102,10 @@ Do not call EDITEK OS complete or publish a final release until all of the follo
 - A workflow passing means only that workflow's checks passed. Never infer desktop, storage, networking, or hardware functionality from a kernel build or boot marker.
 - Do not ask the user to install an intermediate build as the final OS. Provide one consolidated release ISO only after the unified acceptance gate passes.
 - Never claim support for hardware or features that have not actually been implemented and tested.
+
+
+## MVP storage implementation status
+
+- AHCI controller discovery is being added as a first step toward SATA support. The probe identifies PCI class 01/subclass 06/programming interface 01 devices and validates the ABAR memory BAR without changing controller state.
+- This discovery code is **not** an AHCI block driver: DMA command structures, controller/port initialization, sector I/O, cache handling, and hardware validation remain outstanding.
+- The existing ATA PIO path remains the only implemented disk I/O driver. Do not describe AHCI storage as supported until the full driver and its tests are complete.
