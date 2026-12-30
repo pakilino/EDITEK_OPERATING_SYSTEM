@@ -15,8 +15,8 @@ int main(void) {
     assert(vfs_create_file(root, ".", "invalid") == -1);
     assert(vfs_create_file(root, "..", "invalid") == -1);
     assert(vfs_create_file(root, "BAD/NAME", "invalid") == -1);
-    assert(vfs_create_file(root, "BAD\\\\NAME", "invalid") == -1);
-    assert(vfs_create_file(root, "\\x01BAD", "invalid") == -1);
+    assert(vfs_create_file(root, "BAD\\NAME", "invalid") == -1);
+    assert(vfs_create_file(root, "\x01BAD", "invalid") == -1);
 
     uint8_t raw_data[32], raw_out[32];
     for (size_t i = 0; i < sizeof(raw_data); ++i)

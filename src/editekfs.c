@@ -106,7 +106,7 @@ static int valid_node_name(const char *name) {
         return 0;
     for (size_t i = 0; i < length; ++i)
         if ((unsigned char)name[i] < 0x20u ||
-            (unsigned char)name[i] == 0x7Fu ||
+            name[i] == '/' || name[i] == '\\')
             name[i] == '/' || name[i] == '\\\\')
             return 0;
     return 1;
