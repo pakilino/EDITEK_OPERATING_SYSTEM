@@ -329,6 +329,9 @@ static void test_directory_paging(block_device_t *device) {
     size_t count = 0;
     int has_more = 0;
     assert(fat32_list_directory_page(&fs, fs.root_cluster, 0u,
+                                     NULL, 0u, &count, &has_more));
+    assert(count == 0u && has_more);
+    assert(fat32_list_directory_page(&fs, fs.root_cluster, 0u,
                                      page, 64u, &count, &has_more));
     assert(count == 64u && has_more);
     assert(strcmp(page[0].name, "F0000000.TXT") == 0);
