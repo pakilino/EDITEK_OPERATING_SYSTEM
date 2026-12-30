@@ -8,7 +8,7 @@ The installer copies EDITEK OS files to an **existing writable FAT32 EFI System 
 - `BOOT/EDITEK-K.ELF` — EDITEK OS kernel
 - `limine.conf` — Limine startup configuration at the ESP root
 
-The installer reads each file back and compares it with the source payload. It validates the kernel as x86-64 ELF, the UEFI loader as x86-64 PE32+, and the configuration's installed kernel path.
+The installer estimates the required data and directory clusters from the active FAT before writing, and refuses an ESP that lacks the conservative reserve. It reads each file back and compares it with the source payload. It validates the kernel as x86-64 ELF, the UEFI loader as x86-64 PE32+, and the configuration's installed kernel path.
 
 ## Starting the installed system
 

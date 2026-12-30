@@ -180,3 +180,8 @@ Do not infer manual boot success for any other build from a successful workflow 
 - [#2530](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52828390599) passed with FAT32 directory-chain extension when a directory is full. Tests cover a regular file created in a new cluster and an LFN/short-entry pair split across the old tail and the new cluster.
 - [#2531](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52828608901) passed with installer preflight validation for x86-64 ELF kernel files, x86-64 PE32+ UEFI loader files, and Limine config content pointing to `/boot/EDITEK-K.ELF`.
 - Invalid kernel and configuration payloads are rejected before disk writes; an additional invalid-PE regression check is included in the follow-up.
+
+## MVP-3 free-space preflight evidence (2026-12-30)
+
+- [#2535](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52829262920) passed with `fat32_count_free_clusters()`, which scans the active FAT by sector, and an installer preflight that reserves data clusters plus directory-growth capacity before writing.
+- [#2536](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52829296049) passed with a simulated full ESP. The installer rejected the target and the test confirmed the partition image remained byte-for-byte unchanged.
