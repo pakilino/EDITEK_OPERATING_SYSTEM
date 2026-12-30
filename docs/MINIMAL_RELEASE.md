@@ -112,3 +112,16 @@ The storage-foundation engineering baseline is implemented and host/build-verifi
 - Regression and build evidence: workflows [#2435](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52811606261), [#2436](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52811793935), [#2437](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52812090874), [#2438](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52812225044), [#2439](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52812231822), and [#2442–#2455](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions) completed successfully on the development branch. Intermediate #2440/#2441 failures were caused by a malformed test fixture and were corrected by #2442.
 
 **Still outside this baseline:** AHCI and NVMe block drivers, and owner validation on the exact declared PC/firmware/storage combination. Do not treat successful CI or ISO packaging as proof of hardware support.
+
+## MVP-2 File Manager implementation status (2026-12-30)
+
+The File Manager engineering baseline is implemented for the current EDITEKFS and read-only FAT32 storage paths.
+
+- Browse the EDITEKFS/VFS hierarchy and detected physical partitions; browse mounted FAT32 directories read-only with paging.
+- Create folders/files; rename; copy/cut/paste recursively; confirm before recursive deletion; navigate folders; refresh the current view.
+- Preview supported printable text, identify binary/non-printable files, show file type and exact byte size, and surface operation/storage errors.
+- Edit supported printable ASCII text up to 1,024 bytes with multiline input, cursor navigation, insertion/deletion, keyboard case/punctuation, and Ctrl+S save. Larger text files can be previewed but not edited by the built-in editor.
+- Import regular FAT32 files into EDITEKFS (16 MiB per-file import limit); install/launch supported native EDITEK packages and executables from the File Manager.
+- Host regression coverage verifies persistent VFS operations and 1,024-byte multiline text through remount and recursive copy. Workflows [#2460](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52814633800), [#2461](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52815046822), [#2462](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52815124459), and [#2465–#2468](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions) completed successfully with kernel/ISO build steps.
+
+**Limitations:** FAT32 remains read-only except for importing files into EDITEKFS; the built-in editor is limited to printable ASCII and 1,024 bytes. These workflows do not exercise the graphical interface at runtime. Owner-led ISO and hardware validation remains required.
