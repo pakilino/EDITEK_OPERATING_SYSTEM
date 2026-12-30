@@ -445,15 +445,31 @@ int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
                                 count);
 }
 
+static int fat32_directory_entry_matches(const uint8_t *sector,
+                                           const fat32_dirent_t *file);
+
 int fat32_read_file(fat32_fs_t *fs, const fat32_dirent_t *file,
                     uint64_t offset, void *buffer, size_t length) {
     if (!fs || !fs->mounted || !file || (length && !buffer) ||
-        offset > file->size || (uint64_t)length > file->size - offset)
+        offset > file->size || (uint64_t)length > file->size - offset ||
+        (file->attributes & (0x08u | 0x10u)) ||
+        file->directory_offset > FAT32_SECTOR_SIZE - 32u ||
+        (file->directory_offset % 32u) != 0u ||
+        file->directory_sector < fs->first_data_sector ||
+        file->directory_sector >= fs->total_sectors)
         return 0;
+
+    /* Validate the directory handle before reading a possibly stale cluster. */
+    uint8_t directory_sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    if (!blockdev_read(fs->device, file->directory_sector, 1u,
+                       directory_sector) ||
+        !fat32_directory_entry_matches(directory_sector, file))
+        return 0;
+    if (file->first_cluster != 0u &&
+        (file->first_cluster < 2u || file->first_cluster > fs->max_cluster))
+        return 0;
+    if (file->size && file->first_cluster == 0u) return 0;
     if (!length) return 1;
-    if ((file->attributes & 0x10u) || file->first_cluster < 2u ||
-        file->first_cluster > fs->max_cluster)
-        return 0;
 
     uint64_t cluster_bytes =
         (uint64_t)fs->sectors_per_cluster * FAT32_SECTOR_SIZE;

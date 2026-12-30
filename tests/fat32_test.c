@@ -289,10 +289,12 @@ static void test_in_place_file_write(block_device_t *device) {
     memcpy(second_cluster_before, disk[4], sizeof(second_cluster_before));
     fat32_dirent_t stale = entries[0];
     --stale.size;
+    assert(!fat32_read_file(&fs, &stale, 0u, recovered, 1u));
     assert(!fat32_write_file(&fs, &stale, replacement,
                              sizeof(replacement)));
     stale = entries[0];
     stale.first_cluster = 4u;
+    assert(!fat32_read_file(&fs, &stale, 0u, recovered, 1u));
     assert(!fat32_write_file(&fs, &stale, replacement,
                              sizeof(replacement)));
     assert(memcmp(first_cluster_before, disk[3],
