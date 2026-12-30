@@ -3091,7 +3091,10 @@ void kmain(void) {
             partition_blockdev_t *view = &storage_partitions[partition_index];
             if (!partition_view_init(view, &storage_devices[i],
                                      entries[j].start_lba,
-                                     entries[j].sector_count))
+                                     entries[j].sector_count) &&
+                !partition_view_init_read_only(view, &storage_devices[i],
+                                               entries[j].start_lba,
+                                               entries[j].sector_count))
                 continue;
             storage_partition_types[partition_index] = entries[j].type;
             ++storage_partition_count;
