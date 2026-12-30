@@ -75,6 +75,34 @@ static void fat_entry_copy(uint32_t copy, uint32_t cluster,
     put32(&disk[1u + copy][cluster * 4u], value);
 }
 
+static int find_named_entry(const fat32_dirent_t *entries,
+                             size_t count, const char *name,
+                             fat32_dirent_t *found) {
+    for (size_t i = 0; i < count; ++i) {
+        size_t j = 0u;
+        while (entries[i].name[j] && name[j]) {
+            char a = entries[i].name[j], b = name[j];
+            if (a >= 'a' && a <= 'z') a = (char)(a - 'a' + 'A');
+            if (b >= 'a' && b <= 'z') b = (char)(b - 'a' + 'A');
+            if (a != b) break;
+            ++j;
+        }
+        if (!entries[i].name[j] && !name[j]) {
+            if (found) {
+                for (size_t k = 0; k <= FAT32_NAME_MAX; ++k)
+                    found->name[k] = entries[i].name[k];
+                found->attributes = entries[i].attributes;
+                found->first_cluster = entries[i].first_cluster;
+                found->size = entries[i].size;
+                found->directory_sector = entries[i].directory_sector;
+                found->directory_offset = entries[i].directory_offset;
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static uint8_t short_checksum(const uint8_t *name) {
     uint8_t checksum = 0;
     for (size_t i = 0; i < 11u; ++i)
@@ -776,7 +804,11 @@ static void test_uefi_installer(block_device_t *device) {
     fail_write_lba = UINT64_MAX;
     assert(fat32_list_root(&fs, root, 8u, &count));
     assert(!find_named_entry(root, count, "limine.conf", 0));
-    assert(fat32_list_directory(&fs, 7u, files, 8u, &count));
+    assert(fat32_list_root(&fs, root, 8u, &count));
+    assert(find_named_entry(root, count, "EFI", &efi));
+    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
+    assert(find_named_entry(files, count, "EDITEK", &editek));
+    assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
     assert(count == 0u);
 }
 
