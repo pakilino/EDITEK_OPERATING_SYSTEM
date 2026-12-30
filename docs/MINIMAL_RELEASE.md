@@ -164,3 +164,13 @@ The UI is now labelled **EDITEK UEFI INSTALLER**. It only accepts a writable FAT
 - [#2552](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830742339) passed with static checks for live storage diagnostics.
 - [#2553](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830875754) and [#2554](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830882304) passed with CPU vendor/family/model and NX capability reporting in Diagnostics.
 - [#2556](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52831025318) passed with Settings reporting actual display resolution, framebuffer format, keyboard input mode, and mouse detection without presenting fake controls.
+
+
+## MVP-4 power controls update (2026-12-30)
+
+The desktop now exposes confirmed **F8 Shutdown** and **F9 Restart** actions. Both actions first flush every writable physical ATA device. Read-only devices are skipped; a writable device with no flush callback or a failed flush blocks the transition and displays an error. The flush coordinator has host tests for empty device lists, read-only media, missing flush support, successful flush, failed flush, and attempting all writable devices.
+
+- Shutdown halts the CPU only after all writable disks flush successfully, and displays a clear instruction to use the physical power button. ACPI soft-off is not implemented yet, so this is a safe halt rather than automatic electrical power-off.
+- Restart requests a reset through the legacy 8042 keyboard controller after successful storage flushing. If that reset path is unavailable, the system reports that it could not restart and remains safely halted/available for manual power-off.
+- Both actions require Enter confirmation and can be cancelled with Escape. The confirmation overlay captures keyboard input so other applications do not receive the confirmation keystrokes.
+- Host/static regression coverage is added in `tests/power_test.c` and `tests/boot_init_order_test.py`. CI/build success is not a substitute for owner testing of keyboard shortcuts, the controller reset path, or physical power behavior.
