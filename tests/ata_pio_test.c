@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 static void test_lba28_ranges(void) {
     assert(ata_pio_lba28_range_valid(0u, 1u, 1u));
@@ -60,6 +61,30 @@ static void test_identify_lba48_capacity(void) {
     assert(!ata_pio_identify_lba48_capacity_valid(UINT64_MAX));
 }
 
+static void test_identify_model_string(void) {
+    uint16_t words[20] = {0};
+    const char model[] = "EDITEK MODEL 123";
+    for (size_t i = 0; i < sizeof(model) - 1u; i += 2u) {
+        uint8_t high = (uint8_t)model[i];
+        uint8_t low = i + 1u < sizeof(model) - 1u
+            ? (uint8_t)model[i + 1u] : 0u;
+        words[i / 2u] = (uint16_t)(((uint16_t)high << 8) | low);
+    }
+    char decoded[41];
+    ata_pio_identify_string(words, 20u, decoded, sizeof(decoded));
+    assert(strcmp(decoded, model) == 0);
+
+    char truncated[7];
+    ata_pio_identify_string(words, 20u, truncated, sizeof(truncated));
+    assert(strcmp(truncated, "EDITEK") == 0);
+
+    words[0] = 0x0142u;
+    ata_pio_identify_string(words, 1u, decoded, sizeof(decoded));
+    assert(strcmp(decoded, "?B") == 0);
+    ata_pio_identify_string(0, 20u, decoded, sizeof(decoded));
+    assert(decoded[0] == 0);
+}
+
 static void test_identify_logical_sector_size(void) {
     /* Invalid word 106 and legacy 512-byte sectors use ATA's default size. */
     assert(ata_pio_identify_512byte_sectors_valid(0u, 0u, 0u));
@@ -79,6 +104,7 @@ int main(void) {
     test_identify_lba48_capacity();
     test_identify_flush_capabilities();
     test_identify_logical_sector_size();
+    test_identify_model_string();
     puts("ATA PIO bounds and IDENTIFY tests passed");
     return 0;
 }
