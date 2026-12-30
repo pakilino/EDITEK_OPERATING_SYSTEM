@@ -518,7 +518,19 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     editekfs_node_t invalid_name={0};
     invalid_name.type=2; invalid_name.parent=0;
     memcpy(invalid_name.name,"BAD/NAME",sizeof("BAD/NAME"));
-    assert(editekfs_write_node(13,&invalid_name));
+    assert(!editekfs_write_node(13,&invalid_name));
+
+    /* Corrupt a checksummed on-disk node to verify mount-time rejection too. */
+    editekfs_node_t valid_name={0};
+    valid_name.type=2; valid_name.parent=0;
+    memcpy(valid_name.name,"SAFE.BIN",sizeof("SAFE.BIN"));
+    assert(editekfs_write_node(13,&valid_name));
+    test_node_sector_t corrupt_name;
+    memcpy(&corrupt_name,&disk[2u + 13u][0],sizeof(corrupt_name));
+    memset(corrupt_name.name,0,sizeof(corrupt_name.name));
+    memcpy(corrupt_name.name,"BAD/NAME",sizeof("BAD/NAME"));
+    corrupt_name.checksum=test_node_checksum(&corrupt_name);
+    memcpy(&disk[2u + 13u][0],&corrupt_name,sizeof(corrupt_name));
     assert(!editekfs_mount(device));
     memset(&disk[2u + 13u][0],0,BLOCKDEV_SECTOR_SIZE);
     assert(editekfs_mount(device));

@@ -313,7 +313,8 @@ int editekfs_write_node(unsigned node, const editekfs_node_t *value) {
     if (!mounted_device || !value || node >= EDITEKFS_MAX_NODES ||
         value->type > 2u ||
         (value->type && (value->parent < -1 ||
-         value->parent >= (int16_t)EDITEKFS_MAX_NODES || value->name[0] == 0)) ||
+         value->parent >= (int16_t)EDITEKFS_MAX_NODES ||
+         !valid_node_name(value->name))) ||
         !valid_text(value->name, sizeof(value->name))) return 0;
 
     editekfs_node_t normalized;
