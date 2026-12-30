@@ -685,11 +685,36 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
     return base != 0u;
 }
 
-int fat32_create_file(fat32_fs_t *fs, uint32_t directory_cluster,
+static int fat32_directory_entry_matches(const uint8_t *sector,
+                                           const fat32_dirent_t *file);
+
+int fat32_create_file(fat32_fs_t *fs,
+                      const fat32_dirent_t *directory,
                       const char *name, fat32_dirent_t *created) {
     if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
-        !created || directory_cluster < 2u ||
-        directory_cluster > fs->max_cluster)
+        !created)
+        return 0;
+
+    uint32_t directory_cluster = fs->root_cluster;
+    if (directory) {
+        if (!(directory->attributes & 0x10u) ||
+            (directory->attributes & 0x08u) ||
+            directory->first_cluster < 2u ||
+            directory->first_cluster > fs->max_cluster ||
+            directory->directory_offset > FAT32_SECTOR_SIZE - 32u ||
+            (directory->directory_offset % 32u) != 0u ||
+            directory->directory_sector < fs->first_data_sector ||
+            directory->directory_sector >= fs->total_sectors)
+            return 0;
+        uint8_t parent_sector[FAT32_SECTOR_SIZE]
+            __attribute__((aligned(2)));
+        if (!blockdev_read(fs->device, directory->directory_sector, 1u,
+                           parent_sector) ||
+            !fat32_directory_entry_matches(parent_sector, directory))
+            return 0;
+        directory_cluster = directory->first_cluster;
+    }
+    if (directory_cluster < 2u || directory_cluster > fs->max_cluster)
         return 0;
 
     uint8_t short_name[11];
