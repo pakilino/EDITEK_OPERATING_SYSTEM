@@ -40,11 +40,13 @@ int main(void) {
     assert(r.items[1].function==1&&r.items[1].class_code==1);
     assert(r.items[2].bus==2&&r.items[2].vendor_id==0x1af4);
     assert(editek_pci_enumerate(0,&m,visit,&r)==0);
-    /* Enabling MMIO and bus mastering must not write W1C status bits. */
+    /* MMIO decode is enabled first; DMA bus mastering is a separate step. */
     m.cfg[0][1][1][1]=0xA5A50001u;
-    assert(editek_pci_enable_mmio_bus_master(rd,wr,&m,0,1,1));
+    assert(editek_pci_enable_mmio_decode(rd,wr,&m,0,1,1));
+    assert(m.cfg[0][1][1][1]==0x00000003u);
+    assert(editek_pci_enable_bus_master(rd,wr,&m,0,1,1));
     assert(m.cfg[0][1][1][1]==0x00000007u);
-    assert(m.writes==1u);
+    assert(m.writes==2u);
     assert(!editek_pci_enable_mmio_bus_master(rd,wr,&m,0,32,1));
     puts("PCI enumeration tests passed");
     return 0;
