@@ -79,6 +79,7 @@ int main(void) {
     assert(vfs_get(empty)->size == 0u);
     assert(vfs_read_file_data(empty, 0u, 0, 0u, &empty_read));
     assert(empty_read == 0u);
+    assert(vfs_delete(empty)); /* Keep the existing tree fixture unchanged. */
 
     int created = vfs_create_file(docs, "SAVED.TXT", "SURVIVES RESTART");
     assert(created >= 0);
