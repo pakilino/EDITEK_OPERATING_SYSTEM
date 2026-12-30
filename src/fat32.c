@@ -396,7 +396,7 @@ int fat32_list_directory_page(fat32_fs_t *fs, uint32_t directory_cluster,
                               &lfn_valid);
                     continue;
                 }
-                if (raw[0] == '.' || !capacity || *count >= capacity) {
+                if (raw[0] == '.' || !capacity) {
                     reset_lfn(long_name, &lfn_expected, &lfn_checksum,
                               &lfn_valid);
                     continue;
