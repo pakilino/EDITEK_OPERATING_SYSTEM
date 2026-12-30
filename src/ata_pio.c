@@ -121,8 +121,7 @@ static int identify(ata_device_t *d) {
     /* LBA48 support is valid only when IDENTIFY word 83 has valid command
        set bits and advertises 48-bit addressing. */
     uint16_t command_sets = identify_data[83];
-    int supports_lba48 = (command_sets & 0xC000u) == 0x4000u &&
-                         (command_sets & (1u << 10));
+    int supports_lba48 = ata_pio_identify_lba48_supported(command_sets);
     uint64_t sectors48 = (uint64_t)identify_data[100] |
         ((uint64_t)identify_data[101] << 16) |
         ((uint64_t)identify_data[102] << 32) |
