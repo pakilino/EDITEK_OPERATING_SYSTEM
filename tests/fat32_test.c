@@ -751,6 +751,16 @@ static void test_uefi_installer(block_device_t *device) {
         kernel[i] = (uint8_t)((i * 3u + 17u) & 0xFFu);
     for (size_t i = 0; i < sizeof(bootloader); ++i)
         bootloader[i] = (uint8_t)((i * 7u + 29u) & 0xFFu);
+    kernel[0] = 0x7Fu; kernel[1] = 'E'; kernel[2] = 'L'; kernel[3] = 'F';
+    kernel[4] = 2u; kernel[5] = 1u; kernel[6] = 1u;
+    kernel[18] = 62u; kernel[19] = 0u;
+    bootloader[0] = 'M'; bootloader[1] = 'Z';
+    bootloader[0x3Cu] = 0x80u;
+    bootloader[0x3Du] = 0u; bootloader[0x3Eu] = 0u; bootloader[0x3Fu] = 0u;
+    bootloader[0x80u] = 'P'; bootloader[0x81u] = 'E';
+    bootloader[0x82u] = 0u; bootloader[0x83u] = 0u;
+    bootloader[0x84u] = 0x64u; bootloader[0x85u] = 0x86u;
+    bootloader[0x98u] = 0x0Bu; bootloader[0x99u] = 0x02u;
     const char config_text[] =
         "timeout: 5\n"
         "default_entry: 1\n"
@@ -768,6 +778,20 @@ static void test_uefi_installer(block_device_t *device) {
     memcpy(snapshot, disk, sizeof(disk));
     assert(!editek_uefi_install(&fs, 0, &payload));
     assert(memcmp(snapshot, disk, sizeof(disk)) == 0);
+    uint8_t invalid_kernel[64] = {0};
+    payload.kernel_data = invalid_kernel;
+    payload.kernel_size = sizeof(invalid_kernel);
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    assert(memcmp(snapshot, disk, sizeof(disk)) == 0);
+    payload.kernel_data = kernel;
+    payload.kernel_size = sizeof(kernel);
+    const char invalid_config[] = "path: boot():/boot/WRONG.ELF\n";
+    payload.config_data = invalid_config;
+    payload.config_size = sizeof(invalid_config);
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    assert(memcmp(snapshot, disk, sizeof(disk)) == 0);
+    payload.config_data = config;
+    payload.config_size = sizeof(config_text);
 
     assert(editek_uefi_install(&fs, 1, &payload));
     fat32_dirent_t root[8], efi, editek, boot, files[8];

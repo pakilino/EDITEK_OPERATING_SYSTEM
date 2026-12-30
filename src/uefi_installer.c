@@ -115,6 +115,50 @@ static int create_write_verify(fat32_fs_t *fs,
     return 1;
 }
 
+static uint16_t installer_read_le16(const uint8_t *bytes) {
+    return (uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8);
+}
+
+static uint32_t installer_read_le32(const uint8_t *bytes) {
+    return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) |
+           ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
+}
+
+static int valid_kernel_elf64_x86_64(const void *data, size_t size) {
+    const uint8_t *bytes = (const uint8_t *)data;
+    return bytes && size >= 64u &&
+        bytes[0] == 0x7Fu && bytes[1] == 'E' &&
+        bytes[2] == 'L' && bytes[3] == 'F' &&
+        bytes[4] == 2u && bytes[5] == 1u && bytes[6] == 1u &&
+        installer_read_le16(bytes + 18u) == 62u;
+}
+
+static int valid_uefi_pe32plus_x86_64(const void *data, size_t size) {
+    const uint8_t *bytes = (const uint8_t *)data;
+    if (!bytes || size < 64u || bytes[0] != 'M' || bytes[1] != 'Z')
+        return 0;
+    uint32_t pe_offset = installer_read_le32(bytes + 0x3Cu);
+    if ((uint64_t)pe_offset + 26u > size) return 0;
+    return bytes[pe_offset] == 'P' && bytes[pe_offset + 1u] == 'E' &&
+        bytes[pe_offset + 2u] == 0u && bytes[pe_offset + 3u] == 0u &&
+        installer_read_le16(bytes + pe_offset + 4u) == 0x8664u &&
+        installer_read_le16(bytes + pe_offset + 24u) == 0x020Bu;
+}
+
+static int installer_contains_text(const void *data, size_t size,
+                                   const char *needle) {
+    const uint8_t *bytes = (const uint8_t *)data;
+    size_t length = 0u;
+    while (needle[length]) ++length;
+    if (!bytes || !length || length > size) return 0;
+    for (size_t i = 0; i <= size - length; ++i) {
+        size_t j = 0u;
+        while (j < length && bytes[i + j] == (uint8_t)needle[j]) ++j;
+        if (j == length) return 1;
+    }
+    return 0;
+}
+
 int editek_uefi_install(fat32_fs_t *fs, int is_efi_system_partition,
                         const editek_uefi_install_payload_t *payload) {
     if (!is_efi_system_partition || !fs || !fs->mounted || !fs->device ||
@@ -124,7 +168,16 @@ int editek_uefi_install(fat32_fs_t *fs, int is_efi_system_partition,
         !payload->config_data || !payload->config_size ||
         payload->kernel_size > 0xFFFFFFFFu ||
         payload->bootloader_size > 0xFFFFFFFFu ||
-        payload->config_size > 0xFFFFFFFFu)
+        payload->config_size > 0xFFFFFFFFu ||
+        !valid_kernel_elf64_x86_64(payload->kernel_data, payload->kernel_size) ||
+        !valid_uefi_pe32plus_x86_64(payload->bootloader_data,
+                                   payload->bootloader_size) ||
+        !installer_contains_text(payload->config_data, payload->config_size,
+                                 "protocol: limine") ||
+        !installer_contains_text(payload->config_data, payload->config_size,
+                                 "path: boot():/boot/EDITEK-K.ELF") ||
+        !installer_contains_text(payload->config_data, payload->config_size,
+                                 "cmdline: editek.mode=live"))
         return 0;
 
     fat32_dirent_t efi_directory, editek_directory, boot_directory;
