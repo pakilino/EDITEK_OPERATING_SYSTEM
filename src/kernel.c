@@ -31,6 +31,11 @@ static storage_controller_inventory_t diagnostics_controllers;
 static size_t diagnostics_storage_device_count;
 static editek_cpu_info_t diagnostics_cpu;
 static int diagnostics_mouse_available;
+static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
+static size_t storage_count;
+static int power_confirm_action;
+static int power_message_visible;
+static const char *power_message;
 static uint32_t storage_pci_config_read(void *context, uint8_t bus,
                                        uint8_t device, uint8_t function,
                                        uint8_t offset) {
@@ -53,6 +58,7 @@ static int storage_controller_visit(void *context, const editek_pci_device_t *de
 #include "boot_mode.h"
 #include "app_package.h"
 #include "app_data.h"
+#include "power.h"
 
 /* EDITEK OS framebuffer desktop shell.
  * Application windows are tracked by the native window manager; input,
@@ -450,6 +456,7 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
     draw_text(fb,x+18,y+202,"INSTALL",white,2);
     draw_text(fb,x+18,y+236,"DIAGNOSTICS",white,1);
     if (mh >= 310u) draw_text(fb,x+18,y+270,"TASK MANAGER",white,1);
+    draw_text(fb,x+18,y+290,"F8 SHUTDOWN  F9 RESTART",white,1);
     draw_text(fb,x+18,y+(int)mh-18,"SPACE CLOSES MENU",muted,1);
 }
 
@@ -2262,6 +2269,25 @@ static void draw_user_windows(struct limine_framebuffer *fb) {
     }
 }
 
+static void draw_power_dialog(struct limine_framebuffer *fb) {
+    if (!power_message_visible || !power_message) return;
+    volatile uint32_t *p = (volatile uint32_t *)fb->address;
+    uint64_t pitch = fb->pitch / 4, w = fb->width, h = fb->height;
+    uint64_t dw = w < 380u ? w - 8u : 360u;
+    uint64_t dh = h < 116u ? h - 8u : 108u;
+    int x = (int)((w - dw) / 2u), y = (int)((h - dh) / 2u);
+    uint32_t edge = rgb(fb, 75, 105, 145);
+    uint32_t panel = rgb(fb, 20, 32, 52);
+    uint32_t white = rgb(fb, 245, 248, 252);
+    uint32_t muted = rgb(fb, 165, 185, 210);
+    rect(p, pitch, w, h, x, y, dw, dh, edge);
+    rect(p, pitch, w, h, x + 2, y + 2, dw - 4, dh - 4, panel);
+    draw_text(fb, x + 16, y + 16, "POWER CONTROL", white, 1);
+    draw_text(fb, x + 16, y + 42, power_message, white, 1);
+    draw_text(fb, x + 16, y + (int)dh - 22,
+              power_confirm_action ? "ENTER CONFIRM  ESC CANCEL" : "ESC CLOSE", muted, 1);
+}
+
 static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
     desktop(fb, app);
     uint32_t last_z = 0;
@@ -2281,6 +2307,7 @@ static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,in
     draw_user_windows(fb);
     (void)app;
     if(menu_open) draw_start_menu(fb);
+    draw_power_dialog(fb);
     draw_cursor(fb,mx,my);
 }
 static void desktop(struct limine_framebuffer *fb, int active_app) {
@@ -3190,6 +3217,7 @@ static void desktop_task(void *argument) {
         static int keyboard_caps_lock_down;
         int task_manager_shortcut = 0;
         int key=keyboard_read();
+        int power_execute_request = 0;
         if (key == 0xE0) {
             keyboard_extended_prefix = 1;
             key = -1;
@@ -3208,6 +3236,19 @@ static void desktop_task(void *argument) {
             if (modifier_key) {
                 if (released) keyboard_modifier_keys &= ~modifier_key;
                 else keyboard_modifier_keys |= modifier_key;
+            }
+            if (!released && !extended && base_code == 0x42u) {
+                power_confirm_action = 1;
+                power_message = "CONFIRM SHUTDOWN?";
+                power_message_visible = 1;
+                menu_open = 0;
+                key = -1;
+            } else if (!released && !extended && base_code == 0x43u) {
+                power_confirm_action = 2;
+                power_message = "CONFIRM RESTART?";
+                power_message_visible = 1;
+                menu_open = 0;
+                key = -1;
             }
             if (!extended && base_code == 0x3Au) {
                 if (released) keyboard_caps_lock_down = 0;
@@ -3231,7 +3272,47 @@ static void desktop_task(void *argument) {
                 (EDITEK_KEY_MOD_CTRL | EDITEK_KEY_MOD_SHIFT))
                 task_manager_shortcut = 1;
 
-            if (task_manager_shortcut) {
+            if (power_confirm_action && !released && !extended && base_code == 0x1Cu) {
+                power_execute_request = 1;
+                key = -1;
+            } else if (power_confirm_action && !released && !extended && base_code == 0x01u) {
+                power_confirm_action = 0;
+                power_message = "POWER ACTION CANCELLED";
+                power_message_visible = 1;
+                key = -1;
+            } else if (power_message_visible && !power_confirm_action &&
+                       !released && !extended) {
+                power_message_visible = 0;
+                power_message = NULL;
+                key = -1;
+            }
+
+            if (power_execute_request) {
+            int requested_action = power_confirm_action;
+            power_confirm_action = 0;
+            __asm__ volatile ("cli" ::: "memory");
+            if (!editek_power_flush_devices(storage_devices, storage_count)) {
+                __asm__ volatile ("sti" ::: "memory");
+                power_message = "DISK FLUSH FAILED - ACTION BLOCKED";
+                power_message_visible = 1;
+            } else if (requested_action == 1) {
+                power_message = "SAFE TO POWER OFF - USE POWER BUTTON";
+                power_message_visible = 1;
+                redraw(fb, menu_open, active_app, mouse_x, mouse_y);
+                halt_forever();
+            } else {
+                if (wait_input_clear()) {
+                    outb(0x64, 0xFE);
+                    for (unsigned wait = 0; wait < 1000000u; ++wait)
+                        __asm__ volatile ("pause");
+                }
+                __asm__ volatile ("sti" ::: "memory");
+                power_message = "RESET UNAVAILABLE - SAFE TO POWER OFF";
+                power_message_visible = 1;
+            }
+            redraw(fb, menu_open, active_app, mouse_x, mouse_y);
+        }
+        if (task_manager_shortcut) {
                 key = -1;
             } else {
                 int routed = editek_window_post_key_event(key_code, released,
@@ -3615,8 +3696,7 @@ void kmain(void) {
         boot_diag("EDITEK PCI: NVME FOUND - DRIVER NOT AVAILABLE\r\n");
     if (!controller_inventory.pci_ide_found)
         boot_diag("EDITEK PCI: NO PCI IDE - TRY LEGACY ISA PORTS\r\n");
-    static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
-    size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES,
+    storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES,
                                         legacy_ata_channels);
     diagnostics_storage_device_count = storage_count;
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
