@@ -381,7 +381,7 @@ static void test_active_fat_cluster_allocation(block_device_t *device) {
         fat_entry_copy(copy, 4u, 0x0FFFFFFFu);
     }
     /* FAT 0 marks cluster 5 occupied; active FAT 1 leaves it free. */
-    fat_entry_copy(0u, 5u, 0x0FFFFFFFu);
+    fat_entry_copy(0u, 5u, 0x0FFFFFF7u);
 
     fat32_fs_t fs = {0};
     assert(fat32_mount(&fs, device));
@@ -392,10 +392,12 @@ static void test_active_fat_cluster_allocation(block_device_t *device) {
     assert(allocated == 5u);
 
     size_t offset = 5u * 4u;
-    assert(disk[1][offset] == 0xFFu);
+    /* Inactive FAT 0 retains its bad-cluster marker. */
+    assert(disk[1][offset] == 0xF7u);
     assert(disk[1][offset + 1u] == 0xFFu);
     assert(disk[1][offset + 2u] == 0xFFu);
     assert(disk[1][offset + 3u] == 0x0Fu);
+    /* Active FAT 1 receives the new end-of-chain marker. */
     assert(disk[2][offset] == 0xFFu);
     assert(disk[2][offset + 1u] == 0xFFu);
     assert(disk[2][offset + 2u] == 0xFFu);
