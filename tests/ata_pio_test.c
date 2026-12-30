@@ -25,7 +25,7 @@ static void test_identify_logical_sector_size(void) {
     assert(ata_pio_identify_512byte_sectors_valid(0u, 0u, 0u));
     assert(ata_pio_identify_512byte_sectors_valid(0x8000u, 0u, 0u));
     assert(ata_pio_identify_512byte_sectors_valid(0x4000u, 0u, 0u));
-    assert(ata_pio_identify_512byte_sectors_valid(0x5000u, 0u, 0u));
+    assert(ata_pio_identify_512byte_sectors_valid(0xD000u, 0u, 0u));
 
     /* An advertised extended logical sector is accepted only at 256 words. */
     assert(ata_pio_identify_512byte_sectors_valid(0x5000u, 256u, 0u));
