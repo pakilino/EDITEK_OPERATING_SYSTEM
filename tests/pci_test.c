@@ -17,6 +17,15 @@ static void add(mock_t *m,uint8_t b,uint8_t d,uint8_t f,uint16_t ven,
     m->cfg[b][d][f][3]=(uint32_t)hdr<<16;
 }
 int main(void) {
+    assert(editek_pci_ide_compatibility_channels(1,1,0)==3);
+    assert(editek_pci_ide_compatibility_channels(1,1,1)==2);
+    assert(editek_pci_ide_compatibility_channels(1,1,4)==1);
+    assert(editek_pci_ide_compatibility_channels(1,1,5)==0);
+    assert(editek_pci_ide_compatibility_channels(1,6,0)==0);
+    assert(editek_pci_is_ahci_controller(1,6));
+    assert(!editek_pci_is_ahci_controller(1,1));
+    assert(editek_pci_is_nvme_controller(1,8));
+    assert(!editek_pci_is_nvme_controller(1,6));
     static mock_t m; results_t r={0};
     add(&m,0,1,0,0x1234,0x5678,0x02,0x00,0x80);
     add(&m,0,1,1,0xabcd,0x1000,0x01,0x06,0x00);
