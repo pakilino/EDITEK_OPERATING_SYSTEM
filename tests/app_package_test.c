@@ -1,4 +1,5 @@
 #include "app_package.h"
+#include "editekfs.h"
 #include "process.h"
 #include "app_data.h"
 #include "elf_loader.h"
@@ -209,6 +210,31 @@ static void test_install_get_manifest_and_uninstall(void) {
 #define FAT_TEST_SECTORS 128u
 static uint8_t fat_test_disk[FAT_TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 
+#define STORAGE_TEST_SECTORS 256u
+static uint8_t storage_test_disk[STORAGE_TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
+
+static int storage_disk_read(block_device_t *device, uint64_t lba,
+                             uint32_t count, void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= STORAGE_TEST_SECTORS ||
+        count > STORAGE_TEST_SECTORS - lba) return 0;
+    memcpy(buffer, &storage_test_disk[lba][0],
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int storage_disk_write(block_device_t *device, uint64_t lba,
+                              uint32_t count, const void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= STORAGE_TEST_SECTORS ||
+        count > STORAGE_TEST_SECTORS - lba) return 0;
+    memcpy(&storage_test_disk[lba][0], buffer,
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int storage_disk_flush(block_device_t *device) {
+    (void)device; return 1;
+}
+
 static void fat_put16(uint8_t *p, uint16_t value) {
     p[0] = (uint8_t)value; p[1] = (uint8_t)(value >> 8);
 }
@@ -284,9 +310,63 @@ static void test_install_from_fat32(void) {
     assert(strcmp(manifest.version, "1.0.0") == 0);
 }
 
+static void test_fat32_install_persists_to_editekfs(void) {
+    uint8_t package[512];
+    size_t package_size = make_package(package, sizeof(package));
+    fat_make_volume(package, package_size);
+    memset(storage_test_disk, 0, sizeof(storage_test_disk));
+
+    block_device_t internal = {
+        "editekfs-package-target", STORAGE_TEST_SECTORS,
+        storage_disk_read, storage_disk_write, storage_disk_flush, NULL
+    };
+    block_device_t external = {
+        "fat32-package-source", FAT_TEST_SECTORS,
+        fat_disk_read, fat_disk_write, fat_disk_flush, NULL
+    };
+    assert(editekfs_install(&internal));
+    vfs_init();
+    assert(vfs_attach_storage(&internal));
+
+    fat32_fs_t filesystem = {0};
+    assert(fat32_mount(&filesystem, &external));
+    fat32_dirent_t entries[4];
+    size_t count = 0;
+    assert(fat32_list_root(&filesystem, entries, 4u, &count));
+    assert(count == 1u);
+    editek_package_install_result_t installed;
+    assert(editek_package_install_from_fat32(&filesystem, &entries[0],
+                                              &installed));
+
+    /* A fresh VFS mount must retain the installed app and executable bytes. */
+    vfs_init();
+    assert(vfs_attach_storage(&internal));
+    editek_package_manifest_t manifest;
+    assert(editek_package_get_manifest("calculator", &manifest));
+    assert(strcmp(manifest.version, "1.0.0") == 0);
+    int executable = vfs_find_path(
+        "/APPLICATIONS/calculator/CALCULATOR.EDX");
+    assert(executable >= 0);
+    uint8_t actual[128];
+    size_t bytes_read = 0;
+    assert(vfs_read_file_data(executable, 0, actual, sizeof(actual),
+                              &bytes_read));
+    assert(bytes_read == sizeof(actual));
+    const editek_package_header_t *header =
+        (const editek_package_header_t *)package;
+    assert(memcmp(actual, package + header->executable_offset,
+                  sizeof(actual)) == 0);
+
+    assert(editek_package_uninstall("calculator"));
+    vfs_init();
+    assert(vfs_attach_storage(&internal));
+    assert(!editek_package_get_manifest("calculator", &manifest));
+}
+
 int main(void) {
     test_package_validation_and_rejection();
     test_install_get_manifest_and_uninstall();
     test_install_from_fat32();
+    test_fat32_install_persists_to_editekfs();
     return 0;
 }
