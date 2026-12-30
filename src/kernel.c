@@ -2011,7 +2011,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             }
             draw_text(fb,x+20,y+(int)wh-48,
                       files_fat_delete_pending
-                        ? "DELETE THIS FILE? ENTER CONFIRM  ESC CANCEL"
+                        ? "DELETE THIS FAT32 ITEM? ENTER CONFIRM  ESC CANCEL"
                         : "I IMPORT  E EDIT  D DELETE  R REFRESH",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else if (files_preview >= 0 && files_view_mode != 2) {
