@@ -1012,15 +1012,19 @@ static void test_delete_file(block_device_t *device) {
 static void test_rename_entry(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
-    fat32_dirent_t original, second, entries[8];
+    fat32_dirent_t original, second, old_directory, entries[8];
     size_t count = 0u;
     assert(fat32_mount(&fs, device));
     assert(fat32_create_file(&fs, 0, "OLD.TXT", &original));
     assert(fat32_create_file(&fs, 0, "OTHER.TXT", &second));
     assert(fat32_rename_entry(&fs, fs.root_cluster, &original, "NEW.TXT"));
+    assert(fat32_create_directory(&fs, 0, "OLDDIR", &old_directory));
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &old_directory, "NEWDIR"));
     assert(fat32_list_root(&fs, entries, 8u, &count));
     fat32_dirent_t renamed, long_name;
     assert(find_named_entry(entries, count, "NEW.TXT", &renamed));
+    assert(find_named_entry(entries, count, "NEWDIR", 0));
+    assert(!find_named_entry(entries, count, "OLDDIR", 0));
     assert(!find_named_entry(entries, count, "OLD.TXT", 0));
     assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "OTHER.TXT"));
     assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "long-name.txt"));
