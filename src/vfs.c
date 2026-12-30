@@ -431,6 +431,68 @@ int vfs_copy_file(int node, int new_parent, const char *new_name) {
     return vfs_create_file_data(new_parent, new_name, copy_buffer, copied);
 }
 
+static int vfs_copy_node_recursive(int source, int new_parent,
+                                      const char *new_name, int *created,
+                                      size_t *created_count,
+                                      uint8_t *visiting, size_t depth) {
+    if (depth >= VFS_MAX_NODES || source <= 0 ||
+        (size_t)source >= node_count || new_parent < 0 ||
+        (size_t)new_parent >= node_count ||
+        nodes[new_parent].type != VFS_DIRECTORY ||
+        nodes[source].type == VFS_UNUSED) return -1;
+
+    int copy = -1;
+    if (nodes[source].type == VFS_FILE)
+        copy = vfs_copy_file(source, new_parent, new_name);
+    else if (nodes[source].type == VFS_DIRECTORY)
+        copy = vfs_create_directory(new_parent, new_name);
+    if (copy < 0 || *created_count >= VFS_MAX_NODES) {
+        if (copy >= 0) (void)vfs_delete(copy);
+        return -1;
+    }
+    created[(*created_count)++] = copy;
+
+    if (nodes[source].type != VFS_DIRECTORY) return copy;
+    if (visiting[source]) return -1;
+    visiting[source] = 1u;
+    size_t children = vfs_child_count(source);
+    for (size_t i = 0; i < children; ++i) {
+        int child = vfs_child_at(source, i);
+        if (child < 0 || (size_t)child >= node_count ||
+            nodes[child].type == VFS_UNUSED ||
+            vfs_copy_node_recursive(child, copy, name_storage[child],
+                                    created, created_count, visiting,
+                                    depth + 1u) < 0) {
+            visiting[source] = 0u;
+            return -1;
+        }
+    }
+    visiting[source] = 0u;
+    return copy;
+}
+
+int vfs_copy_node(int node, int new_parent, const char *new_name) {
+    if (node <= 0 || (size_t)node >= node_count ||
+        nodes[node].type == VFS_UNUSED || new_parent < 0 ||
+        (size_t)new_parent >= node_count ||
+        nodes[new_parent].type != VFS_DIRECTORY ||
+        !valid_name(new_name) || is_descendant(new_parent, node))
+        return -1;
+
+    int created[VFS_MAX_NODES];
+    size_t created_count = 0u;
+    uint8_t visiting[VFS_MAX_NODES] = {0};
+    int result = vfs_copy_node_recursive(node, new_parent, new_name,
+                                         created, &created_count,
+                                         visiting, 0u);
+    if (result >= 0) return result;
+
+    /* Reverse order removes children before their newly-created parents. */
+    while (created_count)
+        (void)vfs_delete(created[--created_count]);
+    return -1;
+}
+
 int vfs_delete(int node) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type == VFS_UNUSED || vfs_child_count(node) != 0) return 0;
