@@ -476,6 +476,20 @@ static void test_active_fat_cluster_allocation(block_device_t *device) {
     assert(disk[2][offset + 3u] == 0x0Fu);
 }
 
+static void test_root_cluster_allocation_validation(block_device_t *device) {
+    static const uint32_t invalid_entries[] = {
+        0u, 1u, 0x0FFFFFF0u, 0x0FFFFFF7u, 128u
+    };
+    fat32_fs_t fs = {0};
+    for (size_t i = 0; i < sizeof(invalid_entries) / sizeof(invalid_entries[0]);
+         ++i) {
+        make_volume();
+        fat_entry(2u, invalid_entries[i]);
+        assert(!fat32_mount(&fs, device));
+        assert(!fs.mounted);
+    }
+}
+
 static void test_cluster_allocation_exhaustion(block_device_t *device) {
     make_volume();
     for (uint32_t cluster = 5u; cluster <= 127u; ++cluster)
@@ -539,6 +553,7 @@ int main(void) {
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
     test_active_fat_cluster_allocation(&device);
+    test_root_cluster_allocation_validation(&device);
     test_cluster_allocation_exhaustion(&device);
 
     /* Invalid sector geometry must not mount. */
