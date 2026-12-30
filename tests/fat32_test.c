@@ -848,6 +848,42 @@ static void test_uefi_installer(block_device_t *device) {
     assert(find_named_entry(files, count, "EDITEK", &editek));
     assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
     assert(count == 0u);
+
+    /* If the kernel write fails, the already-copied loader is rolled back. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    fail_write_lba = 10u;
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    fail_write_lba = UINT64_MAX;
+    assert(fat32_list_root(&fs, root, 8u, &count));
+    assert(find_named_entry(root, count, "EFI", &efi));
+    assert(find_named_entry(root, count, "BOOT", &boot));
+    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
+    assert(find_named_entry(files, count, "EDITEK", &editek));
+    assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
+    assert(count == 0u);
+    assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u, &count));
+    assert(count == 0u);
+    assert(fat_entry_value(8u) == 0u && fat_entry_value(9u) == 0u);
+
+    /* If config writing fails, both prior files and their clusters are rolled back. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    fail_write_lba = 13u;
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    fail_write_lba = UINT64_MAX;
+    assert(fat32_list_root(&fs, root, 8u, &count));
+    assert(!find_named_entry(root, count, "limine.conf", 0));
+    assert(find_named_entry(root, count, "EFI", &efi));
+    assert(find_named_entry(root, count, "BOOT", &boot));
+    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
+    assert(find_named_entry(files, count, "EDITEK", &editek));
+    assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
+    assert(count == 0u);
+    assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u, &count));
+    assert(count == 0u);
+    for (uint32_t cluster = 8u; cluster <= 12u; ++cluster)
+        assert(fat_entry_value(cluster) == 0u);
 }
 
 static void test_delete_file(block_device_t *device) {
