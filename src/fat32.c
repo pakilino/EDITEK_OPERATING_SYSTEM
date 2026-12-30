@@ -420,11 +420,12 @@ int fat32_list_directory(fat32_fs_t *fs, uint32_t directory_cluster,
                     ((uint32_t)read_le16(raw + 20) << 16) |
                     read_le16(raw + 26);
                 entry.size = read_le32(raw + 28);
-                if (((entry.attributes & 0x10u) &&
+                if ((entry.first_cluster != 0u &&
                      (entry.first_cluster < 2u ||
                       entry.first_cluster > fs->max_cluster)) ||
-                    (entry.size && (entry.first_cluster < 2u ||
-                                    entry.first_cluster > fs->max_cluster)))
+                    ((entry.attributes & 0x10u) &&
+                     entry.first_cluster == 0u) ||
+                    (entry.size && entry.first_cluster == 0u))
                     return 0;
                 fat32_dirent_t *destination = &entries[*count];
                 for (size_t character = 0;
