@@ -502,7 +502,14 @@ static int files_delete_pending_node = -1;
 
 #define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * PARTITION_MAX_ENTRIES)
 static partition_blockdev_t storage_partitions[EDITEK_MAX_PARTITIONS];
+enum {
+    STORAGE_FS_UNKNOWN = 0,
+    STORAGE_FS_FAT32,
+    STORAGE_FS_EDITEKFS_V1,
+    STORAGE_FS_EDITEKFS_V2
+};
 static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
+static uint8_t storage_partition_fs_types[EDITEK_MAX_PARTITIONS];
 static fat32_fs_t fat32_volumes[EDITEK_MAX_PARTITIONS];
 static size_t fat32_volume_count;
 static size_t storage_partition_count;
@@ -1621,6 +1628,16 @@ static void task_request_exit_selected(void) {
     task_status = "EXIT REQUESTED - WAITING FOR NEXT SYSCALL";
 }
 
+static const char *storage_partition_fs_name(size_t index) {
+    if (index >= storage_partition_count) return "UNKNOWN";
+    switch (storage_partition_fs_types[index]) {
+        case STORAGE_FS_FAT32: return "FAT32";
+        case STORAGE_FS_EDITEKFS_V1: return "EDITEKFS V1";
+        case STORAGE_FS_EDITEKFS_V2: return "EDITEKFS V2";
+        default: return "UNKNOWN";
+    }
+}
+
 static void draw_partition_details(struct limine_framebuffer *fb,
                                    int x, int y, size_t index) {
     if (index >= storage_partition_count) return;
@@ -1641,6 +1658,8 @@ static void draw_partition_details(struct limine_framebuffer *fb,
     draw_text(fb,x+90,y+18,start_lba,white,1);
     draw_text(fb,x+260,y+18,"SECTORS",muted,1);
     draw_text(fb,x+330,y+18,sectors,white,1);
+    draw_text(fb,x,y+36,"FILESYSTEM",muted,1);
+    draw_text(fb,x+90,y+36,storage_partition_fs_name(index),white,1);
 }
 
 static void draw_app_window(struct limine_framebuffer *fb,int app) {
@@ -1918,6 +1937,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 format_u64_decimal((uint64_t)index + 1u, number);
                 draw_text(fb,x+104,row_y,number,
                           index==(size_t)installer_selected?white:muted,1);
+                draw_text(fb,x+(int)ww-230,row_y,
+                          storage_partition_fs_name(index),muted,1);
                 if (storage_partition_types[index]==0xEEu)
                     draw_text(fb,x+(int)ww-110,row_y,"GPT",muted,1);
                 else
@@ -3415,6 +3436,8 @@ void kmain(void) {
     disk_vfs_ready = 0;
     disk_vfs_partition_index = EDITEK_MAX_PARTITIONS;
     storage_partition_count = 0;
+    memset(storage_partition_fs_types, STORAGE_FS_UNKNOWN,
+           sizeof(storage_partition_fs_types));
     fat32_volume_count = 0;
     for (size_t i = 0; i < storage_count; ++i) {
         mbr_partition_t entries[PARTITION_MAX_ENTRIES];
@@ -3433,13 +3456,18 @@ void kmain(void) {
                                                entries[j].sector_count))
                 continue;
             storage_partition_types[partition_index] = entries[j].type;
+            storage_partition_fs_types[partition_index] = STORAGE_FS_UNKNOWN;
             ++storage_partition_count;
 
             if (fat32_mount(&fat32_volumes[partition_index], &view->device)) {
+                storage_partition_fs_types[partition_index] = STORAGE_FS_FAT32;
                 ++fat32_volume_count;
                 boot_diag("EDITEK STORAGE: READ-ONLY FAT32 PARTITION FOUND\r\n");
+            } else if (editekfs_is_v1(&view->device)) {
+                storage_partition_fs_types[partition_index] = STORAGE_FS_EDITEKFS_V1;
             }
             if (!disk_vfs_ready && vfs_attach_storage(&view->device)) {
+                storage_partition_fs_types[partition_index] = STORAGE_FS_EDITEKFS_V2;
                 disk_vfs_ready = 1;
                 disk_vfs_partition_index = partition_index;
                 if (entries[j].type == 0xEEu)
