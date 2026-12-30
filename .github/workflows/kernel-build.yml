@@ -42,6 +42,8 @@ jobs:
 
       - name: Run ACPI discovery tests
         run: make test-acpi
+      - name: Run boot command-line option tests
+        run: make test-boot-options
 
       - name: Run physical memory manager tests
         run: make test-memory
