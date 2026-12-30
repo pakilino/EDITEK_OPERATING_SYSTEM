@@ -129,6 +129,16 @@ if "default_entry: 1" not in limine_config or "timeout: 5" not in limine_config:
     fail("Limine must default to the live entry with a visible selection timeout")
 if "if (kernel_storage_setup_requested())" not in source or "open_app_window(fb,5)" not in source:
     fail("storage setup boot mode must automatically open the storage setup app")
+if "} else if(app==2) {" not in source or "DISPLAY MODE IS SET BY THE BOOT FIRMWARE" not in source:
+    fail("Settings must describe the real display mode without offering fake controls")
+for setting in (
+    "fb->width",
+    "fb->height",
+    "keyboard_irq_active",
+    "diagnostics_mouse_available",
+):
+    if setting not in source:
+        fail(f"Settings panel is missing actual device state: {setting}")
 if "} else if(app==4) {" not in source:
     fail("Diagnostics application must render a real diagnostics panel")
 for diagnostic in (
