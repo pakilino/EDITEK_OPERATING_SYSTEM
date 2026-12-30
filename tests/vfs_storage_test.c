@@ -9,6 +9,7 @@ static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint8_t app_payload[1800];
 static uint8_t app_output[1800];
 static uint8_t app_replacement[900];
+static uint64_t fail_write_lba = UINT64_MAX;
 
 void boot_diag(const char *message) { (void)message; }
 
@@ -20,7 +21,8 @@ static int read_sector(block_device_t *device, uint64_t lba, uint32_t count, voi
 }
 static int write_sector(block_device_t *device, uint64_t lba, uint32_t count, const void *in) {
     (void)device;
-    if (!in || !count || lba >= TEST_SECTORS || count > TEST_SECTORS - lba) return 0;
+    if (!in || !count || lba >= TEST_SECTORS ||
+        count > TEST_SECTORS - lba || lba == fail_write_lba) return 0;
     memcpy(&disk[lba][0], in, (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
 }
@@ -144,6 +146,12 @@ int main(void) {
     assert(vfs_get(start) == vfs_get(app));
 
     /* Recursive deletion must persist through a fresh VFS mount. */
+    /* A failed child deletion leaves a valid partial subtree for retry. */
+    fail_write_lba = 2u + 7u; /* On-disk node slot 7 in this fixture. */
+    assert(!vfs_delete_tree(docs_backup));
+    assert(vfs_get(docs_backup) != NULL);
+    assert(vfs_child_count(docs_backup) == 1u);
+    fail_write_lba = UINT64_MAX;
     assert(vfs_delete_tree(docs_backup));
     vfs_init();
     assert(vfs_attach_storage(&device));
