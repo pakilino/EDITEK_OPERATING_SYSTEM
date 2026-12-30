@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include "ahci_probe.h"
 #include "paging.h"
+#include "blockdev.h"
+
+#define EDITEK_AHCI_MAX_PORTS 32u
 
 typedef struct {
     editek_ahci_controller_t pci;
@@ -27,5 +30,9 @@ int editek_ahci_parse_registers(const volatile uint32_t *abar,
 int editek_ahci_initialize(vmm_space_t *kernel_space,
                            const editek_ahci_controller_t *controller,
                            editek_ahci_info_t *info);
+
+/* Enable DMA, initialize SATA ports, and expose identified disks as block devices. */
+size_t editek_ahci_start_storage(const editek_ahci_info_t *info,
+                                 block_device_t *devices, size_t capacity);
 
 #endif
