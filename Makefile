@@ -226,7 +226,7 @@ test-app-package:
 	rm -f /tmp/editek-app-package-test
 
 test-fat32:
-	clang -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/fat32.c tests/fat32_test.c -o /tmp/editek-fat32-test
+	clang -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/partition.c src/fat32.c tests/fat32_test.c -o /tmp/editek-fat32-test
 	/tmp/editek-fat32-test
 	rm -f /tmp/editek-fat32-test
 
