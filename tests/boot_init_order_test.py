@@ -79,7 +79,7 @@ for token in (
 
 limine_config = (ROOT / "limine.conf").read_text(encoding="utf-8")
 live_entry = "/EDITEK OS - Live Desktop"
-storage_entry = "/EDITEK OS - Storage Setup (Data Volume Only)"
+storage_entry = "/EDITEK OS - UEFI Installer"
 if live_entry not in limine_config or storage_entry not in limine_config:
     fail("Limine must expose both live desktop and storage setup choices")
 if "cmdline: editek.mode=live" not in limine_config:

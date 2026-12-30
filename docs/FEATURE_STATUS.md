@@ -185,3 +185,10 @@ Do not infer manual boot success for any other build from a successful workflow 
 
 - [#2535](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52829262920) passed with `fat32_count_free_clusters()`, which scans the active FAT by sector, and an installer preflight that reserves data clusters plus directory-growth capacity before writing.
 - [#2536](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52829296049) passed with a simulated full ESP. The installer rejected the target and the test confirmed the partition image remained byte-for-byte unchanged.
+
+## MVP-3 UEFI installer implementation update (2026-12-30)
+
+- The Limine menu entry is now labelled **UEFI Installer**, matching the actual Storage Setup behavior.
+- The installer now includes FAT32 free-space preflight, one-entry ASCII LFN support for `limine.conf`, directory-chain extension, x86-64 ELF/PE32+ payload validation, and fresh-mount readback verification.
+- [#2535](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52829262920), [#2536](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52829296049), and [#2538](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52829618986) passed with free-space preflight, low-space no-write behavior, and post-install remount verification.
+- The remaining release gate is manual validation of the ISO and installed UEFI boot path on a disposable test disk. No ISO boot testing has been performed by CI.
