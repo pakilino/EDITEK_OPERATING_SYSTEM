@@ -20,6 +20,13 @@ typedef struct {
     uint8_t supports_64bit_dma;
 } editek_ahci_info_t;
 
+/* Pure builders used by the DMA engine and host-side regression tests. */
+int editek_ahci_build_register_fis(uint8_t fis[20], uint8_t command,
+                                   uint64_t lba, uint16_t sectors,
+                                   int lba48, int identify);
+int editek_ahci_build_prdt_words(uint32_t words[4], uint64_t physical,
+                                 uint32_t byte_count);
+
 /* Parse an already mapped AHCI register block without modifying it. */
 int editek_ahci_parse_registers(const volatile uint32_t *abar,
                                 editek_ahci_info_t *info);
