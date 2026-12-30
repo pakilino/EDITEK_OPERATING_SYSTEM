@@ -12,6 +12,8 @@ The current development branch has advanced beyond that baseline. It includes AT
 
 Keep #104 unchanged as the known bootable baseline while completing the product.
 
+See [MVP_HARDWARE.md](MVP_HARDWARE.md) for the current supported physical-PC target and known hardware exclusions.
+
 ## Unified product requirements
 
 ### Boot, kernel, CPU and memory
