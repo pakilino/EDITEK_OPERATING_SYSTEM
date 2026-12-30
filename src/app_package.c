@@ -244,6 +244,7 @@ int editek_package_uninstall(const char *app_id) {
 
 int editek_package_get_manifest(const char *app_id,
                                 editek_package_manifest_t *manifest) {
+    if (manifest) package_zero(manifest, sizeof(*manifest));
     if (!app_id || !manifest ||
         !safe_component(app_id, EDI_PACKAGE_APP_ID_MAX + 1u,
                         EDI_PACKAGE_APP_ID_MAX, 1))

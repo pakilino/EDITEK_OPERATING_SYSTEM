@@ -183,6 +183,11 @@ static void test_install_get_manifest_and_uninstall(void) {
     assert(vfs_delete(extra));
     assert(editek_package_uninstall("calculator"));
     assert(!editek_package_get_manifest("calculator", &manifest));
+    memset(&manifest, 0xA5, sizeof(manifest));
+    assert(!editek_package_get_manifest("../invalid", &manifest));
+    const uint8_t *manifest_bytes = (const uint8_t *)&manifest;
+    for (size_t i = 0; i < sizeof(manifest); ++i)
+        assert(manifest_bytes[i] == 0u);
     launched_process.capabilities = EDI_PROCESS_CAP_ALL;
     assert(!editek_package_apply_manifest_capabilities("calculator",
                                                         &launched_process));
