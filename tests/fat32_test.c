@@ -773,7 +773,9 @@ static void test_uefi_installer(block_device_t *device) {
     bootloader[0x80u] = 'P'; bootloader[0x81u] = 'E';
     bootloader[0x82u] = 0u; bootloader[0x83u] = 0u;
     bootloader[0x84u] = 0x64u; bootloader[0x85u] = 0x86u;
+    bootloader[0x94u] = 0xF0u; bootloader[0x95u] = 0u;
     bootloader[0x98u] = 0x0Bu; bootloader[0x99u] = 0x02u;
+    bootloader[0xDCu] = 10u; bootloader[0xDDu] = 0u;
     const char config_text[] =
         "timeout: 5\n"
         "default_entry: 1\n"
@@ -805,6 +807,29 @@ static void test_uefi_installer(block_device_t *device) {
     assert(memcmp(snapshot, disk, sizeof(disk)) == 0);
     payload.bootloader_data = bootloader;
     payload.bootloader_size = sizeof(bootloader);
+
+    uint8_t wrong_subsystem[sizeof(bootloader)];
+    memcpy(wrong_subsystem, bootloader, sizeof(wrong_subsystem));
+    wrong_subsystem[0xDCu] = 3u; /* Windows console application. */
+    payload.bootloader_data = wrong_subsystem;
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    assert(memcmp(snapshot, disk, sizeof(disk)) == 0);
+
+    uint8_t wrong_machine[sizeof(bootloader)];
+    memcpy(wrong_machine, bootloader, sizeof(wrong_machine));
+    wrong_machine[0x84u] = 0x4Cu; wrong_machine[0x85u] = 0x01u;
+    payload.bootloader_data = wrong_machine;
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    assert(memcmp(snapshot, disk, sizeof(disk)) == 0);
+
+    uint8_t short_optional[sizeof(bootloader)];
+    memcpy(short_optional, bootloader, sizeof(short_optional));
+    short_optional[0x94u] = 26u; short_optional[0x95u] = 0u;
+    payload.bootloader_data = short_optional;
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    assert(memcmp(snapshot, disk, sizeof(disk)) == 0);
+
+    payload.bootloader_data = bootloader;
     const char invalid_config[] = "path: boot():/boot/WRONG.ELF\n";
     payload.config_data = invalid_config;
     payload.config_size = sizeof(invalid_config);
