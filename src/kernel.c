@@ -462,9 +462,10 @@ static void files_finish_input(int save) {
     }
     else if (save && files_mode == 5) {
         const vfs_node_t *source = vfs_get(files_clipboard_node);
-        if (source && source->type == VFS_FILE &&
+        if (source &&
+            (source->type == VFS_FILE || source->type == VFS_DIRECTORY) &&
             !files_is_package_manifest_node(source)) {
-            created_node = vfs_copy_file(files_clipboard_node,
+            created_node = vfs_copy_node(files_clipboard_node,
                                          files_directory, files_input);
             result = created_node >= 0;
         }
@@ -649,8 +650,9 @@ static int files_is_package_manifest_node(const vfs_node_t *entry) {
 static void files_copy_selected(void) {
     int node = vfs_child_at(files_directory, (size_t)files_selected);
     const vfs_node_t *entry = vfs_get(node);
-    if (!entry || entry->type != VFS_FILE) {
-        files_status = "SELECT A FILE TO COPY";
+    if (!entry || (entry->type != VFS_FILE &&
+                   entry->type != VFS_DIRECTORY)) {
+        files_status = "SELECT A FILE OR FOLDER TO COPY";
         return;
     }
     if (files_is_package_manifest_node(entry)) {
@@ -701,12 +703,12 @@ static void files_paste_clipboard(void) {
         }
         return;
     }
-    if (source->type != VFS_FILE) {
-        files_status = "FOLDER COPY IS NOT SUPPORTED YET";
+    if (source->type != VFS_FILE && source->type != VFS_DIRECTORY) {
+        files_status = "UNSUPPORTED ITEM TYPE";
         return;
     }
     files_begin_input(5, 0);
-    files_status = "ENTER A NAME FOR THE COPIED FILE";
+    files_status = "ENTER A NAME FOR THE COPIED ITEM";
 }
 
 static void files_open_applications_directory(void) {
