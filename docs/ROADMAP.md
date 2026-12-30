@@ -10,7 +10,7 @@ This is one integrated product target, not a sequence of user-facing stages. Wor
 
 The owner confirms that workflow [#2163](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52694378827), commit `241851da5865150f5c00e94062883b311ea476c8` on `feat/p0-baseline-reconciliation`, is the last ISO that reaches the working desktop. Later workflows on `feat/ahci-controller-discovery` are reported to boot but display a black screen. The AHCI branch diverged from an earlier common ancestor and is 132 commits behind the #2163 baseline; do not treat its successful CI builds as proof of a working desktop.
 
-Recovery work must start from the exact #2163 commit, preserve its working desktop and existing P0 functionality, then reintroduce later changes selectively with focused regression coverage. Do not boot or test generated ISOs in CI; the owner will perform manual ISO testing.
+Recovery work is maintained on `feat/black-screen-recovery-2163`. Recovery work must start from the exact #2163 commit, preserve its working desktop and existing P0 functionality, then reintroduce later changes selectively with focused regression coverage. Do not boot or test generated ISOs in CI; the owner will perform manual ISO testing.
 
 ## Current baseline and honest status
 
