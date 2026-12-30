@@ -1019,18 +1019,21 @@ static void test_rename_entry(block_device_t *device) {
     assert(fat32_create_file(&fs, 0, "OTHER.TXT", &second));
     assert(fat32_rename_entry(&fs, fs.root_cluster, &original, "NEW.TXT"));
     assert(fat32_list_root(&fs, entries, 8u, &count));
-    assert(find_named_entry(entries, count, "NEW.TXT", 0));
+    fat32_dirent_t renamed, long_name;
+    assert(find_named_entry(entries, count, "NEW.TXT", &renamed));
     assert(!find_named_entry(entries, count, "OLD.TXT", 0));
-    assert(!fat32_rename_entry(&fs, fs.root_cluster, &entries[1], "OTHER.TXT"));
-    assert(!fat32_rename_entry(&fs, fs.root_cluster, &entries[1], "long-name.txt"));
-    assert(!fat32_rename_entry(&fs, fs.root_cluster, &entries[1], "../BAD.TXT"));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "OTHER.TXT"));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "long-name.txt"));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "../BAD.TXT"));
+    assert(fat32_create_file_lfn13(&fs, 0, "long-name.txt", &long_name));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &long_name, "SHORT.TXT"));
 
     block_device_t read_only = *device;
     read_only.write = 0;
     read_only.flush = 0;
     fat32_fs_t ro_fs = {0};
     assert(fat32_mount(&ro_fs, &read_only));
-    assert(!fat32_rename_entry(&ro_fs, ro_fs.root_cluster, &entries[1],
+    assert(!fat32_rename_entry(&ro_fs, ro_fs.root_cluster, &renamed,
                                "READONLY.TXT"));
 }
 
