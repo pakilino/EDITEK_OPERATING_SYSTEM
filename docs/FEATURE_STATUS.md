@@ -198,3 +198,9 @@ Do not infer manual boot success for any other build from a successful workflow 
 - [#2543](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52829923174) passed with strict x86-64 PE32+ validation requiring the EFI application subsystem (10); invalid subsystem, wrong machine, and short optional-header cases are rejected before disk writes.
 - [#2544](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830033544) and [#2545](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830052681) passed with a visible Secure Boot unsupported warning and static regression coverage.
 - The installer still does not create UEFI NVRAM variables. The user must add/select the documented EFI/EDITEK/BOOTX64.EFI path in firmware. Secure Boot and installed-disk BIOS boot remain unsupported.
+
+## MVP-4 Settings and Diagnostics evidence (2026-12-30)
+
+- Diagnostics renders CPU vendor/family/model, NX support, ATA PIO device count, partition/FAT32 volume counts, EDITEKFS readiness, and PCI IDE/AHCI/NVMe detection state. [#2552](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830742339), [#2553](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830875754), and [#2554](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830882304) passed.
+- Settings reports actual framebuffer resolution/format and keyboard/mouse detection/input mode; it explicitly states that no user-adjustable controls are currently available. [#2556](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52831025318) passed.
+- Shutdown/restart and owner validation of keyboard/mouse remain incomplete.
