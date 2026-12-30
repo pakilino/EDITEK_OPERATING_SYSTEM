@@ -324,6 +324,22 @@ static void test_nested_directory_listing(block_device_t *device) {
     assert(count == 0u);
 }
 
+static void test_multi_cluster_directory_cycle(block_device_t *device) {
+    make_volume();
+    for (size_t offset = 0; offset < BLOCKDEV_SECTOR_SIZE; offset += 32u) {
+        disk[2][offset] = 0xE5u;
+        disk[5][offset] = 0xE5u;
+    }
+    fat_entry(2u, 5u);
+    fat_entry(5u, 2u);
+
+    fat32_fs_t fs = {0};
+    fat32_dirent_t entries[4];
+    size_t count = 99u;
+    assert(fat32_mount(&fs, device));
+    assert(!fat32_list_root(&fs, entries, 4u, &count));
+}
+
 static void test_read_only_mount(block_device_t *device) {
     make_volume();
     block_device_t read_only = *device;
@@ -629,6 +645,7 @@ int main(void) {
     test_maximum_lfn_name_across_clusters(&device);
     test_active_fat_selection(&device);
     test_nested_directory_listing(&device);
+    test_multi_cluster_directory_cycle(&device);
     test_read_only_mount(&device);
     test_in_place_file_write(&device);
     test_empty_file_cluster_validation(&device);
