@@ -1,0 +1,51 @@
+#ifndef EDITEK_AHCI_H
+#define EDITEK_AHCI_H
+
+#include <stdint.h>
+
+/* AHCI ABAR must be a non-zero, 32-bit memory BAR. BAR5 cannot be the
+   lower half of a 64-bit BAR because PCI has no BAR6. */
+static inline int editek_ahci_decode_abar(uint32_t bar5, uint64_t *physical_base) {
+    if (!physical_base || (bar5 & 1u) || ((bar5 >> 1) & 3u) != 0u)
+        return 0;
+    uint32_t base = bar5 & ~0x0fu;
+    if (!base)
+        return 0;
+    *physical_base = base;
+    return 1;
+}
+
+#define EDI_AHCI_REG_CAP 0x00u
+#define EDI_AHCI_REG_GHC 0x04u
+#define EDI_AHCI_REG_IS  0x08u
+#define EDI_AHCI_REG_PI  0x0Cu
+#define EDI_AHCI_REG_VS  0x10u
+#define EDI_AHCI_PORT_BASE 0x100u
+#define EDI_AHCI_PORT_STRIDE 0x80u
+#define EDI_AHCI_MMIO_MIN_SIZE (EDI_AHCI_PORT_BASE + 32u * EDI_AHCI_PORT_STRIDE)
+
+#define EDI_AHCI_CAP_S64A (1u << 31)
+#define EDI_AHCI_CAP_SNCQ (1u << 30)
+#define EDI_AHCI_GHC_HR (1u << 0)
+#define EDI_AHCI_GHC_IE (1u << 1)
+#define EDI_AHCI_GHC_AE (1u << 31)
+
+/* CAP.NP and CAP.NCS are zero-based maximum indices. */
+static inline unsigned editek_ahci_cap_port_count(uint32_t cap) {
+    return (unsigned)(cap & 0x1fu) + 1u;
+}
+static inline unsigned editek_ahci_cap_command_slots(uint32_t cap) {
+    return (unsigned)((cap >> 8) & 0x1fu) + 1u;
+}
+static inline int editek_ahci_has_64bit_dma(uint32_t cap) {
+    return (cap & EDI_AHCI_CAP_S64A) != 0;
+}
+static inline int editek_ahci_has_ncq(uint32_t cap) {
+    return (cap & EDI_AHCI_CAP_SNCQ) != 0;
+}
+static inline int editek_ahci_port_implemented(uint32_t implemented,
+                                                unsigned port) {
+    return port < 32u && (implemented & (1u << port)) != 0;
+}
+
+#endif
