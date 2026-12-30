@@ -2677,10 +2677,6 @@ void kmain(void) {
                                    &ahci_info)) {
             ahci_ready = 1;
             boot_diag("EDITEK STORAGE: AHCI CONTROLLER INITIALIZED; DMA DRIVER READY FOR PORT SETUP\r\n");
-            if (ahci_info.sata_port_count)
-                boot_diag("EDITEK STORAGE: ACTIVE SATA PORTS DISCOVERED\r\n");
-            else
-                boot_diag("EDITEK STORAGE: NO ACTIVE SATA DISKS FOUND\r\n");
         } else {
             boot_diag("EDITEK STORAGE: AHCI CONTROLLER INITIALIZATION FAILED\r\n");
         }
@@ -2699,6 +2695,8 @@ void kmain(void) {
             boot_diag("EDITEK STORAGE: AHCI SATA BLOCK DEVICES READY\r\n");
         else if (ahci_info.sata_port_count)
             boot_diag("EDITEK STORAGE: SATA PORT SETUP OR IDENTIFY FAILED\r\n");
+        else
+            boot_diag("EDITEK STORAGE: NO ACTIVE AHCI SATA DISKS FOUND\r\n");
     }
     if (ata_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
