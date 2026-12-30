@@ -27,7 +27,6 @@ void vfs_init(void);
 int vfs_attach_storage(block_device_t *device);
 int vfs_root(void);
 int vfs_find_path(const char *absolute_path);
-int vfs_find_path(const char *absolute_path);
 int vfs_parent(int node);
 size_t vfs_child_count(int directory);
 int vfs_child_at(int directory, size_t index);
@@ -46,5 +45,7 @@ int vfs_move(int node, int new_parent);
 int vfs_copy_file(int node, int new_parent, const char *new_name);
 int vfs_copy_node(int node, int new_parent, const char *new_name);
 int vfs_delete(int node);
+/* Deletes a file or a complete directory subtree, leaves before parents. */
+int vfs_delete_tree(int node);
 
 #endif

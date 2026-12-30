@@ -499,6 +499,43 @@ int vfs_copy_node(int node, int new_parent, const char *new_name) {
     return -1;
 }
 
+static int vfs_collect_delete_order(int node, int *order,
+                                    size_t *count, uint8_t *visiting) {
+    if (node <= 0 || (size_t)node >= node_count ||
+        nodes[node].type == VFS_UNUSED || visiting[node] ||
+        *count >= VFS_MAX_NODES)
+        return 0;
+    visiting[node] = 1u;
+    size_t children = vfs_child_count(node);
+    for (size_t i = 0; i < children; ++i) {
+        int child = vfs_child_at(node, i);
+        if (child < 0 ||
+            !vfs_collect_delete_order(child, order, count, visiting)) {
+            visiting[node] = 0u;
+            return 0;
+        }
+    }
+    visiting[node] = 0u;
+    order[(*count)++] = node;
+    return 1;
+}
+
+int vfs_delete_tree(int node) {
+    if (node <= 0 || (size_t)node >= node_count ||
+        nodes[node].type == VFS_UNUSED)
+        return 0;
+    int order[VFS_MAX_NODES];
+    uint8_t visiting[VFS_MAX_NODES] = {0};
+    size_t count = 0u;
+    if (!vfs_collect_delete_order(node, order, &count, visiting))
+        return 0;
+
+    /* Delete leaves first; a storage failure leaves only a valid partial tree. */
+    for (size_t i = 0; i < count; ++i)
+        if (!vfs_delete(order[i])) return 0;
+    return 1;
+}
+
 int vfs_delete(int node) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type == VFS_UNUSED || vfs_child_count(node) != 0) return 0;

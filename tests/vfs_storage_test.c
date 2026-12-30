@@ -142,5 +142,11 @@ int main(void) {
     assert(memcmp(app_output, app_replacement, sizeof(app_replacement)) == 0);
     assert(vfs_copy_file(app, docs, "APP-COPY.ELF") == -1);
     assert(vfs_get(start) == vfs_get(app));
+
+    /* Recursive deletion must persist through a fresh VFS mount. */
+    assert(vfs_delete_tree(docs_backup));
+    vfs_init();
+    assert(vfs_attach_storage(&device));
+    assert(vfs_find_path("/DOCS-BACKUP") == -1);
     return 0;
 }

@@ -132,6 +132,18 @@ int main(void) {
     assert(vfs_delete(subfolder));
     assert(vfs_delete(tree));
 
+    /* Recursive deletion removes nested files before their directories. */
+    int delete_root = vfs_create_directory(root, "DELETE_TREE");
+    int delete_child = vfs_create_directory(delete_root, "CHILD");
+    int delete_file = vfs_create_file(delete_child, "ITEM.TXT", "REMOVE ME");
+    assert(delete_root >= 0 && delete_child >= 0 && delete_file >= 0);
+    assert(!vfs_delete(delete_root));
+    assert(vfs_delete_tree(delete_root));
+    assert(vfs_get(delete_root) == NULL);
+    assert(vfs_get(delete_child) == NULL);
+    assert(vfs_get(delete_file) == NULL);
+    assert(!vfs_delete_tree(root));
+
     puts("EDITEK VFS tests: PASS");
     return 0;
 }
