@@ -1696,7 +1696,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     draw_text(fb,x+20,y+178,"BINARY OR NON-PRINTABLE FILE",muted,1);
                 }
             }
-            draw_text(fb,x+20,y+(int)wh-48,"I IMPORT TO EDITEKFS  BACKSPACE RETURN",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,"I IMPORT TO EDITEKFS  R REFRESH  BACKSPACE RETURN",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else if (files_preview >= 0) {
             const vfs_node_t *entry = vfs_get(files_preview);
