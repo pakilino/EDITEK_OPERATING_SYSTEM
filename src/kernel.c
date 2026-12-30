@@ -884,12 +884,32 @@ static void files_confirm_uninstall(void) {
     files_status = success ? "APPLICATION UNINSTALLED" : "APPLICATION UNINSTALL FAILED";
     files_clamp_selection();
 }
-static const char *files_partition_device_name(size_t index) {
+static void files_partition_device_text(size_t index, char *out,
+                                          size_t capacity) {
+    if (!out || !capacity) return;
+    out[0] = 0;
     if (index >= storage_partition_count ||
-        !storage_partitions[index].parent ||
-        !storage_partitions[index].parent->name)
-        return "UNKNOWN DISK";
-    return storage_partitions[index].parent->name;
+        !storage_partitions[index].parent) return;
+    const block_device_t *disk = storage_partitions[index].parent;
+    const char *name = disk->name ? disk->name : "UNKNOWN";
+    size_t pos = 0;
+    while (name[pos] && pos + 1u < capacity) {
+        out[pos] = name[pos];
+        ++pos;
+    }
+    if (pos + 1u < capacity) out[pos++] = ' ';
+    uint64_t mib = disk->sector_count / 2048u;
+    char digits[20];
+    size_t count = 0;
+    do {
+        digits[count++] = (char)('0' + (mib % 10u));
+        mib /= 10u;
+    } while (mib && count < sizeof(digits));
+    while (count && pos + 1u < capacity) out[pos++] = digits[--count];
+    const char suffix[] = " MiB";
+    for (size_t i = 0; suffix[i] && pos + 1u < capacity; ++i)
+        out[pos++] = suffix[i];
+    out[pos] = 0;
 }
 static void files_partition_size_text(size_t index, char *out,
                                        size_t capacity) {
@@ -1435,11 +1455,11 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 }
                 draw_text(fb,x+30,row_y,name,(int)i==files_selected?white:muted,1);
                 if (in_partitions) {
-                    char size_text[24];
-                    draw_text(fb,x+170,row_y,
-                              files_partition_device_name(i),muted,1);
+                    char disk_text[40], size_text[24];
+                    files_partition_device_text(i, disk_text, sizeof(disk_text));
+                    draw_text(fb,x+170,row_y,disk_text,muted,1);
                     files_partition_size_text(i, size_text, sizeof(size_text));
-                    draw_text(fb,x+230,row_y,size_text,muted,1);
+                    draw_text(fb,x+370,row_y,size_text,muted,1);
                 }
                 draw_text(fb,x+(int)ww-104,row_y,kind,muted,1);
             }
