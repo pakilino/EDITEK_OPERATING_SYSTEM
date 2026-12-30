@@ -1204,12 +1204,10 @@ int fat32_rename_entry(fat32_fs_t *fs, uint32_t parent_cluster,
                        target_sector) ||
         !fat32_directory_entry_matches(target_sector, entry))
         return 0;
-    const uint8_t *target_raw = target_sector + entry->directory_offset;
-
     uint32_t cluster = parent_cluster, slow = cluster, fast = cluster;
     uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
     int target_seen = 0;
-    int target_has_lfn = 0;
+    int lfn_pending = 0;
     for (uint32_t hops = 0; hops < fs->cluster_count; ++hops) {
         uint64_t first_lba = 0u;
         if (!cluster_lba(fs, cluster, &first_lba)) return 0;
@@ -1220,25 +1218,29 @@ int fat32_rename_entry(fat32_fs_t *fs, uint32_t parent_cluster,
                  offset += 32u) {
                 const uint8_t *raw = sector + offset;
                 if (raw[0] == 0u) goto rename_scan_complete;
-                if (raw[0] == 0xE5u) continue;
-                if (raw[11] == 0x0Fu) {
-                    if (first_lba + si == entry->directory_sector &&
-                        offset + 32u == entry->directory_offset)
-                        target_has_lfn = 1;
+                if (raw[0] == 0xE5u) {
+                    lfn_pending = 0;
                     continue;
                 }
-                if (raw[11] & 0x08u) continue;
+                if (raw[11] == 0x0Fu) {
+                    lfn_pending = 1;
+                    continue;
+                }
+                if (raw[11] & 0x08u) {
+                    lfn_pending = 0;
+                    continue;
+                }
                 if (first_lba + si == entry->directory_sector &&
                     offset == entry->directory_offset) {
                     target_seen = 1;
-                    if (target_has_lfn) return 0;
+                    if (lfn_pending) return 0;
                 } else {
                     size_t i = 0u;
                     while (i < sizeof(replacement) &&
                            raw[i] == replacement[i]) ++i;
                     if (i == sizeof(replacement)) return 0;
                 }
-                target_has_lfn = 0;
+                lfn_pending = 0;
             }
         }
         {
