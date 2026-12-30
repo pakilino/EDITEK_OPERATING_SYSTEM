@@ -108,15 +108,17 @@ static int identify(ata_device_t *d) {
     uint32_t sectors = (uint32_t)identify_data[60] |
                        ((uint32_t)identify_data[61] << 16);
     if (!sectors || !(identify_data[49] & (1u << 9))) return 0;
-    d->sectors = sectors;
+    /* The current command set is LBA28; expose only addressable sectors. */
+    d->sectors = sectors > ATA_PIO_LBA28_SECTOR_LIMIT ?
+                 (uint32_t)ATA_PIO_LBA28_SECTOR_LIMIT : sectors;
     d->present = 1;
     return 1;
 }
 static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count, void *buffer) {
     ata_device_t *d = (ata_device_t *)bd->context;
     uint16_t *out = (uint16_t *)buffer;
-    if (!d || !d->present || !buffer || !count || lba + count > d->sectors ||
-        lba + count > 0x10000000ULL) return 0;
+    if (!d || !d->present || !buffer ||
+        !ata_pio_lba28_range_valid(lba, count, d->sectors)) return 0;
     while (count) {
         uint32_t batch = count > 255 ? 255 : count;
         if (!wait_not_busy(d->io)) return 0;
@@ -141,8 +143,8 @@ static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count, void *buff
 static int ata_write(block_device_t *bd, uint64_t lba, uint32_t count, const void *buffer) {
     ata_device_t *d = (ata_device_t *)bd->context;
     const uint16_t *in = (const uint16_t *)buffer;
-    if (!d || !d->present || !buffer || !count || lba + count > d->sectors ||
-        lba + count > 0x10000000ULL) return 0;
+    if (!d || !d->present || !buffer ||
+        !ata_pio_lba28_range_valid(lba, count, d->sectors)) return 0;
     while (count) {
         uint32_t batch = count > 255 ? 255 : count;
         if (!wait_not_busy(d->io)) return 0;
