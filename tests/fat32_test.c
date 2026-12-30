@@ -486,10 +486,15 @@ static void test_empty_file_cluster_validation(block_device_t *device) {
     put16(disk[2] + 26u, 1u);
     put32(disk[2] + 28u, 0u);
     assert(fat32_mount(&fs, device));
-    assert(fat32_list_root(&fs, entries, 2u, &count));
-    assert(count == 1u && entries[0].first_cluster == 1u);
+    assert(!fat32_list_root(&fs, entries, 2u, &count));
+    assert(count == 0u);
+    fat32_dirent_t invalid_empty_file = {0};
+    invalid_empty_file.attributes = 0x20u;
+    invalid_empty_file.first_cluster = 1u;
+    invalid_empty_file.directory_sector = 2u;
+    invalid_empty_file.directory_offset = 0u;
     memcpy(directory_before, disk[2], sizeof(directory_before));
-    assert(!fat32_write_file(&fs, &entries[0], 0, 0u));
+    assert(!fat32_write_file(&fs, &invalid_empty_file, 0, 0u));
     assert(memcmp(directory_before, disk[2], sizeof(directory_before)) == 0);
 
     /* A valid empty file uses cluster zero and remains writable. */
