@@ -1184,6 +1184,87 @@ int fat32_delete_empty_directory(fat32_fs_t *fs,
     return fat32_release_cluster_chain(fs, directory->first_cluster);
 }
 
+int fat32_rename_entry(fat32_fs_t *fs, uint32_t parent_cluster,
+                       const fat32_dirent_t *entry, const char *new_name) {
+    if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
+        !fs->device->flush || !entry ||
+        parent_cluster < 2u || parent_cluster > fs->max_cluster ||
+        (entry->attributes & (0x01u | 0x08u)) ||
+        entry->directory_offset > FAT32_SECTOR_SIZE - 32u ||
+        (entry->directory_offset % 32u) != 0u ||
+        entry->directory_sector < fs->first_data_sector ||
+        entry->directory_sector >= fs->total_sectors)
+        return 0;
+
+    uint8_t replacement[11];
+    if (!fat32_encode_short_name(new_name, replacement)) return 0;
+
+    uint8_t target_sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    if (!blockdev_read(fs->device, entry->directory_sector, 1u,
+                       target_sector) ||
+        !fat32_directory_entry_matches(target_sector, entry))
+        return 0;
+    const uint8_t *target_raw = target_sector + entry->directory_offset;
+
+    uint32_t cluster = parent_cluster, slow = cluster, fast = cluster;
+    uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    int target_seen = 0;
+    int target_has_lfn = 0;
+    for (uint32_t hops = 0; hops < fs->cluster_count; ++hops) {
+        uint64_t first_lba = 0u;
+        if (!cluster_lba(fs, cluster, &first_lba)) return 0;
+        for (uint32_t si = 0; si < fs->sectors_per_cluster; ++si) {
+            if (!blockdev_read(fs->device, first_lba + si, 1u, sector))
+                return 0;
+            for (size_t offset = 0; offset < FAT32_SECTOR_SIZE;
+                 offset += 32u) {
+                const uint8_t *raw = sector + offset;
+                if (raw[0] == 0u) goto rename_scan_complete;
+                if (raw[0] == 0xE5u) continue;
+                if (raw[11] == 0x0Fu) {
+                    if (first_lba + si == entry->directory_sector &&
+                        offset + 32u == entry->directory_offset)
+                        target_has_lfn = 1;
+                    continue;
+                }
+                if (raw[11] & 0x08u) continue;
+                if (first_lba + si == entry->directory_sector &&
+                    offset == entry->directory_offset) {
+                    target_seen = 1;
+                    if (target_has_lfn) return 0;
+                } else {
+                    size_t i = 0u;
+                    while (i < sizeof(replacement) &&
+                           raw[i] == replacement[i]) ++i;
+                    if (i == sizeof(replacement)) return 0;
+                }
+                target_has_lfn = 0;
+            }
+        }
+        {
+            int status = advance_chain(fs, &cluster, &slow, &fast);
+            if (status == 0) break;
+            if (status < 0) return 0;
+        }
+    }
+
+rename_scan_complete:
+    if (!target_seen) return 0;
+    uint8_t original[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    copy_bytes(original, target_sector, sizeof(original));
+    copy_bytes(target_sector + entry->directory_offset, replacement,
+               sizeof(replacement));
+    if (!blockdev_write(fs->device, entry->directory_sector, 1u,
+                        target_sector) ||
+        !blockdev_flush(fs->device)) {
+        (void)blockdev_write(fs->device, entry->directory_sector, 1u,
+                             original);
+        (void)blockdev_flush(fs->device);
+        return 0;
+    }
+    return 1;
+}
+
 int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
                      const void *buffer, size_t length) {
     if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
