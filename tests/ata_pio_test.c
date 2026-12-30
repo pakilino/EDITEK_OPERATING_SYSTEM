@@ -1,0 +1,41 @@
+#include "ata_pio.h"
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+
+static void test_lba28_ranges(void) {
+    assert(ata_pio_lba28_range_valid(0u, 1u, 1u));
+    assert(ata_pio_lba28_range_valid(10u, 4u, 14u));
+    assert(ata_pio_lba28_range_valid(ATA_PIO_LBA28_SECTOR_LIMIT - 1u,
+                                    1u, ATA_PIO_LBA28_SECTOR_LIMIT));
+    assert(ata_pio_lba28_range_valid(ATA_PIO_LBA28_SECTOR_LIMIT - 255u,
+                                    255u, ATA_PIO_LBA28_SECTOR_LIMIT));
+
+    assert(!ata_pio_lba28_range_valid(0u, 0u, 1u));
+    assert(!ata_pio_lba28_range_valid(1u, 1u, 1u));
+    assert(!ata_pio_lba28_range_valid(10u, 5u, 14u));
+    assert(!ata_pio_lba28_range_valid(ATA_PIO_LBA28_SECTOR_LIMIT,
+                                      1u, ATA_PIO_LBA28_SECTOR_LIMIT + 1u));
+    assert(!ata_pio_lba28_range_valid(ATA_PIO_LBA28_SECTOR_LIMIT - 1u,
+                                      2u, ATA_PIO_LBA28_SECTOR_LIMIT + 1u));
+}
+
+static void test_identify_logical_sector_size(void) {
+    /* Invalid word 106 and legacy 512-byte sectors use ATA's default size. */
+    assert(ata_pio_identify_512byte_sectors_valid(0u, 0u, 0u));
+    assert(ata_pio_identify_512byte_sectors_valid(0x8000u, 0u, 0u));
+    assert(ata_pio_identify_512byte_sectors_valid(0x4000u, 0u, 0u));
+    assert(ata_pio_identify_512byte_sectors_valid(0x5000u, 0u, 0u));
+
+    /* An advertised extended logical sector is accepted only at 256 words. */
+    assert(ata_pio_identify_512byte_sectors_valid(0x5000u, 256u, 0u));
+    assert(!ata_pio_identify_512byte_sectors_valid(0x5000u, 512u, 0u));
+    assert(!ata_pio_identify_512byte_sectors_valid(0x5000u, 0u, 1u));
+}
+
+int main(void) {
+    test_lba28_ranges();
+    test_identify_logical_sector_size();
+    puts("ATA PIO bounds and IDENTIFY tests passed");
+    return 0;
+}
