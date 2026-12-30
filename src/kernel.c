@@ -409,6 +409,9 @@ static desktop_app_state_t desktop_app_state[6] = {
 #define files_input desktop_app_state[1].files.input
 #define files_input_length desktop_app_state[1].files.input_length
 #define files_status desktop_app_state[1].files.status
+static int files_is_executable_node(const vfs_node_t *entry);
+static int files_is_package_node(const vfs_node_t *entry);
+static int files_is_package_manifest_node(const vfs_node_t *entry);
 static char files_preview_text[VFS_CONTENT_MAX];
 static size_t files_preview_text_length;
 static int files_preview_text_valid;
