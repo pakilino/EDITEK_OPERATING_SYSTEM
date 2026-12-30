@@ -641,6 +641,62 @@ static void test_empty_file_cluster_validation(block_device_t *device) {
            disk[2][30] == 0u && disk[2][31] == 0u);
 }
 
+
+static void test_create_file(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t created = {0}, entries[4];
+    size_t count = 0u;
+    assert(fat32_mount(&fs, device));
+
+    assert(fat32_create_file(&fs, fs.root_cluster, "BOOTX64.EFI",
+                             &created));
+    assert(strcmp(created.name, "BOOTX64.EFI") == 0);
+    assert(created.attributes == 0x20u);
+    assert(created.first_cluster == 0u && created.size == 0u);
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "BOOTX64.EFI") == 0);
+    assert(entries[1].size == 0u);
+
+    /* A second create must never replace the first file. */
+    uint8_t before[BLOCKDEV_SECTOR_SIZE];
+    memcpy(before, disk[2], sizeof(before));
+    assert(!fat32_create_file(&fs, fs.root_cluster, "bootx64.efi",
+                              &created));
+    assert(memcmp(before, disk[2], sizeof(before)) == 0);
+
+    /* Reject names that cannot be represented safely as 8.3 aliases. */
+    assert(!fat32_create_file(&fs, fs.root_cluster, "../BOOT.EFI",
+                              &created));
+    assert(!fat32_create_file(&fs, fs.root_cluster, "TOO-LONG-NAME.EFI",
+                              &created));
+    assert(!fat32_create_file(&fs, fs.root_cluster, "BOOT.EFIF",
+                              &created));
+    assert(memcmp(before, disk[2], sizeof(before)) == 0);
+
+    /* Read-only devices and failed directory writes cannot report success. */
+    block_device_t read_only = *device;
+    read_only.write = 0;
+    read_only.flush = 0;
+    fat32_fs_t ro_fs = {0};
+    assert(fat32_mount(&ro_fs, &read_only));
+    assert(!fat32_create_file(&ro_fs, ro_fs.root_cluster, "READONLY.TXT",
+                              &created));
+    fail_write_lba = 2u;
+    assert(!fat32_create_file(&fs, fs.root_cluster, "FAILED.TXT",
+                              &created));
+    fail_write_lba = UINT64_MAX;
+    assert(memcmp(before, disk[2], sizeof(before)) == 0);
+
+    /* Remount discovers the created empty file. */
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "BOOTX64.EFI") == 0);
+}
+
 static void test_cluster_allocation(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -937,6 +993,7 @@ int main(void) {
     test_read_only_mount(&device);
     test_in_place_file_write(&device);
     test_empty_file_cluster_validation(&device);
+    test_create_file(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
     test_active_fat_cluster_allocation(&device);
