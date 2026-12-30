@@ -138,11 +138,21 @@ static int valid_uefi_pe32plus_x86_64(const void *data, size_t size) {
     if (!bytes || size < 64u || bytes[0] != 'M' || bytes[1] != 'Z')
         return 0;
     uint32_t pe_offset = installer_read_le32(bytes + 0x3Cu);
-    if ((uint64_t)pe_offset + 26u > size) return 0;
-    return bytes[pe_offset] == 'P' && bytes[pe_offset + 1u] == 'E' &&
-        bytes[pe_offset + 2u] == 0u && bytes[pe_offset + 3u] == 0u &&
-        installer_read_le16(bytes + pe_offset + 4u) == 0x8664u &&
-        installer_read_le16(bytes + pe_offset + 24u) == 0x020Bu;
+    if ((uint64_t)pe_offset + 24u > size ||
+        bytes[pe_offset] != 'P' || bytes[pe_offset + 1u] != 'E' ||
+        bytes[pe_offset + 2u] != 0u || bytes[pe_offset + 3u] != 0u ||
+        installer_read_le16(bytes + pe_offset + 4u) != 0x8664u)
+        return 0;
+
+    uint16_t optional_size = installer_read_le16(bytes + pe_offset + 20u);
+    uint64_t optional_offset = (uint64_t)pe_offset + 24u;
+    if (optional_size < 70u ||
+        optional_offset + optional_size > size ||
+        installer_read_le16(bytes + optional_offset) != 0x020Bu)
+        return 0;
+
+    /* UEFI loads EFI applications (subsystem 10), not arbitrary PE images. */
+    return installer_read_le16(bytes + optional_offset + 68u) == 10u;
 }
 
 static int installer_contains_text(const void *data, size_t size,
