@@ -36,6 +36,14 @@ int main(void) {
     assert(!ata_pio_lba28_range_valid(0, 0, 100));
     assert(ata_pio_lba28_range_valid(1000, 255, 2000));
     assert(!ata_pio_lba28_range_valid(1000, 255, 1254));
+
+    /* IDENTIFY word 106 may advertise a non-512-byte logical sector. */
+    assert(ata_pio_identify_512byte_sectors_valid(0, 0, 0));
+    assert(ata_pio_identify_512byte_sectors_valid(0x4000u, 0, 0));
+    assert(ata_pio_identify_512byte_sectors_valid(0x5000u, 256, 0));
+    assert(!ata_pio_identify_512byte_sectors_valid(0x5000u, 2048, 0));
+    assert(!ata_pio_identify_512byte_sectors_valid(0x5000u, 0, 1));
+    assert(ata_pio_identify_512byte_sectors_valid(0x1000u, 2048, 0));
     assert(blockdev_read(&d, 4, 1, sector));
     assert(sector[0] == 0x5A && sector[sizeof(sector)-1] == 0x5A);
     assert(blockdev_write(&d, 5, 1, sector));
