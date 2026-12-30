@@ -44,6 +44,7 @@ int vfs_read_file_data(int node, uint64_t offset, void *buffer,
                        size_t length, size_t *bytes_read);
 int vfs_move(int node, int new_parent);
 int vfs_copy_file(int node, int new_parent, const char *new_name);
+int vfs_copy_node(int node, int new_parent, const char *new_name);
 int vfs_delete(int node);
 
 #endif
