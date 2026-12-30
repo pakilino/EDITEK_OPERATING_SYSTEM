@@ -410,7 +410,7 @@ static char files_uninstall_app_id[EDI_PACKAGE_APP_ID_MAX + 1u];
 #define installer_migration_destination desktop_app_state[5].installer.flow.destination
 #define installer_status desktop_app_state[5].installer.status
 
-#define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
+#define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * PARTITION_MAX_ENTRIES)
 static partition_blockdev_t storage_partitions[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
 static fat32_fs_t fat32_volumes[EDITEK_MAX_PARTITIONS];
@@ -2583,9 +2583,9 @@ void kmain(void) {
     storage_partition_count = 0;
     fat32_volume_count = 0;
     for (size_t i = 0; i < storage_count; ++i) {
-        mbr_partition_t entries[MBR_PRIMARY_PARTITIONS];
+        mbr_partition_t entries[PARTITION_MAX_ENTRIES];
         size_t entry_count = partition_scan(&storage_devices[i], entries,
-                                             MBR_PRIMARY_PARTITIONS);
+                                             PARTITION_MAX_ENTRIES);
         for (size_t j = 0; j < entry_count; ++j) {
             if (storage_partition_count >= EDITEK_MAX_PARTITIONS)
                 break;
