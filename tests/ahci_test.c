@@ -13,7 +13,7 @@ int main(void) {
     assert(!editek_ahci_decode_abar(0x00001001u, &abar)); /* I/O BAR */
     assert(!editek_ahci_decode_abar(0x00001002u, &abar)); /* below-1MiB BAR */
     assert(!editek_ahci_decode_abar(0x00001004u, &abar)); /* 64-bit BAR */
-    assert(!editek_ahci_decode_abar(0x00001008u, &abar)); /* reserved type */
+    assert(!editek_ahci_decode_abar(0x00001006u, &abar)); /* reserved memory type */
     assert(!editek_ahci_decode_abar(0x00001000u, 0));
 
     assert(EDI_AHCI_MMIO_MIN_SIZE == 0x1100u);
