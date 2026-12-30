@@ -183,6 +183,8 @@ static void test_install_get_manifest_and_uninstall(void) {
     assert(vfs_get(installed.executable_file) != NULL);
     assert(vfs_get(installed.manifest_file) != NULL);
     assert(vfs_delete(extra));
+    /* Simulate a retry after the executable deletion already succeeded. */
+    assert(vfs_delete(installed.executable_file));
     assert(editek_package_uninstall("calculator"));
     assert(!editek_package_get_manifest("calculator", &manifest));
     memset(&manifest, 0xA5, sizeof(manifest));

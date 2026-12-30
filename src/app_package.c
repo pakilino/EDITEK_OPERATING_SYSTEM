@@ -226,18 +226,35 @@ int editek_package_uninstall(const char *app_id) {
     editek_package_manifest_t manifest;
     if (!editek_package_get_manifest(app_id, &manifest)) return 0;
     int applications = find_child(vfs_root(), "APPLICATIONS");
-    if (applications < 0) return 0;
+    const vfs_node_t *applications_entry = vfs_get(applications);
+    if (applications < 0 || !applications_entry ||
+        applications_entry->type != VFS_DIRECTORY)
+        return 0;
     int app_directory = find_child(applications, app_id);
-    if (app_directory < 0 || vfs_child_count(app_directory) != 2u) return 0;
-    int executable = find_child(app_directory, manifest.executable_name);
+    const vfs_node_t *app_entry = vfs_get(app_directory);
+    if (app_directory < 0 || !app_entry ||
+        app_entry->type != VFS_DIRECTORY)
+        return 0;
+
     int manifest_node = find_child(app_directory, EDI_PACKAGE_MANIFEST_FILE);
+    size_t child_count = vfs_child_count(app_directory);
+    if (manifest_node < 0) {
+        /* Recover if a previous uninstall already removed both package files. */
+        return child_count == 0u ? vfs_delete(app_directory) : 0;
+    }
+    if (!editek_package_get_manifest(app_id, &manifest)) return 0;
+    int executable = find_child(app_directory, manifest.executable_name);
     const vfs_node_t *executable_entry = vfs_get(executable);
     const vfs_node_t *manifest_entry = vfs_get(manifest_node);
-    if (executable < 0 || manifest_node < 0 || executable == manifest_node ||
-        !executable_entry || executable_entry->type != VFS_FILE ||
-        !manifest_entry || manifest_entry->type != VFS_FILE)
+    if (!manifest_entry || manifest_entry->type != VFS_FILE ||
+        (executable >= 0 &&
+         (!executable_entry || executable_entry->type != VFS_FILE ||
+          executable == manifest_node)) ||
+        child_count != (executable >= 0 ? 2u : 1u))
         return 0;
-    if (!vfs_delete(executable)) return 0;
+
+    /* Allow a retry after the executable was removed but manifest removal failed. */
+    if (executable >= 0 && !vfs_delete(executable)) return 0;
     if (!vfs_delete(manifest_node)) return 0;
     return vfs_delete(app_directory);
 }
