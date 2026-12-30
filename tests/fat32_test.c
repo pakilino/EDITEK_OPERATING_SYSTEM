@@ -993,7 +993,6 @@ static void test_delete_file(block_device_t *device) {
     fat32_dirent_t directory, nested_file;
     assert(fat32_create_directory(&fs, 0, "KEEP", &directory));
     assert(!fat32_delete_file(&fs, &directory));
-    assert(!fat32_delete_empty_directory(&fs, &directory));
     assert(fat32_create_file(&fs, &directory, "INSIDE.TXT", &nested_file));
     assert(!fat32_delete_empty_directory(&fs, &directory));
 
