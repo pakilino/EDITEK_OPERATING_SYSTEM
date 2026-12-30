@@ -238,6 +238,58 @@ static void ahci_copy(void *destination, const void *source, size_t length) {
     for (size_t i = 0; i < length; ++i) out[i] = in[i];
 }
 
+int editek_ahci_build_register_fis(uint8_t fis[20], uint8_t command,
+                                   uint64_t lba, uint16_t sectors,
+                                   int lba48, int identify) {
+    if (!fis) return 0;
+    for (size_t i = 0; i < 20u; ++i) fis[i] = 0u;
+    fis[0] = 0x27u;
+    fis[1] = 0x80u;
+    fis[2] = command;
+
+    if (identify) {
+        if (command != AHCI_CMD_IDENTIFY || lba || sectors) return 0;
+        return 1;
+    }
+    if (command == AHCI_CMD_FLUSH || command == AHCI_CMD_FLUSH_EXT) {
+        if (lba || sectors) return 0;
+        fis[7] = 0x40u;
+        return 1;
+    }
+    if (!sectors) return 0;
+    if (lba48) {
+        if (lba >= (1ULL << 48)) return 0;
+        fis[4] = (uint8_t)lba;
+        fis[5] = (uint8_t)(lba >> 8);
+        fis[6] = (uint8_t)(lba >> 16);
+        fis[7] = 0x40u;
+        fis[8] = (uint8_t)(lba >> 24);
+        fis[9] = (uint8_t)(lba >> 32);
+        fis[10] = (uint8_t)(lba >> 40);
+        fis[12] = (uint8_t)sectors;
+        fis[13] = (uint8_t)(sectors >> 8);
+    } else {
+        if (lba >= 0x10000000ULL || sectors > 255u) return 0;
+        fis[4] = (uint8_t)lba;
+        fis[5] = (uint8_t)(lba >> 8);
+        fis[6] = (uint8_t)(lba >> 16);
+        fis[7] = (uint8_t)(0x40u | ((lba >> 24) & 0x0Fu));
+        fis[12] = (uint8_t)sectors;
+    }
+    return 1;
+}
+
+int editek_ahci_build_prdt_words(uint32_t words[4], uint64_t physical,
+                                 uint32_t byte_count) {
+    if (!words || !byte_count || byte_count > AHCI_DMA_PAGE_BYTES ||
+        physical > UINT64_MAX - (byte_count - 1u)) return 0;
+    words[0] = (uint32_t)physical;
+    words[1] = (uint32_t)(physical >> 32);
+    words[2] = 0u;
+    words[3] = ((byte_count - 1u) & 0x003FFFFFu) | (1u << 31);
+    return 1;
+}
+
 static int ahci_wait_clear(volatile uint32_t *reg, uint32_t mask) {
     for (uint32_t i = 0; i < 1000000u; ++i) {
         if (!(*reg & mask)) return 1;
@@ -370,39 +422,20 @@ static int ahci_issue(ahci_port_t *port, uint8_t command, uint64_t lba,
     header->transferred_bytes = 0u;
 
     uint8_t *fis = table->fis;
-    fis[0] = 0x27u;
-    fis[1] = 0x80u;
-    fis[2] = command;
-    if (identify) {
-        fis[7] = 0u;
-    } else if (command == AHCI_CMD_FLUSH || command == AHCI_CMD_FLUSH_EXT) {
-        fis[7] = 0x40u;
-    } else if (port->lba48) {
-        fis[4] = (uint8_t)lba;
-        fis[5] = (uint8_t)(lba >> 8);
-        fis[6] = (uint8_t)(lba >> 16);
-        fis[7] = 0x40u;
-        fis[8] = (uint8_t)(lba >> 24);
-        fis[9] = (uint8_t)(lba >> 32);
-        fis[10] = (uint8_t)(lba >> 40);
-        fis[12] = (uint8_t)sectors;
-        fis[13] = (uint8_t)(sectors >> 8);
-    } else {
-        if (lba >= 0x10000000ULL || sectors > 255u) return 0;
-        fis[4] = (uint8_t)lba;
-        fis[5] = (uint8_t)(lba >> 8);
-        fis[6] = (uint8_t)(lba >> 16);
-        fis[7] = (uint8_t)(0x40u | ((lba >> 24) & 0x0Fu));
-        fis[12] = (uint8_t)sectors;
-    }
+    if (!editek_ahci_build_register_fis(fis, command, lba, sectors,
+                                        port->lba48, identify))
+        return 0;
 
     if (transfer_bytes) {
-        if (transfer_bytes > AHCI_DMA_PAGE_BYTES) return 0;
-        table->prdt.data_base = (uint32_t)port->bounce_physical;
-        table->prdt.data_base_upper =
-            (uint32_t)(port->bounce_physical >> 32);
-        table->prdt.byte_count = (transfer_bytes - 1u) & 0x003FFFFFu;
-        table->prdt.byte_count |= 1u << 31;
+        uint32_t prdt_words[4];
+        if (!editek_ahci_build_prdt_words(prdt_words,
+                                          port->bounce_physical,
+                                          transfer_bytes))
+            return 0;
+        table->prdt.data_base = prdt_words[0];
+        table->prdt.data_base_upper = prdt_words[1];
+        table->prdt.reserved = prdt_words[2];
+        table->prdt.byte_count = prdt_words[3];
     }
 
     port->registers[AHCI_PORT_IS / 4u] = 0xFFFFFFFFu;
