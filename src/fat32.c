@@ -1189,6 +1189,7 @@ int fat32_rename_entry(fat32_fs_t *fs, uint32_t parent_cluster,
     if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
         !fs->device->flush || !entry ||
         parent_cluster < 2u || parent_cluster > fs->max_cluster ||
+        !fat32_next_cluster(fs, parent_cluster) ||
         (entry->attributes & (0x01u | 0x08u)) ||
         entry->directory_offset > FAT32_SECTOR_SIZE - 32u ||
         (entry->directory_offset % 32u) != 0u ||
