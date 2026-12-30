@@ -143,7 +143,7 @@ test-sync:
 	/tmp/editek-sync-test
 	rm -f /tmp/editek-sync-test
 
-test-pci:
+test-pci: test-ahci
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/pci.c tests/pci_test.c -o /tmp/editek-pci-test
 	/tmp/editek-pci-test
 	rm -f /tmp/editek-pci-test
