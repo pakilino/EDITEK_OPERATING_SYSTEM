@@ -359,6 +359,17 @@ static void test_mirrored_fat_allocation(block_device_t *device) {
         assert(disk[6][i] == 0u);
 }
 
+static void test_cluster_allocation_exhaustion(block_device_t *device) {
+    make_volume();
+    for (uint32_t cluster = 5u; cluster <= 127u; ++cluster)
+        fat_entry(cluster, 0x0FFFFFFFu);
+    fat32_fs_t fs = {0};
+    assert(fat32_mount(&fs, device));
+    uint32_t untouched = 0xDEADBEEFu;
+    assert(!fat32_allocate_cluster(&fs, &untouched));
+    assert(untouched == 0xDEADBEEFu);
+}
+
 int main(void) {
     block_device_t device = {
         "fat32-test", TEST_SECTORS, disk_read, disk_write, disk_flush, 0
@@ -409,6 +420,7 @@ int main(void) {
     test_in_place_file_write(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
+    test_cluster_allocation_exhaustion(&device);
 
     /* Invalid sector geometry must not mount. */
     make_volume();
