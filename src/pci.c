@@ -18,11 +18,28 @@ uint32_t editek_pci_config_read32(uint8_t bus, uint8_t device,
     out32(0xcf8, address);
     return in32(0xcfc);
 }
+int editek_pci_config_write32(uint8_t bus, uint8_t device,
+                               uint8_t function, uint8_t offset,
+                               uint32_t value) {
+    if (device >= 32 || function >= 8 || (offset & 3u)) return 0;
+    uint32_t address = 0x80000000u | ((uint32_t)bus << 16) |
+                       ((uint32_t)device << 11) | ((uint32_t)function << 8) |
+                       (offset & 0xfcu);
+    out32(0xcf8, address);
+    out32(0xcfc, value);
+    return 1;
+}
 #else
 uint32_t editek_pci_config_read32(uint8_t bus, uint8_t device,
                                   uint8_t function, uint8_t offset) {
     (void)bus; (void)device; (void)function; (void)offset;
     return 0xffffffffu;
+}
+int editek_pci_config_write32(uint8_t bus, uint8_t device,
+                              uint8_t function, uint8_t offset,
+                              uint32_t value) {
+    (void)bus; (void)device; (void)function; (void)offset; (void)value;
+    return 0;
 }
 #endif
 static uint32_t read32(editek_pci_read_fn read, void *ctx,
@@ -72,4 +89,20 @@ size_t editek_pci_enumerate(editek_pci_read_fn read, void *rctx,
         }
     }
     return found;
+}
+
+int editek_pci_enable_mmio_bus_master(editek_pci_read_fn read_config,
+                                      editek_pci_write_fn write_config,
+                                      void *context, uint8_t bus,
+                                      uint8_t device, uint8_t function) {
+    if (!read_config || !write_config || device >= 32u || function >= 8u)
+        return 0;
+    uint32_t command_status = read_config(context, bus, device, function, 0x04u);
+    if (command_status == 0xFFFFFFFFu) return 0;
+    uint32_t command = (command_status & 0xFFFFu) | 0x0006u;
+    /* Write zero to the status half: PCI status bits are write-one-to-clear. */
+    if (!write_config(context, bus, device, function, 0x04u, command))
+        return 0;
+    uint32_t verify = read_config(context, bus, device, function, 0x04u);
+    return verify != 0xFFFFFFFFu && (verify & 0x0006u) == 0x0006u;
 }
