@@ -63,7 +63,7 @@ int main(void) {
     assert(strcmp(text, "FROM DISK") == 0);
 
     /* Empty files must be creatable, readable, writable and truncatable on disk. */
-    int empty = vfs_create_file_data(docs, "EMPTY.TXT", 0, 0u);
+    int empty = vfs_create_file_data(0, "EMPTY.TXT", 0, 0u);
     assert(empty >= 0);
     size_t empty_read = 99u;
     assert(vfs_read_file_data(empty, 0u, 0, 0u, &empty_read));
