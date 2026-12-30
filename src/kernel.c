@@ -591,14 +591,15 @@ static void files_confirm_delete(void) {
         files_status = "DELETE CANCELLED - ITEM CHANGED";
         return;
     }
-    if (files_clipboard_node >= 0 &&
-        files_node_is_in_subtree(files_clipboard_node, node)) {
-        files_clipboard_node = -1;
-        files_clipboard_cut = 0;
-    }
+    int clear_clipboard = files_clipboard_node >= 0 &&
+        files_node_is_in_subtree(files_clipboard_node, node);
     if (!vfs_delete_tree(node)) {
         files_status = "DELETE FAILED - STORAGE OR FILESYSTEM ERROR";
         return;
+    }
+    if (clear_clipboard) {
+        files_clipboard_node = -1;
+        files_clipboard_cut = 0;
     }
     files_status = "ITEM DELETED";
     files_clamp_selection();
@@ -1208,7 +1209,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+20,y+(int)wh-60,files_input,muted,1);
                 draw_text(fb,x+20,y+(int)wh-42,"ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
             } else {
-                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN ENTER BACKSPACE  E EDIT  U UNINSTALL  F7 IMPORT  A APPS",muted,1);
+                draw_text(fb,x+20,y+(int)wh-48,"ARROWS NAV  ENTER OPEN  BACKSPACE UP  C DIR  N FILE  M RENAME  D DELETE  P COPY  X CUT  V PASTE  E EDIT",muted,1);
                 draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
             }
         }
