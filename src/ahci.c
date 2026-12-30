@@ -174,6 +174,8 @@ int editek_ahci_initialize(vmm_space_t *kernel_space,
 #define AHCI_TFD_DRQ (1u << 3)
 #define AHCI_TFD_BSY (1u << 7)
 #define AHCI_IS_TFES (1u << 30)
+#define AHCI_IS_ERROR_MASK ((1u << 30) | (1u << 29) | (1u << 28) | \
+                            (1u << 27) | (1u << 26) | (1u << 24))
 #define AHCI_CMD_IDENTIFY 0xECu
 #define AHCI_CMD_READ_DMA 0xC8u
 #define AHCI_CMD_WRITE_DMA 0xCAu
@@ -446,12 +448,13 @@ static int ahci_issue(ahci_port_t *port, uint8_t command, uint64_t lba,
     for (uint32_t wait = 0; wait < 10000000u; ++wait) {
         if (!(port->registers[AHCI_PORT_CI / 4u] & 1u)) {
             __asm__ volatile ("mfence" ::: "memory");
-            if (port->registers[AHCI_PORT_IS / 4u] & AHCI_IS_TFES)
+            if (port->registers[AHCI_PORT_IS / 4u] & AHCI_IS_ERROR_MASK)
                 return 0;
-            if (*tfd & AHCI_TFD_ERR) return 0;
+            if (port->registers[AHCI_PORT_SERR / 4u] != 0u ||
+                (*tfd & AHCI_TFD_ERR)) return 0;
             return 1;
         }
-        if (port->registers[AHCI_PORT_IS / 4u] & AHCI_IS_TFES)
+        if (port->registers[AHCI_PORT_IS / 4u] & AHCI_IS_ERROR_MASK)
             return 0;
         __asm__ volatile ("pause");
     }
