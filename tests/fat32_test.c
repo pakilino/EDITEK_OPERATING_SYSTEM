@@ -738,6 +738,11 @@ int main(void) {
     short_device.sector_count = TEST_SECTORS - 1u;
     assert(!fat32_mount(&fs, &short_device));
 
+    /* Unsupported FAT32 filesystem versions must not mount. */
+    make_volume();
+    put16(disk[0] + 42u, 1u);
+    assert(!fat32_mount(&fs, &device));
+
     /* Invalid sector geometry must not mount. */
     make_volume();
     put16(disk[0] + 11, 1024u);
