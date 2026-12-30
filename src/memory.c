@@ -175,7 +175,8 @@ uint64_t pmm_alloc_contiguous_pages(size_t page_count, uint64_t max_address) {
     if (!page_count || !free_frames || max_address <= PAGE_SIZE ||
         max_address > PMM_MAX_PHYS_BYTES) return 0;
     uint64_t limit_frame = max_address / PAGE_SIZE;
-    if ((uint64_t)page_count > limit_frame - PMM_FIRST_FRAME) return 0;
+    if (limit_frame <= PMM_FIRST_FRAME ||
+        (uint64_t)page_count > limit_frame - PMM_FIRST_FRAME) return 0;
 
     uint64_t hint = allocation_hint;
     if (hint < PMM_FIRST_FRAME || hint >= limit_frame)
