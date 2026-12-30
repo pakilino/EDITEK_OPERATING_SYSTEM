@@ -285,6 +285,26 @@ static void test_in_place_file_write(block_device_t *device) {
     assert(memcmp(replacement, recovered, sizeof(replacement)) == 0);
 }
 
+static void test_cluster_allocation(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    assert(fat32_mount(&fs, device));
+    assert(fs.fat_mirroring_enabled == 1);
+    uint32_t allocated = 0u;
+    assert(fat32_allocate_cluster(&fs, &allocated));
+    assert(allocated == 5u);
+    assert(disk[1][allocated * 4u] == 0xFFu);
+    assert(disk[1][allocated * 4u + 1u] == 0xFFu);
+    assert(disk[1][allocated * 4u + 2u] == 0xFFu);
+    assert(disk[1][allocated * 4u + 3u] == 0x0Fu);
+    for (size_t i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
+        assert(disk[5][i] == 0u);
+    uint32_t second = 0u;
+    assert(fat32_allocate_cluster(&fs, &second));
+    assert(second == 6u);
+    assert(second != allocated);
+}
+
 int main(void) {
     block_device_t device = {
         "fat32-test", TEST_SECTORS, disk_read, disk_write, disk_flush, 0
@@ -333,6 +353,7 @@ int main(void) {
     test_active_fat_selection(&device);
     test_nested_directory_listing(&device);
     test_in_place_file_write(&device);
+    test_cluster_allocation(&device);
 
     /* Invalid sector geometry must not mount. */
     make_volume();
