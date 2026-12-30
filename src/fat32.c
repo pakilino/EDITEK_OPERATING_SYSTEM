@@ -221,6 +221,7 @@ int fat32_mount(fat32_fs_t *fs, block_device_t *device) {
     uint32_t total32 = read_le32(boot + 32);
     uint32_t fat_size32 = read_le32(boot + 36);
     uint32_t root_cluster = read_le32(boot + 44) & 0x0FFFFFFFu;
+    uint32_t fs_version = read_le16(boot + 42);
     uint32_t ext_flags = read_le16(boot + 40);
     uint32_t active_fat = (ext_flags & 0x0080u)
         ? (ext_flags & 0x000Fu) : 0u;
@@ -230,6 +231,7 @@ int fat32_mount(fat32_fs_t *fs, block_device_t *device) {
         !power_of_two(sectors_per_cluster) || sectors_per_cluster > 128u ||
         !reserved || (fats != 1u && fats != 2u) ||
         root_entries != 0u || fat_size16 != 0u || !fat_size32 ||
+        fs_version != 0u ||
         ((ext_flags & 0x0080u) && active_fat >= fats) ||
         !total || total > device->sector_count || root_cluster < 2u)
         return 0;
