@@ -1,11 +1,13 @@
 #include "fat32.h"
+#include "partition.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 #define TEST_SECTORS 128u
-static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
+#define TEST_DISK_SECTORS 160u
+static uint8_t disk[TEST_DISK_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint64_t fail_write_lba = UINT64_MAX;
 
 static void put16(uint8_t *p, uint16_t value) {
@@ -18,8 +20,8 @@ static void put32(uint8_t *p, uint32_t value) {
 static int disk_read(block_device_t *device, uint64_t lba,
                      uint32_t count, void *buffer) {
     (void)device;
-    if (!buffer || !count || lba >= TEST_SECTORS ||
-        count > TEST_SECTORS - lba) return 0;
+    if (!buffer || !count || lba >= TEST_DISK_SECTORS ||
+        count > TEST_DISK_SECTORS - lba) return 0;
     memcpy(buffer, &disk[lba][0], (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
 }
@@ -340,6 +342,32 @@ static void test_multi_cluster_directory_cycle(block_device_t *device) {
     assert(!fat32_list_root(&fs, entries, 4u, &count));
 }
 
+static void test_partition_offset_mount(void) {
+    make_volume();
+    memmove(&disk[10][0], &disk[0][0],
+            (size_t)TEST_SECTORS * BLOCKDEV_SECTOR_SIZE);
+    memset(disk, 0, 10u * BLOCKDEV_SECTOR_SIZE);
+
+    block_device_t parent = {
+        "partition-parent", TEST_DISK_SECTORS,
+        disk_read, disk_write, disk_flush, 0
+    };
+    partition_blockdev_t view = {0};
+    assert(partition_view_init(&view, &parent, 10u, TEST_SECTORS));
+
+    fat32_fs_t fs = {0};
+    fat32_dirent_t entries[2];
+    size_t count = 0u;
+    uint8_t recovered[700];
+    assert(fat32_mount(&fs, &view.device));
+    assert(fat32_list_root(&fs, entries, 2u, &count));
+    assert(count == 1u && entries[0].size == sizeof(recovered));
+    assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
+                           sizeof(recovered)));
+    for (size_t i = 0; i < sizeof(recovered); ++i)
+        assert(recovered[i] == (uint8_t)((i * 3u) & 0xFFu));
+}
+
 static void test_read_only_mount(block_device_t *device) {
     make_volume();
     block_device_t read_only = *device;
@@ -612,7 +640,7 @@ static void test_cluster_allocation_exhaustion(block_device_t *device) {
 
 int main(void) {
     block_device_t device = {
-        "fat32-test", TEST_SECTORS, disk_read, disk_write, disk_flush, 0
+        "fat32-test", TEST_DISK_SECTORS, disk_read, disk_write, disk_flush, 0
     };
     make_volume();
     fat32_fs_t fs = {0};
@@ -659,6 +687,7 @@ int main(void) {
     test_active_fat_selection(&device);
     test_nested_directory_listing(&device);
     test_multi_cluster_directory_cycle(&device);
+    test_partition_offset_mount();
     test_read_only_mount(&device);
     test_in_place_file_write(&device);
     test_empty_file_cluster_validation(&device);
