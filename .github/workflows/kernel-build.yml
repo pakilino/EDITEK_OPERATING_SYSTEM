@@ -99,7 +99,7 @@ jobs:
       - name: Run partition table and bounds tests
         run: make test-partition
 
-      - name: Run read-only FAT32 geometry and file-chain tests
+      - name: Run FAT32 geometry, file-chain, write and allocation tests
         run: make test-fat32
 
       - name: Run ELF64 executable loader validation tests
