@@ -665,10 +665,22 @@ static void files_build_editor_display(void) {
     }
     files_editor_display[output] = 0;
 }
-static size_t files_editor_cursor_line(void) {
-    size_t line = 0;
-    for (size_t i = 0; i < files_input_cursor; ++i)
-        if (files_input[i] == '\n') ++line;
+static size_t files_editor_cursor_line(int max_width) {
+    size_t line = 0, column = 0;
+    size_t max_columns = max_width > 5
+        ? (size_t)(max_width - 5) / 6u + 1u : 1u;
+    for (size_t i = 0; i < files_input_cursor; ++i) {
+        if (files_input[i] == '\n') {
+            ++line;
+            column = 0;
+        } else {
+            if (column >= max_columns) {
+                ++line;
+                column = 0;
+            }
+            ++column;
+        }
+    }
     return line;
 }
 static void draw_text_wrapped(struct limine_framebuffer *fb, int x, int y,
@@ -1700,7 +1712,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             if (files_mode == 4) {
                 draw_text(fb,x+20,y+82,"TEXT EDITOR - 1024 BYTE LIMIT",white,1);
                 files_build_editor_display();
-                size_t cursor_line = files_editor_cursor_line();
+                size_t cursor_line = files_editor_cursor_line((int)ww-40);
                 size_t visible_lines = wh > 170u ? (wh - 170u) / 9u : 1u;
                 if (visible_lines == 0u) visible_lines = 1u;
                 if (cursor_line < files_editor_scroll_line)
