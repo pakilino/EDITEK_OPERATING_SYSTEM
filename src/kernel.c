@@ -5,6 +5,7 @@
 #include "memory.h"
 #include "ata_pio.h"
 #include "ahci.h"
+#include "boot_options.h"
 #include "editekfs.h"
 #include "partition.h"
 #include "fat32.h"
@@ -59,6 +60,10 @@ __attribute__((used, section(".limine_requests")))
 static volatile struct limine_tsc_frequency_request tsc_frequency_request = {
     .id = LIMINE_TSC_FREQUENCY_REQUEST_ID, .revision = 0, .response = NULL
 };
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_executable_cmdline_request executable_cmdline_request = {
+    .id = LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID, .revision = 0, .response = NULL
+};
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
@@ -69,6 +74,12 @@ static const void *acpi_phys_map(void *ctx, uint64_t pa, size_t length) {
 }
 static void halt_forever(void) {
     for (;;) __asm__ volatile ("cli; hlt");
+}
+static int kernel_safe_mode_enabled(void) {
+    struct limine_executable_cmdline_response *response =
+        executable_cmdline_request.response;
+    return response && response->cmdline &&
+           editek_cmdline_has_option(response->cmdline, "editek.safe=1");
 }
 
 static uint32_t rgb(const struct limine_framebuffer *fb,
@@ -2645,7 +2656,10 @@ void kmain(void) {
     editek_ahci_controller_t ahci_controller;
     editek_ahci_info_t ahci_info = {0};
     int ahci_ready = 0;
-    if (editek_ahci_probe(&ahci_controller)) {
+    int safe_mode = kernel_safe_mode_enabled();
+    if (safe_mode) {
+        boot_diag("EDITEK BOOT: SAFE MODE - AHCI DMA DISABLED\r\n");
+    } else if (editek_ahci_probe(&ahci_controller)) {
         if (editek_ahci_initialize(&kernel_address_space, &ahci_controller,
                                    &ahci_info)) {
             ahci_ready = 1;
