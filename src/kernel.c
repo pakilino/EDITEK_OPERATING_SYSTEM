@@ -398,7 +398,7 @@ static desktop_app_state_t desktop_app_state[6] = {
     [1] = {.files = {
         .directory = 0, .selected = 0, .preview = -1, .scroll = 0,
         .mode = 0, .input = {0}, .input_length = 0,
-        .status = "C FOLDER  N FILE  M RENAME  D DELETE  P COPY  X CUT  V PASTE  E EDIT  U UNINSTALL  F7 IMPORT  A APPS"
+        .status = "C FOLDER  N FILE  M RENAME  D DELETE  P COPY  X CUT  V PASTE  E EDIT  R REFRESH  U UNINSTALL  F7 IMPORT  A APPS"
     }},
     [5] = {.installer = {
         .confirm = 0,
@@ -574,14 +574,17 @@ static void files_finish_input(int save) {
             result = vfs_rename(selected, files_input);
     } else if (save && files_mode == 4) {
         const vfs_node_t *target = vfs_get(files_preview);
-        if (target && files_input_length <= FILES_EDITOR_MAX &&
+        if (target && target->size <= FILES_EDITOR_MAX &&
+            files_input_length <= FILES_EDITOR_MAX &&
             !files_is_executable_node(target) && !files_is_package_node(target) &&
             !files_is_package_manifest_node(target))
             result = vfs_write_file_data(files_preview, files_input,
                                          files_input_length);
     }
     files_status = !save ? "INPUT CANCELLED" :
-                   result ? "CHANGES SAVED" : "OPERATION FAILED - CHECK NAME OR CAPACITY";
+                   result ? "CHANGES SAVED" :
+                   (files_mode == 4 ? "SAVE FAILED - STORAGE OR FILESYSTEM ERROR" :
+                    "OPERATION FAILED - CHECK NAME OR CAPACITY");
     files_mode = 0;
     if (result && files_preview >= 0)
         files_load_preview_text(files_preview);
@@ -1347,6 +1350,45 @@ static void files_open_selected(void) {
         files_status = "FILE PREVIEW  E EDIT (MAX 1024 BYTES)";
     }
 }
+static void files_refresh(void) {
+    if (files_mode) return;
+    if (files_view_mode == 2) {
+        if (files_preview >= 0) {
+            files_preview = -1;
+            files_open_selected();
+            if (files_preview >= 0)
+                files_status = "FAT32 PREVIEW RELOADED";
+            return;
+        }
+        int previous = files_selected;
+        files_load_fat_directory();
+        if (previous >= 0 && (size_t)previous < files_fat_entry_count)
+            files_selected = previous;
+        files_status = "FAT32 DIRECTORY REFRESHED";
+        return;
+    }
+    if (files_view_mode == 1) {
+        if (!storage_partition_count) files_selected = 0;
+        else if ((size_t)files_selected >= storage_partition_count)
+            files_selected = (int)storage_partition_count - 1;
+        files_status = "PARTITION LIST REFRESHED";
+        return;
+    }
+    if (files_preview >= 0) {
+        if (vfs_get(files_preview)) {
+            files_load_preview_text(files_preview);
+            files_status = "FILE PREVIEW REFRESHED";
+        } else {
+            files_preview = -1;
+            files_preview_text_valid = 0;
+            files_status = "FILE NO LONGER EXISTS";
+        }
+        return;
+    }
+    files_clamp_selection();
+    if (files_scroll > files_selected) files_scroll = files_selected;
+    files_status = "FOLDER REFRESHED";
+}
 static void files_go_parent(void) {
     if (files_preview >= 0) {
         files_preview = -1;
@@ -1659,7 +1701,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         } else if (files_preview >= 0) {
             const vfs_node_t *entry = vfs_get(files_preview);
             draw_text(fb,x+20,y+82,entry ? entry->name : "FILE",muted,1);
-            draw_text(fb,x+20,y+112,"BACKSPACE RETURNS  E EDIT",muted,1);
+            draw_text(fb,x+20,y+112,"BACKSPACE RETURNS  E EDIT  R REFRESH",muted,1);
             if (entry) {
                 const char *kind = files_is_executable_node(entry)
                     ? "NATIVE EXECUTABLE"
@@ -1742,7 +1784,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 }
                 draw_text(fb,x+(int)ww-104,row_y,kind,muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B EDITEK FILES" : "ARROWS NAV  PGUP/PGDN PAGES  ENTER OPEN  BACKSPACE UP",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B FILES  R REFRESH" : "ARROWS NAV  PGUP/PGDN  ENTER OPEN  R REFRESH  BACKSPACE UP",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else {
             const vfs_node_t *directory = vfs_get(files_directory);
@@ -3175,6 +3217,7 @@ static void desktop_task(void *argument) {
                     (keyboard_modifier_keys & (1u | 2u)) != 0,
                     keyboard_caps_lock);
             } else {
+                if (key == 0x13) files_refresh(); /* R: refresh current File Manager view */
                 if (files_uninstall_pending && key != 0x1C) {
                     files_uninstall_pending = 0;
                     files_uninstall_app_id[0] = 0;
