@@ -8,7 +8,8 @@ This document defines the hardware profile the current MVP is being prepared for
 - Firmware that can launch the Limine BIOS or UEFI boot path.
 - A firmware-provided framebuffer supported by the Limine boot protocol.
 - The Limine menu provides a normal entry and a Safe Mode entry (`editek.safe=1`) that skips AHCI initialization and leaves the legacy ATA PIO path available for troubleshooting.
-- Storage devices must expose 512-byte logical sectors; native 4Kn logical-sector devices are not supported by the current block-device/filesystem interface.
+- Storage devices must expose 512-byte logical sectors; native 4Kn logical-sector devices are rejected by the current drivers.
+- AHCI disks must advertise ATA DMA capability; the AHCI block driver does not fall back to PIO for a device that lacks DMA support.
 - At least one supported storage path:
   - SATA controller operating in AHCI mode, using the EDITEK AHCI DMA block driver; or
   - an ATA-compatible controller supported by the existing PIO driver.
