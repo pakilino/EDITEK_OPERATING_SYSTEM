@@ -73,6 +73,90 @@ static int advance_chain(fat32_fs_t *fs, uint32_t *current,
     return 1;
 }
 
+static int cluster_lba(fat32_fs_t *fs, uint32_t cluster, uint64_t *lba);
+
+static void write_le32(uint8_t *p, uint32_t value) {
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+    p[2] = (uint8_t)(value >> 16);
+    p[3] = (uint8_t)(value >> 24);
+}
+
+static int fat32_read_fat_entry(fat32_fs_t *fs, uint32_t cluster,
+                                uint32_t *value) {
+    if (!fs || !fs->mounted || !value || cluster < 2u ||
+        cluster > fs->max_cluster) return 0;
+    uint64_t byte_offset = (uint64_t)cluster * 4u;
+    if (byte_offset + 4u > (uint64_t)fs->sectors_per_fat *
+                              FAT32_SECTOR_SIZE) return 0;
+    uint64_t lba = (uint64_t)fs->reserved_sectors +
+        (uint64_t)fs->active_fat * fs->sectors_per_fat +
+        byte_offset / FAT32_SECTOR_SIZE;
+    uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    if (!blockdev_read(fs->device, lba, 1, sector)) return 0;
+    *value = read_le32(sector + (byte_offset % FAT32_SECTOR_SIZE)) &
+             0x0FFFFFFFu;
+    return 1;
+}
+
+static int fat32_write_fat_entry(fat32_fs_t *fs, uint32_t cluster,
+                                 uint32_t value) {
+    if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
+        cluster < 2u || cluster > fs->max_cluster ||
+        value > 0x0FFFFFFFu) return 0;
+    uint64_t byte_offset = (uint64_t)cluster * 4u;
+    if (byte_offset + 4u > (uint64_t)fs->sectors_per_fat *
+                              FAT32_SECTOR_SIZE) return 0;
+    uint32_t first_fat = fs->fat_mirroring_enabled ? 0u : fs->active_fat;
+    uint32_t fat_limit = fs->fat_mirroring_enabled ? fs->fat_count
+                                                   : fs->active_fat + 1u;
+    uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    for (uint32_t fat = first_fat; fat < fat_limit; ++fat) {
+        uint64_t lba = (uint64_t)fs->reserved_sectors +
+            (uint64_t)fat * fs->sectors_per_fat +
+            byte_offset / FAT32_SECTOR_SIZE;
+        if (!blockdev_read(fs->device, lba, 1, sector)) return 0;
+        size_t offset = (size_t)(byte_offset % FAT32_SECTOR_SIZE);
+        uint32_t old_value = read_le32(sector + offset);
+        write_le32(sector + offset, (old_value & 0xF0000000u) | value);
+        if (!blockdev_write(fs->device, lba, 1, sector)) return 0;
+    }
+    return blockdev_flush(fs->device);
+}
+
+int fat32_allocate_cluster(fat32_fs_t *fs, uint32_t *cluster_out) {
+    if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
+        !cluster_out) return 0;
+    uint32_t candidate = fs->next_free_hint;
+    if (candidate < 2u || candidate > fs->max_cluster) candidate = 2u;
+    uint32_t free_cluster = 0u;
+    for (uint32_t scanned = 0; scanned < fs->cluster_count; ++scanned) {
+        uint32_t entry = 0u;
+        if (!fat32_read_fat_entry(fs, candidate, &entry)) return 0;
+        if (entry == 0u) {
+            free_cluster = candidate;
+            break;
+        }
+        candidate = candidate == fs->max_cluster ? 2u : candidate + 1u;
+    }
+    if (!free_cluster) return 0;
+
+    /* Zero all data sectors before marking this cluster allocated. */
+    uint64_t first_lba = 0u;
+    if (!cluster_lba(fs, free_cluster, &first_lba)) return 0;
+    uint8_t zero_sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2))) = {0};
+    for (uint32_t i = 0; i < fs->sectors_per_cluster; ++i)
+        if (!blockdev_write(fs->device, first_lba + i, 1, zero_sector))
+            return 0;
+    if (!blockdev_flush(fs->device)) return 0;
+    if (!fat32_write_fat_entry(fs, free_cluster, 0x0FFFFFFFu)) return 0;
+
+    fs->next_free_hint = free_cluster == fs->max_cluster
+        ? 2u : free_cluster + 1u;
+    *cluster_out = free_cluster;
+    return 1;
+}
+
 static int cluster_lba(fat32_fs_t *fs, uint32_t cluster, uint64_t *lba) {
     if (!fs || !fs->mounted || !lba || cluster < 2u ||
         cluster > fs->max_cluster)
@@ -138,6 +222,8 @@ int fat32_mount(fat32_fs_t *fs, block_device_t *device) {
     fs->reserved_sectors = reserved;
     fs->fat_count = fats;
     fs->active_fat = active_fat;
+    fs->fat_mirroring_enabled = (ext_flags & 0x0080u) == 0u;
+    fs->next_free_hint = 2u;
     fs->sectors_per_fat = fat_size32;
     fs->root_cluster = root_cluster;
     fs->total_sectors = total;
