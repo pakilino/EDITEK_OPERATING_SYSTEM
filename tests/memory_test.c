@@ -74,8 +74,30 @@ static void test_invalid_map(void) {
     assert(!pmm_init(&empty, 0));
 }
 
+static void test_bounded_dma_page_allocation(void) {
+    struct limine_memmap_entry low = {
+        .base = 0x100000ULL, .length = 0x3000ULL,
+        .type = LIMINE_MEMMAP_USABLE
+    };
+    struct limine_memmap_entry high = {
+        .base = 0x140000000ULL, .length = 0x4000ULL,
+        .type = LIMINE_MEMMAP_USABLE
+    };
+    struct limine_memmap_entry *entries[] = { &low, &high };
+    struct limine_memmap_response map = {
+        .revision = 0, .entry_count = 2, .entries = entries
+    };
+    assert(pmm_init(&map, 0xFFFF800000000000ULL));
+    assert(pmm_alloc_page_below(0x100000000ULL) == 0x100000ULL);
+    assert(pmm_alloc_page_below(0x100000000ULL) == 0x101000ULL);
+    assert(pmm_alloc_page_below(0x100000000ULL) == 0x102000ULL);
+    assert(pmm_alloc_page_below(0x100000000ULL) == 0u);
+    assert(pmm_alloc_page() == 0x140000000ULL);
+}
+
 int main(void) {
     test_high_memory_allocation();
+    test_bounded_dma_page_allocation();
     test_invalid_free_and_alignment();
     test_overlapping_and_overflow_ranges();
     test_invalid_map();
