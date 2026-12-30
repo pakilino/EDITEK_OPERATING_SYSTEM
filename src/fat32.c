@@ -994,16 +994,46 @@ static int fat32_directory_entry_matches(const uint8_t *sector,
  * its current cluster chain already has enough capacity. No cluster
  * allocation, directory creation, or chain extension is performed here.
  */
-static void fat32_release_cluster_chain(fat32_fs_t *fs, uint32_t first) {
+static int fat32_release_cluster_chain(fat32_fs_t *fs, uint32_t first) {
     uint32_t cluster = first;
     for (uint32_t hops = 0; hops < fs->cluster_count; ++hops) {
         uint32_t next = 0u;
-        if (!fat32_read_fat_entry(fs, cluster, &next)) return;
-        if (!fat32_write_fat_entry(fs, cluster, 0u)) return;
-        if (next >= FAT32_EOC_MIN) return;
-        if (next < 2u || next > fs->max_cluster) return;
+        if (!fat32_read_fat_entry(fs, cluster, &next)) return 0;
+        if (!fat32_write_fat_entry(fs, cluster, 0u)) return 0;
+        if (next >= FAT32_EOC_MIN) return 1;
+        if (next < 2u || next > fs->max_cluster) return 0;
         cluster = next;
     }
+    return 0;
+}
+
+int fat32_delete_file(fat32_fs_t *fs, const fat32_dirent_t *file) {
+    if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
+        !file || (file->attributes & (0x01u | 0x08u | 0x10u)) ||
+        file->directory_offset > FAT32_SECTOR_SIZE - 32u ||
+        (file->directory_offset % 32u) != 0u ||
+        file->directory_sector < fs->first_data_sector ||
+        file->directory_sector >= fs->total_sectors ||
+        (file->first_cluster &&
+         (file->first_cluster < 2u || file->first_cluster > fs->max_cluster)))
+        return 0;
+
+    uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    uint8_t original[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    if (!blockdev_read(fs->device, file->directory_sector, 1u, sector) ||
+        !fat32_directory_entry_matches(sector, file))
+        return 0;
+    copy_bytes(original, sector, sizeof(original));
+    sector[file->directory_offset] = 0xE5u;
+    if (!blockdev_write(fs->device, file->directory_sector, 1u, sector) ||
+        !blockdev_flush(fs->device)) {
+        (void)blockdev_write(fs->device, file->directory_sector, 1u, original);
+        (void)blockdev_flush(fs->device);
+        return 0;
+    }
+    if (file->first_cluster)
+        return fat32_release_cluster_chain(fs, file->first_cluster);
+    return 1;
 }
 
 int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,

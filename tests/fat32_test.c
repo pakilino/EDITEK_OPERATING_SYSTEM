@@ -705,6 +705,38 @@ static void test_create_file(block_device_t *device) {
 
 
 
+
+static void test_delete_file(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t created, entries[4];
+    size_t count = 0u;
+    uint8_t payload[700];
+    memset(payload, 0x6Cu, sizeof(payload));
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file(&fs, 0, "DELETE.ME", &created));
+    assert(fat32_write_file(&fs, &created, payload, sizeof(payload)));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u && entries[1].size == sizeof(payload));
+    uint32_t first_cluster = entries[1].first_cluster;
+    assert(first_cluster >= 5u);
+    assert(fat32_delete_file(&fs, &entries[1]));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 1u);
+    assert(fat_entry_value(first_cluster) == 0u);
+
+    /* A read-only device or a directory handle cannot be deleted. */
+    block_device_t read_only = *device;
+    read_only.write = 0;
+    read_only.flush = 0;
+    fat32_fs_t ro_fs = {0};
+    assert(fat32_mount(&ro_fs, &read_only));
+    assert(!fat32_delete_file(&ro_fs, &entries[0]));
+    fat32_dirent_t directory;
+    assert(fat32_create_directory(&fs, 0, "KEEP", &directory));
+    assert(!fat32_delete_file(&fs, &directory));
+}
+
 static void test_create_lfn_file(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -1182,6 +1214,7 @@ int main(void) {
     test_create_and_extend_file(&device);
     test_create_file_in_subdirectory(&device);
     test_create_directories(&device);
+    test_delete_file(&device);
     test_create_lfn_file(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);

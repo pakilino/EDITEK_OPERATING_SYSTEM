@@ -48,6 +48,8 @@ int fat32_read_file(fat32_fs_t *fs, const fat32_dirent_t *file,
 /* Writes a regular file, allocating and linking extra clusters as needed. */
 int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
                      const void *buffer, size_t length);
+/* Deletes only a regular writable file and releases its cluster chain. */
+int fat32_delete_file(fat32_fs_t *fs, const fat32_dirent_t *file);
 /* Creates an empty regular 8.3 file in an existing directory.
  * Existing names are never replaced; full directories fail without mutation.
  */
