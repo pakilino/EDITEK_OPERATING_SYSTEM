@@ -82,6 +82,30 @@ __attribute__((used, section(".limine_requests")))
 static volatile struct limine_executable_cmdline_request executable_cmdline_request = {
     .id = LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID, .revision = 0, .response = NULL
 };
+static struct limine_internal_module installer_uefi_module = {
+    .path = "/EFI/BOOT/BOOTX64.EFI",
+    .string = "editek-uefi-bootloader",
+    .flags = 0
+};
+static struct limine_internal_module installer_config_module = {
+    .path = "/limine.conf",
+    .string = "editek-limine-config",
+    .flags = 0
+};
+static struct limine_internal_module *installer_internal_modules[] = {
+    &installer_uefi_module,
+    &installer_config_module
+};
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_module_request installer_module_request = {
+    .id = LIMINE_MODULE_REQUEST_ID,
+    .revision = 1,
+    .response = NULL,
+    .internal_module_count = 2,
+    .internal_modules = installer_internal_modules
+};
+static struct limine_file *installer_uefi_bootloader_file;
+static struct limine_file *installer_limine_config_file;
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
@@ -90,6 +114,40 @@ static const void *acpi_phys_map(void *ctx, uint64_t pa, size_t length) {
     if (!length || pa > UINT64_MAX - offset || pa + length < pa) return NULL;
     return (const void *)(uintptr_t)(offset + pa);
 }
+static int kernel_module_string_equal(const char *left,
+                                        const char *right) {
+    if (!left || !right) return 0;
+    while (*left && *right && *left == *right) {
+        ++left;
+        ++right;
+    }
+    return *left == 0 && *right == 0;
+}
+
+static struct limine_file *kernel_find_installer_module(const char *identifier) {
+    struct limine_module_response *response = installer_module_request.response;
+    if (!response || !response->modules || !identifier) return NULL;
+    for (uint64_t i = 0; i < response->module_count; ++i) {
+        struct limine_file *file = response->modules[i];
+        if (!file || !file->address || !file->size || !file->string)
+            continue;
+        if (kernel_module_string_equal(file->string, identifier))
+            return file;
+    }
+    return NULL;
+}
+
+static void kernel_installer_modules_init(void) {
+    installer_uefi_bootloader_file =
+        kernel_find_installer_module("editek-uefi-bootloader");
+    installer_limine_config_file =
+        kernel_find_installer_module("editek-limine-config");
+}
+
+static int kernel_installer_modules_ready(void) {
+    return installer_uefi_bootloader_file && installer_limine_config_file;
+}
+
 static int kernel_storage_setup_requested(void) {
     struct limine_executable_cmdline_response *response =
         executable_cmdline_request.response;
@@ -2820,8 +2878,12 @@ static void desktop_task(void *argument) {
     for (size_t i = 0; i < 7; ++i) app_window_ids[i] = 0;
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
+    kernel_installer_modules_init();
     if (kernel_storage_setup_requested()) {
-        boot_diag("EDITEK BOOT: STORAGE SETUP MODE SELECTED\r\n");
+        if (kernel_installer_modules_ready())
+            boot_diag("EDITEK INSTALLER: UEFI BOOT FILES AVAILABLE\r\n");
+        else
+            boot_diag("EDITEK INSTALLER: REQUIRED BOOT FILES UNAVAILABLE\r\n");
         open_app_window(fb,5);
         active_app=5;
     }

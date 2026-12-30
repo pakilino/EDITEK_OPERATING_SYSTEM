@@ -90,6 +90,18 @@ if limine_config.index(live_entry) > limine_config.index(storage_entry):
     fail("live desktop must remain the first/default Limine entry")
 if "LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID" not in source:
     fail("kernel must request the Limine executable command line")
+if "LIMINE_MODULE_REQUEST_ID" not in source:
+    fail("kernel must request Limine modules for the installer")
+for module_token in (
+    '"/EFI/BOOT/BOOTX64.EFI"',
+    '"/limine.conf"',
+    '"editek-uefi-bootloader"',
+    '"editek-limine-config"',
+):
+    if module_token not in source:
+        fail(f"installer module request is missing: {module_token}")
+if "kernel_installer_modules_ready()" not in source:
+    fail("storage setup must report whether its boot source files were loaded")
 if "default_entry: 1" not in limine_config or "timeout: 5" not in limine_config:
     fail("Limine must default to the live entry with a visible selection timeout")
 if "if (kernel_storage_setup_requested())" not in source or "open_app_window(fb,5)" not in source:
