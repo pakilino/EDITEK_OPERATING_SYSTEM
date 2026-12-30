@@ -50,7 +50,9 @@ int main(void) {
     seed(&device);
 
     vfs_init();
+    assert(!vfs_storage_ready());
     assert(vfs_attach_storage(&device));
+    assert(vfs_storage_ready());
     assert(vfs_child_count(0) == 1);
     int docs = vfs_child_at(0, 0);
     assert(docs == 1);
@@ -98,7 +100,9 @@ int main(void) {
 
     /* Reinitialize the RAM VFS and reload the same disk image. */
     vfs_init();
+    assert(!vfs_storage_ready());
     assert(vfs_attach_storage(&device));
+    assert(vfs_storage_ready());
     docs = vfs_child_at(0, 0);
     assert(docs == 1);
     assert(vfs_child_count(docs) == 2);
@@ -161,7 +165,9 @@ int main(void) {
     fail_write_lba = UINT64_MAX;
     assert(vfs_delete_tree(docs_backup));
     vfs_init();
+    assert(!vfs_storage_ready());
     assert(vfs_attach_storage(&device));
+    assert(vfs_storage_ready());
     assert(vfs_find_path("/DOCS-BACKUP") == -1);
     return 0;
 }
