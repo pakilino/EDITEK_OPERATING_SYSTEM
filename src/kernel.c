@@ -765,6 +765,10 @@ static void files_begin_uninstall_selected(void) {
 static void files_confirm_uninstall(void) {
     if (!files_uninstall_pending) return;
     int success = editek_package_uninstall(files_uninstall_app_id);
+    if (success) {
+        files_clipboard_node = -1;
+        files_clipboard_cut = 0;
+    }
     files_uninstall_pending = 0;
     files_uninstall_app_id[0] = 0;
     files_status = success ? "APPLICATION UNINSTALLED" : "APPLICATION UNINSTALL FAILED";
