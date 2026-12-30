@@ -140,9 +140,12 @@ int main(void) {
     /* EBR cycles are rejected rather than traversed indefinitely. */
     put32(&disk[60][446 + 12], 15);
     disk[60][462 + 4] = 0x0F;
-    put32(&disk[60][462 + 8], 0);
+    put32(&disk[60][462 + 8], 20); /* Points back to this same EBR. */
     put32(&disk[60][462 + 12], 30);
+    memset(entries, 0xA5, sizeof(entries));
     assert(partition_scan_mbr(&diskdev, entries, 4) == 0);
+    assert(entries[0].type == 0 && entries[0].start_lba == 0 &&
+           entries[0].sector_count == 0);
 
     /* Valid GPT with a protective MBR and one usable partition. */
     memset(disk, 0, sizeof(disk));
