@@ -700,6 +700,58 @@ static void test_create_file(block_device_t *device) {
 }
 
 
+
+static void test_create_and_extend_file(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t created, entries[4];
+    size_t count = 0u;
+    uint8_t payload[1200], recovered[1200];
+    for (size_t i = 0; i < sizeof(payload); ++i)
+        payload[i] = (uint8_t)((i * 13u + 7u) & 0xFFu);
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file(&fs, 0, "BOOTX64.EFI", &created));
+    assert(created.first_cluster == 0u && created.size == 0u);
+    assert(fat32_write_file(&fs, &created, payload, sizeof(payload)));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "BOOTX64.EFI") == 0);
+    assert(entries[1].size == sizeof(payload));
+    assert(entries[1].first_cluster >= 5u);
+    assert(fat32_read_file(&fs, &entries[1], 0u, recovered,
+                           sizeof(recovered)));
+    assert(memcmp(payload, recovered, sizeof(payload)) == 0);
+
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(entries[1].size == sizeof(payload));
+    assert(fat32_read_file(&fs, &entries[1], 0u, recovered,
+                           sizeof(recovered)));
+    assert(memcmp(payload, recovered, sizeof(payload)) == 0);
+
+    /* Allocation/data/metadata failures leave a newly-created file empty. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file(&fs, 0, "FAILED.EFI", &created));
+    fail_write_lba = 6u;
+    assert(!fat32_write_file(&fs, &created, payload, sizeof(payload)));
+    fail_write_lba = UINT64_MAX;
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(entries[1].size == 0u && entries[1].first_cluster == 0u);
+    assert(disk[1][5u * 4u] == 0u);
+
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file(&fs, 0, "METAFAIL.EFI", &created));
+    fail_write_lba = 2u;
+    assert(!fat32_write_file(&fs, &created, payload, sizeof(payload)));
+    fail_write_lba = UINT64_MAX;
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(entries[1].size == 0u && entries[1].first_cluster == 0u);
+    assert(disk[1][5u * 4u] == 0u);
+}
+
 static void test_create_file_in_subdirectory(block_device_t *device) {
     make_volume();
     uint8_t *directory_entry = &disk[2][32u];
@@ -1031,6 +1083,7 @@ int main(void) {
     test_in_place_file_write(&device);
     test_empty_file_cluster_validation(&device);
     test_create_file(&device);
+    test_create_and_extend_file(&device);
     test_create_file_in_subdirectory(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);

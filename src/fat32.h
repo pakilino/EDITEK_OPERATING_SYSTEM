@@ -45,7 +45,7 @@ int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
                     size_t capacity, size_t *count);
 int fat32_read_file(fat32_fs_t *fs, const fat32_dirent_t *file,
                     uint64_t offset, void *buffer, size_t length);
-/* Rewrites an existing regular file without allocating or extending clusters. */
+/* Writes a regular file, allocating and linking extra clusters as needed. */
 int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
                      const void *buffer, size_t length);
 /* Creates an empty regular 8.3 file in an existing directory.
