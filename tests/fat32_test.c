@@ -334,6 +334,35 @@ static void test_in_place_file_write(block_device_t *device) {
     assert(memcmp(replacement, recovered, sizeof(replacement)) == 0);
 }
 
+static void test_empty_file_cluster_validation(block_device_t *device) {
+    fat32_fs_t fs = {0};
+    fat32_dirent_t entries[2];
+    size_t count = 0;
+    uint8_t directory_before[BLOCKDEV_SECTOR_SIZE];
+
+    make_volume();
+    put16(disk[2] + 20u, 0u);
+    put16(disk[2] + 26u, 1u);
+    put32(disk[2] + 28u, 0u);
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 2u, &count));
+    assert(count == 1u && entries[0].first_cluster == 1u);
+    memcpy(directory_before, disk[2], sizeof(directory_before));
+    assert(!fat32_write_file(&fs, &entries[0], 0, 0u));
+    assert(memcmp(directory_before, disk[2], sizeof(directory_before)) == 0);
+
+    /* A valid empty file uses cluster zero and remains writable. */
+    make_volume();
+    put16(disk[2] + 20u, 0u);
+    put16(disk[2] + 26u, 0u);
+    put32(disk[2] + 28u, 0u);
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 2u, &count));
+    assert(count == 1u && entries[0].first_cluster == 0u);
+    assert(fat32_write_file(&fs, &entries[0], 0, 0u));
+    assert(read_le32(disk[2] + 28u) == 0u);
+}
+
 static void test_cluster_allocation(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -499,6 +528,7 @@ int main(void) {
     test_active_fat_selection(&device);
     test_nested_directory_listing(&device);
     test_in_place_file_write(&device);
+    test_empty_file_cluster_validation(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
     test_active_fat_cluster_allocation(&device);
