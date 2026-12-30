@@ -48,6 +48,8 @@ static int persist_node(size_t id) {
     return editekfs_write_node((unsigned)id, &disk);
 }
 
+int vfs_storage_ready(void) { return storage_active; }
+
 int vfs_attach_storage(block_device_t *device) {
     storage_active = 0;
     if (!editekfs_mount(device)) return 0;
