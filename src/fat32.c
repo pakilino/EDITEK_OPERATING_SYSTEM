@@ -110,18 +110,48 @@ static int fat32_write_fat_entry(fat32_fs_t *fs, uint32_t cluster,
     uint32_t first_fat = fs->fat_mirroring_enabled ? 0u : fs->active_fat;
     uint32_t fat_limit = fs->fat_mirroring_enabled ? fs->fat_count
                                                    : fs->active_fat + 1u;
-    uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
-    for (uint32_t fat = first_fat; fat < fat_limit; ++fat) {
-        uint64_t lba = (uint64_t)fs->reserved_sectors +
+    uint32_t copy_count = fat_limit - first_fat;
+    if (!copy_count || copy_count > 2u) return 0;
+
+    uint8_t original[2][FAT32_SECTOR_SIZE]
+        __attribute__((aligned(2)));
+    uint8_t updated[2][FAT32_SECTOR_SIZE]
+        __attribute__((aligned(2)));
+    uint64_t lbas[2];
+    size_t offset = (size_t)(byte_offset % FAT32_SECTOR_SIZE);
+
+    for (uint32_t i = 0; i < copy_count; ++i) {
+        uint32_t fat = first_fat + i;
+        lbas[i] = (uint64_t)fs->reserved_sectors +
             (uint64_t)fat * fs->sectors_per_fat +
             byte_offset / FAT32_SECTOR_SIZE;
-        if (!blockdev_read(fs->device, lba, 1, sector)) return 0;
-        size_t offset = (size_t)(byte_offset % FAT32_SECTOR_SIZE);
-        uint32_t old_value = read_le32(sector + offset);
-        write_le32(sector + offset, (old_value & 0xF0000000u) | value);
-        if (!blockdev_write(fs->device, lba, 1, sector)) return 0;
+        if (!blockdev_read(fs->device, lbas[i], 1, original[i])) return 0;
+        copy_bytes(updated[i], original[i], FAT32_SECTOR_SIZE);
+        uint32_t old_value = read_le32(updated[i] + offset);
+        write_le32(updated[i] + offset,
+                   (old_value & 0xF0000000u) | value);
     }
-    return blockdev_flush(fs->device);
+
+    uint32_t written = 0u;
+    for (; written < copy_count; ++written) {
+        if (!blockdev_write(fs->device, lbas[written], 1,
+                            updated[written])) {
+            /* A failed sector write may have partially reached the device. */
+            for (uint32_t rollback = 0; rollback <= written; ++rollback)
+                (void)blockdev_write(fs->device, lbas[rollback],
+                                     1, original[rollback]);
+            (void)blockdev_flush(fs->device);
+            return 0;
+        }
+    }
+    if (blockdev_flush(fs->device)) return 1;
+
+    /* Best-effort rollback keeps mirrored FAT copies consistent on errors. */
+    for (uint32_t rollback = 0; rollback < copy_count; ++rollback)
+        (void)blockdev_write(fs->device, lbas[rollback], 1,
+                             original[rollback]);
+    (void)blockdev_flush(fs->device);
+    return 0;
 }
 
 int fat32_allocate_cluster(fat32_fs_t *fs, uint32_t *cluster_out) {
