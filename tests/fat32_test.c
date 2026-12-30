@@ -256,9 +256,17 @@ static void test_nested_directory_listing(block_device_t *device) {
     for (unsigned i = 0; i < sizeof(recovered); ++i)
         assert(recovered[i] == (uint8_t)((i * 3u) & 0xFFu));
 
+    count = 123u;
     assert(!fat32_list_directory(&fs, 1u, entries, 4u, &count));
+    assert(count == 0u);
+    count = 123u;
     assert(!fat32_list_directory(&fs, fs.max_cluster + 1u,
                                  entries, 4u, &count));
+    assert(count == 0u);
+    fs.mounted = 0;
+    count = 123u;
+    assert(!fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 0u);
 
     /* Directory entries must reference real clusters even when size is zero. */
     put16(root + 32u + 26u, 1u);
