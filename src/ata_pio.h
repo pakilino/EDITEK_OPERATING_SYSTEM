@@ -42,6 +42,29 @@ static inline int ata_pio_identify_lba48_supported(uint16_t word83) {
            (word83 & (1u << 10)) != 0u;
 }
 
+/* IDENTIFY word 83 must be valid before its flush capability bits are used. */
+static inline int ata_pio_identify_flush_ext_supported(uint16_t word83,
+                                                        int lba48) {
+    return lba48 && (word83 & 0xC000u) == 0x4000u &&
+           (word83 & (1u << 13)) != 0u;
+}
+
+static inline int ata_pio_identify_flush_supported(uint16_t word83,
+                                                    int lba48) {
+    return (word83 & 0xC000u) == 0x4000u &&
+           ((word83 & (1u << 12)) != 0u ||
+            ata_pio_identify_flush_ext_supported(word83, lba48));
+}
+
+/* If enabled-state validity is absent, conservatively assume a supported
+   write cache may be active and require an explicit flush command. */
+static inline int ata_pio_identify_write_cache_may_be_enabled(
+    uint16_t word82, uint16_t word85, uint16_t word87) {
+    if (!(word82 & (1u << 5))) return 0;
+    if ((word87 & 0xC000u) != 0x4000u) return 1;
+    return (word85 & (1u << 5)) != 0u;
+}
+
 static inline uint64_t ata_pio_identify_lba48_sector_count(
     uint16_t word100, uint16_t word101,
     uint16_t word102, uint16_t word103) {
