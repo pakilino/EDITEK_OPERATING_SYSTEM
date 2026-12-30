@@ -50,6 +50,16 @@ static void test_identify_flush_capabilities(void) {
     assert(ata_pio_identify_write_cache_may_be_enabled(0x0020u, 0u, 0u));
 }
 
+static void test_identify_lba48_capacity(void) {
+    assert(!ata_pio_identify_lba48_capacity_valid(0u));
+    assert(ata_pio_identify_lba48_capacity_valid(1u));
+    assert(ata_pio_identify_lba48_capacity_valid(
+        ATA_PIO_LBA48_SECTOR_LIMIT));
+    assert(!ata_pio_identify_lba48_capacity_valid(
+        ATA_PIO_LBA48_SECTOR_LIMIT + 1u));
+    assert(!ata_pio_identify_lba48_capacity_valid(UINT64_MAX));
+}
+
 static void test_identify_logical_sector_size(void) {
     /* Invalid word 106 and legacy 512-byte sectors use ATA's default size. */
     assert(ata_pio_identify_512byte_sectors_valid(0u, 0u, 0u));
@@ -66,6 +76,7 @@ static void test_identify_logical_sector_size(void) {
 int main(void) {
     test_lba28_ranges();
     test_lba48_ranges();
+    test_identify_lba48_capacity();
     test_identify_flush_capabilities();
     test_identify_logical_sector_size();
     puts("ATA PIO bounds and IDENTIFY tests passed");
