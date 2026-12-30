@@ -573,6 +573,8 @@ int fat32_create_directory(fat32_fs_t *fs,
     return 1;
 }
 
+static int fat32_encode_short_name(const char *name, uint8_t output[11]);
+
 static int fat32_write_directory_slot(fat32_fs_t *fs, uint64_t lba,
                                        uint16_t offset,
                                        const uint8_t entry[32]) {
@@ -653,7 +655,7 @@ int fat32_create_file_lfn13(fat32_fs_t *fs,
             return 0;
         ++name_length;
     }
-    if (!name_length || name[name_length] ||
+    if (!name_length || name_length > 13u || name[name_length] ||
         fat32_encode_short_name(name, (uint8_t[11]){0}))
         return 0;
 
