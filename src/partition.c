@@ -43,7 +43,8 @@ static void clear_partitions(mbr_partition_t *partitions, size_t capacity,
 }
 
 static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
-                       mbr_partition_t *partitions, size_t capacity) {
+                       uint64_t header_lba, mbr_partition_t *partitions,
+                       size_t capacity) {
     mbr_partition_t discovered[GPT_MAX_ENTRIES];
     size_t found = 0;
     clear_partitions(partitions, capacity, GPT_MAX_ENTRIES);
@@ -52,10 +53,17 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
 
     uint32_t header_size = read_le32(header_copy + 12);
     uint32_t expected_header_crc = read_le32(header_copy + 16);
+    uint64_t current_lba = read_le64(header_copy + 24);
+    uint64_t backup_lba = read_le64(header_copy + 32);
+    uint64_t first_usable = read_le64(header_copy + 40);
+    uint64_t last_usable = read_le64(header_copy + 48);
     if (header_size < 92u || header_size > BLOCKDEV_SECTOR_SIZE ||
-        read_le64(header_copy + 24) != 1u ||
-        read_le64(header_copy + 40) > read_le64(header_copy + 48) ||
-        read_le64(header_copy + 48) >= disk->sector_count) return 0;
+        current_lba != header_lba || backup_lba >= disk->sector_count ||
+        backup_lba == current_lba || first_usable > last_usable ||
+        last_usable >= disk->sector_count ||
+        (header_lba == 1u && backup_lba != disk->sector_count - 1u) ||
+        (header_lba == disk->sector_count - 1u && backup_lba != 1u))
+        return 0;
     for (unsigned i = 16; i < 20; ++i) header_copy[i] = 0;
     if (crc32_bytes(header_copy, header_size) != expected_header_crc) return 0;
 
@@ -68,9 +76,15 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
     uint64_t bytes = (uint64_t)entry_count * entry_size;
     uint32_t sectors = (uint32_t)((bytes + BLOCKDEV_SECTOR_SIZE - 1u) /
                                   BLOCKDEV_SECTOR_SIZE);
-    if (!sectors || entries_lba <= 1u || entries_lba >= disk->sector_count ||
-        sectors > disk->sector_count - entries_lba ||
-        entries_lba + sectors > read_le64(header_sector + 40)) return 0;
+    if (!sectors || entries_lba <= 1u || entries_lba >= disk->sector_count)
+        return 0;
+    if (header_lba == 1u) {
+        if (sectors > disk->sector_count - entries_lba ||
+            entries_lba + sectors > first_usable) return 0;
+    } else {
+        if (entries_lba <= last_usable || entries_lba >= header_lba ||
+            sectors > header_lba - entries_lba) return 0;
+    }
     if (!blockdev_read(disk, entries_lba, sectors, gpt_entries)) return 0;
     if (crc32_bytes(gpt_entries, (size_t)bytes) != entries_crc) return 0;
 
@@ -110,13 +124,25 @@ size_t partition_scan(block_device_t *disk,
     clear_partitions(partitions, capacity, GPT_MAX_ENTRIES);
     if (!disk || !blockdev_read(disk, 0, 1, sector)) return 0;
     if (sector[510] == 0x55u && sector[511] == 0xAAu) {
-        uint8_t header[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
-        if (disk->sector_count > 1 && blockdev_read(disk, 1, 1, header) &&
-            gpt_signature(header))
-            return scan_gpt(disk, header, partitions, capacity);
-        /* A protective MBR is not a usable partition table by itself. */
+        int protective = 0;
         for (size_t i = 0; i < MBR_PRIMARY_PARTITIONS; ++i)
-            if (sector[446u + i * 16u + 4u] == 0xEEu) return 0;
+            if (sector[446u + i * 16u + 4u] == 0xEEu) protective = 1;
+        if (protective) {
+            uint8_t header[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+            if (disk->sector_count > 1u &&
+                blockdev_read(disk, 1u, 1u, header) && gpt_signature(header)) {
+                size_t found = scan_gpt(disk, header, 1u, partitions, capacity);
+                if (found) return found;
+            }
+            /* Recover from a damaged primary header using the backup GPT. */
+            uint64_t backup_lba = disk->sector_count - 1u;
+            if (backup_lba > 1u &&
+                blockdev_read(disk, backup_lba, 1u, header) &&
+                gpt_signature(header))
+                return scan_gpt(disk, header, backup_lba,
+                                partitions, capacity);
+            return 0;
+        }
     }
     return partition_scan_mbr(disk, partitions, capacity);
 }

@@ -146,5 +146,28 @@ int main(void) {
     header[16] ^= 0x01u;
     disk[2][0] ^= 0x01u;
     assert(partition_scan(&diskdev, entries, 4) == 0);
+    disk[2][0] ^= 0x01u;
+
+    /* A valid backup GPT must recover partitions if the primary is damaged. */
+    memcpy(&disk[101][0], &disk[2][0], BLOCKDEV_SECTOR_SIZE);
+    uint8_t *backup = disk[SECTORS - 1u];
+    memcpy(backup, header, BLOCKDEV_SECTOR_SIZE);
+    put64(backup + 24, SECTORS - 1u);
+    put64(backup + 32, 1u);
+    put64(backup + 72, 101u);
+    put32(backup + 16, 0u);
+    put32(backup + 16, crc32_test(backup, 92u));
+
+    header[16] ^= 0x01u;
+    assert(partition_scan(&diskdev, entries, 4) == 1);
+    assert(entries[0].start_lba == 40 && entries[0].sector_count == 40);
+    header[16] ^= 0x01u;
+    header[0] ^= 0x01u;
+    assert(partition_scan(&diskdev, entries, 4) == 1);
+    header[0] ^= 0x01u;
+
+    backup[16] ^= 0x01u;
+    header[16] ^= 0x01u;
+    assert(partition_scan(&diskdev, entries, 4) == 0);
     return 0;
 }
