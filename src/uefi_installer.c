@@ -256,5 +256,24 @@ int editek_uefi_install(fat32_fs_t *fs, int is_efi_system_partition,
             rollback_file(fs, editek_directory.first_cluster, "BOOTX64.EFI");
         return 0;
     }
+
+    /* Verify the on-disk FAT and directory metadata through a fresh mount. */
+    fat32_fs_t verification_fs;
+    if (!blockdev_flush(fs->device) ||
+        !fat32_mount(&verification_fs, fs->device) ||
+        !verify_file(&verification_fs, editek_directory.first_cluster,
+                     "BOOTX64.EFI", payload->bootloader_data,
+                     payload->bootloader_size) ||
+        !verify_file(&verification_fs, boot_directory.first_cluster,
+                     "EDITEK-K.ELF", payload->kernel_data,
+                     payload->kernel_size) ||
+        !verify_file(&verification_fs, fs->root_cluster,
+                     "limine.conf", payload->config_data,
+                     payload->config_size)) {
+        rollback_file(fs, fs->root_cluster, "limine.conf");
+        rollback_file(fs, boot_directory.first_cluster, "EDITEK-K.ELF");
+        rollback_file(fs, editek_directory.first_cluster, "BOOTX64.EFI");
+        return 0;
+    }
     return 1;
 }

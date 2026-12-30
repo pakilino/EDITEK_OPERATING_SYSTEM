@@ -828,6 +828,8 @@ static void test_uefi_installer(block_device_t *device) {
     make_volume();
     assert(fat32_mount(&fs, device));
     assert(editek_uefi_install(&fs, 1, &payload));
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
     fat32_dirent_t root[8], efi, editek, boot, files[8];
     size_t count = 0u;
     assert(fat32_list_root(&fs, root, 8u, &count));
