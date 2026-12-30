@@ -882,20 +882,6 @@ static void files_confirm_uninstall(void) {
     files_status = success ? "APPLICATION UNINSTALLED" : "APPLICATION UNINSTALL FAILED";
     files_clamp_selection();
 }
-static size_t files_fat_volume_partition(size_t ordinal) {
-    size_t seen = 0;
-    for (size_t i = 0; i < storage_partition_count; ++i) {
-        if (!fat32_volumes[i].mounted) continue;
-        if (seen++ == ordinal) return i;
-    }
-    return EDITEK_MAX_PARTITIONS;
-}
-static size_t files_fat_mounted_count(void) {
-    size_t count = 0;
-    for (size_t i = 0; i < storage_partition_count; ++i)
-        if (fat32_volumes[i].mounted) ++count;
-    return count;
-}
 static void files_open_volume_view(void) {
     if (!storage_partition_count) {
         files_status = "NO PHYSICAL PARTITIONS DETECTED";
