@@ -91,6 +91,10 @@ if "path: boot():/boot/EDITEK-K.ELF" not in limine_config:
 iso_builder = (ROOT / "scripts/build-iso.sh").read_text(encoding="utf-8")
 if 'cp "$KERNEL" "$ISO_ROOT/boot/EDITEK-K.ELF"' not in iso_builder:
     fail("ISO builder must include the installed-kernel filename for module reuse")
+if 'cp "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI"' not in iso_builder:
+    fail("ISO builder must include the UEFI executable requested by the installer")
+if 'cp limine.conf "$ISO_ROOT/limine.conf"' not in iso_builder:
+    fail("ISO builder must include the Limine configuration requested by the installer")
 if limine_config.index(live_entry) > limine_config.index(storage_entry):
     fail("live desktop must remain the first/default Limine entry")
 if "LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID" not in source:
