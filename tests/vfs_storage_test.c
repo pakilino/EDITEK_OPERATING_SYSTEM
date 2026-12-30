@@ -51,6 +51,11 @@ int main(void) {
 
     vfs_init();
     assert(!vfs_storage_ready());
+    block_device_t read_only_device = device;
+    read_only_device.write = 0;
+    read_only_device.flush = 0;
+    assert(!vfs_attach_storage(&read_only_device));
+    assert(!vfs_storage_ready());
     assert(vfs_attach_storage(&device));
     assert(vfs_storage_ready());
     assert(vfs_child_count(0) == 1);
