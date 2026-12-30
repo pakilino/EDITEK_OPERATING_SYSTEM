@@ -884,6 +884,13 @@ static void files_confirm_uninstall(void) {
     files_status = success ? "APPLICATION UNINSTALLED" : "APPLICATION UNINSTALL FAILED";
     files_clamp_selection();
 }
+static const char *files_partition_device_name(size_t index) {
+    if (index >= storage_partition_count ||
+        !storage_partitions[index].parent ||
+        !storage_partitions[index].parent->name)
+        return "UNKNOWN DISK";
+    return storage_partitions[index].parent->name;
+}
 static void files_partition_size_text(size_t index, char *out,
                                        size_t capacity) {
     if (!out || !capacity) return;
@@ -1429,8 +1436,10 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+30,row_y,name,(int)i==files_selected?white:muted,1);
                 if (in_partitions) {
                     char size_text[24];
+                    draw_text(fb,x+170,row_y,
+                              files_partition_device_name(i),muted,1);
                     files_partition_size_text(i, size_text, sizeof(size_text));
-                    draw_text(fb,x+170,row_y,size_text,muted,1);
+                    draw_text(fb,x+230,row_y,size_text,muted,1);
                 }
                 draw_text(fb,x+(int)ww-104,row_y,kind,muted,1);
             }
