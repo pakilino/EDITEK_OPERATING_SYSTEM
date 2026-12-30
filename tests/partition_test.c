@@ -330,5 +330,19 @@ int main(void) {
         assert(entries[i].start_lba == 40u + (uint64_t)i * 10u);
         assert(entries[i].sector_count == 5u);
     }
+
+    /* A small output buffer must not hide a malformed final GPT entry. */
+    assert(partition_scan(&diskdev, entries, 1u) == 1u);
+    uint8_t *last_entry =
+        &disk[2][(PARTITION_MAX_ENTRIES - 1u) * 128u];
+    put64(last_entry + 40u, 2000u);
+    put32(header + 88u,
+          crc32_test(&disk[2][0], PARTITION_MAX_ENTRIES * 128u));
+    put32(header + 16u, 0u);
+    put32(header + 16u, crc32_test(header, 92u));
+    memset(entries, 0xA5, sizeof(entries));
+    assert(partition_scan(&diskdev, entries, 1u) == 0u);
+    assert(entries[0].type == 0u && entries[0].start_lba == 0u &&
+           entries[0].sector_count == 0u);
     return 0;
 }
