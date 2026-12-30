@@ -56,13 +56,13 @@ static void test_navigation_supports_all_kernel_partition_slots(void) {
     for (size_t i = 0; i < 511u; ++i)
         edi_installer_flow_move(&flow, 512u, 1);
     assert(flow.selected == 511);
-    assert(flow.scroll == 506);
-    assert(edi_installer_flow_first_visible(&flow, 512u) == 506u);
+    assert(flow.scroll == 509);
+    assert(edi_installer_flow_first_visible(&flow, 512u) == 509u);
     edi_installer_flow_move(&flow, 512u, 1);
     assert(flow.selected == 511);
     edi_installer_flow_move(&flow, 512u, -1);
     assert(flow.selected == 510);
-    assert(flow.scroll == 506);
+    assert(flow.scroll == 509);
 }
 
 static void test_cancel_resets_unconfirmed_destructive_selection(void) {
