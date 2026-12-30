@@ -120,7 +120,7 @@ static int identify(ata_device_t *d) {
 }
 static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count, void *buffer) {
     ata_device_t *d = (ata_device_t *)bd->context;
-    uint16_t *out = (uint16_t *)buffer;
+    uint8_t *out = (uint8_t *)buffer;
     if (!d || !d->present || !buffer ||
         !ata_pio_lba28_range_valid(lba, count, d->sectors)) return 0;
     while (count) {
@@ -136,7 +136,11 @@ static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count, void *buff
         outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_READ_PIO);
         for (uint32_t sector = 0; sector < batch; ++sector) {
             if (!wait_data(d->io)) return 0;
-            for (unsigned word = 0; word < 256; ++word) *out++ = inw(d->io);
+            for (unsigned word = 0; word < 256; ++word) {
+                uint16_t value = inw(d->io);
+                *out++ = (uint8_t)value;
+                *out++ = (uint8_t)(value >> 8);
+            }
         }
         if (!wait_idle(d->io)) return 0;
         lba += batch;
@@ -146,7 +150,7 @@ static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count, void *buff
 }
 static int ata_write(block_device_t *bd, uint64_t lba, uint32_t count, const void *buffer) {
     ata_device_t *d = (ata_device_t *)bd->context;
-    const uint16_t *in = (const uint16_t *)buffer;
+    const uint8_t *in = (const uint8_t *)buffer;
     if (!d || !d->present || !buffer ||
         !ata_pio_lba28_range_valid(lba, count, d->sectors)) return 0;
     while (count) {
@@ -162,7 +166,11 @@ static int ata_write(block_device_t *bd, uint64_t lba, uint32_t count, const voi
         outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_WRITE_PIO);
         for (uint32_t sector = 0; sector < batch; ++sector) {
             if (!wait_data(d->io)) return 0;
-            for (unsigned word = 0; word < 256; ++word) outw(d->io, *in++);
+            for (unsigned word = 0; word < 256; ++word) {
+                uint16_t value = (uint16_t)in[0] | ((uint16_t)in[1] << 8);
+                outw(d->io, value);
+                in += 2;
+            }
         }
         if (!wait_idle(d->io)) return 0;
         lba += batch;
