@@ -2284,6 +2284,7 @@ static void draw_power_dialog(struct limine_framebuffer *fb) {
     rect(p, pitch, w, h, x + 2, y + 2, dw - 4, dh - 4, panel);
     draw_text(fb, x + 16, y + 16, "POWER CONTROL", white, 1);
     draw_text(fb, x + 16, y + 42, power_message, white, 1);
+    draw_text(fb, x + 16, y + 62, "SAVE OPEN FILES BEFORE CONTINUING", muted, 1);
     draw_text(fb, x + 16, y + (int)dh - 22,
               power_confirm_action ? "ENTER CONFIRM  ESC CANCEL" : "ESC CLOSE", muted, 1);
 }
