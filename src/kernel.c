@@ -1982,7 +1982,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                   ww > 4 ? ww - 4 : 0, wh > 36 ? wh - 36 : 0);
     if(app==1) {
         draw_text(fb,x+20,y+52,"FILE MANAGER",white,1);
-        if (files_view_mode == 2 && files_preview >= 0 && files_mode != 7) {
+        if (files_view_mode == 2 && files_preview >= 0 &&
+            files_mode != 7 && files_mode != 8) {
             const fat32_dirent_t *entry = (size_t)files_preview < files_fat_entry_count
                 ? &files_fat_entries[files_preview] : 0;
             draw_text(fb,x+20,y+82,entry ? entry->name : "FAT32 FILE",muted,1);
@@ -2088,6 +2089,19 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             draw_text(fb,x+20,y+(int)wh-48,
                       "ARROWS MOVE  ENTER NEW LINE  CTRL+S SAVE  ESC CANCEL",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
+        } else if (files_view_mode == 2 && files_mode == 8) {
+            const fat32_dirent_t *entry =
+                (files_preview >= 0 &&
+                 (size_t)files_preview < files_fat_entry_count)
+                    ? &files_fat_entries[files_preview] : 0;
+            draw_text(fb,x+20,y+82,"RENAME FAT32 SHORT-NAME ENTRY",white,1);
+            draw_text(fb,x+20,y+112,entry ? entry->name : "SELECTED ITEM",muted,1);
+            draw_text(fb,x+20,y+148,"NEW 8.3 NAME:",muted,1);
+            draw_text(fb,x+20,y+172,files_input,white,1);
+            draw_text(fb,x+20,y+(int)wh-48,
+                      "ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
+            draw_text(fb,x+20,y+(int)wh-30,
+                      "FORMAT: NAME.EXT  ASCII A-Z 0-9 _ -",muted,1);
         } else if (files_view_mode == 1 || files_view_mode == 2) {
             int in_partitions = files_view_mode == 1;
             draw_text(fb,x+20,y+82,in_partitions ? "DETECTED PHYSICAL PARTITIONS" : "FAT32 DIRECTORY (READ ONLY)",muted,1);
