@@ -498,6 +498,19 @@ int fat32_read_file(fat32_fs_t *fs, const fat32_dirent_t *file,
 }
 
 
+static int fat32_directory_entry_matches(const uint8_t *sector,
+                                           const fat32_dirent_t *file) {
+    if (!sector || !file) return 0;
+    const uint8_t *entry = sector + file->directory_offset;
+    if (entry[0] == 0u || entry[0] == 0xE5u ||
+        entry[11] != file->attributes)
+        return 0;
+    uint32_t first_cluster = ((uint32_t)read_le16(entry + 20u) << 16) |
+                            read_le16(entry + 26u);
+    return first_cluster == file->first_cluster &&
+           read_le32(entry + 28u) == file->size;
+}
+
 /*
  * Safe first-stage FAT32 writes: update an existing regular file only when
  * its current cluster chain already has enough capacity. No cluster
@@ -515,6 +528,13 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
         return 0;
     if (length && (file->first_cluster < 2u ||
                    file->first_cluster > fs->max_cluster))
+        return 0;
+
+    /* Reject stale or forged directory entries before touching file data. */
+    uint8_t directory_sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    if (!blockdev_read(fs->device, file->directory_sector, 1,
+                       directory_sector) ||
+        !fat32_directory_entry_matches(directory_sector, file))
         return 0;
 
     uint64_t cluster_bytes =
@@ -569,10 +589,10 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
     }
     if (written != length || !blockdev_flush(fs->device)) return 0;
 
-    /* Update the directory entry size only after the data is durable. */
-    uint8_t directory_sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    /* Revalidate before publishing the new size in case metadata changed. */
     if (!blockdev_read(fs->device, file->directory_sector, 1,
-                       directory_sector))
+                       directory_sector) ||
+        !fat32_directory_entry_matches(directory_sector, file))
         return 0;
     directory_sector[file->directory_offset + 28u] = (uint8_t)length;
     directory_sector[file->directory_offset + 29u] = (uint8_t)(length >> 8);

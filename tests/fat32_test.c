@@ -282,6 +282,24 @@ static void test_in_place_file_write(block_device_t *device) {
                            sizeof(recovered)));
     assert(memcmp(replacement, recovered, sizeof(replacement)) == 0);
 
+    /* A stale handle must not overwrite data after its directory entry changes. */
+    uint8_t first_cluster_before[BLOCKDEV_SECTOR_SIZE];
+    uint8_t second_cluster_before[BLOCKDEV_SECTOR_SIZE];
+    memcpy(first_cluster_before, disk[3], sizeof(first_cluster_before));
+    memcpy(second_cluster_before, disk[4], sizeof(second_cluster_before));
+    fat32_dirent_t stale = entries[0];
+    --stale.size;
+    assert(!fat32_write_file(&fs, &stale, replacement,
+                             sizeof(replacement)));
+    stale = entries[0];
+    stale.first_cluster = 4u;
+    assert(!fat32_write_file(&fs, &stale, replacement,
+                             sizeof(replacement)));
+    assert(memcmp(first_cluster_before, disk[3],
+                  sizeof(first_cluster_before)) == 0);
+    assert(memcmp(second_cluster_before, disk[4],
+                  sizeof(second_cluster_before)) == 0);
+
     fat32_dirent_t read_only = entries[0];
     read_only.attributes |= 0x01u;
     assert(!fat32_write_file(&fs, &read_only, replacement,
