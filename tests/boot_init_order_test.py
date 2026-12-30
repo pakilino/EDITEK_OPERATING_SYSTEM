@@ -160,3 +160,27 @@ print("PASS: kernel requests and parses the selected boot mode")
 print("PASS: critical GDT/IDT, CPU, memory, scheduler, timer, and user-mode boot ordering")
 print("PASS: critical initialization and self-test failures retain fail-stop handling")
 print("NOTE: source contract only; real hardware behavior remains owner-validated")
+
+if '#include "power.h"' not in source:
+    fail("kernel must use the tested storage-safe power transition helper")
+if "editek_power_flush_devices(storage_devices, storage_count)" not in source:
+    fail("shutdown/restart must flush every writable physical disk before transition")
+if 'base_code == 0x42u' not in source or 'base_code == 0x43u' not in source:
+    fail("F8 shutdown and F9 restart shortcuts must be present")
+if "CONFIRM SHUTDOWN?" not in source or "CONFIRM RESTART?" not in source:
+    fail("power actions must require visible confirmation")
+if "DISK FLUSH FAILED - ACTION BLOCKED" not in source:
+    fail("power transition must be blocked when a writable disk cannot flush")
+if "SAFE TO POWER OFF - USE POWER BUTTON" not in source:
+    fail("shutdown must accurately tell the user that manual power-off is required")
+if "outb(0x64, 0xFE)" not in source:
+    fail("restart must issue the supported 8042 reset request")
+power_source = (ROOT / "src/power.c").read_text(encoding="utf-8")
+if "if (!device->write) continue;" not in power_source:
+    fail("read-only devices must not block a power transition")
+if "!device->flush || !blockdev_flush(device)" not in power_source:
+    fail("writable devices without a successful flush must block power transitions")
+power_test = (ROOT / "tests/power_test.c").read_text(encoding="utf-8")
+for case in ("NULL, 0", "NULL, 1", "flush_result = 1", "flush_result = 0"):
+    if case not in power_test:
+        fail(f"power flush regression coverage is missing: {case}")
