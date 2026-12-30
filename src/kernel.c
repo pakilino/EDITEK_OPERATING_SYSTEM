@@ -1477,7 +1477,7 @@ static void files_load_fat_directory(void) {
         : (files_fat_page_start
             ? (writable ? "FAT32 PGUP PREVIOUS PAGE  M RENAME" :
                           "FAT32 READ ONLY  PGUP PREVIOUS PAGE")
-            : (writable ? "FAT32 C DIR  N FILE  M RENAME  ENTER OPEN  BACKSPACE UP"
+            : (writable ? "FAT32 C DIR  N FILE  M RENAME  D DELETE  ENTER OPEN  BACKSPACE UP"
                         : "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP"));
 }
 static void files_begin_fat_edit(void) {
@@ -2141,7 +2141,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 }
                 draw_text(fb,x+(int)ww-104,row_y,kind,muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B FILES  REBOOT TO RESCAN" : "ARROWS NAV  PGUP/PGDN  ENTER OPEN  C DIR  N FILE  BACKSPACE UP",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B FILES  REBOOT TO RESCAN" : "ARROWS NAV  PGUP/PGDN  ENTER OPEN  C DIR  N FILE  M RENAME  D DELETE  BACKSPACE UP",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else {
             const vfs_node_t *directory = vfs_get(files_directory);
@@ -3571,6 +3571,7 @@ static void desktop_task(void *argument) {
         if (key==0x01) {
             if (active_app==1 && files_fat_delete_pending) {
                 files_fat_delete_pending = 0;
+                files_preview = -1;
                 files_status = "FAT32 DELETE CANCELLED";
             } else if (active_app==1 && files_uninstall_pending) {
                 files_uninstall_pending = 0;
@@ -3800,7 +3801,15 @@ static void desktop_task(void *argument) {
                 }
                 if(files_view_mode==2 && files_preview>=0 && key==0x12)
                     files_begin_fat_edit(); /* E: edit writable FAT32 text */
-                if(files_view_mode==2 && files_preview>=0 && key==0x20) {
+                if(files_view_mode==2 && files_preview<0 && key==0x20 &&
+                   files_selected>=0 &&
+                   (size_t)files_selected<files_fat_entry_count) {
+                    files_preview = files_selected;
+                    files_fat_delete_pending = 1;
+                    files_status = (files_fat_entries[files_preview].attributes & 0x10u)
+                        ? "DELETE EMPTY DIRECTORY? ENTER CONFIRM  ESC CANCEL"
+                        : "DELETE FAT32 FILE? ENTER CONFIRM  ESC CANCEL";
+                } else if(files_view_mode==2 && files_preview>=0 && key==0x20) {
                     files_fat_delete_pending = 1;
                     files_status = (files_fat_entries[files_preview].attributes & 0x10u)
                         ? "DELETE EMPTY DIRECTORY? ENTER CONFIRM  ESC CANCEL"
