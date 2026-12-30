@@ -122,10 +122,9 @@ static int identify(ata_device_t *d) {
        set bits and advertises 48-bit addressing. */
     uint16_t command_sets = identify_data[83];
     int supports_lba48 = ata_pio_identify_lba48_supported(command_sets);
-    uint64_t sectors48 = (uint64_t)identify_data[100] |
-        ((uint64_t)identify_data[101] << 16) |
-        ((uint64_t)identify_data[102] << 32) |
-        ((uint64_t)identify_data[103] << 48);
+    uint64_t sectors48 = ata_pio_identify_lba48_sector_count(
+        identify_data[100], identify_data[101],
+        identify_data[102], identify_data[103]);
     uint32_t sectors28 = (uint32_t)identify_data[60] |
                          ((uint32_t)identify_data[61] << 16);
     if (supports_lba48 && sectors48) {
