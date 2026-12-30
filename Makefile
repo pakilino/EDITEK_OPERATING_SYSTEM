@@ -299,3 +299,6 @@ test-boot-options:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/boot_options.c tests/boot_options_test.c -o /tmp/editek-boot-options-test
 	/tmp/editek-boot-options-test
 	rm -f /tmp/editek-boot-options-test
+	grep -q '^default_entry: 1$' limine.conf
+	grep -q 'cmdline: editek.safe=0' limine.conf
+	grep -q 'cmdline: editek.safe=1' limine.conf
