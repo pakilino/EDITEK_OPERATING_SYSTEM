@@ -174,3 +174,9 @@ Do not infer manual boot success for any other build from a successful workflow 
 - [#2524](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52827590157) passed with the ISO builder including the FAT32-compatible `EDITEK-K.ELF` kernel filename and Limine config using that path.
 - [#2525](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52827768853) passed with the Storage Setup UI wired to the installer, writable ESP-only selection, explicit no-format confirmation, and manual firmware-entry messaging.
 - The installer writes `EFI/EDITEK/BOOTX64.EFI`, `BOOT/EDITEK-K.ELF`, and root `limine.conf`. It does not write NVRAM boot entries, does not install BIOS boot stages, and has not been tested by booting the ISO or installed disk.
+
+## MVP-3 directory growth and payload validation evidence (2026-12-30)
+
+- [#2530](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52828390599) passed with FAT32 directory-chain extension when a directory is full. Tests cover a regular file created in a new cluster and an LFN/short-entry pair split across the old tail and the new cluster.
+- [#2531](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52828608901) passed with installer preflight validation for x86-64 ELF kernel files, x86-64 PE32+ UEFI loader files, and Limine config content pointing to `/boot/EDITEK-K.ELF`.
+- Invalid kernel and configuration payloads are rejected before disk writes; an additional invalid-PE regression check is included in the follow-up.

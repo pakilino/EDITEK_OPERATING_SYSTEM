@@ -785,6 +785,13 @@ static void test_uefi_installer(block_device_t *device) {
     assert(memcmp(snapshot, disk, sizeof(disk)) == 0);
     payload.kernel_data = kernel;
     payload.kernel_size = sizeof(kernel);
+    uint8_t invalid_pe[64] = {0};
+    payload.bootloader_data = invalid_pe;
+    payload.bootloader_size = sizeof(invalid_pe);
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    assert(memcmp(snapshot, disk, sizeof(disk)) == 0);
+    payload.bootloader_data = bootloader;
+    payload.bootloader_size = sizeof(bootloader);
     const char invalid_config[] = "path: boot():/boot/WRONG.ELF\n";
     payload.config_data = invalid_config;
     payload.config_size = sizeof(invalid_config);
