@@ -2,6 +2,7 @@
 #define EDITEK_AHCI_H
 
 #include <stdint.h>
+#include <stddef.h>
 
 /* AHCI ABAR must be a non-zero, 32-bit memory BAR. BAR5 cannot be the
    lower half of a 64-bit BAR because PCI has no BAR6. */
