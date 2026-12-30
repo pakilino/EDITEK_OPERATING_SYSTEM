@@ -659,6 +659,13 @@ static int files_is_package_manifest_node(const vfs_node_t *entry) {
            files_name_equal(entry->name, EDI_PACKAGE_MANIFEST_FILE);
 }
 
+static int files_is_protected_system_directory(const vfs_node_t *entry) {
+    if (!entry || entry->type != VFS_DIRECTORY ||
+        entry->parent != vfs_root()) return 0;
+    return files_name_equal(entry->name, "SYSTEM") ||
+           files_name_equal(entry->name, "APPLICATIONS");
+}
+
 static void files_copy_selected(void) {
     int node = vfs_child_at(files_directory, (size_t)files_selected);
     const vfs_node_t *entry = vfs_get(node);
@@ -667,8 +674,9 @@ static void files_copy_selected(void) {
         files_status = "SELECT A FILE OR FOLDER TO COPY";
         return;
     }
-    if (files_is_package_manifest_node(entry)) {
-        files_status = "PACKAGE MANIFEST IS PROTECTED";
+    if (files_is_package_manifest_node(entry) ||
+        files_is_protected_system_directory(entry)) {
+        files_status = "SYSTEM ITEM IS PROTECTED";
         return;
     }
     files_clipboard_node = node;
@@ -2518,8 +2526,9 @@ static void desktop_task(void *argument) {
                 if(files_preview<0 && key==0x20) {
                     int id=vfs_child_at(files_directory,(size_t)files_selected);
                     const vfs_node_t *entry = vfs_get(id);
-                    if (files_is_package_manifest_node(entry))
-                        files_status = "PACKAGE MANIFEST IS PROTECTED";
+                    if (files_is_package_manifest_node(entry) ||
+                        files_is_protected_system_directory(entry))
+                        files_status = "SYSTEM ITEM IS PROTECTED";
                     else {
                         int deleted = vfs_delete(id);
                         files_status = deleted ? "ITEM DELETED" :
