@@ -8,6 +8,7 @@
 
 #define ATA_REG_DATA       0
 #define ATA_REG_ERROR      1
+#define ATA_REG_FEATURES   1
 #define ATA_REG_SECCOUNT0  2
 #define ATA_REG_LBA0       3
 #define ATA_REG_LBA1       4
@@ -160,10 +161,12 @@ static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count,
         select_device(d, d->lba48);
         if (d->lba48) {
             /* ATA LBA48 task-file writes send the high-order bytes first. */
+            outb((uint16_t)(d->io + ATA_REG_FEATURES), 0);
             outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)(batch >> 8));
             outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)(lba >> 24));
             outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 32));
             outb((uint16_t)(d->io + ATA_REG_LBA2), (uint8_t)(lba >> 40));
+            outb((uint16_t)(d->io + ATA_REG_FEATURES), 0);
             outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)batch);
             outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)lba);
             outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 8));
@@ -208,10 +211,12 @@ static int ata_write(block_device_t *bd, uint64_t lba, uint32_t count,
         if (!wait_not_busy(d->io)) return 0;
         select_device(d, d->lba48);
         if (d->lba48) {
+            outb((uint16_t)(d->io + ATA_REG_FEATURES), 0);
             outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)(batch >> 8));
             outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)(lba >> 24));
             outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 32));
             outb((uint16_t)(d->io + ATA_REG_LBA2), (uint8_t)(lba >> 40));
+            outb((uint16_t)(d->io + ATA_REG_FEATURES), 0);
             outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)batch);
             outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)lba);
             outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 8));
