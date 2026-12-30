@@ -426,6 +426,8 @@ static uint32_t files_fat_cluster_stack[16];
 static size_t files_fat_depth;
 static fat32_dirent_t files_fat_entries[64];
 static size_t files_fat_entry_count;
+static char files_fat_preview[64];
+static int files_fat_preview_valid;
 static int disk_vfs_ready;
 
 static void files_clamp_selection(void);
@@ -999,6 +1001,25 @@ static void files_open_selected(void) {
             files_load_fat_directory();
         } else {
             files_preview = files_selected;
+            files_fat_preview[0] = 0;
+            files_fat_preview_valid = 0;
+            if (entry->size < sizeof(files_fat_preview)) {
+                uint8_t preview_bytes[sizeof(files_fat_preview)];
+                fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
+                if (volume->mounted && fat32_read_file(
+                        volume, entry, 0u, preview_bytes, entry->size)) {
+                    int printable = 1;
+                    for (size_t i = 0; i < entry->size; ++i)
+                        if (preview_bytes[i] < 0x20u ||
+                            preview_bytes[i] > 0x7Eu) printable = 0;
+                    if (printable) {
+                        for (size_t i = 0; i < entry->size; ++i)
+                            files_fat_preview[i] = (char)preview_bytes[i];
+                        files_fat_preview[entry->size] = 0;
+                        files_fat_preview_valid = 1;
+                    }
+                }
+            }
             files_status = "FAT32 FILE - READ ONLY  BACKSPACE RETURN";
         }
         return;
@@ -1329,6 +1350,12 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 }
                 size_text[digits] = 0;
                 draw_text(fb,x+140,y+148,size_text,white,1);
+                if (files_fat_preview_valid) {
+                    draw_text(fb,x+20,y+178,entry->size ? "TEXT PREVIEW:" : "EMPTY TEXT FILE",muted,1);
+                    if (entry->size) draw_text(fb,x+20,y+198,files_fat_preview,white,1);
+                } else if (entry->size < sizeof(files_fat_preview)) {
+                    draw_text(fb,x+20,y+178,"BINARY OR NON-PRINTABLE FILE",muted,1);
+                }
             }
             draw_text(fb,x+20,y+(int)wh-48,"I IMPORT TO EDITEKFS  BACKSPACE RETURN",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
