@@ -775,6 +775,26 @@ static void test_create_and_extend_file(block_device_t *device) {
                            sizeof(recovered)));
     assert(memcmp(payload, recovered, sizeof(payload)) == 0);
 
+
+    /* Extending an existing chain preserves its old prefix and persists the link. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 1u && entries[0].size == 700u);
+    assert(fat32_write_file(&fs, &entries[0], payload, sizeof(payload)));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(entries[0].size == sizeof(payload));
+    assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
+                           sizeof(recovered)));
+    assert(memcmp(payload, recovered, sizeof(payload)) == 0);
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(entries[0].size == sizeof(payload));
+    assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
+                           sizeof(recovered)));
+    assert(memcmp(payload, recovered, sizeof(payload)) == 0);
+
     /* Allocation/data/metadata failures leave a newly-created file empty. */
     make_volume();
     assert(fat32_mount(&fs, device));

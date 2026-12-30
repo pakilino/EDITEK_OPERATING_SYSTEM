@@ -690,8 +690,8 @@ directory_scan_complete:
     for (size_t i = 0; i < 32u; ++i) entry[i] = 0u;
     copy_bytes(entry, short_name, sizeof(short_name));
     entry[11] = 0x20u;
-    if (!blockdev_write(fs->device, free_sector, 1u, sector)) return 0;
-    if (!blockdev_flush(fs->device)) {
+    if (!blockdev_write(fs->device, free_sector, 1u, sector) ||
+        !blockdev_flush(fs->device)) {
         (void)blockdev_write(fs->device, free_sector, 1u, original);
         (void)blockdev_flush(fs->device);
         return 0;
@@ -941,10 +941,17 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
     if (!blockdev_write(fs->device, file->directory_sector, 1u,
                         directory_sector) ||
         !blockdev_flush(fs->device)) {
-        (void)blockdev_write(fs->device, file->directory_sector, 1u,
-                             original_directory_sector);
-        (void)blockdev_flush(fs->device);
-        goto write_failed;
+        /* Only release new clusters after the old directory entry is known
+         * to be intact or has been successfully restored. */
+        if (blockdev_read(fs->device, file->directory_sector, 1u,
+                          directory_sector) &&
+            fat32_directory_entry_matches(directory_sector, file))
+            goto write_failed;
+        if (blockdev_write(fs->device, file->directory_sector, 1u,
+                           original_directory_sector) &&
+            blockdev_flush(fs->device))
+            goto write_failed;
+        return 0; /* Preserve possibly-referenced clusters on uncertain media. */
     }
     return 1;
 
