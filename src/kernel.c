@@ -2794,7 +2794,14 @@ static void desktop_task(void *argument) {
                     files_delete_pending_node = -1;
                     files_status = "DELETE CANCELLED";
                 }
-                if (key==0x30 && files_preview<0 && !files_view_mode) files_open_volume_view(); /* B */
+                if (key==0x30 && files_preview<0 && !files_view_mode) files_open_volume_view(); /* B: open FAT32 volumes */
+                else if (key==0x30 && files_view_mode) {
+                    files_view_mode = 0;
+                    files_preview = -1;
+                    files_selected = 0;
+                    files_scroll = 0;
+                    files_status = "EDITEK FILESYSTEM";
+                } /* B: return to EDITEKFS */
                 if(key==0x48 && files_preview<0) files_move_selection(-1);
                 if(key==0x50 && files_preview<0) files_move_selection(1);
                 if(key==0x1C) {
