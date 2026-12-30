@@ -1,4 +1,5 @@
 #include "blockdev.h"
+#include "ata_pio.h"
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
@@ -21,6 +22,20 @@ int main(void) {
     assert(!blockdev_valid_range(&d, 127, 2));
     assert(!blockdev_valid_range(&d, UINT64_MAX, 2));
     assert(!blockdev_valid_range(&d, 0, 0));
+
+    /* LBA28 accepts the final addressable sector, but never wraps or
+       exposes sectors beyond the command set's 28-bit address limit. */
+    assert(ata_pio_lba28_range_valid(0, 1, 100));
+    assert(ata_pio_lba28_range_valid(ATA_PIO_LBA28_SECTOR_LIMIT - 1, 1,
+                                     ATA_PIO_LBA28_SECTOR_LIMIT));
+    assert(!ata_pio_lba28_range_valid(ATA_PIO_LBA28_SECTOR_LIMIT, 1,
+                                      ATA_PIO_LBA28_SECTOR_LIMIT + 1));
+    assert(!ata_pio_lba28_range_valid(ATA_PIO_LBA28_SECTOR_LIMIT - 1, 2,
+                                      ATA_PIO_LBA28_SECTOR_LIMIT + 1));
+    assert(!ata_pio_lba28_range_valid(UINT64_MAX, 2, UINT64_MAX));
+    assert(!ata_pio_lba28_range_valid(0, 0, 100));
+    assert(ata_pio_lba28_range_valid(1000, 255, 2000));
+    assert(!ata_pio_lba28_range_valid(1000, 255, 1254));
     assert(blockdev_read(&d, 4, 1, sector));
     assert(sector[0] == 0x5A && sector[sizeof(sector)-1] == 0x5A);
     assert(blockdev_write(&d, 5, 1, sector));
