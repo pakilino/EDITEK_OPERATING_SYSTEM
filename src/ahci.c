@@ -16,6 +16,9 @@
 #define AHCI_CAP2 0x24u
 #define AHCI_BOHC 0x28u
 #define AHCI_PI 0x0Cu
+#define AHCI_PORT_CMD 0x18u
+#define AHCI_CAP_SSS (1u << 27)
+#define AHCI_CMD_SUD (1u << 1)
 #define AHCI_PORT_BASE 0x100u
 #define AHCI_PORT_STRIDE 0x80u
 #define AHCI_PORT_SIG 0x24u
@@ -155,13 +158,23 @@ int editek_ahci_initialize(vmm_space_t *kernel_space,
 
     abar[AHCI_GHC / 4u] = AHCI_GHC_AE;
     if (!(abar[AHCI_GHC / 4u] & AHCI_GHC_AE)) return 0;
+
+    /* Request staggered spin-up on HBAs that advertise the SSS capability. */
+    if (abar[AHCI_CAP / 4u] & AHCI_CAP_SSS) {
+        uint32_t implemented = abar[AHCI_PI / 4u];
+        for (uint32_t port = 0; port < EDITEK_AHCI_MAX_PORTS; ++port) {
+            if (!(implemented & (1u << port))) continue;
+            uint32_t base = AHCI_PORT_BASE + port * AHCI_PORT_STRIDE;
+            abar[(base + AHCI_PORT_CMD) / 4u] |= AHCI_CMD_SUD;
+        }
+    }
+
     if (!editek_ahci_parse_registers(abar, info)) return 0;
     ahci_global_registers = abar;
     return 1;
 }
 
 
-#define AHCI_PORT_CMD 0x18u
 #define AHCI_PORT_TFD 0x20u
 #define AHCI_PORT_IS 0x10u
 #define AHCI_PORT_SERR 0x30u
@@ -544,13 +557,16 @@ static int ahci_block_flush(block_device_t *device) {
 size_t editek_ahci_start_storage(const editek_ahci_info_t *info,
                                  block_device_t *devices, size_t capacity) {
     if (!info || !ahci_global_registers || !devices || !capacity) return 0;
+    editek_ahci_info_t current = *info;
+    if (!editek_ahci_parse_registers(ahci_global_registers, &current))
+        return 0;
     size_t prepared_count = 0u;
-    uint64_t dma_limit = info->supports_64bit_dma
+    uint64_t dma_limit = current.supports_64bit_dma
         ? PMM_MAX_PHYS_BYTES : 0x100000000ULL;
 
     for (uint32_t index = 0; index < EDITEK_AHCI_MAX_PORTS &&
          prepared_count < capacity; ++index) {
-        if (!(info->sata_ports & (1u << index))) continue;
+        if (!(current.sata_ports & (1u << index))) continue;
         volatile uint32_t *registers = ahci_global_registers +
             (AHCI_PORT_BASE + index * AHCI_PORT_STRIDE) / 4u;
         if (ahci_prepare_port(&ahci_ports[index], registers, dma_limit))
@@ -559,8 +575,8 @@ size_t editek_ahci_start_storage(const editek_ahci_info_t *info,
     if (!prepared_count) return 0;
 
     if (!editek_pci_enable_bus_master(pci_read_adapter, pci_write_adapter,
-                                      0, info->pci.bus, info->pci.device,
-                                      info->pci.function)) {
+                                      0, current.pci.bus, current.pci.device,
+                                      current.pci.function)) {
         for (size_t i = 0; i < EDITEK_AHCI_MAX_PORTS; ++i)
             if (ahci_ports[i].prepared) ahci_release_port(&ahci_ports[i]);
         return 0;
