@@ -383,7 +383,7 @@ static desktop_app_state_t desktop_app_state[6] = {
     [1] = {.files = {
         .directory = 0, .selected = 0, .preview = -1, .scroll = 0,
         .mode = 0, .input = {0}, .input_length = 0,
-        .status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT  U UNINSTALL  F7 IMPORT  A APPS"
+        .status = "C FOLDER  N FILE  M RENAME  D DELETE  P COPY  X CUT  V PASTE  E EDIT  U UNINSTALL  F7 IMPORT  A APPS"
     }},
     [5] = {.installer = {
         .confirm = 0,
@@ -403,6 +403,8 @@ static desktop_app_state_t desktop_app_state[6] = {
 #define files_status desktop_app_state[1].files.status
 static int files_uninstall_pending;
 static char files_uninstall_app_id[EDI_PACKAGE_APP_ID_MAX + 1u];
+static int files_clipboard_node = -1;
+static int files_clipboard_cut;
 #define installer_selected desktop_app_state[5].installer.flow.selected
 #define installer_confirm desktop_app_state[5].installer.confirm
 #define installer_migration_mode desktop_app_state[5].installer.flow.mode
@@ -502,6 +504,133 @@ static void files_clamp_selection(void) {
     else if ((size_t)files_selected >= count) files_selected = (int)count - 1;
 }
 static int launch_user_app_from_vfs(int node);
+
+static int files_names_equal(const char *left, const char *right) {
+    size_t i = 0;
+    if (!left || !right) return 0;
+    while (left[i] && right[i] && left[i] == right[i]) ++i;
+    return left[i] == right[i];
+}
+
+static int files_build_copy_name(int source, char output[VFS_NAME_MAX + 1]) {
+    const vfs_node_t *entry = vfs_get(source);
+    if (!entry || !entry->name) return 0;
+
+    for (unsigned attempt = 1; attempt <= 99u; ++attempt) {
+        char suffix[8];
+        size_t suffix_length = 0;
+        suffix[suffix_length++] = '_';
+        suffix[suffix_length++] = 'C';
+        suffix[suffix_length++] = 'O';
+        suffix[suffix_length++] = 'P';
+        suffix[suffix_length++] = 'Y';
+        if (attempt > 1u) {
+            unsigned value = attempt;
+            char digits[3];
+            size_t digit_count = 0;
+            while (value && digit_count < sizeof(digits)) {
+                digits[digit_count++] = (char)('0' + value % 10u);
+                value /= 10u;
+            }
+            while (digit_count) suffix[suffix_length++] = digits[--digit_count];
+        }
+        size_t source_length = 0;
+        while (entry->name[source_length]) ++source_length;
+        size_t prefix_length = source_length;
+        if (prefix_length + suffix_length > VFS_NAME_MAX)
+            prefix_length = VFS_NAME_MAX - suffix_length;
+        for (size_t i = 0; i < prefix_length; ++i)
+            output[i] = entry->name[i];
+        for (size_t i = 0; i < suffix_length; ++i)
+            output[prefix_length + i] = suffix[i];
+        output[prefix_length + suffix_length] = 0;
+
+        int available = 1;
+        size_t children = vfs_child_count(files_directory);
+        for (size_t i = 0; i < children; ++i) {
+            int child = vfs_child_at(files_directory, i);
+            const vfs_node_t *candidate = vfs_get(child);
+            if (candidate && files_names_equal(candidate->name, output)) {
+                available = 0;
+                break;
+            }
+        }
+        if (available) return 1;
+    }
+    return 0;
+}
+
+static void files_copy_selected(void) {
+    int node = vfs_child_at(files_directory, (size_t)files_selected);
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || files_is_package_manifest_node(entry)) {
+        files_status = "SELECT A COPYABLE ITEM";
+        return;
+    }
+    files_clipboard_node = node;
+    files_clipboard_cut = 0;
+    files_status = "COPIED - OPEN DESTINATION AND PRESS V";
+}
+
+static void files_cut_selected(void) {
+    int node = vfs_child_at(files_directory, (size_t)files_selected);
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || files_is_package_manifest_node(entry)) {
+        files_status = "SELECT A MOVABLE ITEM";
+        return;
+    }
+    files_clipboard_node = node;
+    files_clipboard_cut = 1;
+    files_status = "CUT - OPEN DESTINATION AND PRESS V";
+}
+
+static void files_paste_clipboard(void) {
+    const vfs_node_t *source = vfs_get(files_clipboard_node);
+    if (!source || files_clipboard_node <= 0) {
+        files_clipboard_node = -1;
+        files_clipboard_cut = 0;
+        files_status = "CLIPBOARD ITEM NO LONGER EXISTS";
+        return;
+    }
+    if (files_is_package_manifest_node(source)) {
+        files_status = "PACKAGE MANIFEST IS PROTECTED";
+        return;
+    }
+    if (files_clipboard_cut) {
+        if (vfs_parent(files_clipboard_node) == files_directory) {
+            files_status = "ITEM IS ALREADY IN THIS FOLDER";
+            return;
+        }
+        if (!vfs_move(files_clipboard_node, files_directory)) {
+            files_status = "MOVE FAILED - CHECK DESTINATION";
+            return;
+        }
+        files_status = "ITEM MOVED";
+    } else {
+        char copy_name[VFS_NAME_MAX + 1];
+        if (!files_build_copy_name(files_clipboard_node, copy_name)) {
+            files_status = "NO AVAILABLE COPY NAME";
+            return;
+        }
+        int copy = vfs_copy_node(files_clipboard_node, files_directory,
+                                 copy_name);
+        if (copy < 0) {
+            files_status = "COPY FAILED - CHECK STORAGE OR CAPACITY";
+            return;
+        }
+        files_status = "ITEM COPIED";
+        size_t count = vfs_child_count(files_directory);
+        for (size_t i = 0; i < count; ++i)
+            if (vfs_child_at(files_directory, i) == copy) {
+                files_selected = (int)i;
+                break;
+            }
+    }
+    files_clipboard_node = -1;
+    files_clipboard_cut = 0;
+    files_clamp_selection();
+}
+
 static int files_is_package_node(const vfs_node_t *entry) {
     if (!entry || entry->type != VFS_FILE || entry->size < 8u ||
         !entry->content) return 0;
@@ -800,7 +929,7 @@ static void reset_app_window_state(int app) {
         files_mode = 0;
         files_input_length = 0;
         files_input[0] = 0;
-        files_status = "C NEW FOLDER  N NEW FILE  M RENAME  D DELETE  E EDIT";
+        files_status = "C FOLDER  N FILE  M RENAME  D DELETE  P COPY  X CUT  V PASTE  E EDIT";
     } else if (app == 5) {
         installer_confirm = 0;
         edi_installer_flow_reset(&desktop_app_state[5].installer.flow);
@@ -2410,6 +2539,9 @@ static void desktop_task(void *argument) {
                 }
                 if(key==0x0E) files_go_parent();
                 if(files_preview<0 && key==0x2E) files_begin_input(1,0); /* C */
+                if(files_preview<0 && key==0x19) files_copy_selected(); /* P */
+                if(files_preview<0 && key==0x2D) files_cut_selected(); /* X */
+                if(files_preview<0 && key==0x2F) files_paste_clipboard(); /* V */
                 if(files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
                 if(files_preview<0 && key==0x16) files_begin_uninstall_selected(); /* U */
                 if(files_preview<0 && key==0x41) files_import_fat32_packages(); /* F7 */
