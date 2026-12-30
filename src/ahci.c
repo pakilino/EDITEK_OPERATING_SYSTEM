@@ -45,12 +45,6 @@ static int pci_write_adapter(void *context, uint8_t bus,
     return editek_pci_config_write32(bus, device, function, offset, value);
 }
 
-static void ahci_mmio_invalidate(void *context, uint64_t address) {
-    (void)context;
-    __asm__ volatile ("invlpg (%0)" :: "r"((void *)(uintptr_t)address)
-                      : "memory");
-}
-
 static int map_abar(vmm_space_t *space, uint64_t physical,
                     volatile uint32_t **registers) {
     if (!space || !registers || !physical) return 0;
@@ -119,12 +113,13 @@ int editek_ahci_parse_registers(const volatile uint32_t *abar,
 }
 
 int editek_ahci_initialize(vmm_space_t *kernel_space,
+                           const editek_ahci_controller_t *controller,
                            editek_ahci_info_t *info) {
-    if (!kernel_space || !info) return 0;
+    if (!kernel_space || !controller || !info ||
+        !controller->abar_physical) return 0;
     for (size_t i = 0; i < sizeof(*info); ++i)
         ((uint8_t *)info)[i] = 0u;
-
-    if (!editek_ahci_probe(&info->pci)) return 0;
+    info->pci = *controller;
     if (!editek_pci_enable_mmio_decode(pci_read_adapter, pci_write_adapter,
                                       0, info->pci.bus, info->pci.device,
                                       info->pci.function))
