@@ -6,6 +6,7 @@
 #include "blockdev.h"
 
 #define MBR_PRIMARY_PARTITIONS 4u
+#define PARTITION_MAX_ENTRIES 128u
 
 typedef struct {
     uint8_t type;
