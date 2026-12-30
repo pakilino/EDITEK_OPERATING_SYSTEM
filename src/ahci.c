@@ -29,7 +29,6 @@
 #define AHCI_BOHC_BB (1u << 4)
 #define AHCI_SSTS_DET_MASK 0x0Fu
 #define AHCI_SSTS_IPM_MASK 0x0F00u
-#define AHCI_SSTS_IPM_ACTIVE 0x0100u
 #define AHCI_SIG_ATA 0x00000101u
 
 static volatile uint32_t *ahci_global_registers;
@@ -105,9 +104,10 @@ int editek_ahci_parse_registers(const volatile uint32_t *abar,
         uint32_t base = AHCI_PORT_BASE + port * AHCI_PORT_STRIDE;
         uint32_t sata_status = abar[(base + AHCI_PORT_SSTS) / 4u];
         uint32_t signature = abar[(base + AHCI_PORT_SIG) / 4u];
+        uint32_t ipm = (sata_status & AHCI_SSTS_IPM_MASK) >> 8;
+        int link_powered = ipm == 1u || ipm == 2u || ipm == 6u;
         if ((sata_status & AHCI_SSTS_DET_MASK) == 3u &&
-            (sata_status & AHCI_SSTS_IPM_MASK) == AHCI_SSTS_IPM_ACTIVE &&
-            signature == AHCI_SIG_ATA) {
+            link_powered && signature == AHCI_SIG_ATA) {
             info->sata_ports |= bit;
             ++info->sata_port_count;
         }
