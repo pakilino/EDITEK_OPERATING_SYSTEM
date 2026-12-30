@@ -3434,8 +3434,8 @@ void kmain(void) {
     disk_vfs_ready = 0;
     disk_vfs_partition_index = EDITEK_MAX_PARTITIONS;
     storage_partition_count = 0;
-    memset(storage_partition_fs_types, STORAGE_FS_UNKNOWN,
-           sizeof(storage_partition_fs_types));
+    for (size_t i = 0; i < EDITEK_MAX_PARTITIONS; ++i)
+        storage_partition_fs_types[i] = STORAGE_FS_UNKNOWN;
     fat32_volume_count = 0;
     for (size_t i = 0; i < storage_count; ++i) {
         mbr_partition_t entries[PARTITION_MAX_ENTRIES];
