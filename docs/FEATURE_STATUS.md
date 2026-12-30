@@ -167,3 +167,10 @@ Do not infer manual boot success for any other build from a successful workflow 
 - [#2515](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52825821971) passed with one-entry ASCII LFN creation up to 13 characters, including the `limine.conf` filename, file writing, remount, and content readback.
 - [#2516](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52826323252) passed with exact GPT EFI System Partition type-GUID detection and MBR type 0xEF detection. The partition list now labels detected FAT32 ESPs distinctly, without making them writable through the current UI.
 - Still not implemented: automatic ESP selection, internal Limine module requests, copy/install workflow, firmware boot-entry registration, and installed-disk boot validation.
+
+## MVP-3 UEFI installer UI integration evidence (2026-12-30)
+
+- [#2523](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52827396712) passed host-side mock-disk tests for non-destructive ESP installation: UEFI loader, kernel, and `limine.conf` creation, readback verification, duplicate-target refusal, and rollback of a failed first file write.
+- [#2524](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52827590157) passed with the ISO builder including the FAT32-compatible `EDITEK-K.ELF` kernel filename and Limine config using that path.
+- [#2525](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52827768853) passed with the Storage Setup UI wired to the installer, writable ESP-only selection, explicit no-format confirmation, and manual firmware-entry messaging.
+- The installer writes `EFI/EDITEK/BOOTX64.EFI`, `BOOT/EDITEK-K.ELF`, and root `limine.conf`. It does not write NVRAM boot entries, does not install BIOS boot stages, and has not been tested by booting the ISO or installed disk.
