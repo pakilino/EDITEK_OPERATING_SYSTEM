@@ -50,6 +50,9 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
                      const void *buffer, size_t length);
 /* Deletes only a regular writable file and releases its cluster chain. */
 int fat32_delete_file(fat32_fs_t *fs, const fat32_dirent_t *file);
+/* Deletes an empty writable directory; non-empty and root directories are refused. */
+int fat32_delete_empty_directory(fat32_fs_t *fs,
+                                 const fat32_dirent_t *directory);
 /* Creates an empty regular 8.3 file; full directories grow by one cluster.
  * Existing names are never replaced.
  */
