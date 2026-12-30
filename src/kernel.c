@@ -488,7 +488,8 @@ static void files_finish_input(int save) {
 }
 static void files_append_key(int key) {
     char ch = files_key_char(key);
-    if (!ch || files_input_length + 1 >= sizeof(files_input)) return;
+    size_t limit = files_mode == 4 ? sizeof(files_input) - 1u : VFS_NAME_MAX;
+    if (!ch || files_input_length >= limit) return;
     files_input[files_input_length++] = ch;
     files_input[files_input_length] = 0;
 }
