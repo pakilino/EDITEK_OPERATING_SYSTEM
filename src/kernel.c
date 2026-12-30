@@ -419,6 +419,13 @@ static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
 static fat32_fs_t fat32_volumes[EDITEK_MAX_PARTITIONS];
 static size_t fat32_volume_count;
 static size_t storage_partition_count;
+/* File Manager view: 0=EDITEKFS/VFS, 1=FAT32 volumes, 2=FAT32 directory. */
+static int files_view_mode;
+static size_t files_fat_volume_index;
+static uint32_t files_fat_cluster_stack[16];
+static size_t files_fat_depth;
+static fat32_dirent_t files_fat_entries[64];
+static size_t files_fat_entry_count;
 static int disk_vfs_ready;
 
 static void files_clamp_selection(void);
@@ -872,7 +879,80 @@ static void files_confirm_uninstall(void) {
     files_status = success ? "APPLICATION UNINSTALLED" : "APPLICATION UNINSTALL FAILED";
     files_clamp_selection();
 }
+static size_t files_fat_volume_partition(size_t ordinal) {
+    size_t seen = 0;
+    for (size_t i = 0; i < storage_partition_count; ++i) {
+        if (!fat32_volumes[i].mounted) continue;
+        if (seen++ == ordinal) return i;
+    }
+    return EDITEK_MAX_PARTITIONS;
+}
+static size_t files_fat_mounted_count(void) {
+    size_t count = 0;
+    for (size_t i = 0; i < storage_partition_count; ++i)
+        if (fat32_volumes[i].mounted) ++count;
+    return count;
+}
+static void files_open_volume_view(void) {
+    if (!fat32_volume_count) {
+        files_status = "NO FAT32 VOLUMES DETECTED";
+        return;
+    }
+    files_view_mode = 1;
+    files_selected = 0;
+    files_scroll = 0;
+    files_preview = -1;
+    files_status = "FAT32 VOLUMES - READ ONLY  ENTER OPEN  BACKSPACE RETURN";
+}
+static void files_load_fat_directory(void) {
+    if (!files_fat_depth || files_fat_depth > 16u) {
+        files_fat_entry_count = 0;
+        files_status = "INVALID FAT32 DIRECTORY PATH";
+        return;
+    }
+    fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
+    if (!volume->mounted || !fat32_list_directory(
+            volume, files_fat_cluster_stack[files_fat_depth - 1u],
+            files_fat_entries, 64u, &files_fat_entry_count)) {
+        files_fat_entry_count = 0;
+        files_status = "FAT32 DIRECTORY READ FAILED";
+        return;
+    }
+    files_selected = 0;
+    files_scroll = 0;
+    files_status = "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP";
+}
 static void files_open_selected(void) {
+    if (files_view_mode == 1) {
+        size_t volume_index = files_fat_volume_partition((size_t)files_selected);
+        if (volume_index >= storage_partition_count) {
+            files_status = "VOLUME NO LONGER AVAILABLE";
+            return;
+        }
+        files_fat_volume_index = volume_index;
+        files_fat_depth = 1u;
+        files_fat_cluster_stack[0] = fat32_volumes[volume_index].root_cluster;
+        files_view_mode = 2;
+        files_load_fat_directory();
+        return;
+    }
+    if (files_view_mode == 2) {
+        if (files_preview >= 0) { files_preview = -1; return; }
+        if ((size_t)files_selected >= files_fat_entry_count) return;
+        const fat32_dirent_t *entry = &files_fat_entries[files_selected];
+        if (entry->attributes & 0x10u) {
+            if (files_fat_depth >= 16u) {
+                files_status = "MAXIMUM DIRECTORY DEPTH REACHED";
+                return;
+            }
+            files_fat_cluster_stack[files_fat_depth++] = entry->first_cluster;
+            files_load_fat_directory();
+        } else {
+            files_preview = files_selected;
+            files_status = "FAT32 FILE - READ ONLY  BACKSPACE RETURN";
+        }
+        return;
+    }
     files_uninstall_pending = 0;
     files_uninstall_app_id[0] = 0;
     if (files_preview >= 0) { files_preview = -1; return; }
@@ -906,6 +986,25 @@ static void files_open_selected(void) {
 }
 static void files_go_parent(void) {
     if (files_preview >= 0) { files_preview = -1; return; }
+    if (files_view_mode == 2) {
+        if (files_fat_depth > 1u) {
+            --files_fat_depth;
+            files_load_fat_directory();
+        } else {
+            files_view_mode = 1;
+            files_selected = 0;
+            files_scroll = 0;
+            files_status = "FAT32 VOLUMES - READ ONLY";
+        }
+        return;
+    }
+    if (files_view_mode == 1) {
+        files_view_mode = 0;
+        files_selected = 0;
+        files_scroll = 0;
+        files_status = "EDITEK FILESYSTEM";
+        return;
+    }
     int parent = vfs_parent(files_directory);
     if (parent >= 0) {
         files_directory = parent;
@@ -913,7 +1012,9 @@ static void files_go_parent(void) {
     }
 }
 static void files_move_selection(int direction) {
-    size_t count = vfs_child_count(files_directory);
+    size_t count = files_view_mode == 1 ? files_fat_mounted_count() :
+        (files_view_mode == 2 ? files_fat_entry_count :
+         vfs_child_count(files_directory));
     if (count == 0) { files_selected = 0; return; }
     if (direction < 0) {
         if (files_selected > 0) --files_selected;
@@ -968,6 +1069,9 @@ static int open_app_window(struct limine_framebuffer *fb, int app) {
 static void reset_app_window_state(int app) {
     if (app == 1) {
         files_directory = 0;
+        files_view_mode = 0;
+        files_fat_depth = 0;
+        files_fat_entry_count = 0;
         files_selected = 0;
         files_preview = -1;
         files_scroll = 0;
@@ -1156,7 +1260,28 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                   ww > 4 ? ww - 4 : 0, wh > 36 ? wh - 36 : 0);
     if(app==1) {
         draw_text(fb,x+20,y+52,"FILE MANAGER",white,1);
-        if (files_preview >= 0) {
+        if (files_view_mode == 2 && files_preview >= 0) {
+            const fat32_dirent_t *entry = (size_t)files_preview < files_fat_entry_count
+                ? &files_fat_entries[files_preview] : 0;
+            draw_text(fb,x+20,y+82,entry ? entry->name : "FAT32 FILE",muted,1);
+            if (entry) {
+                draw_text(fb,x+20,y+118,(entry->attributes & 0x01u)
+                    ? "READ ONLY FILE" : "FAT32 FILE - SOURCE READ ONLY",muted,1);
+                draw_text(fb,x+20,y+148,"SIZE (BYTES):",muted,1);
+                char size_text[24];
+                size_t digits = 0;
+                uint32_t value = entry->size;
+                do { size_text[digits++] = (char)('0' + value % 10u); value /= 10u; }
+                while (value && digits < sizeof(size_text)-1u);
+                for (size_t i = 0; i < digits / 2u; ++i) {
+                    char t = size_text[i]; size_text[i] = size_text[digits-1u-i];
+                    size_text[digits-1u-i] = t;
+                }
+                size_text[digits] = 0;
+                draw_text(fb,x+140,y+148,size_text,white,1);
+            }
+            draw_text(fb,x+20,y+(int)wh-30,"BACKSPACE RETURN TO DIRECTORY",muted,1);
+        } else if (files_preview >= 0) {
             const vfs_node_t *entry = vfs_get(files_preview);
             draw_text(fb,x+20,y+82,entry ? entry->name : "FILE",muted,1);
             draw_text(fb,x+20,y+112,"BACKSPACE RETURNS  E EDIT FILE",muted,1);
@@ -1173,6 +1298,40 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             } else {
                 draw_text(fb,x+20,y+148,"EMPTY FILE",muted,1);
             }
+        } else if (files_view_mode == 1 || files_view_mode == 2) {
+            int in_volumes = files_view_mode == 1;
+            draw_text(fb,x+20,y+82,in_volumes ? "AVAILABLE FAT32 VOLUMES" : "FAT32 DIRECTORY (READ ONLY)",muted,1);
+            size_t count = in_volumes ? files_fat_mounted_count() : files_fat_entry_count;
+            if (!count) draw_text(fb,x+28,y+126,"NO ITEMS FOUND",muted,1);
+            if ((size_t)files_selected < (size_t)files_scroll) files_scroll = files_selected;
+            if (files_selected >= files_scroll + 5) files_scroll = files_selected - 4;
+            for (size_t row=0; row<5 && (size_t)files_scroll+row<count; ++row) {
+                size_t i=(size_t)files_scroll+row;
+                int row_y=y+108+(int)row*30;
+                if ((int)i==files_selected) rect(p,pitch,w,h,x+18,row_y-3,ww-36,26,pale);
+                const char *name = "UNKNOWN";
+                const char *kind = "VOLUME";
+                char volume_name[32];
+                if (in_volumes) {
+                    size_t partition = files_fat_volume_partition(i);
+                    size_t pos = 0;
+                    const char prefix[] = "FAT32 PARTITION ";
+                    while (prefix[pos] && pos < sizeof(volume_name)-1u) { volume_name[pos]=prefix[pos]; ++pos; }
+                    unsigned number = (unsigned)partition + 1u;
+                    char digits[10]; size_t digit_count=0;
+                    do { digits[digit_count++]=(char)('0'+number%10u); number/=10u; } while(number && digit_count<sizeof(digits));
+                    while(digit_count && pos<sizeof(volume_name)-1u) volume_name[pos++]=digits[--digit_count];
+                    volume_name[pos]=0; name=volume_name; kind="READ ONLY";
+                } else {
+                    const fat32_dirent_t *entry=&files_fat_entries[i];
+                    name=entry->name;
+                    kind=(entry->attributes & 0x10u) ? "FOLDER" : "FILE";
+                }
+                draw_text(fb,x+30,row_y,name,(int)i==files_selected?white:muted,1);
+                draw_text(fb,x+(int)ww-104,row_y,kind,muted,1);
+            }
+            draw_text(fb,x+20,y+(int)wh-48,"ARROWS NAV  ENTER OPEN  BACKSPACE UP  B EDITEK FILES",muted,1);
+            draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else {
             const vfs_node_t *directory = vfs_get(files_directory);
             draw_text(fb,x+20,y+82,directory ? directory->name : "EDITEK",muted,1);
@@ -1209,7 +1368,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+20,y+(int)wh-60,files_input,muted,1);
                 draw_text(fb,x+20,y+(int)wh-42,"ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
             } else {
-                draw_text(fb,x+20,y+(int)wh-48,"ARROWS NAV  ENTER OPEN  BACKSPACE UP  C DIR  N FILE  M RENAME  D DELETE  P COPY  X CUT  V PASTE  E EDIT",muted,1);
+                draw_text(fb,x+20,y+(int)wh-48,"ARROWS NAV  ENTER OPEN  B FAT32 VOLUMES  BACKSPACE UP  C DIR  N FILE  M RENAME  D DELETE  P COPY  X CUT  V PASTE  E EDIT",muted,1);
                 draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
             }
         }
@@ -2584,6 +2743,7 @@ static void desktop_task(void *argument) {
                     files_delete_pending_node = -1;
                     files_status = "DELETE CANCELLED";
                 }
+                if (key==0x30 && files_preview<0 && !files_view_mode) files_open_volume_view(); /* B */
                 if(key==0x48 && files_preview<0) files_move_selection(-1);
                 if(key==0x50 && files_preview<0) files_move_selection(1);
                 if(key==0x1C) {
@@ -2592,15 +2752,15 @@ static void desktop_task(void *argument) {
                     else files_open_selected();
                 }
                 if(key==0x0E) files_go_parent();
-                if(files_preview<0 && key==0x2E) files_begin_input(1,0); /* C */
-                if(files_preview<0 && key==0x19) files_copy_selected(); /* P */
-                if(files_preview<0 && key==0x2D) files_cut_selected(); /* X */
-                if(files_preview<0 && key==0x2F) files_paste_clipboard(); /* V */
-                if(files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
-                if(files_preview<0 && key==0x16) files_begin_uninstall_selected(); /* U */
-                if(files_preview<0 && key==0x41) files_import_fat32_packages(); /* F7 */
-                if(files_preview<0 && key==0x1E) files_open_applications_directory(); /* A */
-                if(files_preview<0 && key==0x32) {
+                if(files_view_mode == 0 && files_preview<0 && key==0x2E) files_begin_input(1,0); /* C */
+                if(files_view_mode==0 && files_preview<0 && key==0x19) files_copy_selected(); /* P */
+                if(files_view_mode==0 && files_preview<0 && key==0x2D) files_cut_selected(); /* X */
+                if(files_view_mode==0 && files_preview<0 && key==0x2F) files_paste_clipboard(); /* V */
+                if(files_view_mode==0 && files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
+                if(files_view_mode==0 && files_preview<0 && key==0x16) files_begin_uninstall_selected(); /* U */
+                if(files_view_mode==0 && files_preview<0 && key==0x41) files_import_fat32_packages(); /* F7 */
+                if(files_view_mode==0 && files_preview<0 && key==0x1E) files_open_applications_directory(); /* A */
+                if(files_view_mode==0 && files_preview<0 && key==0x32) {
                     int id=vfs_child_at(files_directory,(size_t)files_selected);
                     const vfs_node_t *entry=vfs_get(id);
                     if (entry && !files_is_package_manifest_node(entry))
@@ -2608,9 +2768,9 @@ static void desktop_task(void *argument) {
                     else
                         files_status = "PACKAGE MANIFEST IS PROTECTED";
                 }
-                if(files_preview<0 && key==0x20)
+                if(files_view_mode==0 && files_preview<0 && key==0x20)
                     files_begin_delete_selected(); /* D: confirm before recursive delete */
-                if(files_preview>=0 && key==0x12) {
+                if(files_view_mode==0 && files_preview>=0 && key==0x12) {
                     const vfs_node_t *entry=vfs_get(files_preview);
                     if(entry && entry->type==VFS_FILE &&
                        !files_is_executable_node(entry) &&
