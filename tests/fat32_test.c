@@ -557,7 +557,9 @@ static void test_in_place_file_write(block_device_t *device) {
     read_only.attributes |= 0x01u;
     assert(!fat32_write_file(&fs, &read_only, replacement,
                              replacement_size));
-    assert(!fat32_write_file(&fs, &entries[0], replacement, 1025u));
+    /* The writer now grows chains; only lengths beyond FAT32's size field fail. */
+    assert(!fat32_write_file(&fs, &entries[0], replacement,
+                             (size_t)UINT32_MAX + 1u));
 
     /* Reject forged directory metadata before touching boot/FAT sectors. */
     uint8_t boot_before[BLOCKDEV_SECTOR_SIZE];
