@@ -723,7 +723,12 @@ static void test_delete_file(block_device_t *device) {
     assert(fat32_delete_file(&fs, &entries[1]));
     assert(fat32_list_root(&fs, entries, 4u, &count));
     assert(count == 1u);
-    assert(fat_entry_value(first_cluster) == 0u);
+    uint32_t released_fat_value =
+        (uint32_t)disk[1][first_cluster * 4u] |
+        ((uint32_t)disk[1][first_cluster * 4u + 1u] << 8) |
+        ((uint32_t)disk[1][first_cluster * 4u + 2u] << 16) |
+        ((uint32_t)disk[1][first_cluster * 4u + 3u] << 24);
+    assert((released_fat_value & 0x0FFFFFFFu) == 0u);
 
     /* A read-only device or a directory handle cannot be deleted. */
     block_device_t read_only = *device;
