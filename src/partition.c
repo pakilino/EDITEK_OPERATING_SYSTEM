@@ -315,7 +315,8 @@ static int partition_view_init_common(partition_blockdev_t *view,
     view->device.name = read_only ? "partition-read-only" : "partition";
     view->device.sector_count = sector_count;
     view->device.read = partition_read;
-    view->device.write = partition_write;
+    /* A read-only view must advertise the absence of a write capability. */
+    view->device.write = read_only ? 0 : partition_write;
     view->device.flush = partition_flush;
     view->device.context = view;
     return 1;
