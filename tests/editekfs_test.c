@@ -496,6 +496,23 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     memset(&disk[2u + 13u][0],0,BLOCKDEV_SECTOR_SIZE);
     memset(&disk[2u + 14u][0],0,BLOCKDEV_SECTOR_SIZE);
     assert(editekfs_mount(device));
+
+    /* Sibling names must remain unique for unambiguous path lookup. */
+    editekfs_node_t duplicate={0};
+    duplicate.type=2; duplicate.parent=0;
+    memcpy(duplicate.name,"BESTFIT.BIN",sizeof("BESTFIT.BIN"));
+    assert(editekfs_write_node(13,&duplicate));
+    assert(!editekfs_mount(device));
+    memset(&disk[2u + 13u][0],0,BLOCKDEV_SECTOR_SIZE);
+    assert(editekfs_mount(device));
+
+    /* A volume without its root directory is not a usable filesystem. */
+    uint8_t saved_root[BLOCKDEV_SECTOR_SIZE];
+    memcpy(saved_root,disk[2u],sizeof(saved_root));
+    memset(disk[2u],0,BLOCKDEV_SECTOR_SIZE);
+    assert(!editekfs_mount(device));
+    memcpy(disk[2u],saved_root,sizeof(saved_root));
+    assert(editekfs_mount(device));
 }
 
 static void test_v1_header_probe(void) {
