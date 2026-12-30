@@ -1,6 +1,7 @@
 #include "ahci.h"
 
 #include "pci.h"
+#include "memory.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -154,4 +155,399 @@ int editek_ahci_initialize(vmm_space_t *kernel_space,
     if (!(abar[AHCI_GHC / 4u] & AHCI_GHC_AE)) return 0;
     if (!editek_ahci_parse_registers(abar, info)) return 0;
     return 1;
+}
+
+
+#define AHCI_PORT_CMD 0x18u
+#define AHCI_PORT_TFD 0x20u
+#define AHCI_PORT_IS 0x10u
+#define AHCI_PORT_SERR 0x30u
+#define AHCI_PORT_CI 0x38u
+#define AHCI_CMD_ST (1u << 0)
+#define AHCI_CMD_FRE (1u << 4)
+#define AHCI_CMD_FR (1u << 14)
+#define AHCI_CMD_CR (1u << 15)
+#define AHCI_TFD_ERR (1u << 0)
+#define AHCI_TFD_DRQ (1u << 3)
+#define AHCI_TFD_BSY (1u << 7)
+#define AHCI_IS_TFES (1u << 30)
+#define AHCI_CMD_IDENTIFY 0xECu
+#define AHCI_CMD_READ_DMA 0xC8u
+#define AHCI_CMD_WRITE_DMA 0xCAu
+#define AHCI_CMD_READ_DMA_EXT 0x25u
+#define AHCI_CMD_WRITE_DMA_EXT 0x35u
+#define AHCI_CMD_FLUSH 0xE7u
+#define AHCI_CMD_FLUSH_EXT 0xEAu
+#define AHCI_DMA_PAGE_BYTES 4096u
+#define AHCI_SECTOR_BYTES 512u
+#define AHCI_MAX_BATCH_SECTORS 8u
+
+typedef struct __attribute__((packed)) {
+    uint16_t flags;
+    uint16_t prdt_length;
+    uint32_t transferred_bytes;
+    uint32_t table_base;
+    uint32_t table_base_upper;
+    uint32_t reserved[4];
+} ahci_command_header_t;
+
+typedef struct __attribute__((packed)) {
+    uint32_t data_base;
+    uint32_t data_base_upper;
+    uint32_t reserved;
+    uint32_t byte_count;
+} ahci_prdt_entry_t;
+
+typedef struct __attribute__((packed)) {
+    uint8_t fis[64];
+    uint8_t atapi_command[16];
+    uint8_t reserved[48];
+    ahci_prdt_entry_t prdt;
+} ahci_command_table_t;
+
+typedef struct {
+    volatile uint32_t *registers;
+    uint64_t command_list_physical;
+    uint64_t received_fis_physical;
+    uint64_t command_table_physical;
+    uint64_t bounce_physical;
+    ahci_command_header_t *command_list;
+    ahci_command_table_t *command_table;
+    uint8_t *bounce;
+    uint64_t sectors;
+    uint8_t lba48;
+    uint8_t prepared;
+    uint8_t started;
+    uint8_t present;
+    uint8_t busy;
+} ahci_port_t;
+
+static volatile uint32_t *ahci_global_registers;
+static ahci_port_t ahci_ports[EDITEK_AHCI_MAX_PORTS];
+static char ahci_device_names[EDITEK_AHCI_MAX_PORTS][8];
+
+static void ahci_zero(void *buffer, size_t length) {
+    uint8_t *bytes = (uint8_t *)buffer;
+    for (size_t i = 0; i < length; ++i) bytes[i] = 0u;
+}
+
+static void ahci_copy(void *destination, const void *source, size_t length) {
+    uint8_t *out = (uint8_t *)destination;
+    const uint8_t *in = (const uint8_t *)source;
+    for (size_t i = 0; i < length; ++i) out[i] = in[i];
+}
+
+static int ahci_wait_clear(volatile uint32_t *reg, uint32_t mask) {
+    for (uint32_t i = 0; i < 1000000u; ++i) {
+        if (!(*reg & mask)) return 1;
+        __asm__ volatile ("pause");
+    }
+    return 0;
+}
+
+static int ahci_wait_set(volatile uint32_t *reg, uint32_t mask) {
+    for (uint32_t i = 0; i < 1000000u; ++i) {
+        if ((*reg & mask) == mask) return 1;
+        __asm__ volatile ("pause");
+    }
+    return 0;
+}
+
+static int ahci_stop_engine(ahci_port_t *port) {
+    if (!port || !port->registers) return 0;
+    volatile uint32_t *command = &port->registers[AHCI_PORT_CMD / 4u];
+    *command &= ~AHCI_CMD_ST;
+    if (!ahci_wait_clear(command, AHCI_CMD_CR)) return 0;
+    *command &= ~AHCI_CMD_FRE;
+    return ahci_wait_clear(command, AHCI_CMD_FR);
+}
+
+static void ahci_release_page(uint64_t *physical, void **virtual_address) {
+    if (*physical) (void)pmm_free_page(*physical);
+    *physical = 0;
+    *virtual_address = 0;
+}
+
+static void ahci_release_port(ahci_port_t *port) {
+    if (!port) return;
+    if (port->started) (void)ahci_stop_engine(port);
+    void *command_list = port->command_list;
+    void *received_fis = port->registers
+        ? pmm_phys_to_virt(port->received_fis_physical) : 0;
+    void *command_table = port->command_table;
+    void *bounce = port->bounce;
+    ahci_release_page(&port->command_list_physical, &command_list);
+    ahci_release_page(&port->received_fis_physical, &received_fis);
+    ahci_release_page(&port->command_table_physical, &command_table);
+    ahci_release_page(&port->bounce_physical, &bounce);
+    ahci_zero(port, sizeof(*port));
+}
+
+static int ahci_allocate_page(uint64_t limit, uint64_t *physical,
+                              void **virtual_address) {
+    *physical = pmm_alloc_page_below(limit);
+    if (!*physical) return 0;
+    *virtual_address = pmm_phys_to_virt(*physical);
+    if (!*virtual_address) {
+        (void)pmm_free_page(*physical);
+        *physical = 0;
+        return 0;
+    }
+    ahci_zero(*virtual_address, AHCI_DMA_PAGE_BYTES);
+    return 1;
+}
+
+static int ahci_prepare_port(ahci_port_t *port, volatile uint32_t *registers,
+                             uint64_t dma_limit) {
+    if (!port || !registers) return 0;
+    ahci_zero(port, sizeof(*port));
+    port->registers = registers;
+    if (!ahci_stop_engine(port)) return 0;
+
+    void *command_list = 0;
+    void *received_fis = 0;
+    void *command_table = 0;
+    void *bounce = 0;
+    if (!ahci_allocate_page(dma_limit, &port->command_list_physical,
+                            &command_list) ||
+        !ahci_allocate_page(dma_limit, &port->received_fis_physical,
+                            &received_fis) ||
+        !ahci_allocate_page(dma_limit, &port->command_table_physical,
+                            &command_table) ||
+        !ahci_allocate_page(dma_limit, &port->bounce_physical, &bounce)) {
+        port->command_list = (ahci_command_header_t *)command_list;
+        port->command_table = (ahci_command_table_t *)command_table;
+        port->bounce = (uint8_t *)bounce;
+        ahci_release_port(port);
+        return 0;
+    }
+
+    port->command_list = (ahci_command_header_t *)command_list;
+    port->command_table = (ahci_command_table_t *)command_table;
+    port->bounce = (uint8_t *)bounce;
+    port->command_list[0].table_base =
+        (uint32_t)port->command_table_physical;
+    port->command_list[0].table_base_upper =
+        (uint32_t)(port->command_table_physical >> 32);
+
+    registers[0x00u / 4u] = (uint32_t)port->command_list_physical;
+    registers[0x04u / 4u] = (uint32_t)(port->command_list_physical >> 32);
+    registers[0x08u / 4u] = (uint32_t)port->received_fis_physical;
+    registers[0x0Cu / 4u] = (uint32_t)(port->received_fis_physical >> 32);
+    registers[AHCI_PORT_IS / 4u] = 0xFFFFFFFFu;
+    registers[AHCI_PORT_SERR / 4u] = 0xFFFFFFFFu;
+    port->prepared = 1u;
+    return 1;
+}
+
+static int ahci_start_engine(ahci_port_t *port) {
+    if (!port || !port->prepared) return 0;
+    volatile uint32_t *command = &port->registers[AHCI_PORT_CMD / 4u];
+    *command |= AHCI_CMD_FRE;
+    if (!ahci_wait_set(command, AHCI_CMD_FR)) return 0;
+    *command |= AHCI_CMD_ST;
+    if (!ahci_wait_set(command, AHCI_CMD_CR)) return 0;
+    port->started = 1u;
+    return 1;
+}
+
+static int ahci_issue(ahci_port_t *port, uint8_t command, uint64_t lba,
+                      uint16_t sectors, int write, uint32_t transfer_bytes,
+                      int identify) {
+    if (!port || !port->started || !port->command_list ||
+        !port->command_table || !port->bounce) return 0;
+    volatile uint32_t *tfd = &port->registers[AHCI_PORT_TFD / 4u];
+    if (!ahci_wait_clear(tfd, AHCI_TFD_BSY | AHCI_TFD_DRQ)) return 0;
+
+    ahci_command_header_t *header = &port->command_list[0];
+    ahci_command_table_t *table = port->command_table;
+    ahci_zero(table, sizeof(*table));
+    header->flags = (uint16_t)(5u | (write ? (1u << 6) : 0u));
+    header->prdt_length = transfer_bytes ? 1u : 0u;
+    header->transferred_bytes = 0u;
+
+    uint8_t *fis = table->fis;
+    fis[0] = 0x27u;
+    fis[1] = 0x80u;
+    fis[2] = command;
+    if (identify) {
+        fis[7] = 0u;
+    } else if (command == AHCI_CMD_FLUSH || command == AHCI_CMD_FLUSH_EXT) {
+        fis[7] = 0x40u;
+    } else if (port->lba48) {
+        fis[4] = (uint8_t)lba;
+        fis[5] = (uint8_t)(lba >> 8);
+        fis[6] = (uint8_t)(lba >> 16);
+        fis[7] = 0x40u;
+        fis[8] = (uint8_t)(lba >> 24);
+        fis[9] = (uint8_t)(lba >> 32);
+        fis[10] = (uint8_t)(lba >> 40);
+        fis[12] = (uint8_t)sectors;
+        fis[13] = (uint8_t)(sectors >> 8);
+    } else {
+        if (lba >= 0x10000000ULL || sectors > 255u) return 0;
+        fis[4] = (uint8_t)lba;
+        fis[5] = (uint8_t)(lba >> 8);
+        fis[6] = (uint8_t)(lba >> 16);
+        fis[7] = (uint8_t)(0x40u | ((lba >> 24) & 0x0Fu));
+        fis[12] = (uint8_t)sectors;
+    }
+
+    if (transfer_bytes) {
+        if (transfer_bytes > AHCI_DMA_PAGE_BYTES) return 0;
+        table->prdt.data_base = (uint32_t)port->bounce_physical;
+        table->prdt.data_base_upper =
+            (uint32_t)(port->bounce_physical >> 32);
+        table->prdt.byte_count = (transfer_bytes - 1u) & 0x003FFFFFu;
+        table->prdt.byte_count |= 1u << 31;
+    }
+
+    port->registers[AHCI_PORT_IS / 4u] = 0xFFFFFFFFu;
+    port->registers[AHCI_PORT_SERR / 4u] = 0xFFFFFFFFu;
+    __asm__ volatile ("mfence" ::: "memory");
+    port->registers[AHCI_PORT_CI / 4u] = 1u;
+    for (uint32_t wait = 0; wait < 10000000u; ++wait) {
+        if (!(port->registers[AHCI_PORT_CI / 4u] & 1u)) {
+            __asm__ volatile ("mfence" ::: "memory");
+            if (port->registers[AHCI_PORT_IS / 4u] & AHCI_IS_TFES)
+                return 0;
+            if (*tfd & AHCI_TFD_ERR) return 0;
+            return 1;
+        }
+        if (port->registers[AHCI_PORT_IS / 4u] & AHCI_IS_TFES)
+            return 0;
+        __asm__ volatile ("pause");
+    }
+    return 0;
+}
+
+static int ahci_identify(ahci_port_t *port) {
+    if (!ahci_issue(port, AHCI_CMD_IDENTIFY, 0u, 0u, 0, AHCI_SECTOR_BYTES, 1))
+        return 0;
+    const uint16_t *words = (const uint16_t *)port->bounce;
+    if (!(words[49] & (1u << 9))) return 0;
+    uint16_t command_sets = words[83];
+    uint64_t sectors28 = (uint32_t)words[60] |
+                         ((uint64_t)words[61] << 16);
+    uint64_t sectors48 = (uint64_t)words[100] |
+                         ((uint64_t)words[101] << 16) |
+                         ((uint64_t)words[102] << 32) |
+                         ((uint64_t)words[103] << 48);
+    int lba48 = (command_sets & 0xC000u) == 0x4000u &&
+                (command_sets & (1u << 10));
+    if (lba48 && sectors48 && sectors48 <= (1ULL << 48)) {
+        port->lba48 = 1u;
+        port->sectors = sectors48;
+    } else if (sectors28 && sectors28 <= 0x10000000ULL) {
+        port->lba48 = 0u;
+        port->sectors = sectors28;
+    } else {
+        return 0;
+    }
+    return port->sectors != 0u;
+}
+
+static int ahci_block_transfer(block_device_t *device, uint64_t lba,
+                               uint32_t count, void *buffer, int write) {
+    ahci_port_t *port = device ? (ahci_port_t *)device->context : 0;
+    if (!port || !port->present || !buffer || !count ||
+        lba >= port->sectors || (uint64_t)count > port->sectors - lba)
+        return 0;
+    if (__atomic_test_and_set(&port->busy, __ATOMIC_ACQUIRE)) return 0;
+
+    uint8_t *bytes = (uint8_t *)buffer;
+    uint32_t remaining = count;
+    int success = 1;
+    while (remaining) {
+        uint32_t batch = remaining > AHCI_MAX_BATCH_SECTORS
+            ? AHCI_MAX_BATCH_SECTORS : remaining;
+        uint32_t transfer_bytes = batch * AHCI_SECTOR_BYTES;
+        if (write) ahci_copy(port->bounce, bytes, transfer_bytes);
+        uint8_t command = port->lba48
+            ? (write ? AHCI_CMD_WRITE_DMA_EXT : AHCI_CMD_READ_DMA_EXT)
+            : (write ? AHCI_CMD_WRITE_DMA : AHCI_CMD_READ_DMA);
+        if (!ahci_issue(port, command, lba, (uint16_t)batch, write,
+                        transfer_bytes, 0)) {
+            success = 0;
+            break;
+        }
+        if (!write) ahci_copy(bytes, port->bounce, transfer_bytes);
+        bytes += transfer_bytes;
+        lba += batch;
+        remaining -= batch;
+    }
+    __atomic_clear(&port->busy, __ATOMIC_RELEASE);
+    return success;
+}
+
+static int ahci_block_read(block_device_t *device, uint64_t lba,
+                           uint32_t count, void *buffer) {
+    return ahci_block_transfer(device, lba, count, buffer, 0);
+}
+
+static int ahci_block_write(block_device_t *device, uint64_t lba,
+                            uint32_t count, const void *buffer) {
+    return ahci_block_transfer(device, lba, count, (void *)buffer, 1);
+}
+
+static int ahci_block_flush(block_device_t *device) {
+    ahci_port_t *port = device ? (ahci_port_t *)device->context : 0;
+    if (!port || !port->present) return 0;
+    if (__atomic_test_and_set(&port->busy, __ATOMIC_ACQUIRE)) return 0;
+    int success = ahci_issue(port,
+        port->lba48 ? AHCI_CMD_FLUSH_EXT : AHCI_CMD_FLUSH,
+        0u, 0u, 0, 0u, 0);
+    __atomic_clear(&port->busy, __ATOMIC_RELEASE);
+    return success;
+}
+
+size_t editek_ahci_start_storage(const editek_ahci_info_t *info,
+                                 block_device_t *devices, size_t capacity) {
+    if (!info || !ahci_global_registers || !devices || !capacity) return 0;
+    size_t prepared_count = 0u;
+    uint64_t dma_limit = info->supports_64bit_dma
+        ? PMM_MAX_PHYS_BYTES : 0x100000000ULL;
+
+    for (uint32_t index = 0; index < EDITEK_AHCI_MAX_PORTS &&
+         prepared_count < capacity; ++index) {
+        if (!(info->sata_ports & (1u << index))) continue;
+        volatile uint32_t *registers = ahci_global_registers +
+            (AHCI_PORT_BASE + index * AHCI_PORT_STRIDE) / 4u;
+        if (ahci_prepare_port(&ahci_ports[index], registers, dma_limit))
+            ++prepared_count;
+    }
+    if (!prepared_count) return 0;
+
+    if (!editek_pci_enable_bus_master(pci_read_adapter, pci_write_adapter,
+                                      0, info->pci.bus, info->pci.device,
+                                      info->pci.function)) {
+        for (size_t i = 0; i < EDITEK_AHCI_MAX_PORTS; ++i)
+            if (ahci_ports[i].prepared) ahci_release_port(&ahci_ports[i]);
+        return 0;
+    }
+
+    size_t found = 0u;
+    for (uint32_t index = 0; index < EDITEK_AHCI_MAX_PORTS &&
+         found < capacity; ++index) {
+        ahci_port_t *port = &ahci_ports[index];
+        if (!port->prepared) continue;
+        if (!ahci_start_engine(port) || !ahci_identify(port)) {
+            ahci_release_port(port);
+            continue;
+        }
+        port->present = 1u;
+        char *name = ahci_device_names[index];
+        name[0] = 'A'; name[1] = 'H'; name[2] = 'C'; name[3] = 'I';
+        name[4] = (char)('0' + (index / 10u));
+        name[5] = (char)('0' + (index % 10u));
+        name[6] = 0;
+        devices[found].name = name;
+        devices[found].sector_count = port->sectors;
+        devices[found].read = ahci_block_read;
+        devices[found].write = ahci_block_write;
+        devices[found].flush = ahci_block_flush;
+        devices[found].context = port;
+        ++found;
+    }
+    return found;
 }
