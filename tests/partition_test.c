@@ -136,6 +136,8 @@ int main(void) {
     put32(header + 88, crc32_test(&disk[2][0], 4u * 128u));
     put32(header + 16, 0);
     put32(header + 16, crc32_test(header, 92));
+    assert(partition_scan(&diskdev, entries, 4) == 1);
+    assert(entries[0].start_lba == 40 && entries[0].sector_count == 40);
     assert(partition_view_init(&view, &diskdev, entries[0].start_lba,
                                entries[0].sector_count));
 
