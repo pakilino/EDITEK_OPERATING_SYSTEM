@@ -405,6 +405,7 @@ static int files_uninstall_pending;
 static char files_uninstall_app_id[EDI_PACKAGE_APP_ID_MAX + 1u];
 static int files_clipboard_node = -1;
 static int files_clipboard_cut;
+static int files_delete_pending_node = -1;
 #define installer_selected desktop_app_state[5].installer.flow.selected
 #define installer_confirm desktop_app_state[5].installer.confirm
 #define installer_migration_mode desktop_app_state[5].installer.flow.mode
@@ -558,6 +559,49 @@ static int files_build_copy_name(int source, char output[VFS_NAME_MAX + 1]) {
         if (available) return 1;
     }
     return 0;
+}
+
+static int files_node_is_in_subtree(int node, int root) {
+    for (size_t depth = 0; depth < VFS_MAX_NODES && node >= 0; ++depth) {
+        if (node == root) return 1;
+        node = vfs_parent(node);
+    }
+    return 0;
+}
+
+static void files_begin_delete_selected(void) {
+    int node = vfs_child_at(files_directory, (size_t)files_selected);
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || files_is_package_manifest_node(entry)) {
+        files_status = "SELECT A DELETABLE ITEM";
+        return;
+    }
+    files_delete_pending_node = node;
+    if (entry->type == VFS_DIRECTORY && vfs_child_count(node))
+        files_status = "ENTER CONFIRM DELETE FOLDER AND CONTENTS  ESC CANCEL";
+    else
+        files_status = "ENTER CONFIRM DELETE  ESC CANCEL";
+}
+
+static void files_confirm_delete(void) {
+    int node = files_delete_pending_node;
+    const vfs_node_t *entry = vfs_get(node);
+    files_delete_pending_node = -1;
+    if (!entry || files_is_package_manifest_node(entry)) {
+        files_status = "DELETE CANCELLED - ITEM CHANGED";
+        return;
+    }
+    if (!vfs_delete_tree(node)) {
+        files_status = "DELETE FAILED - STORAGE OR FILESYSTEM ERROR";
+        return;
+    }
+    if (files_clipboard_node >= 0 &&
+        files_node_is_in_subtree(files_clipboard_node, node)) {
+        files_clipboard_node = -1;
+        files_clipboard_cut = 0;
+    }
+    files_status = "ITEM DELETED";
+    files_clamp_selection();
 }
 
 static void files_copy_selected(void) {
@@ -2397,6 +2441,9 @@ static void desktop_task(void *argument) {
                 files_uninstall_pending = 0;
                 files_uninstall_app_id[0] = 0;
                 files_status = "UNINSTALL CANCELLED";
+            } else if (active_app==1 && files_delete_pending_node >= 0) {
+                files_delete_pending_node = -1;
+                files_status = "DELETE CANCELLED";
             } else if (active_app==1 && files_mode) files_finish_input(0);
             else if (active_app==5 &&
                      installer_migration_mode!=EDI_INSTALLER_FLOW_NORMAL) {
@@ -2531,10 +2578,16 @@ static void desktop_task(void *argument) {
                     files_uninstall_app_id[0] = 0;
                     files_status = "UNINSTALL CANCELLED";
                 }
+                if (files_delete_pending_node >= 0 &&
+                    key != 0x1C && key != 0x20) {
+                    files_delete_pending_node = -1;
+                    files_status = "DELETE CANCELLED";
+                }
                 if(key==0x48 && files_preview<0) files_move_selection(-1);
                 if(key==0x50 && files_preview<0) files_move_selection(1);
                 if(key==0x1C) {
-                    if (files_uninstall_pending) files_confirm_uninstall();
+                    if (files_delete_pending_node >= 0) files_confirm_delete();
+                    else if (files_uninstall_pending) files_confirm_uninstall();
                     else files_open_selected();
                 }
                 if(key==0x0E) files_go_parent();
@@ -2554,15 +2607,8 @@ static void desktop_task(void *argument) {
                     else
                         files_status = "PACKAGE MANIFEST IS PROTECTED";
                 }
-                if(files_preview<0 && key==0x20) {
-                    int id=vfs_child_at(files_directory,(size_t)files_selected);
-                    const vfs_node_t *entry = vfs_get(id);
-                    if (files_is_package_manifest_node(entry))
-                        files_status = "PACKAGE MANIFEST IS PROTECTED";
-                    else
-                        files_status=vfs_delete(id) ? "ITEM DELETED" : "CANNOT DELETE - FOLDER MUST BE EMPTY";
-                    files_clamp_selection();
-                }
+                if(files_preview<0 && key==0x20)
+                    files_begin_delete_selected(); /* D: confirm before recursive delete */
                 if(files_preview>=0 && key==0x12) {
                     const vfs_node_t *entry=vfs_get(files_preview);
                     if(entry && entry->type==VFS_FILE &&
