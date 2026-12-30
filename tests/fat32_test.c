@@ -771,6 +771,11 @@ int main(void) {
     put16(disk[0] + 40u, 0x0100u);
     assert(!fat32_mount(&fs, &device));
 
+    /* FAT must have enough entries for every data cluster. */
+    make_volume();
+    put32(disk[0] + 32u, TEST_DISK_SECTORS);
+    assert(!fat32_mount(&fs, &device));
+
     /* Invalid sector geometry must not mount. */
     make_volume();
     put16(disk[0] + 11, 1024u);
