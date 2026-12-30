@@ -79,6 +79,31 @@ static inline int ata_pio_identify_lba48_capacity_valid(uint64_t sectors) {
     return sectors != 0u && sectors <= ATA_PIO_LBA48_SECTOR_LIMIT;
 }
 
+/* ATA IDENTIFY strings store the first character in the high byte of each word. */
+static inline void ata_pio_identify_string(const uint16_t *words,
+                                            size_t word_count,
+                                            char *out, size_t capacity) {
+    if (!out || !capacity) return;
+    size_t position = 0;
+    if (words) {
+        for (size_t i = 0; i < word_count; ++i) {
+            uint8_t pair[2] = {(uint8_t)(words[i] >> 8), (uint8_t)words[i]};
+            for (size_t j = 0; j < 2; ++j) {
+                if (position + 1u >= capacity) break;
+                uint8_t ch = pair[j];
+                if (ch < 0x20u || ch > 0x7Eu) ch = '?';
+                out[position++] = (char)ch;
+            }
+            if (position + 1u >= capacity) break;
+        }
+    }
+    while (position && out[position - 1u] == ' ') --position;
+    out[position] = 0;
+}
+
+/* Return the decoded model for a device registered by ata_pio_init. */
+const char *ata_pio_model(const block_device_t *device);
+
 /* Probe legacy ATA PIO channels and register LBA28/LBA48 disks. */
 /* Mask bit 0 enables primary; bit 1 enables secondary compatibility mode. */
 size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_mask);
