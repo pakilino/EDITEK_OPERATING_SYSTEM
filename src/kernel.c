@@ -904,6 +904,45 @@ static void files_open_volume_view(void) {
     files_preview = -1;
     files_status = "FAT32 VOLUMES - READ ONLY  ENTER OPEN  BACKSPACE RETURN";
 }
+static int files_import_fat32_selected(void) {
+    if (files_view_mode != 2 || files_preview < 0 ||
+        (size_t)files_preview >= files_fat_entry_count) {
+        files_status = "SELECT A FAT32 FILE FIRST";
+        return 0;
+    }
+    const fat32_dirent_t *entry = &files_fat_entries[files_preview];
+    if ((entry->attributes & 0x10u) || (entry->attributes & 0x08u)) {
+        files_status = "ONLY REGULAR FILES CAN BE IMPORTED";
+        return 0;
+    }
+    if (entry->size >= VFS_CONTENT_MAX) {
+        files_status = "FILE TOO LARGE FOR CURRENT VFS IMPORT LIMIT";
+        return 0;
+    }
+    size_t name_length = 0;
+    while (name_length < sizeof(entry->name) && entry->name[name_length])
+        ++name_length;
+    if (!name_length || name_length > VFS_NAME_MAX) {
+        files_status = "FILENAME TOO LONG FOR EDITEKFS";
+        return 0;
+    }
+    uint8_t data[VFS_CONTENT_MAX];
+    fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
+    if (!volume->mounted || !fat32_read_file(volume, entry, 0u,
+                                              data, entry->size)) {
+        files_status = "FAT32 READ FAILED - NOTHING IMPORTED";
+        return 0;
+    }
+    int created = vfs_create_file_data(files_directory, entry->name,
+                                        data, entry->size);
+    if (created < 0) {
+        files_status = "IMPORT FAILED - NAME EXISTS OR STORAGE FULL";
+        return 0;
+    }
+    files_status = "FILE IMPORTED INTO CURRENT EDITEKFS FOLDER";
+    boot_diag("EDITEK FILE MANAGER: FAT32 FILE IMPORTED\r\n");
+    return 1;
+}
 static void files_load_fat_directory(void) {
     if (!files_fat_depth || files_fat_depth > 16u) {
         files_fat_entry_count = 0;
@@ -1280,7 +1319,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 size_text[digits] = 0;
                 draw_text(fb,x+140,y+148,size_text,white,1);
             }
-            draw_text(fb,x+20,y+(int)wh-30,"BACKSPACE RETURN TO DIRECTORY",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,"I IMPORT TO EDITEKFS  BACKSPACE RETURN",muted,1);
+            draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else if (files_preview >= 0) {
             const vfs_node_t *entry = vfs_get(files_preview);
             draw_text(fb,x+20,y+82,entry ? entry->name : "FILE",muted,1);
@@ -2770,6 +2810,8 @@ static void desktop_task(void *argument) {
                 }
                 if(files_view_mode==0 && files_preview<0 && key==0x20)
                     files_begin_delete_selected(); /* D: confirm before recursive delete */
+                if(files_view_mode==2 && files_preview>=0 && key==0x17)
+                    files_import_fat32_selected(); /* I: import FAT32 file */
                 if(files_view_mode==0 && files_preview>=0 && key==0x12) {
                     const vfs_node_t *entry=vfs_get(files_preview);
                     if(entry && entry->type==VFS_FILE &&
