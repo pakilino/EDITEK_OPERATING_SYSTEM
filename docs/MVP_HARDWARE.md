@@ -31,6 +31,7 @@ This document defines the hardware profile the current MVP is being prepared for
 - Wi-Fi, Ethernet networking, audio devices, and vendor-specific GPU acceleration.
 - A universal compatibility guarantee across all PC models.
 - Secure Boot validation.
+- ACPI shutdown/reboot controls; use the PC's physical power controls to turn the machine off until OS power management is implemented.
 
 ## Manual validation boundary
 
