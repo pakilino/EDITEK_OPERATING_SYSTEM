@@ -233,7 +233,11 @@ int vfs_find_path(const char *path) {
         current = found;
         if (position < length) {
             ++position;
-            if (position == length) return -1;
+            /* A single trailing slash is valid only for a directory path. */
+            if (position == length) {
+                const vfs_node_t *last = vfs_get(current);
+                return last && last->type == VFS_DIRECTORY ? current : -1;
+            }
         }
     }
     return current;
