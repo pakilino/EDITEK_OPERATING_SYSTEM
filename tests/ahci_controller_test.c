@@ -62,21 +62,23 @@ int main(void) {
     registers[0x00u / 4u] = (1u << 31) | (3u << 8) | 0x1Fu;
     registers[0x10u / 4u] = 0x00010300u;
     registers[0x24u / 4u] = 1u;
-    registers[0x0Cu / 4u] = (1u << 0) | (1u << 2) | (1u << 31);
+    registers[0x0Cu / 4u] = (1u << 0) | (1u << 2) | (1u << 3) | (1u << 31);
 
     registers[PORT_BASE(0) + 0x28u / 4u] = 0x103u;
     registers[PORT_BASE(0) + 0x24u / 4u] = 0x00000101u;
     registers[PORT_BASE(2) + 0x28u / 4u] = 0x103u;
     registers[PORT_BASE(2) + 0x24u / 4u] = 0xEB140101u;
+    registers[PORT_BASE(3) + 0x28u / 4u] = 0x603u; /* slumber */
+    registers[PORT_BASE(3) + 0x24u / 4u] = 0x00000101u;
     registers[PORT_BASE(31) + 0x28u / 4u] = 0x101u;
     registers[PORT_BASE(31) + 0x24u / 4u] = 0x00000101u;
 
     assert(editek_ahci_parse_registers(registers, &info));
     assert(info.version == 0x00010300u);
     assert(info.supports_64bit_dma == 1u);
-    assert(info.implemented_port_count == 3u);
-    assert(info.sata_port_count == 1u);
-    assert(info.sata_ports == 1u);
+    assert(info.implemented_port_count == 4u);
+    assert(info.sata_port_count == 2u);
+    assert(info.sata_ports == ((1u << 0) | (1u << 3)));
     assert(!editek_ahci_parse_registers(0, &info));
     assert(!editek_ahci_parse_registers(registers, 0));
 
