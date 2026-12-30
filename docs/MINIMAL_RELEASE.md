@@ -98,3 +98,17 @@ Do not advertise the MVP as suitable for a primary computer or important data un
 6. **MVP-5: Release hardening** — owner hardware validation, supported-hardware documentation, release notes, checksums, and recovery guidance.
 
 The long-term roadmap remains active after the MVP. Deferred features should be added through later, compatible updates rather than blocking the first useful release.
+
+## MVP-1 implementation status (2026-12-30)
+
+The storage-foundation engineering baseline is implemented and host/build-verified for the currently documented **legacy ATA PIO compatibility/ISA profile**. This does not claim AHCI, NVMe, or universal PC support, and it does not replace the owner's later hardware validation.
+
+- PCI inventory distinguishes IDE compatibility-mode, AHCI, and NVMe controllers. ATA PIO is the only implemented writable physical-disk path.
+- ATA IDENTIFY model, disk path, disk capacity, and discovered partition capacity are exposed in the partition inventory.
+- MBR, EBR, and GPT discovery use bounded partition views and host-side bounds/corruption tests.
+- EDITEKFS-backed VFS supports persistent create/read/write/rename/move/copy/delete paths, checksummed file data, flush/error propagation, and remount persistence regression tests.
+- VFS refuses to report persistent storage ready when the backing device lacks write or flush callbacks. Read-only partition views advertise no write callback.
+- ATA writes are disabled when a write cache may be active but the drive does not advertise a supported cache-flush command. Such disks remain available through read-only partition views, and boot diagnostics report the read-only restriction.
+- Regression and build evidence: workflows [#2435](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52811606261), [#2436](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52811793935), [#2437](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52812090874), [#2438](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52812225044), [#2439](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52812231822), and [#2442–#2455](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions) completed successfully on the development branch. Intermediate #2440/#2441 failures were caused by a malformed test fixture and were corrected by #2442.
+
+**Still outside this baseline:** AHCI and NVMe block drivers, and owner validation on the exact declared PC/firmware/storage combination. Do not treat successful CI or ISO packaging as proof of hardware support.
