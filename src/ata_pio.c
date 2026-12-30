@@ -285,7 +285,7 @@ static int ata_flush(block_device_t *bd) {
 #endif
         return 0;
     }
-    select_device(d);
+    select_device(d, d->lba48);
     if (!wait_not_busy(d->io)) return 0;
     outb((uint16_t)(d->io + ATA_REG_COMMAND),
          d->flush_ext ? ATA_CMD_CACHE_FLUSH_EXT : ATA_CMD_CACHE_FLUSH);
