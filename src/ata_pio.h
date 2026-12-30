@@ -104,6 +104,12 @@ static inline void ata_pio_identify_string(const uint16_t *words,
 /* Return the decoded model for a device registered by ata_pio_init. */
 const char *ata_pio_model(const block_device_t *device);
 
+/* A possibly active write cache requires a supported cache-flush command. */
+static inline int ata_pio_write_persistence_supported(int flush_supported,
+                                                       int cache_may_be_enabled) {
+    return flush_supported || !cache_may_be_enabled;
+}
+
 /* Probe legacy ATA PIO channels and register LBA28/LBA48 disks. */
 /* Mask bit 0 enables primary; bit 1 enables secondary compatibility mode. */
 size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_mask);
