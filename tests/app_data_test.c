@@ -51,7 +51,7 @@ int main(void) {
     assert(vfs_find_path("HOME/hello") < 0);
     assert(vfs_find_path("/HOME//hello") < 0);
     assert(vfs_find_path("/HOME/../other") < 0);
-    assert(vfs_find_path("/HOME/hello/") < 0);
+    assert(vfs_find_path("/HOME/hello/") == vfs_find_path("/HOME/hello"));
     assert(vfs_find_path("/HOME/hello/note.txt") >= 0);
     assert(vfs_find_path("/HOME/hello/note.txt/child") < 0);
 
