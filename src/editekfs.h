@@ -28,8 +28,9 @@ int editekfs_format(block_device_t *device);
 /* Explicitly destructive install: formats only the supplied partition volume. */
 int editekfs_install(block_device_t *device);
 int editekfs_mount(block_device_t *device);
-/* Header-only probe; migration performs full node-tree validation. */
+/* Header-only probes; migration performs full node-tree validation. */
 int editekfs_is_v1(block_device_t *device);
+int editekfs_is_v2(block_device_t *device);
 /* Copy a validated v1 volume into a separate v2 destination; source is preserved. */
 int editekfs_migrate_v1(block_device_t *source, block_device_t *destination);
 int editekfs_read_node(unsigned node, editekfs_node_t *out);
