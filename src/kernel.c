@@ -3272,47 +3272,53 @@ static void desktop_task(void *argument) {
                 (EDITEK_KEY_MOD_CTRL | EDITEK_KEY_MOD_SHIFT))
                 task_manager_shortcut = 1;
 
-            if (power_confirm_action && !released && !extended && base_code == 0x1Cu) {
-                power_execute_request = 1;
-                key = -1;
-            } else if (power_confirm_action && !released && !extended && base_code == 0x01u) {
-                power_confirm_action = 0;
-                power_message = "POWER ACTION CANCELLED";
-                power_message_visible = 1;
-                key = -1;
-            } else if (power_message_visible && !power_confirm_action &&
-                       !released && !extended) {
+            if (power_confirm_action) {
+                if (!released && !extended && base_code == 0x1Cu) {
+                    power_execute_request = 1;
+                    key = -1;
+                } else if (!released && !extended && base_code == 0x01u) {
+                    power_confirm_action = 0;
+                    power_message = "POWER ACTION CANCELLED";
+                    power_message_visible = 1;
+                    key = -1;
+                } else {
+                    key = -1;
+                }
+            } else if (power_message_visible && !released && !extended) {
                 power_message_visible = 0;
                 power_message = NULL;
                 key = -1;
             }
 
             if (power_execute_request) {
-            int requested_action = power_confirm_action;
-            power_confirm_action = 0;
-            __asm__ volatile ("cli" ::: "memory");
-            if (!editek_power_flush_devices(storage_devices, storage_count)) {
-                __asm__ volatile ("sti" ::: "memory");
-                power_message = "DISK FLUSH FAILED - ACTION BLOCKED";
-                power_message_visible = 1;
-            } else if (requested_action == 1) {
-                power_message = "SAFE TO POWER OFF - USE POWER BUTTON";
-                power_message_visible = 1;
-                redraw(fb, menu_open, active_app, mouse_x, mouse_y);
-                halt_forever();
-            } else {
-                if (wait_input_clear()) {
-                    outb(0x64, 0xFE);
-                    for (unsigned wait = 0; wait < 1000000u; ++wait)
-                        __asm__ volatile ("pause");
+                int requested_action = power_confirm_action;
+                power_confirm_action = 0;
+                __asm__ volatile ("cli" ::: "memory");
+                if (!editek_power_flush_devices(storage_devices, storage_count)) {
+                    __asm__ volatile ("sti" ::: "memory");
+                    power_message = "DISK FLUSH FAILED - ACTION BLOCKED";
+                    power_message_visible = 1;
+                } else if (requested_action == 1) {
+                    power_message = "SAFE TO POWER OFF - USE POWER BUTTON";
+                    power_message_visible = 1;
+                    redraw(fb, menu_open, active_app, mouse_x, mouse_y);
+                    halt_forever();
+                } else {
+                    if (wait_input_clear()) {
+                        outb(0x64, 0xFE);
+                        for (unsigned wait = 0; wait < 1000000u; ++wait)
+                            __asm__ volatile ("pause");
+                    }
+                    __asm__ volatile ("sti" ::: "memory");
+                    power_message = "RESET UNAVAILABLE - SAFE TO POWER OFF";
+                    power_message_visible = 1;
                 }
-                __asm__ volatile ("sti" ::: "memory");
-                power_message = "RESET UNAVAILABLE - SAFE TO POWER OFF";
-                power_message_visible = 1;
+                redraw(fb, menu_open, active_app, mouse_x, mouse_y);
             }
-            redraw(fb, menu_open, active_app, mouse_x, mouse_y);
-        }
-        if (task_manager_shortcut) {
+
+            if (power_confirm_action || power_message_visible) {
+                key = -1;
+            } else if (task_manager_shortcut) {
                 key = -1;
             } else {
                 int routed = editek_window_post_key_event(key_code, released,
