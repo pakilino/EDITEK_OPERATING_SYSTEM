@@ -136,3 +136,74 @@ void *pmm_phys_to_virt(uint64_t physical_address) {
         return 0;
     return (void *)(uintptr_t)(direct_map_offset + physical_address);
 }
+
+
+/* Find and reserve a contiguous run without crossing unavailable frames.
+   max_address is exclusive, matching the DMA address-width limit contract. */
+static uint64_t pmm_find_contiguous_run(uint64_t first, uint64_t end,
+                                        uint64_t page_count) {
+    if (first < PMM_FIRST_FRAME) first = PMM_FIRST_FRAME;
+    if (end > PMM_MAX_FRAMES) end = PMM_MAX_FRAMES;
+    if (first >= end || page_count > end - first) return 0;
+
+    uint64_t run = 0;
+    uint64_t run_start = 0;
+    for (uint64_t frame = first; frame < end; ++frame) {
+        if (!bit_test(used_bitmap, frame)) {
+            if (!run) run_start = frame;
+            ++run;
+            if (run == page_count) {
+                for (uint64_t reserved = run_start;
+                     reserved < run_start + page_count; ++reserved) {
+                    bit_set(used_bitmap, reserved);
+                    bit_set(allocated_bitmap, reserved);
+                }
+                free_frames -= page_count;
+                allocation_hint = run_start + page_count;
+                if (allocation_hint >= PMM_MAX_FRAMES)
+                    allocation_hint = PMM_FIRST_FRAME;
+                return run_start * PAGE_SIZE;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    return 0;
+}
+
+uint64_t pmm_alloc_contiguous_pages(size_t page_count, uint64_t max_address) {
+    if (!page_count || !free_frames || max_address <= PAGE_SIZE ||
+        max_address > PMM_MAX_PHYS_BYTES) return 0;
+    uint64_t limit_frame = max_address / PAGE_SIZE;
+    if ((uint64_t)page_count > limit_frame - PMM_FIRST_FRAME) return 0;
+
+    uint64_t hint = allocation_hint;
+    if (hint < PMM_FIRST_FRAME || hint >= limit_frame)
+        hint = PMM_FIRST_FRAME;
+    uint64_t result = pmm_find_contiguous_run(hint, limit_frame,
+                                              (uint64_t)page_count);
+    if (!result && hint > PMM_FIRST_FRAME)
+        result = pmm_find_contiguous_run(PMM_FIRST_FRAME, hint,
+                                         (uint64_t)page_count);
+    return result;
+}
+
+int pmm_free_contiguous_pages(uint64_t physical_address, size_t page_count) {
+    if (!physical_address || (physical_address & (PAGE_SIZE - 1u)) ||
+        !page_count || physical_address >= PMM_MAX_PHYS_BYTES) return 0;
+    uint64_t first = physical_address / PAGE_SIZE;
+    if (first < PMM_FIRST_FRAME || (uint64_t)page_count > PMM_MAX_FRAMES - first)
+        return 0;
+
+    /* Validate the entire run before changing allocator state. */
+    for (uint64_t frame = first; frame < first + (uint64_t)page_count; ++frame)
+        if (!bit_test(allocated_bitmap, frame)) return 0;
+
+    for (uint64_t frame = first; frame < first + (uint64_t)page_count; ++frame) {
+        bit_clear(allocated_bitmap, frame);
+        bit_clear(used_bitmap, frame);
+    }
+    free_frames += (uint64_t)page_count;
+    if (first < allocation_hint) allocation_hint = first;
+    return 1;
+}
