@@ -156,14 +156,15 @@ static void test_install_get_manifest_and_uninstall(void) {
     assert(manifest.flags == EDI_PROCESS_CAP_ALL);
 
     /* A manifest with trailing data is not accepted as a valid install record. */
+    editek_package_manifest_t saved_manifest = manifest;
     uint8_t oversized_manifest[sizeof(manifest) + 1u];
-    memcpy(oversized_manifest, &manifest, sizeof(manifest));
+    memcpy(oversized_manifest, &saved_manifest, sizeof(saved_manifest));
     oversized_manifest[sizeof(manifest)] = 0u;
     assert(vfs_write_file_data(installed.manifest_file, oversized_manifest,
                                sizeof(oversized_manifest)));
     assert(!editek_package_get_manifest("calculator", &manifest));
-    assert(vfs_write_file_data(installed.manifest_file, &manifest,
-                               sizeof(manifest)));
+    assert(vfs_write_file_data(installed.manifest_file, &saved_manifest,
+                               sizeof(saved_manifest)));
     assert(editek_package_get_manifest("calculator", &manifest));
 
     editek_process_t launched_process = {0};
