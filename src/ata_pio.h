@@ -29,6 +29,7 @@ static inline int ata_pio_identify_512byte_sectors_valid(uint16_t word106,
 }
 
 /* Probe legacy ATA PIO channels and register detected LBA28 disks. */
-size_t ata_pio_init(block_device_t *devices, size_t capacity);
+/* Mask bit 0 enables primary; bit 1 enables secondary compatibility mode. */
+size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_mask);
 
 #endif
