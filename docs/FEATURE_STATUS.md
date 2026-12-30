@@ -214,3 +214,10 @@ Do not infer manual boot success for any other build from a successful workflow 
 - Shutdown safely halts the CPU after successful flush and instructs the user to use the physical power button. ACPI soft-off is not implemented, so this is not automatic electrical power-off.
 - Restart sends the legacy 8042 controller reset request after successful flush. This path and actual power behavior still require owner validation on supported hardware.
 - Source and tests: `src/power.c`, `src/power.h`, `tests/power_test.c`, and `tests/boot_init_order_test.py`. CI does not boot-test an ISO.
+
+
+## MVP-2 FAT32 File Manager write-operation follow-up (2026-12-30)
+
+- File Manager now exposes writable FAT32 folder/file creation, bounded ASCII text editing, and explicit-confirmation deletion of regular files. Read-only volumes remain protected from these operations.
+- The UI uses existing FAT32 create/write/delete primitives; the underlying filesystem tests remain the host-side evidence for those operations. The UI integration itself is compile/build-verified only, not interactively ISO-tested.
+- [Workflow #2578](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52835283691) passed with kernel compilation and BIOS/UEFI ISO packaging. The generated ISO was not boot-tested.
