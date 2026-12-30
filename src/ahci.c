@@ -32,6 +32,8 @@
 #define AHCI_SSTS_IPM_ACTIVE 0x0100u
 #define AHCI_SIG_ATA 0x00000101u
 
+static volatile uint32_t *ahci_global_registers;
+
 static uint32_t pci_read_adapter(void *context, uint8_t bus,
                                  uint8_t device, uint8_t function,
                                  uint8_t offset) {
@@ -223,7 +225,6 @@ typedef struct {
     uint8_t busy;
 } ahci_port_t;
 
-static volatile uint32_t *ahci_global_registers;
 static ahci_port_t ahci_ports[EDITEK_AHCI_MAX_PORTS];
 static char ahci_device_names[EDITEK_AHCI_MAX_PORTS][8];
 
