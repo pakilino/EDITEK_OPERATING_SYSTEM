@@ -147,6 +147,28 @@ int main(void) {
     assert(entries[0].type == 0 && entries[0].start_lba == 0 &&
            entries[0].sector_count == 0);
 
+    /* EBR links cannot escape the declared extended partition. */
+    put32(&disk[60][462 + 8], 60);
+    put32(&disk[60][462 + 12], 10);
+    assert(partition_scan_mbr(&diskdev, entries, 4) == 0);
+    put32(&disk[60][462 + 8], 0);
+    put32(&disk[60][462 + 12], 0);
+    disk[60][510] = 0;
+    assert(partition_scan_mbr(&diskdev, entries, 4) == 0);
+    disk[60][510] = 0x55;
+
+    /* Multiple extended containers are rejected as ambiguous. */
+    disk[0][478 + 4] = 0x0F;
+    put32(&disk[0][478 + 8], 100);
+    put32(&disk[0][478 + 12], 10);
+    assert(partition_scan_mbr(&diskdev, entries, 4) == 0);
+    memset(&disk[0][478], 0, 16);
+
+    /* Primary data partitions may not overlap the extended container. */
+    put32(&disk[0][446 + 8], 50);
+    put32(&disk[0][446 + 12], 10);
+    assert(partition_scan_mbr(&diskdev, entries, 4) == 0);
+
     /* Valid GPT with a protective MBR and one usable partition. */
     memset(disk, 0, sizeof(disk));
     disk[0][510] = 0x55; disk[0][511] = 0xAA;
