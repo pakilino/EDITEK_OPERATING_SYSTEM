@@ -32,6 +32,8 @@ This document defines the hardware profile the current MVP is being prepared for
 
 ## Manual validation boundary
 
+The installer formats the selected target partition as EDITEKFS. Do not select a partition containing data you need; use a disposable test partition or disk for installer checks. The current installer work does not yet provide a complete BIOS/UEFI bootloader installation and recovery workflow.
+
 The owner will perform the eventual physical-PC ISO test. A successful CI run proves that host regression tests passed and that the kernel and bootable ISO artifacts were built; it does not prove that firmware handoff, framebuffer setup, keyboard/mouse input, AHCI DMA, or disk writes work on a particular machine.
 
 When selecting a test PC, prefer a machine with a documented SATA AHCI controller and legacy PS/2 input compatibility. If the machine has NVMe-only storage or no usable PS/2 input path, the current MVP may boot but will not yet provide the required disk or input functionality.
