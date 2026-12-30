@@ -1,0 +1,100 @@
+# EDITEK OS — Minimal Real-PC Release (MVP)
+
+## Product decision
+
+The first public-use target is a **small, dependable EDITEK OS release for a narrowly documented set of x86-64 PCs**. It is not necessary to finish every feature in the long-term roadmap before this first release.
+
+The MVP must be useful for basic local-computing tasks. A feature is included only when its end-to-end behavior is implemented, covered by automated checks where practical, and manually validated on the declared target hardware by the project owner. A successful build or ISO packaging job is not proof of hardware support.
+
+## MVP scope — required
+
+### 1. Boot and startup
+- Boot from removable installation media on the explicitly supported BIOS and/or UEFI configurations.
+- Provide a clear startup/boot choice where the platform supports it (for example, try the live environment or start the installer).
+- Display useful startup errors and diagnostics instead of silently hanging.
+- Boot the installed system from its target disk after installation.
+- Document the exact firmware settings and hardware configuration that were validated.
+
+### 2. Disk and persistent storage
+- Detect and identify supported physical storage devices and report capacity and controller/path.
+- Discover supported partition tables with strict bounds checking.
+- Clearly distinguish the live/installation media, source disks, and destination disk.
+- Mount the documented filesystem read/write and preserve data after a full power-off/reboot.
+- Handle absent disks, unsupported controllers, read/write failures, full storage, and corrupt metadata without silently reporting success.
+- Never format, repartition, or overwrite a disk during discovery or normal boot.
+- Any installation/format action must show the exact target and an explicit destructive-operation confirmation.
+
+### 3. File Manager
+- Browse the system's mounted volumes, directories, and files.
+- Navigate into folders and back to parent folders.
+- Create folders and files; open and edit supported text files.
+- Copy, move, rename, and delete supported files and folders.
+- Display useful file/volume information and clear operation errors.
+- Refresh the view after changes and preserve changes across reboot.
+- Keep package/executable metadata protected from accidental editing or deletion where required.
+
+### 4. Basic desktop and input
+- Reach a usable desktop after boot.
+- Keyboard and mouse input work on the documented target.
+- Start menu/taskbar can open and switch between included applications.
+- Windows can be focused, moved, resized, minimized, restored, and closed.
+- The desktop remains responsive while basic included applications are used.
+
+### 5. Essential system controls
+- Settings expose only controls that actually work.
+- System information and diagnostics report detected hardware and storage state.
+- Shutdown and restart use a documented, safe path; if firmware power-off is unsupported, the UI must say so and provide a safe halt behavior.
+- Installer identifies the selected destination and verifies installation before reporting success.
+
+### 6. Native application baseline
+- The documented EDITEK native executable/package format can install, launch, and uninstall a small set of included applications.
+- Include at least a basic text editor and file manager.
+- Failed or incomplete application installs must not leave a package marked as installed.
+
+## Explicitly deferred until later updates
+
+These are not MVP blockers unless a chosen target PC requires them for basic operation:
+- Wi-Fi, Bluetooth, audio, and broad networking.
+- A software store, automatic update service, and advanced package dependency management.
+- Advanced graphics, gaming, and accelerated GPU drivers.
+- Multiple user accounts, enterprise policy, and advanced security UI.
+- Broad USB device support and universal PC compatibility.
+- Large collections of built-in applications.
+
+Security and safe storage behavior are not deferred: the MVP still needs basic memory/process boundaries, validated system calls, conservative disk handling, and safe failure behavior.
+
+## Initial hardware contract
+
+The first release must name a **specific tested hardware profile**, not claim compatibility with every x86-64 PC. The current code documents a legacy ATA PIO storage path and read-only FAT32 package discovery; this is not yet broad SATA/AHCI/NVMe/USB storage support. Until additional drivers are implemented and tested, the supported-disk claim must remain limited to the exact controller/device combinations actually validated.
+
+A BIOS/UEFI bootable ISO means both boot paths are packaged; it does not prove that every PC firmware can boot them. List BIOS and UEFI support separately with the exact owner-validated test configuration.
+
+## Release gates
+
+### Engineering gate (automated)
+- Host tests cover disk discovery, partition bounds, block I/O failures, filesystem metadata validation, create/read/write/rename/move/delete, and persistence logic.
+- Kernel and native applications compile cleanly with warnings treated as errors for project-owned code.
+- The existing CI workflow continues to run its current checks and package the ISO. Do not add a new workflow or change workflow YAML as part of this MVP definition.
+- CI does not boot or test generated ISOs. ISO and hardware testing remain the project owner's responsibility.
+- Artifacts include checksums and a clear build/commit identifier.
+
+### Owner validation gate (manual, not performed by CI)
+- Boot the live media on each advertised firmware/hardware profile.
+- Confirm disk/controller detection without modifying existing data.
+- Use a separate disposable target for installer and write/persistence validation.
+- Confirm file operations and persistence after a complete reboot.
+- Confirm shutdown/restart behavior and desktop input.
+- Record device model, controller mode, firmware mode, known limitations, and results.
+
+Do not advertise the MVP as suitable for a primary computer or important data until the owner has completed the relevant safety, installation, recovery, and hardware validation.
+
+## Implementation order
+
+1. **MVP-0: Scope and evidence** — maintain this contract and an honest feature/evidence matrix.
+2. **MVP-1: Storage foundation** — supported-controller inventory, disk/partition identification, safe mount selection, write/error handling, and persistence regression tests.
+3. **MVP-2: File Manager** — complete volume navigation and safe file/folder operations over persistent storage.
+4. **MVP-3: Boot and installer** — explicit startup choices, safe destination selection, install verification, and installed-disk boot configuration.
+5. **MVP-4: Desktop essentials** — reliable keyboard/mouse, app switching, Settings/Diagnostics, shutdown/restart.
+6. **MVP-5: Release hardening** — owner hardware validation, supported-hardware documentation, release notes, checksums, and recovery guidance.
+
+The long-term roadmap remains active after the MVP. Deferred features should be added through later, compatible updates rather than blocking the first useful release.
