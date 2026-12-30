@@ -221,13 +221,15 @@ static int ata_flush(block_device_t *bd) {
     }
     return 1;
 }
-size_t ata_pio_init(block_device_t *devices, size_t capacity) {
+size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_mask) {
     static const uint16_t io_ports[2] = { ATA_PRIMARY_IO, ATA_SECONDARY_IO };
     static const uint16_t ctrl_ports[2] = { ATA_PRIMARY_CTRL, ATA_SECONDARY_CTRL };
     size_t found = 0;
-    if (!devices) return 0;
+    if (!devices || !capacity) return 0;
+    channel_mask &= 0x03u;
     for (unsigned channel = 0; channel < 2 && found < capacity &&
          found < ATA_PIO_MAX_DEVICES; ++channel) {
+        if (!(channel_mask & (1u << channel))) continue;
         for (unsigned drive = 0; drive < 2 && found < capacity &&
              found < ATA_PIO_MAX_DEVICES; ++drive) {
             ata_device_t *d = &detected[channel * 2 + drive];
