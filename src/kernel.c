@@ -1391,7 +1391,7 @@ static void files_refresh(void) {
         if (!storage_partition_count) files_selected = 0;
         else if ((size_t)files_selected >= storage_partition_count)
             files_selected = (int)storage_partition_count - 1;
-        files_status = "PARTITION LIST REFRESHED";
+        files_status = "PARTITIONS SCANNED AT BOOT - REBOOT TO RESCAN";
         return;
     }
     if (files_preview >= 0) {
@@ -1818,7 +1818,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 }
                 draw_text(fb,x+(int)ww-104,row_y,kind,muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B FILES  R REFRESH" : "ARROWS NAV  PGUP/PGDN  ENTER OPEN  R REFRESH  BACKSPACE UP",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B FILES  REBOOT TO RESCAN" : "ARROWS NAV  PGUP/PGDN  ENTER OPEN  R REFRESH  BACKSPACE UP",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else {
             const vfs_node_t *directory = vfs_get(files_directory);
