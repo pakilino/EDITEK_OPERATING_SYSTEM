@@ -748,6 +748,14 @@ int main(void) {
     put16(disk[0] + 19u, 1u);
     assert(!fat32_mount(&fs, &device));
 
+    /* Reserved extended-flags bits are rejected. */
+    make_volume();
+    put16(disk[0] + 40u, 0x0010u);
+    assert(!fat32_mount(&fs, &device));
+    make_volume();
+    put16(disk[0] + 40u, 0x0100u);
+    assert(!fat32_mount(&fs, &device));
+
     /* Invalid sector geometry must not mount. */
     make_volume();
     put16(disk[0] + 11, 1024u);
