@@ -14,6 +14,14 @@ static inline int ata_pio_lba28_range_valid(uint64_t lba, uint32_t count,
            (uint64_t)count <= ATA_PIO_LBA28_SECTOR_LIMIT - lba;
 }
 
+static inline int ata_pio_lba48_range_valid(uint64_t lba, uint32_t count,
+                                            uint64_t sector_count) {
+    const uint64_t limit = 0x0001000000000000ULL;
+    return count && lba < sector_count && lba < limit &&
+           (uint64_t)count <= sector_count - lba &&
+           (uint64_t)count <= limit - lba;
+}
+
 /* Return true only when IDENTIFY describes 512-byte logical sectors.
    If word 106 is invalid or does not advertise an extended logical size,
    ATA's legacy 256-word (512-byte) sector size applies. */
@@ -28,7 +36,7 @@ static inline int ata_pio_identify_512byte_sectors_valid(uint16_t word106,
     return 1;
 }
 
-/* Probe legacy ATA PIO channels and register detected LBA28 disks. */
+/* Probe legacy ATA PIO channels and register LBA28/LBA48 disks. */
 /* Mask bit 0 enables primary; bit 1 enables secondary compatibility mode. */
 size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_mask);
 
