@@ -142,3 +142,10 @@ Do not infer manual boot success for any other build from a successful workflow 
 - [#2479](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52817213272) passed after freestanding filesystem-label initialization was changed from libc `memset` to an explicit loop.
 - [#2480](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52817383026) and [#2481](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52817392531) passed with EDITEKFS V2 header probing on read-only devices and explicit filesystem/read-only labels in partition lists.
 - This is partition-identification and safe-storage-preparation work only. The current ISO still has one direct Limine kernel entry; no bootloader/kernel installation to disk or installed-disk boot path exists yet.
+
+## MVP-3 Limine startup choices evidence (2026-12-30)
+
+- [#2484](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52817998102) and [#2485](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818012043) passed with the Limine executable-command-line request and two menu entries: Live Desktop (default) and Storage Setup (Data Volume Only).
+- [#2486](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818019315) and [#2487](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818023489) passed with a standalone exact-token boot-mode parser and host tests.
+- [#2488](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818027016), [#2489](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818029544), [#2490](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818032921), and [#2491](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818037404) passed after the kernel adopted the tested parser and CI began running both parser and Limine-config checks.
+- Selecting Storage Setup opens the storage preparation app automatically. It does not install boot files or create an installed-disk boot path.
