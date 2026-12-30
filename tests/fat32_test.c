@@ -125,6 +125,48 @@ static void test_lfn_names(block_device_t *device) {
     assert(strcmp(entries[0].name, "EDITEK~1.EDP") == 0);
 }
 
+static void test_maximum_lfn_name_across_clusters(block_device_t *device) {
+    static const uint8_t short_name[11] = {
+        'L','O','N','G','N','A','~','1','T','X','T'
+    };
+    char expected[FAT32_NAME_MAX + 1u];
+    fat32_fs_t fs = {0};
+    fat32_dirent_t entries[2];
+    size_t count = 0;
+
+    make_volume();
+    memset(disk[2], 0, BLOCKDEV_SECTOR_SIZE);
+    memset(disk[5], 0, BLOCKDEV_SECTOR_SIZE);
+    fat_entry(2u, 5u);
+    fat_entry(5u, 0x0FFFFFFFu);
+    for (size_t i = 0; i < FAT32_NAME_MAX; ++i)
+        expected[i] = (char)('A' + (i % 26u));
+    expected[FAT32_NAME_MAX] = 0;
+
+    uint8_t checksum = short_checksum(short_name);
+    for (uint8_t sequence = 20u; sequence > 0u; --sequence) {
+        size_t index = 20u - sequence;
+        size_t position = index * 32u;
+        uint8_t *sector = position < BLOCKDEV_SECTOR_SIZE
+            ? disk[2] : disk[5];
+        size_t offset = position % BLOCKDEV_SECTOR_SIZE;
+        set_lfn_entry(sector + offset, sequence, sequence == 20u,
+                      expected, FAT32_NAME_MAX, checksum);
+    }
+
+    uint8_t *entry = disk[5] + 4u * 32u;
+    memcpy(entry, short_name, sizeof(short_name));
+    entry[11] = 0x20u;
+    put16(entry + 20u, 0u);
+    put16(entry + 26u, 0u);
+    put32(entry + 28u, 0u);
+
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 2u, &count));
+    assert(count == 1u);
+    assert(strcmp(entries[0].name, expected) == 0);
+}
+
 static void test_active_fat_selection(block_device_t *device) {
     make_volume();
 
@@ -577,6 +619,7 @@ int main(void) {
     assert(!fat32_list_root(&fs, entries, 4u, &count));
 
     test_lfn_names(&device);
+    test_maximum_lfn_name_across_clusters(&device);
     test_active_fat_selection(&device);
     test_nested_directory_listing(&device);
     test_read_only_mount(&device);
