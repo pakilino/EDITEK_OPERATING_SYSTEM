@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+void boot_diag(const char *message) { (void)message; }
+
 #define REGISTER_DWORDS (0x1100u / 4u)
 #define PORT_BASE(p) (0x100u / 4u + (p) * (0x80u / 4u))
 
