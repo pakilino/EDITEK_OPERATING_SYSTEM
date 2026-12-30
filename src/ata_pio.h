@@ -42,6 +42,13 @@ static inline int ata_pio_identify_lba48_supported(uint16_t word83) {
            (word83 & (1u << 10)) != 0u;
 }
 
+static inline uint64_t ata_pio_identify_lba48_sector_count(
+    uint16_t word100, uint16_t word101,
+    uint16_t word102, uint16_t word103) {
+    return (uint64_t)word100 | ((uint64_t)word101 << 16) |
+           ((uint64_t)word102 << 32) | ((uint64_t)word103 << 48);
+}
+
 /* Probe legacy ATA PIO channels and register LBA28/LBA48 disks. */
 /* Mask bit 0 enables primary; bit 1 enables secondary compatibility mode. */
 size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_mask);
