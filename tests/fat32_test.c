@@ -377,6 +377,21 @@ static void test_partition_offset_mount(void) {
     assert(fat32_read_file(&fs, &entries[0], 0u, rewritten,
                            sizeof(rewritten)));
     assert(memcmp(replacement, rewritten, sizeof(replacement)) == 0);
+
+    partition_blockdev_t read_only_view = {0};
+    assert(partition_view_init_read_only(&read_only_view, &parent,
+                                         128u, TEST_SECTORS));
+    fat32_fs_t read_only_fs = {0};
+    assert(fat32_mount(&read_only_fs, &read_only_view.device));
+    assert(fat32_list_root(&read_only_fs, entries, 2u, &count));
+    assert(fat32_read_file(&read_only_fs, &entries[0], 0u, rewritten,
+                           sizeof(rewritten)));
+    assert(memcmp(replacement, rewritten, sizeof(replacement)) == 0);
+    assert(!fat32_write_file(&read_only_fs, &entries[0], replacement,
+                             sizeof(replacement)));
+    uint32_t allocated = 0xDEADBEEFu;
+    assert(!fat32_allocate_cluster(&read_only_fs, &allocated));
+    assert(allocated == 0xDEADBEEFu);
 }
 
 static void test_read_only_mount(block_device_t *device) {
