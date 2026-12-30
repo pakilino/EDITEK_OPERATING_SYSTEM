@@ -29,6 +29,7 @@ static uint32_t desktop_process_id;
 typedef struct { int pci_ide_found; uint8_t ide_compatibility_channels; int ahci_found; int nvme_found; } storage_controller_inventory_t;
 static storage_controller_inventory_t diagnostics_controllers;
 static size_t diagnostics_storage_device_count;
+static editek_cpu_info_t diagnostics_cpu;
 static uint32_t storage_pci_config_read(void *context, uint8_t bus,
                                        uint8_t device, uint8_t function,
                                        uint8_t offset) {
@@ -1999,33 +2000,39 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
     } else if(app==4) {
         char number[21];
         draw_text(fb,x+20,y+52,"LIVE HARDWARE AND STORAGE STATUS",white,1);
-        draw_text(fb,x+20,y+82,"ATA PIO DISKS",muted,1);
+        draw_text(fb,x+20,y+78,"CPU VENDOR",muted,1);
+        draw_text(fb,x+190,y+78,diagnostics_cpu.vendor,white,1);
+        draw_text(fb,x+20,y+102,"CPU FAMILY / MODEL",muted,1);
+        format_u64_decimal(diagnostics_cpu.family,number);
+        draw_text(fb,x+190,y+102,number,white,1);
+        format_u64_decimal(diagnostics_cpu.model,number);
+        draw_text(fb,x+250,y+102,number,white,1);
+        draw_text(fb,x+20,y+126,"NX MEMORY PROTECTION",muted,1);
+        draw_text(fb,x+190,y+126,diagnostics_cpu.has_nx?"SUPPORTED":"UNAVAILABLE",
+                  diagnostics_cpu.has_nx?white:muted,1);
+        draw_text(fb,x+20,y+152,"ATA PIO DISKS",muted,1);
         format_u64_decimal(diagnostics_storage_device_count,number);
-        draw_text(fb,x+190,y+82,number,white,1);
-        draw_text(fb,x+20,y+108,"PARTITIONS",muted,1);
+        draw_text(fb,x+190,y+152,number,white,1);
+        draw_text(fb,x+20,y+176,"PARTITIONS",muted,1);
         format_u64_decimal(storage_partition_count,number);
-        draw_text(fb,x+190,y+108,number,white,1);
-        draw_text(fb,x+20,y+134,"FAT32 VOLUMES",muted,1);
+        draw_text(fb,x+190,y+176,number,white,1);
+        draw_text(fb,x+20,y+200,"FAT32 VOLUMES",muted,1);
         format_u64_decimal(fat32_volume_count,number);
-        draw_text(fb,x+190,y+134,number,white,1);
-        draw_text(fb,x+20,y+160,"EDITEKFS DATA VOLUME",muted,1);
-        draw_text(fb,x+190,y+160,disk_vfs_ready?"READY":"NOT MOUNTED",
+        draw_text(fb,x+190,y+200,number,white,1);
+        draw_text(fb,x+20,y+224,"EDITEKFS DATA VOLUME",muted,1);
+        draw_text(fb,x+190,y+224,disk_vfs_ready?"READY":"NOT MOUNTED",
                   disk_vfs_ready?white:muted,1);
-        draw_text(fb,x+20,y+192,"PCI IDE",muted,1);
-        draw_text(fb,x+190,y+192,
+        draw_text(fb,x+20,y+248,"PCI IDE",muted,1);
+        draw_text(fb,x+190,y+248,
                   !diagnostics_controllers.pci_ide_found?"NOT DETECTED":
                   (diagnostics_controllers.ide_compatibility_channels
                     ?"COMPATIBILITY MODE":"NATIVE MODE UNSUPPORTED"),white,1);
-        draw_text(fb,x+20,y+218,"AHCI",muted,1);
-        draw_text(fb,x+190,y+218,
+        draw_text(fb,x+20,y+272,"AHCI / NVME",muted,1);
+        draw_text(fb,x+190,y+272,
                   diagnostics_controllers.ahci_found
-                    ?"DETECTED - NO DRIVER":"NOT DETECTED",white,1);
-        draw_text(fb,x+20,y+244,"NVME",muted,1);
-        draw_text(fb,x+190,y+244,
-                  diagnostics_controllers.nvme_found
-                    ?"DETECTED - NO DRIVER":"NOT DETECTED",white,1);
-        draw_text(fb,x+20,y+274,"WRITABLE PHYSICAL STORAGE: LEGACY ATA PIO ONLY",
-                  muted,1);
+                    ?"AHCI DETECTED - NO DRIVER":
+                  (diagnostics_controllers.nvme_found
+                    ?"NVME DETECTED - NO DRIVER":"NOT DETECTED"),white,1);
     } else if(app==5) {
         draw_text(fb,x+20,y+52,"EDITEK UEFI INSTALLER",white,1);
         if (!storage_partition_count) {
@@ -3498,6 +3505,7 @@ void kmain(void) {
         boot_diag("EDITEK BOOT ERROR: REQUIRED X86_64 CPU FEATURES NOT PRESENT\r\n");
         halt_forever();
     }
+    diagnostics_cpu = cpu_info;
     editek_cpu_report(&cpu_info);
     if (cpu_info.has_nx) {
         if (!editek_cpu_enable_nx(&cpu_info)) {
