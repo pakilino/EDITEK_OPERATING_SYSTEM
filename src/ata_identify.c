@@ -32,3 +32,7 @@ int editek_parse_ata_identify(const uint16_t words[256],
     *supports_lba48 = 0;
     return 1;
 }
+
+int editek_ata_identify_supports_dma(const uint16_t words[256]) {
+    return words && (words[49] & (1u << 8));
+}
