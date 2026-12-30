@@ -1,4 +1,4 @@
-# EDITEK OS FAT32 read-only support
+# EDITEK OS FAT32 support
 
 The FAT32 module is a read-only block-device filesystem reader used to discover EDITEKP1 application packages on separate FAT32 partitions.
 
@@ -9,6 +9,7 @@ The FAT32 module is a read-only block-device filesystem reader used to discover 
 - Supports 8.3 aliases and validated printable-ASCII long filenames up to 255 bytes.
 - Validates LFN sequence order, reserved metadata, and the short-name checksum; malformed or unsupported UTF-16 names safely fall back to the 8.3 alias.
 - Reads file ranges across multiple clusters.
+- Rewrites existing regular files in-place when their current cluster chain has sufficient capacity; updates file size after flushing data.
 - Bounds-checks cluster-to-sector calculations and file offsets.
 - Detects invalid, reserved, bad, prematurely terminated, and cyclic cluster chains.
 - Uses the existing bounded block-device interface.
@@ -19,9 +20,10 @@ The Files application scans detected ATA partitions for read-only FAT32 volumes.
 
 ## Not implemented yet
 
-- FAT32 writes or formatting.
+- FAT32 cluster allocation, file creation, directory creation, deletion, and chain extension (not yet implemented).
+- FAT32 formatting.
 - Full Unicode LFN decoding; unsupported UTF-16 names use their 8.3 aliases.
 - USB mass-storage support, hot-plug, and removable-device notifications.
 - Unbounded directory enumeration or an indexed package catalogue.
 
-Host-side tests cover volume geometry, active FAT selection, LFN validation/fallback, directory traversal, file reads, and cluster-chain corruption. CI builds and uploads the BIOS/UEFI ISO artifact but does not boot or test generated ISO files; the owner performs ISO testing later.
+Host-side tests cover volume geometry, active FAT selection, LFN validation/fallback, directory traversal, file reads, in-place file writes, write protection, and cluster-chain corruption. CI builds and uploads the BIOS/UEFI ISO artifact but does not boot or test generated ISO files; the owner performs ISO testing later.
