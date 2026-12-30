@@ -2,9 +2,17 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-typedef struct { uint32_t cfg[256][32][8][16]; } mock_t;
+typedef struct { uint32_t cfg[256][32][8][16]; unsigned writes; } mock_t;
 static uint32_t rd(void *ctx,uint8_t b,uint8_t d,uint8_t f,uint8_t o) {
     mock_t *m=ctx; return m->cfg[b][d][f][o/4];
+}
+static int wr(void *ctx,uint8_t b,uint8_t d,uint8_t f,uint8_t o,
+                   uint32_t value) {
+    mock_t *m=ctx;
+    if (o & 3u) return 0;
+    m->cfg[b][d][f][o/4]=value;
+    ++m->writes;
+    return 1;
 }
 typedef struct { unsigned n; editek_pci_device_t items[4]; } results_t;
 static int visit(void *ctx,const editek_pci_device_t *p) {
@@ -32,6 +40,12 @@ int main(void) {
     assert(r.items[1].function==1&&r.items[1].class_code==1);
     assert(r.items[2].bus==2&&r.items[2].vendor_id==0x1af4);
     assert(editek_pci_enumerate(0,&m,visit,&r)==0);
+    /* Enabling MMIO and bus mastering must not write W1C status bits. */
+    m.cfg[0][1][1][1]=0xA5A50001u;
+    assert(editek_pci_enable_mmio_bus_master(rd,wr,&m,0,1,1));
+    assert(m.cfg[0][1][1][1]==0x00000007u);
+    assert(m.writes==1u);
+    assert(!editek_pci_enable_mmio_bus_master(rd,wr,&m,0,32,1));
     puts("PCI enumeration tests passed");
     return 0;
 }
