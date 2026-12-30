@@ -37,6 +37,9 @@ jobs:
       - name: Run taskbar slot and window routing tests
         run: make test-taskbar
 
+      - name: Run Limine startup mode parser tests
+        run: make test-boot-mode
+
       - name: Run installer migration flow state tests
         run: make test-installer-flow
 
