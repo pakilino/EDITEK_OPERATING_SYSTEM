@@ -884,6 +884,24 @@ static void files_confirm_uninstall(void) {
     files_status = success ? "APPLICATION UNINSTALLED" : "APPLICATION UNINSTALL FAILED";
     files_clamp_selection();
 }
+static void files_partition_size_text(size_t index, char *out,
+                                       size_t capacity) {
+    if (!out || !capacity) return;
+    out[0] = 0;
+    if (index >= storage_partition_count) return;
+    uint64_t mib = storage_partitions[index].sector_count / 2048u;
+    char digits[20];
+    size_t count = 0, pos = 0;
+    do {
+        digits[count++] = (char)('0' + (mib % 10u));
+        mib /= 10u;
+    } while (mib && count < sizeof(digits));
+    while (count && pos + 1u < capacity) out[pos++] = digits[--count];
+    const char suffix[] = " MB";
+    for (size_t i = 0; suffix[i] && pos + 1u < capacity; ++i)
+        out[pos++] = suffix[i];
+    out[pos] = 0;
+}
 static void files_open_volume_view(void) {
     if (!storage_partition_count) {
         files_status = "NO PHYSICAL PARTITIONS DETECTED";
@@ -1409,6 +1427,11 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     kind=(entry->attributes & 0x10u) ? "FOLDER" : "FILE";
                 }
                 draw_text(fb,x+30,row_y,name,(int)i==files_selected?white:muted,1);
+                if (in_partitions) {
+                    char size_text[24];
+                    files_partition_size_text(i, size_text, sizeof(size_text));
+                    draw_text(fb,x+170,row_y,size_text,muted,1);
+                }
                 draw_text(fb,x+(int)ww-104,row_y,kind,muted,1);
             }
             draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B EDITEK FILES" : "ARROWS NAV  PGUP/PGDN PAGES  ENTER OPEN  BACKSPACE UP",muted,1);
