@@ -1142,6 +1142,48 @@ int fat32_delete_file(fat32_fs_t *fs, const fat32_dirent_t *file) {
     return 1;
 }
 
+int fat32_delete_empty_directory(fat32_fs_t *fs,
+                                 const fat32_dirent_t *directory) {
+    if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
+        !fs->device->flush || !directory ||
+        !(directory->attributes & 0x10u) ||
+        (directory->attributes & (0x01u | 0x08u)) ||
+        directory->first_cluster < 2u ||
+        directory->first_cluster > fs->max_cluster ||
+        directory->first_cluster == fs->root_cluster ||
+        directory->directory_offset > FAT32_SECTOR_SIZE - 32u ||
+        (directory->directory_offset % 32u) != 0u ||
+        directory->directory_sector < fs->first_data_sector ||
+        directory->directory_sector >= fs->total_sectors)
+        return 0;
+
+    /* FAT directory enumeration omits only the mandatory dot entries.
+     * Any other visible entry, including hidden/system files, blocks removal.
+     */
+    fat32_dirent_t child;
+    size_t child_count = 0u;
+    if (!fat32_list_directory(fs, directory->first_cluster,
+                              &child, 1u, &child_count) ||
+        child_count != 0u)
+        return 0;
+
+    uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    uint8_t original[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    if (!blockdev_read(fs->device, directory->directory_sector, 1u, sector) ||
+        !fat32_directory_entry_matches(sector, directory))
+        return 0;
+    copy_bytes(original, sector, sizeof(original));
+    sector[directory->directory_offset] = 0xE5u;
+    if (!blockdev_write(fs->device, directory->directory_sector, 1u, sector) ||
+        !blockdev_flush(fs->device)) {
+        (void)blockdev_write(fs->device, directory->directory_sector, 1u,
+                             original);
+        (void)blockdev_flush(fs->device);
+        return 0;
+    }
+    return fat32_release_cluster_chain(fs, directory->first_cluster);
+}
+
 int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
                      const void *buffer, size_t length) {
     if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
