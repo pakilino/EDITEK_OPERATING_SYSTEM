@@ -217,6 +217,8 @@ Do not infer manual boot success for any other build from a successful workflow 
 
 
 ## MVP-2 FAT32 File Manager write-operation follow-up (2026-12-30)
+- Empty FAT32 directory deletion is now implemented with explicit confirmation. The operation rejects non-empty, root, read-only, protected, stale, and invalid directory entries; host tests verify non-empty refusal and cluster release. Workflow [#2589](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52836816149) passed, including host regression tests, kernel compilation, BIOS/UEFI ISO packaging, checksums, and artifact upload. The ISO was not boot-tested.
+
 
 - File Manager now exposes writable FAT32 folder/file creation, bounded ASCII text editing, and explicit-confirmation deletion of regular files. Read-only volumes remain protected from these operations.
 - The UI uses existing FAT32 create/write/delete primitives; the underlying filesystem tests remain the host-side evidence for those operations. The UI integration itself is compile/build-verified only, not interactively ISO-tested.
