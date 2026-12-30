@@ -248,6 +248,43 @@ static void test_nested_directory_listing(block_device_t *device) {
                                  entries, 4u, &count));
 }
 
+static void test_in_place_file_write(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t entries[4];
+    size_t count = 0;
+    uint8_t replacement[600];
+    uint8_t recovered[600];
+
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 1u);
+    for (size_t i = 0; i < sizeof(replacement); ++i)
+        replacement[i] = (uint8_t)(0xA5u ^ (i * 7u));
+    assert(fat32_write_file(&fs, &entries[0], replacement,
+                            sizeof(replacement)));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(entries[0].size == sizeof(replacement));
+    assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
+                           sizeof(recovered)));
+    assert(memcmp(replacement, recovered, sizeof(replacement)) == 0);
+
+    fat32_dirent_t read_only = entries[0];
+    read_only.attributes |= 0x01u;
+    assert(!fat32_write_file(&fs, &read_only, replacement,
+                             sizeof(replacement)));
+    assert(!fat32_write_file(&fs, &entries[0], replacement, 1025u));
+
+    /* A remount must observe the persisted directory size and data. */
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(entries[0].size == sizeof(replacement));
+    assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
+                           sizeof(recovered)));
+    assert(memcmp(replacement, recovered, sizeof(replacement)) == 0);
+}
+
 int main(void) {
     block_device_t device = {
         "fat32-test", TEST_SECTORS, disk_read, disk_write, disk_flush, 0
@@ -263,26 +300,6 @@ int main(void) {
     assert(strcmp(entries[0].name, "APP.EDP") == 0);
     assert(entries[0].size == 700u);
     assert(entries[0].first_cluster == 3u);
-
-    /* Rewrite an existing file in-place without extending its cluster chain. */
-    uint8_t replacement[600];
-    for (size_t i = 0; i < sizeof(replacement); ++i)
-        replacement[i] = (uint8_t)(0xA5u ^ (i * 7u));
-    assert(fat32_write_file(&fs, &entries[0], replacement,
-                            sizeof(replacement)));
-    assert(fat32_list_root(&fs, entries, 4u, &count));
-    assert(entries[0].size == sizeof(replacement));
-    uint8_t verify_replacement[600];
-    assert(fat32_read_file(&fs, &entries[0], 0u, verify_replacement,
-                           sizeof(verify_replacement)));
-    assert(memcmp(replacement, verify_replacement,
-                  sizeof(replacement)) == 0);
-    /* The read-only attribute and over-capacity writes must be rejected. */
-    fat32_dirent_t read_only = entries[0];
-    read_only.attributes |= 0x01u;
-    assert(!fat32_write_file(&fs, &read_only, replacement,
-                             sizeof(replacement)));
-    assert(!fat32_write_file(&fs, &entries[0], replacement, 1025u));
 
     uint8_t recovered[700];
     assert(fat32_read_file(&fs, &entries[0], 0, recovered,
@@ -315,6 +332,7 @@ int main(void) {
     test_lfn_names(&device);
     test_active_fat_selection(&device);
     test_nested_directory_listing(&device);
+    test_in_place_file_write(&device);
 
     /* Invalid sector geometry must not mount. */
     make_volume();
