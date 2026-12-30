@@ -77,6 +77,57 @@ static int sparse_flush(block_device_t *device) {
     return 1;
 }
 
+static void test_efi_system_partition_identification(void) {
+    block_device_t diskdev = {"mock", SECTORS, read_disk, write_disk, flush_disk, 0};
+    mbr_partition_t entries[4];
+    memset(disk, 0, sizeof(disk));
+    disk[0][510] = 0x55u; disk[0][511] = 0xAAu;
+    disk[0][446u + 4u] = 0xEFu;
+    put32(disk[0] + 446u + 8u, 10u);
+    put32(disk[0] + 446u + 12u, 40u);
+    assert(partition_scan_mbr(&diskdev, entries, 4u) == 1u);
+    assert(partition_is_efi_system_partition(&entries[0]));
+    entries[0].type = 0x0Cu;
+    assert(!partition_is_efi_system_partition(&entries[0]));
+
+    memset(disk, 0, sizeof(disk));
+    disk[0][510] = 0x55u; disk[0][511] = 0xAAu;
+    disk[0][446u + 4u] = 0xEEu;
+    put32(disk[0] + 446u + 8u, 1u);
+    put32(disk[0] + 446u + 12u, SECTORS - 1u);
+    uint8_t *header = disk[1];
+    memcpy(header, "EFI PART", 8u);
+    put32(header + 8u, 0x00010000u);
+    put32(header + 12u, 92u);
+    put64(header + 24u, 1u);
+    put64(header + 32u, SECTORS - 1u);
+    put64(header + 40u, 34u);
+    put64(header + 48u, SECTORS - 34u);
+    put64(header + 72u, 2u);
+    put32(header + 80u, 1u);
+    put32(header + 84u, 128u);
+    uint8_t *entry = disk[2];
+    static const uint8_t efi_guid[16] = {
+        0x28u, 0x73u, 0x2Au, 0xC1u, 0x1Fu, 0xF8u, 0xD2u, 0x11u,
+        0xBAu, 0x4Bu, 0x00u, 0xA0u, 0xC9u, 0x3Eu, 0xC9u, 0x3Bu
+    };
+    memcpy(entry, efi_guid, sizeof(efi_guid));
+    entry[16] = 0x5Au;
+    put64(entry + 32u, 40u);
+    put64(entry + 40u, 79u);
+    put32(header + 88u, crc32_test(entry, 128u));
+    put32(header + 16u, crc32_test(header, 92u));
+    assert(partition_scan(&diskdev, entries, 4u) == 1u);
+    assert(entries[0].is_gpt == 1u);
+    assert(partition_is_efi_system_partition(&entries[0]));
+    entry[0] ^= 0x01u;
+    put32(header + 88u, crc32_test(entry, 128u));
+    put32(header + 16u, 0u);
+    put32(header + 16u, crc32_test(header, 92u));
+    assert(partition_scan(&diskdev, entries, 4u) == 1u);
+    assert(!partition_is_efi_system_partition(&entries[0]));
+}
+
 static void test_gpt_64bit_partition_offsets(void) {
     const uint64_t partition_start = (1ULL << 32) + 100u;
     const uint64_t partition_sectors = 64u;
@@ -466,6 +517,7 @@ int main(void) {
     assert(partition_scan(&diskdev, entries, 1u) == 0u);
     assert(entries[0].type == 0u && entries[0].start_lba == 0u &&
            entries[0].sector_count == 0u);
+    test_efi_system_partition_identification();
     test_gpt_64bit_partition_offsets();
     return 0;
 }

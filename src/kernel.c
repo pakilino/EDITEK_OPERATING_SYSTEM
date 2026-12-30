@@ -522,6 +522,7 @@ enum {
     STORAGE_FS_EDITEKFS_V2
 };
 static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
+static uint8_t storage_partition_is_esp[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_fs_types[EDITEK_MAX_PARTITIONS];
 static fat32_fs_t fat32_volumes[EDITEK_MAX_PARTITIONS];
 static size_t fat32_volume_count;
@@ -1644,7 +1645,8 @@ static void task_request_exit_selected(void) {
 static const char *storage_partition_fs_name(size_t index) {
     if (index >= storage_partition_count) return "UNKNOWN";
     switch (storage_partition_fs_types[index]) {
-        case STORAGE_FS_FAT32: return "FAT32 RO";
+        case STORAGE_FS_FAT32:
+            return storage_partition_is_esp[index] ? "EFI ESP RO" : "FAT32 RO";
         case STORAGE_FS_EDITEKFS_V1: return "EDITEKFS V1";
         case STORAGE_FS_EDITEKFS_V2:
             return storage_partitions[index].device.write
@@ -3476,6 +3478,8 @@ void kmain(void) {
                                                entries[j].sector_count))
                 continue;
             storage_partition_types[partition_index] = entries[j].type;
+            storage_partition_is_esp[partition_index] =
+                (uint8_t)partition_is_efi_system_partition(&entries[j]);
             storage_partition_fs_types[partition_index] = STORAGE_FS_UNKNOWN;
             ++storage_partition_count;
 

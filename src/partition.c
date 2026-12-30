@@ -39,6 +39,9 @@ static void clear_partitions(mbr_partition_t *partitions, size_t capacity,
         partitions[i].type = 0;
         partitions[i].start_lba = 0;
         partitions[i].sector_count = 0;
+        partitions[i].is_gpt = 0;
+        for (size_t j = 0; j < sizeof(partitions[i].gpt_type_guid); ++j)
+            partitions[i].gpt_type_guid[j] = 0;
     }
 }
 
@@ -47,6 +50,7 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
                        size_t capacity) {
     mbr_partition_t discovered[GPT_MAX_ENTRIES];
     size_t found = 0;
+    clear_partitions(discovered, GPT_MAX_ENTRIES, GPT_MAX_ENTRIES);
     clear_partitions(partitions, capacity, GPT_MAX_ENTRIES);
     uint8_t header_copy[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
     for (size_t i = 0; i < sizeof(header_copy); ++i) header_copy[i] = header_sector[i];
@@ -108,11 +112,26 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
         discovered[found].type = 0xEEu;
         discovered[found].start_lba = first;
         discovered[found].sector_count = count;
+        discovered[found].is_gpt = 1u;
+        for (size_t guid_byte = 0; guid_byte < 16u; ++guid_byte)
+            discovered[found].gpt_type_guid[guid_byte] = entry[guid_byte];
         ++found;
     }
     size_t copied = found < capacity ? found : capacity;
     for (size_t i = 0; i < copied; ++i) partitions[i] = discovered[i];
     return copied;
+}
+
+int partition_is_efi_system_partition(const mbr_partition_t *partition) {
+    static const uint8_t efi_system_guid[16] = {
+        0x28u, 0x73u, 0x2Au, 0xC1u, 0x1Fu, 0xF8u, 0xD2u, 0x11u,
+        0xBAu, 0x4Bu, 0x00u, 0xA0u, 0xC9u, 0x3Eu, 0xC9u, 0x3Bu
+    };
+    if (!partition) return 0;
+    if (!partition->is_gpt) return partition->type == 0xEFu;
+    for (size_t i = 0; i < sizeof(efi_system_guid); ++i)
+        if (partition->gpt_type_guid[i] != efi_system_guid[i]) return 0;
+    return 1;
 }
 
 size_t partition_scan(block_device_t *disk,
@@ -223,6 +242,7 @@ size_t partition_scan_mbr(block_device_t *disk,
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
     mbr_partition_t discovered[GPT_MAX_ENTRIES];
     size_t found = 0;
+    clear_partitions(discovered, GPT_MAX_ENTRIES, GPT_MAX_ENTRIES);
     uint64_t extended_start = 0;
     uint64_t extended_count = 0;
     int has_extended = 0;

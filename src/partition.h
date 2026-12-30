@@ -12,6 +12,8 @@ typedef struct {
     uint8_t type;
     uint64_t start_lba;
     uint64_t sector_count;
+    uint8_t gpt_type_guid[16];
+    uint8_t is_gpt;
 } mbr_partition_t;
 
 typedef struct {
@@ -26,6 +28,8 @@ typedef struct {
    Returns at most PARTITION_MAX_ENTRIES discovered partitions. */
 size_t partition_scan(block_device_t *disk,
                       mbr_partition_t *partitions, size_t capacity);
+/* True only for an MBR type 0xEF or the GPT EFI System Partition GUID. */
+int partition_is_efi_system_partition(const mbr_partition_t *partition);
 
 /* Reads validated primary MBR entries and bounded EBR logical partitions. */
 size_t partition_scan_mbr(block_device_t *disk,
