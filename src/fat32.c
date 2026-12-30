@@ -567,7 +567,7 @@ int fat32_create_directory(fat32_fs_t *fs,
         }
         return 0;
     }
-    *created = temporary;
+    copy_bytes(created, &temporary, sizeof(*created));
     created->attributes = 0x10u;
     created->first_cluster = directory_cluster;
     return 1;
