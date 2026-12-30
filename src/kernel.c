@@ -163,12 +163,19 @@ static void draw_text(struct limine_framebuffer *fb, int x, int y,
                       const char *s, uint32_t color, unsigned scale) {
     volatile uint32_t *p=(volatile uint32_t *)fb->address;
     uint64_t pitch=fb->pitch/4;
-    for(;*s;s++,x+=(int)(6*scale)) {
+    int start_x = x;
+    for(;*s;s++) {
+        if (*s == '\n') {
+            x = start_x;
+            y += (int)(9u * scale);
+            continue;
+        }
         const uint8_t *g=glyph(*s);
         for(unsigned row=0;row<7;row++) for(unsigned col=0;col<5;col++)
             if(g[row] & (1u<<(4-col)))
                 rect(p,pitch,fb->width,fb->height,x+(int)(col*scale),
                      y+(int)(row*scale),scale,scale,color);
+        x += (int)(6u * scale);
     }
 }
 static inline uint8_t inb(uint16_t port) {
@@ -357,13 +364,14 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
 static void desktop(struct limine_framebuffer *fb, int active_app);
 
 /* Built-in application state is kept with its owning window slot. */
+#define FILES_EDITOR_MAX 1024u
 typedef struct {
     int directory;
     int selected;
     int preview;
     int scroll;
     int mode; /* 1 folder, 2 file, 3 rename, 4 edit file */
-    char input[VFS_CONTENT_MAX];
+    char input[FILES_EDITOR_MAX + 1u];
     size_t input_length;
     const char *status;
 } files_window_state_t;
@@ -401,6 +409,70 @@ static desktop_app_state_t desktop_app_state[6] = {
 #define files_input desktop_app_state[1].files.input
 #define files_input_length desktop_app_state[1].files.input_length
 #define files_status desktop_app_state[1].files.status
+static char files_preview_text[VFS_CONTENT_MAX];
+static size_t files_preview_text_length;
+static int files_preview_text_valid;
+static int files_load_text_prefix(int node, char *out, size_t capacity,
+                                  size_t *length) {
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || entry->type != VFS_FILE || !out || !capacity || !length)
+        return 0;
+    size_t wanted = entry->size < capacity - 1u
+        ? (size_t)entry->size : capacity - 1u;
+    size_t received = 0;
+    if (!vfs_read_file_data(node, 0u, out, wanted, &received) ||
+        received != wanted) {
+        out[0] = 0;
+        *length = 0;
+        return 0;
+    }
+    for (size_t i = 0; i < received; ++i) {
+        uint8_t ch = (uint8_t)out[i];
+        if (ch == 0u || (ch < 0x20u && ch != '\n' && ch != '\r' &&
+                         ch != '\t') || ch > 0x7Eu) {
+            out[0] = 0;
+            *length = 0;
+            return 0;
+        }
+    }
+    out[received] = 0;
+    *length = received;
+    return 1;
+}
+static void files_load_preview_text(int node) {
+    files_preview_text_valid = files_load_text_prefix(
+        node, files_preview_text, sizeof(files_preview_text),
+        &files_preview_text_length);
+}
+static void files_begin_edit(int node) {
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || entry->type != VFS_FILE) {
+        files_status = "SELECT A REGULAR FILE";
+        return;
+    }
+    if (files_is_package_manifest_node(entry)) {
+        files_status = "PACKAGE MANIFEST IS PROTECTED";
+        return;
+    }
+    if (files_is_executable_node(entry) || files_is_package_node(entry)) {
+        files_status = "EXECUTABLES AND PACKAGES CANNOT BE EDITED";
+        return;
+    }
+    if (entry->size > FILES_EDITOR_MAX) {
+        files_status = "TEXT EDIT LIMIT IS 1024 BYTES";
+        return;
+    }
+    size_t length = 0;
+    if (!files_load_text_prefix(node, files_input, sizeof(files_input), &length) ||
+        length != entry->size) {
+        files_status = "BINARY OR NON-PRINTABLE FILE - NOT EDITABLE";
+        return;
+    }
+    files_preview = node;
+    files_input_length = length;
+    files_mode = 4;
+    files_status = "ENTER NEW LINE  CTRL+S SAVE  ESC CANCEL";
+}
 static int files_uninstall_pending;
 static char files_uninstall_app_id[EDI_PACKAGE_APP_ID_MAX + 1u];
 static int files_clipboard_node = -1;
@@ -485,14 +557,17 @@ static void files_finish_input(int save) {
             result = vfs_rename(selected, files_input);
     } else if (save && files_mode == 4) {
         const vfs_node_t *target = vfs_get(files_preview);
-        if (target && target->size <= VFS_CONTENT_MAX &&
+        if (target && files_input_length <= FILES_EDITOR_MAX &&
             !files_is_executable_node(target) && !files_is_package_node(target) &&
             !files_is_package_manifest_node(target))
-            result = vfs_write_file(files_preview, files_input);
+            result = vfs_write_file_data(files_preview, files_input,
+                                         files_input_length);
     }
     files_status = !save ? "INPUT CANCELLED" :
                    result ? "CHANGES SAVED" : "OPERATION FAILED - CHECK NAME OR CAPACITY";
     files_mode = 0;
+    if (result && files_preview >= 0)
+        files_load_preview_text(files_preview);
     files_input_length = 0;
     files_input[0] = 0;
     if (created_node >= 0) {
@@ -507,8 +582,16 @@ static void files_finish_input(int save) {
 }
 static void files_append_key(int key) {
     char ch = files_key_char(key);
-    if (!ch || files_input_length + 1 >= sizeof(files_input)) return;
+    size_t limit = files_mode == 4 ? FILES_EDITOR_MAX : VFS_NAME_MAX;
+    if (!ch || files_input_length >= limit ||
+        files_input_length + 1u >= sizeof(files_input)) return;
     files_input[files_input_length++] = ch;
+    files_input[files_input_length] = 0;
+}
+static void files_insert_newline(void) {
+    if (files_input_length >= FILES_EDITOR_MAX ||
+        files_input_length + 1u >= sizeof(files_input)) return;
+    files_input[files_input_length++] = '\n';
     files_input[files_input_length] = 0;
 }
 static void files_clamp_selection(void) {
@@ -1108,10 +1191,16 @@ static void files_open_selected(void) {
         }
     } else {
         files_preview = node;
+        files_load_preview_text(node);
+        files_status = "FILE PREVIEW  E EDIT (MAX 1024 BYTES)";
     }
 }
 static void files_go_parent(void) {
-    if (files_preview >= 0) { files_preview = -1; return; }
+    if (files_preview >= 0) {
+        files_preview = -1;
+        files_preview_text_valid = 0;
+        return;
+    }
     if (files_view_mode == 2) {
         if (files_fat_depth > 1u) {
             --files_fat_depth;
@@ -1425,12 +1514,14 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             } else if (files_is_package_node(entry)) {
                 draw_text(fb,x+20,y+148,"EDITEK APPLICATION PACKAGE",white,1);
                 draw_text(fb,x+20,y+174,"PRESS ENTER TO INSTALL",muted,1);
-            } else if (entry && entry->size > VFS_CONTENT_MAX) {
-                draw_text(fb,x+20,y+148,"BINARY DATA - TEXT PREVIEW DISABLED",muted,1);
-            } else if (entry && entry->content) {
-                draw_text(fb,x+20,y+148,entry->content,white,1);
+            } else if (entry && entry->size == 0u) {
+                draw_text(fb,x+20,y+148,"EMPTY TEXT FILE",muted,1);
+            } else if (entry && files_preview_text_valid) {
+                draw_text(fb,x+20,y+148,files_preview_text,white,1);
+                if (entry->size > FILES_EDITOR_MAX)
+                    draw_text(fb,x+20,y+270,"PREVIEW ONLY - EDIT LIMIT 1024 BYTES",muted,1);
             } else {
-                draw_text(fb,x+20,y+148,"EMPTY FILE",muted,1);
+                draw_text(fb,x+20,y+148,"BINARY OR NON-PRINTABLE FILE",muted,1);
             }
         } else if (files_view_mode == 1 || files_view_mode == 2) {
             int in_partitions = files_view_mode == 1;
@@ -1499,15 +1590,19 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     draw_text(fb,x+(int)ww-92,row_y,"PACKAGE",muted,1);
                 else if (files_is_executable_node(entry))
                     draw_text(fb,x+(int)ww-92,row_y,"APP",muted,1);
-                else if (entry && entry->size > VFS_CONTENT_MAX)
-                    draw_text(fb,x+(int)ww-92,row_y,"BINARY",muted,1);
                 else
                     draw_text(fb,x+(int)ww-92,row_y,"FILE",muted,1);
             }
-            if (files_mode) {
+            if (files_mode == 4) {
+                draw_text(fb,x+20,y+82,"TEXT EDITOR - 1024 BYTE LIMIT",white,1);
+                draw_text(fb,x+20,y+108,files_input,muted,1);
+                draw_text(fb,x+20,y+(int)wh-48,
+                          "ENTER NEW LINE  CTRL+S SAVE  ESC CANCEL",muted,1);
+                draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
+            } else if (files_mode) {
                 draw_text(fb,x+20,y+(int)wh-78,
                     files_mode==1?"NEW FOLDER NAME":files_mode==2?"NEW FILE NAME":
-                    files_mode==3?"RENAME TO": "EDIT FILE TEXT",white,1);
+                    "RENAME TO",white,1);
                 draw_text(fb,x+20,y+(int)wh-60,files_input,muted,1);
                 draw_text(fb,x+20,y+(int)wh-42,"ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
             } else {
@@ -2871,8 +2966,13 @@ static void desktop_task(void *argument) {
         }
         if(active_app==1) {
             if (files_mode) {
-                if (key==0x1C) files_finish_input(1);
-                else if (key==0x0E) {
+                if (files_mode == 4 && key == 0x1F &&
+                    (keyboard_modifier_keys & (4u | 8u)))
+                    files_finish_input(1);
+                else if (key == 0x1C) {
+                    if (files_mode == 4) files_insert_newline();
+                    else files_finish_input(1);
+                } else if (key == 0x0E) {
                     if (files_input_length) files_input[--files_input_length]=0;
                 } else files_append_key(key);
             } else {
@@ -2932,17 +3032,8 @@ static void desktop_task(void *argument) {
                     files_begin_delete_selected(); /* D: confirm before recursive delete */
                 if(files_view_mode==2 && files_preview>=0 && key==0x17)
                     files_import_fat32_selected(); /* I: import FAT32 file */
-                if(files_view_mode==0 && files_preview>=0 && key==0x12) {
-                    const vfs_node_t *entry=vfs_get(files_preview);
-                    if(entry && entry->type==VFS_FILE &&
-                       !files_is_executable_node(entry) &&
-                       !files_is_package_node(entry) &&
-                       !files_is_package_manifest_node(entry) &&
-                       entry->size <= VFS_CONTENT_MAX)
-                        files_begin_input(4,entry->content);
-                    else if (files_is_package_manifest_node(entry))
-                        files_status = "PACKAGE MANIFEST IS PROTECTED";
-                }
+                if(files_view_mode==0 && files_preview>=0 && key==0x12)
+                    files_begin_edit(files_preview);
             }
         }
         if(key==0x3B) { open_app_window(fb,1); active_app=1; menu_open=0; } /* F1 opens Files */
