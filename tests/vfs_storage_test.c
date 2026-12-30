@@ -62,6 +62,24 @@ int main(void) {
     assert(vfs_read_file(start, text, sizeof(text)) == 9);
     assert(strcmp(text, "FROM DISK") == 0);
 
+    /* Empty files must be creatable, readable, writable and truncatable on disk. */
+    int empty = vfs_create_file_data(docs, "EMPTY.TXT", 0, 0u);
+    assert(empty >= 0);
+    size_t empty_read = 99u;
+    assert(vfs_read_file_data(empty, 0u, 0, 0u, &empty_read));
+    assert(empty_read == 0u);
+    const uint8_t empty_fill[] = {0x45u, 0x44u, 0x49u, 0x54u};
+    assert(vfs_write_file_data(empty, empty_fill, sizeof(empty_fill)));
+    uint8_t empty_check[sizeof(empty_fill)] = {0};
+    assert(vfs_read_file_data(empty, 0u, empty_check,
+                              sizeof(empty_check), &empty_read));
+    assert(empty_read == sizeof(empty_fill));
+    assert(memcmp(empty_check, empty_fill, sizeof(empty_fill)) == 0);
+    assert(vfs_write_file_data(empty, 0, 0u));
+    assert(vfs_get(empty)->size == 0u);
+    assert(vfs_read_file_data(empty, 0u, 0, 0u, &empty_read));
+    assert(empty_read == 0u);
+
     int created = vfs_create_file(docs, "SAVED.TXT", "SURVIVES RESTART");
     assert(created >= 0);
     assert(vfs_rename(created, "RENAMED.TXT"));
