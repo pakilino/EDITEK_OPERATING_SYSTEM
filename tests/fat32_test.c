@@ -6,7 +6,7 @@
 #include <string.h>
 
 #define TEST_SECTORS 128u
-#define TEST_DISK_SECTORS 160u
+#define TEST_DISK_SECTORS 256u
 static uint8_t disk[TEST_DISK_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint64_t fail_write_lba = UINT64_MAX;
 
@@ -28,8 +28,8 @@ static int disk_read(block_device_t *device, uint64_t lba,
 static int disk_write(block_device_t *device, uint64_t lba,
                       uint32_t count, const void *buffer) {
     (void)device;
-    if (!buffer || !count || lba >= TEST_SECTORS ||
-        count > TEST_SECTORS - lba || lba == fail_write_lba) return 0;
+    if (!buffer || !count || lba >= TEST_DISK_SECTORS ||
+        count > TEST_DISK_SECTORS - lba || lba == fail_write_lba) return 0;
     memcpy(&disk[lba][0], buffer, (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
 }
@@ -344,16 +344,16 @@ static void test_multi_cluster_directory_cycle(block_device_t *device) {
 
 static void test_partition_offset_mount(void) {
     make_volume();
-    memmove(&disk[10][0], &disk[0][0],
+    memmove(&disk[128][0], &disk[0][0],
             (size_t)TEST_SECTORS * BLOCKDEV_SECTOR_SIZE);
-    memset(disk, 0, 10u * BLOCKDEV_SECTOR_SIZE);
+    memset(disk, 0, 128u * BLOCKDEV_SECTOR_SIZE);
 
     block_device_t parent = {
         "partition-parent", TEST_DISK_SECTORS,
         disk_read, disk_write, disk_flush, 0
     };
     partition_blockdev_t view = {0};
-    assert(partition_view_init(&view, &parent, 10u, TEST_SECTORS));
+    assert(partition_view_init(&view, &parent, 128u, TEST_SECTORS));
 
     fat32_fs_t fs = {0};
     fat32_dirent_t entries[2];
@@ -366,6 +366,17 @@ static void test_partition_offset_mount(void) {
                            sizeof(recovered)));
     for (size_t i = 0; i < sizeof(recovered); ++i)
         assert(recovered[i] == (uint8_t)((i * 3u) & 0xFFu));
+
+    uint8_t replacement[600], rewritten[600];
+    for (size_t i = 0; i < sizeof(replacement); ++i)
+        replacement[i] = (uint8_t)(0xA5u ^ (i * 7u));
+    assert(fat32_write_file(&fs, &entries[0], replacement,
+                            sizeof(replacement)));
+    assert(fat32_list_root(&fs, entries, 2u, &count));
+    assert(count == 1u && entries[0].size == sizeof(replacement));
+    assert(fat32_read_file(&fs, &entries[0], 0u, rewritten,
+                           sizeof(rewritten)));
+    assert(memcmp(replacement, rewritten, sizeof(replacement)) == 0);
 }
 
 static void test_read_only_mount(block_device_t *device) {
