@@ -88,8 +88,6 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
     if (!blockdev_read(disk, entries_lba, sectors, gpt_entries)) return 0;
     if (crc32_bytes(gpt_entries, (size_t)bytes) != entries_crc) return 0;
 
-    uint64_t first_usable = read_le64(header_sector + 40);
-    uint64_t last_usable = read_le64(header_sector + 48);
     for (uint32_t i = 0; i < entry_count; ++i) {
         const uint8_t *entry = &gpt_entries[(size_t)i * entry_size];
         int empty_guid = 1;
