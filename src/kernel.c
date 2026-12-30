@@ -904,15 +904,19 @@ static void files_partition_device_text(size_t index, char *out,
          pos + 1u < capacity; ++i)
         out[pos++] = model[i];
     if (pos + 1u < capacity) out[pos++] = ' ';
-    uint64_t mib = disk->sector_count / 2097152u;
+    uint64_t disk_size = disk->sector_count / 2048u;
+    const char *suffix = " MiB";
+    if (disk_size >= 1024u) {
+        disk_size /= 1024u;
+        suffix = " GiB";
+    }
     char digits[20];
     size_t count = 0;
     do {
-        digits[count++] = (char)('0' + (mib % 10u));
-        mib /= 10u;
-    } while (mib && count < sizeof(digits));
+        digits[count++] = (char)('0' + (disk_size % 10u));
+        disk_size /= 10u;
+    } while (disk_size && count < sizeof(digits));
     while (count && pos + 1u < capacity) out[pos++] = digits[--count];
-    const char suffix[] = " GiB";
     for (size_t i = 0; suffix[i] && pos + 1u < capacity; ++i)
         out[pos++] = suffix[i];
     out[pos] = 0;
