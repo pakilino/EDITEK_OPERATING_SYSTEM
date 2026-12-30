@@ -591,14 +591,14 @@ static void files_confirm_delete(void) {
         files_status = "DELETE CANCELLED - ITEM CHANGED";
         return;
     }
-    if (!vfs_delete_tree(node)) {
-        files_status = "DELETE FAILED - STORAGE OR FILESYSTEM ERROR";
-        return;
-    }
     if (files_clipboard_node >= 0 &&
         files_node_is_in_subtree(files_clipboard_node, node)) {
         files_clipboard_node = -1;
         files_clipboard_cut = 0;
+    }
+    if (!vfs_delete_tree(node)) {
+        files_status = "DELETE FAILED - STORAGE OR FILESYSTEM ERROR";
+        return;
     }
     files_status = "ITEM DELETED";
     files_clamp_selection();
