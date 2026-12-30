@@ -542,9 +542,11 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
         file->directory_sector < fs->first_data_sector ||
         file->directory_sector >= fs->total_sectors)
         return 0;
-    if (length && (file->first_cluster < 2u ||
-                   file->first_cluster > fs->max_cluster))
+    if (file->first_cluster != 0u &&
+        (file->first_cluster < 2u ||
+         file->first_cluster > fs->max_cluster))
         return 0;
+    if (length && file->first_cluster == 0u) return 0;
 
     /* Reject stale or forged directory entries before touching file data. */
     uint8_t directory_sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
