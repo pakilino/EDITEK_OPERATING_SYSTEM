@@ -90,6 +90,10 @@ if limine_config.index(live_entry) > limine_config.index(storage_entry):
     fail("live desktop must remain the first/default Limine entry")
 if "LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID" not in source:
     fail("kernel must request the Limine executable command line")
+if "default_entry: 1" not in limine_config or "timeout: 5" not in limine_config:
+    fail("Limine must default to the live entry with a visible selection timeout")
+if "if (kernel_storage_setup_requested())" not in source or "open_app_window(fb,5)" not in source:
+    fail("storage setup boot mode must automatically open the storage setup app")
 
 print("PASS: Limine exposes explicit live and storage setup startup choices")
 print("PASS: kernel requests and parses the selected boot mode")
