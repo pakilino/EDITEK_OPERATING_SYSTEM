@@ -5,7 +5,7 @@ static uint32_t read_le32(const uint8_t *p) {
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-#define GPT_MAX_ENTRIES 128u
+#define GPT_MAX_ENTRIES PARTITION_MAX_ENTRIES
 #define GPT_ENTRY_SIZE 128u
 #define GPT_MAX_BYTES (GPT_MAX_ENTRIES * GPT_ENTRY_SIZE)
 
