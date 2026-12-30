@@ -709,6 +709,11 @@ int main(void) {
     for (unsigned i = 0; i < sizeof(recovered); ++i)
         assert(recovered[i] == (uint8_t)((i * 3u) & 0xFFu));
 
+    uint8_t unaligned[701];
+    assert(fat32_read_file(&fs, &entries[0], 0u, unaligned + 1u, 700u));
+    for (size_t i = 0; i < 700u; ++i)
+        assert(unaligned[i + 1u] == (uint8_t)((i * 3u) & 0xFFu));
+
     uint8_t partial[200];
     assert(fat32_read_file(&fs, &entries[0], 500u, partial,
                            sizeof(partial)));
