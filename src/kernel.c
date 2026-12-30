@@ -27,6 +27,8 @@
 static editek_process_manager_t kernel_process_manager;
 static uint32_t desktop_process_id;
 typedef struct { int pci_ide_found; uint8_t ide_compatibility_channels; int ahci_found; int nvme_found; } storage_controller_inventory_t;
+static storage_controller_inventory_t diagnostics_controllers;
+static size_t diagnostics_storage_device_count;
 static uint32_t storage_pci_config_read(void *context, uint8_t bus,
                                        uint8_t device, uint8_t function,
                                        uint8_t offset) {
@@ -1994,6 +1996,36 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+20,y+104,"INDEPENDENT X86-64 OS PROJECT",muted,1);
         draw_text(fb,x+20,y+140,"GRAPHICAL SHELL PROTOTYPE",muted,1);
         draw_text(fb,x+20,y+176,"VERSION 0.1 DEVELOPMENT BUILD",muted,1);
+    } else if(app==4) {
+        char number[21];
+        draw_text(fb,x+20,y+52,"LIVE HARDWARE AND STORAGE STATUS",white,1);
+        draw_text(fb,x+20,y+82,"ATA PIO DISKS",muted,1);
+        format_u64_decimal(diagnostics_storage_device_count,number);
+        draw_text(fb,x+190,y+82,number,white,1);
+        draw_text(fb,x+20,y+108,"PARTITIONS",muted,1);
+        format_u64_decimal(storage_partition_count,number);
+        draw_text(fb,x+190,y+108,number,white,1);
+        draw_text(fb,x+20,y+134,"FAT32 VOLUMES",muted,1);
+        format_u64_decimal(fat32_volume_count,number);
+        draw_text(fb,x+190,y+134,number,white,1);
+        draw_text(fb,x+20,y+160,"EDITEKFS DATA VOLUME",muted,1);
+        draw_text(fb,x+190,y+160,disk_vfs_ready?"READY":"NOT MOUNTED",
+                  disk_vfs_ready?white:muted,1);
+        draw_text(fb,x+20,y+192,"PCI IDE",muted,1);
+        draw_text(fb,x+190,y+192,
+                  !diagnostics_controllers.pci_ide_found?"NOT DETECTED":
+                  (diagnostics_controllers.ide_compatibility_channels
+                    ?"COMPATIBILITY MODE":"NATIVE MODE UNSUPPORTED"),white,1);
+        draw_text(fb,x+20,y+218,"AHCI",muted,1);
+        draw_text(fb,x+190,y+218,
+                  diagnostics_controllers.ahci_found
+                    ?"DETECTED - NO DRIVER":"NOT DETECTED",white,1);
+        draw_text(fb,x+20,y+244,"NVME",muted,1);
+        draw_text(fb,x+190,y+244,
+                  diagnostics_controllers.nvme_found
+                    ?"DETECTED - NO DRIVER":"NOT DETECTED",white,1);
+        draw_text(fb,x+20,y+274,"WRITABLE PHYSICAL STORAGE: LEGACY ATA PIO ONLY",
+                  muted,1);
     } else if(app==5) {
         draw_text(fb,x+20,y+52,"EDITEK UEFI INSTALLER",white,1);
         if (!storage_partition_count) {
@@ -3548,6 +3580,7 @@ void kmain(void) {
     storage_controller_inventory_t controller_inventory = {0};
     (void)editek_pci_enumerate(storage_pci_config_read, NULL,
                                storage_controller_visit, &controller_inventory);
+    diagnostics_controllers = controller_inventory;
     uint8_t legacy_ata_channels = controller_inventory.pci_ide_found
         ? controller_inventory.ide_compatibility_channels : 0x03u;
     if (controller_inventory.pci_ide_found)
@@ -3563,6 +3596,7 @@ void kmain(void) {
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
     size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES,
                                         legacy_ata_channels);
+    diagnostics_storage_device_count = storage_count;
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
     for (size_t i = 0; i < storage_count; ++i)
