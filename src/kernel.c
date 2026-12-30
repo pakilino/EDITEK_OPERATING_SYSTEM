@@ -665,21 +665,25 @@ static void files_finish_input(int save) {
     int selected = vfs_child_at(files_directory, (size_t)files_selected);
     int result = 0;
     int created_node = -1;
+    int fat32_read_only = 0;
     if (save && files_view_mode == 2 &&
         (files_mode == 5 || files_mode == 6)) {
-        fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
+        fat32_fs_t *volume = files_fat_volume_index < storage_partition_count
+            ? &fat32_volumes[files_fat_volume_index] : 0;
         fat32_dirent_t parent = {0};
         fat32_dirent_t created = {0};
         parent.attributes = 0x10u;
-        parent.first_cluster =
-            files_fat_cluster_stack[files_fat_depth - 1u];
-        if (volume->mounted && volume->device && volume->device->write &&
+        if (files_fat_depth && files_fat_depth <= 16u)
+            parent.first_cluster =
+                files_fat_cluster_stack[files_fat_depth - 1u];
+        if (volume && volume->mounted && parent.first_cluster >= 2u &&
+            volume->device && volume->device->write &&
             volume->device->flush) {
             result = files_mode == 5
                 ? fat32_create_directory(volume, &parent, files_input, &created)
                 : fat32_create_file_lfn13(volume, &parent, files_input, &created);
         } else {
-            files_status = "FAT32 VOLUME IS READ ONLY";
+            fat32_read_only = 1;
         }
     } else if (save && files_mode == 1) {
         created_node = vfs_create_directory(files_directory, files_input);
@@ -703,8 +707,8 @@ static void files_finish_input(int save) {
     if (!save) files_status = "INPUT CANCELLED";
     else if (result) files_status = "CHANGES SAVED";
     else if (submitted_mode == 5 || submitted_mode == 6) {
-        if (files_status[0] != 'F' || files_status[1] != 'A')
-            files_status = "FAT32 CREATE FAILED - CHECK NAME OR SPACE";
+        files_status = fat32_read_only ? "FAT32 VOLUME IS READ ONLY" :
+                       "FAT32 CREATE FAILED - CHECK NAME OR SPACE";
     } else {
         files_status = submitted_mode == 4
             ? "SAVE FAILED - STORAGE OR FILESYSTEM ERROR"
@@ -1933,6 +1937,20 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+20,y+188,"BINARY OR NON-PRINTABLE FILE",muted,1);
             }
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
+        } else if (files_mode == 5 || files_mode == 6) {
+            draw_text(fb,x+20,y+82,
+                      files_mode == 5 ? "CREATE FAT32 FOLDER" : "CREATE FAT32 FILE",
+                      white,1);
+            draw_text(fb,x+20,y+112,"CURRENT NAME:",muted,1);
+            draw_text(fb,x+20,y+136,files_input,white,1);
+            draw_text(fb,x+20,y+(int)wh-48,
+                      "ENTER CREATE  ESC CANCEL  BACKSPACE EDIT",muted,1);
+            if (files_mode == 6)
+                draw_text(fb,x+20,y+(int)wh-30,
+                          "FILE NAME LIMIT: 13 ASCII CHARACTERS",muted,1);
+            else
+                draw_text(fb,x+20,y+(int)wh-30,
+                          "FOLDER NAME USES FAT 8.3 FORMAT",muted,1);
         } else if (files_view_mode == 1 || files_view_mode == 2) {
             int in_partitions = files_view_mode == 1;
             draw_text(fb,x+20,y+82,in_partitions ? "DETECTED PHYSICAL PARTITIONS" : "FAT32 DIRECTORY (READ ONLY)",muted,1);
