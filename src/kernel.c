@@ -915,8 +915,12 @@ static int files_import_fat32_selected(void) {
         files_status = "ONLY REGULAR FILES CAN BE IMPORTED";
         return 0;
     }
-    if (entry->size >= VFS_CONTENT_MAX) {
-        files_status = "FILE TOO LARGE FOR CURRENT VFS IMPORT LIMIT";
+    if (entry->size > 16u * 1024u * 1024u) {
+        files_status = "IMPORT LIMIT IS 16 MIB PER FILE";
+        return 0;
+    }
+    if (entry->size >= VFS_CONTENT_MAX && !vfs_storage_ready()) {
+        files_status = "LARGE IMPORT REQUIRES AN EDITEKFS DISK";
         return 0;
     }
     size_t name_length = 0;
@@ -926,15 +930,22 @@ static int files_import_fat32_selected(void) {
         files_status = "FILENAME TOO LONG FOR EDITEKFS";
         return 0;
     }
-    uint8_t data[VFS_CONTENT_MAX];
+    size_t allocation_size = entry->size ? (size_t)entry->size : 1u;
+    uint8_t *data = (uint8_t *)kmalloc(allocation_size);
+    if (!data) {
+        files_status = "IMPORT FAILED - NOT ENOUGH MEMORY";
+        return 0;
+    }
     fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
     if (!volume->mounted || !fat32_read_file(volume, entry, 0u,
                                               data, entry->size)) {
+        kfree(data);
         files_status = "FAT32 READ FAILED - NOTHING IMPORTED";
         return 0;
     }
     int created = vfs_create_file_data(files_directory, entry->name,
                                         data, entry->size);
+    kfree(data);
     if (created < 0) {
         files_status = "IMPORT FAILED - NAME EXISTS OR STORAGE FULL";
         return 0;
