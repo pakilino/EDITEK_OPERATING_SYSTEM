@@ -159,6 +159,10 @@ static void test_inline_nodes_and_mount(block_device_t *device) {
     assert(!editekfs_mount(device));
     assert(editekfs_format(device));
     assert(editekfs_is_v2(device));
+    block_device_t read_only = *device;
+    read_only.write = 0;
+    read_only.flush = 0;
+    assert(editekfs_is_v2(&read_only));
     assert(editekfs_is_mounted());
     editekfs_node_t root = {0};
     root.type = 1;
