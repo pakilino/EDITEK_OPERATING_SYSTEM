@@ -660,6 +660,7 @@ static int files_is_package_node(const vfs_node_t *entry);
 static int files_is_package_manifest_node(const vfs_node_t *entry);
 static void files_open_applications_directory(void);
 static void files_load_fat_directory(void);
+static void files_open_selected(void);
 static void files_finish_input(int save) {
     int submitted_mode = files_mode;
     int selected = vfs_child_at(files_directory, (size_t)files_selected);
@@ -1925,7 +1926,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                   ww > 4 ? ww - 4 : 0, wh > 36 ? wh - 36 : 0);
     if(app==1) {
         draw_text(fb,x+20,y+52,"FILE MANAGER",white,1);
-        if (files_view_mode == 2 && files_preview >= 0) {
+        if (files_view_mode == 2 && files_preview >= 0 && files_mode != 7) {
             const fat32_dirent_t *entry = (size_t)files_preview < files_fat_entry_count
                 ? &files_fat_entries[files_preview] : 0;
             draw_text(fb,x+20,y+82,entry ? entry->name : "FAT32 FILE",muted,1);
@@ -1953,7 +1954,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             }
             draw_text(fb,x+20,y+(int)wh-48,"I IMPORT  E EDIT (WRITABLE ASCII <=1024B)  R REFRESH",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
-        } else if (files_preview >= 0) {
+        } else if (files_preview >= 0 && files_view_mode != 2) {
             const vfs_node_t *entry = vfs_get(files_preview);
             draw_text(fb,x+20,y+82,entry ? entry->name : "FILE",muted,1);
             draw_text(fb,x+20,y+112,"BACKSPACE RETURNS  E EDIT  R REFRESH",muted,1);
