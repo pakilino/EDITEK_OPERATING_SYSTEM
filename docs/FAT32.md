@@ -27,7 +27,7 @@ The Files application scans detected storage-device partitions for read-only FAT
 - USB mass-storage support, hot-plug, and removable-device notifications.
 - Unbounded directory enumeration or an indexed package catalogue.
 
-Host-side tests cover volume geometry, active FAT selection, mirrored and active-FAT allocation, failed mirrored-write rollback, LFN validation/fallback, directory traversal, file reads, in-place file writes, write protection, and cluster-chain corruption. CI builds and uploads the BIOS/UEFI ISO artifact but does not boot or test generated ISO files; the owner performs ISO testing later.
+Host-side tests cover volume geometry, active FAT selection, mirrored and active-FAT allocation, full-volume exhaustion, failed mirrored-write rollback, LFN validation/fallback, directory traversal, file reads, in-place file writes, write protection, and cluster-chain corruption. CI builds and uploads the BIOS/UEFI ISO artifact but does not boot or test generated ISO files; the owner performs ISO testing later.
 
 
 ## Cluster allocation milestone
