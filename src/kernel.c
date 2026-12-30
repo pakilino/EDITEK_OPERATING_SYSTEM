@@ -1469,9 +1469,9 @@ static void files_load_fat_directory(void) {
         ? (writable ? "FAT32 PGDN NEXT PAGE  C DIR  N FILE  ENTER OPEN"
                     : "FAT32 READ ONLY  PGDN NEXT PAGE  ENTER OPEN")
         : (files_fat_page_start
-            ? (writable ? "FAT32 PGUP PREVIOUS PAGE" :
+            ? (writable ? "FAT32 PGUP PREVIOUS PAGE  M RENAME" :
                           "FAT32 READ ONLY  PGUP PREVIOUS PAGE")
-            : (writable ? "FAT32 C DIR  N FILE  ENTER OPEN  BACKSPACE UP"
+            : (writable ? "FAT32 C DIR  N FILE  M RENAME  ENTER OPEN  BACKSPACE UP"
                         : "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP"));
 }
 static void files_begin_fat_edit(void) {
