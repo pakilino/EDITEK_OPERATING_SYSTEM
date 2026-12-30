@@ -36,6 +36,12 @@ static inline int ata_pio_identify_512byte_sectors_valid(uint16_t word106,
     return 1;
 }
 
+/* Word 83 command-set bits are valid only when bits 15:14 are 01. */
+static inline int ata_pio_identify_lba48_supported(uint16_t word83) {
+    return (word83 & 0xC000u) == 0x4000u &&
+           (word83 & (1u << 10)) != 0u;
+}
+
 /* Probe legacy ATA PIO channels and register LBA28/LBA48 disks. */
 /* Mask bit 0 enables primary; bit 1 enables secondary compatibility mode. */
 size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_mask);
