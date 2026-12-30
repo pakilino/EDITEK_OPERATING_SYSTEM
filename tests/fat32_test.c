@@ -1025,6 +1025,7 @@ static void test_rename_entry(block_device_t *device) {
     assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "OTHER.TXT"));
     assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "long-name.txt"));
     assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "../BAD.TXT"));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "BAD."));
 
     block_device_t read_only = *device;
     read_only.write = 0;
