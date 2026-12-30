@@ -25,5 +25,5 @@ The Files application operates on the writable EDITEKFS volume. FAT32 volumes ar
 - Folder deletion is allowed only when the folder is empty.
 - Recursive folder copy is bounded by the fixed VFS node limit and available disk space. If the operation cannot complete, the VFS attempts to remove the partial copy.
 - FAT32 write support is limited to existing-file rewrites within already allocated capacity and a single-cluster allocation primitive; it is not exposed as general writable FAT32 storage.
-- Package manifests are protected from direct rename/edit/delete operations.
+- Package manifests are protected from direct rename/edit/delete operations. The core SYSTEM and APPLICATIONS directories are protected from direct rename, move, and delete operations.
 - If no writable EDITEKFS volume is attached, the fallback RAM filesystem is temporary and does not persist across reboot.
