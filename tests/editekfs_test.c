@@ -158,6 +158,7 @@ static void test_inline_nodes_and_mount(block_device_t *device) {
     memcpy(in.content, "EDITEK DISK DATA", sizeof("EDITEK DISK DATA"));
     assert(!editekfs_mount(device));
     assert(editekfs_format(device));
+    assert(editekfs_is_v2(device));
     assert(editekfs_is_mounted());
     editekfs_node_t root = {0};
     root.type = 1;
@@ -187,6 +188,7 @@ static void test_install_tree(block_device_t *device) {
     memset(disk, 0, sizeof(disk));
     assert(!editekfs_mount(device));
     assert(editekfs_install(device));
+    assert(editekfs_is_v2(device));
     assert(editekfs_read_node(0, &out));
     assert(out.type == 1 && out.parent == -1);
     assert(strcmp(out.name, "EDITEK") == 0);
@@ -562,6 +564,12 @@ static void test_v1_header_probe(void) {
 
 static void test_safe_v1_copy_migration(void) {
     test_make_v1_volume(migration_source_disk);
+    block_device_t v1_probe = {
+        "legacy-v1", MOCK_SECTORS, mock_read, mock_write, mock_flush,
+        migration_source_disk
+    };
+    assert(!editekfs_is_v2(&v1_probe));
+    assert(editekfs_is_v1(&v1_probe));
     memset(migration_destination_disk, 0xA5, sizeof(migration_destination_disk));
     block_device_t source = {
         "legacy-v1", MOCK_SECTORS, mock_read, mock_write, mock_flush,
