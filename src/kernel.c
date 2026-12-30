@@ -1659,23 +1659,48 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         } else if (files_preview >= 0) {
             const vfs_node_t *entry = vfs_get(files_preview);
             draw_text(fb,x+20,y+82,entry ? entry->name : "FILE",muted,1);
-            draw_text(fb,x+20,y+112,"BACKSPACE RETURNS  E EDIT FILE",muted,1);
-            if (files_is_executable_node(entry)) {
-                draw_text(fb,x+20,y+148,"NATIVE EXECUTABLE",white,1);
-                draw_text(fb,x+20,y+174,"PRESS ENTER TO LAUNCH",muted,1);
-            } else if (files_is_package_node(entry)) {
-                draw_text(fb,x+20,y+148,"EDITEK APPLICATION PACKAGE",white,1);
-                draw_text(fb,x+20,y+174,"PRESS ENTER TO INSTALL",muted,1);
-            } else if (entry && entry->size == 0u) {
-                draw_text(fb,x+20,y+148,"EMPTY TEXT FILE",muted,1);
-            } else if (entry && files_preview_text_valid) {
-                draw_text_wrapped(fb,x+20,y+148,files_preview_text,white,1,
-                                  (int)ww-40,(int)wh-220,0);
-                if (entry->size > FILES_EDITOR_MAX)
-                    draw_text(fb,x+20,y+270,"PREVIEW ONLY - EDIT LIMIT 1024 BYTES",muted,1);
-            } else {
-                draw_text(fb,x+20,y+148,"BINARY OR NON-PRINTABLE FILE",muted,1);
+            draw_text(fb,x+20,y+112,"BACKSPACE RETURNS  E EDIT",muted,1);
+            if (entry) {
+                const char *kind = files_is_executable_node(entry)
+                    ? "NATIVE EXECUTABLE"
+                    : (files_is_package_node(entry) ? "EDITEK PACKAGE"
+                       : (files_is_package_manifest_node(entry) ? "PACKAGE MANIFEST"
+                          : (entry->size == 0u ? "EMPTY FILE"
+                             : (files_preview_text_valid ? "TEXT FILE"
+                                : "BINARY / UNKNOWN"))));
+                draw_text(fb,x+20,y+138,kind,white,1);
+                char size_text[24];
+                size_t digits = 0;
+                uint64_t value = entry->size;
+                do {
+                    size_text[digits++] = (char)('0' + value % 10u);
+                    value /= 10u;
+                } while (value && digits < sizeof(size_text)-1u);
+                for (size_t i = 0; i < digits / 2u; ++i) {
+                    char t = size_text[i];
+                    size_text[i] = size_text[digits-1u-i];
+                    size_text[digits-1u-i] = t;
+                }
+                size_text[digits] = 0;
+                draw_text(fb,x+20,y+160,"SIZE (BYTES):",muted,1);
+                draw_text(fb,x+140,y+160,size_text,white,1);
             }
+            if (files_is_executable_node(entry)) {
+                draw_text(fb,x+20,y+188,"PRESS ENTER TO LAUNCH",muted,1);
+            } else if (files_is_package_node(entry)) {
+                draw_text(fb,x+20,y+188,"PRESS ENTER TO INSTALL",muted,1);
+            } else if (entry && entry->size == 0u) {
+                draw_text(fb,x+20,y+188,"EMPTY TEXT FILE",muted,1);
+            } else if (entry && files_preview_text_valid) {
+                draw_text_wrapped(fb,x+20,y+188,files_preview_text,white,1,
+                                  (int)ww-40,(int)wh-260,0);
+                if (entry->size > FILES_EDITOR_MAX)
+                    draw_text(fb,x+20,y+(int)wh-52,
+                              "PREVIEW ONLY - EDIT LIMIT 1024 BYTES",muted,1);
+            } else {
+                draw_text(fb,x+20,y+188,"BINARY OR NON-PRINTABLE FILE",muted,1);
+            }
+            draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else if (files_view_mode == 1 || files_view_mode == 2) {
             int in_partitions = files_view_mode == 1;
             draw_text(fb,x+20,y+82,in_partitions ? "DETECTED PHYSICAL PARTITIONS" : "FAT32 DIRECTORY (READ ONLY)",muted,1);
