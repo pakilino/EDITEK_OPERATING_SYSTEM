@@ -79,12 +79,19 @@ A BIOS/UEFI bootable ISO means both boot paths are packaged; it does not prove t
 - Artifacts include checksums and a clear build/commit identifier.
 
 ### Owner validation gate (manual, not performed by CI)
-- Boot the live media on each advertised firmware/hardware profile.
-- Confirm disk/controller detection without modifying existing data.
-- Use a separate disposable target for installer and write/persistence validation.
-- Confirm file operations and persistence after a complete reboot.
-- Confirm shutdown/restart behavior and desktop input.
-- Record device model, controller mode, firmware mode, known limitations, and results.
+
+Use a **spare, disposable test disk**. Do not use a primary operating-system disk or important data for installation or write tests.
+
+1. Record the CPU, motherboard/system model, firmware version and mode, storage controller mode, drive model/capacity/logical-sector size, RAM, and display configuration.
+2. Boot the live ISO in UEFI mode. Test BIOS mode separately before advertising BIOS live-boot support. Confirm the desktop and Diagnostics app start without boot errors.
+3. Test keyboard and mouse input, window focus/movement/closing, taskbar switching, Settings, Diagnostics, and the included native applications.
+4. Confirm that the storage inventory identifies the expected physical disk and partitions. Verify that simply booting and browsing does not modify existing partitions.
+5. On a disposable FAT32 test partition, browse folders, create a folder and file, edit a small printable-ASCII text file, rename a short 8.3 item, delete a regular file, and delete an empty folder. Confirm that deleting a non-empty folder is refused.
+6. Reboot and confirm that the created and edited test data persisted. Also confirm that read-only or unsupported storage is clearly identified and is not reported as writable.
+7. On a disposable GPT disk only, run the UEFI Installer against a writable FAT32 EFI System Partition. Confirm the installer identifies the correct target, requests confirmation, does not format it or overwrite existing files, and verifies the copied boot files.
+8. Add/select the documented `EFI/EDITEK/BOOTX64.EFI` entry in firmware, then boot the installed system. Record whether the firmware launches it successfully.
+9. Test restart and shutdown after storage writes. Confirm restart behavior and that shutdown flushes writable disks before presenting the manual power-off instruction.
+10. Save the results, including any failure logs and the exact device/controller/firmware combination. Repeat for each hardware profile that will be advertised.
 
 Do not advertise the MVP as suitable for a primary computer or important data until the owner has completed the relevant safety, installation, recovery, and hardware validation.
 
