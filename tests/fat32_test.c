@@ -483,7 +483,7 @@ static void test_read_only_mount(block_device_t *device) {
 
 static void test_in_place_file_write(block_device_t *device) {
     make_volume();
-    test_directory_paging(&device);
+    test_directory_paging(device);
     make_volume();
     fat32_fs_t fs = {0};
     fat32_dirent_t entries[4];
