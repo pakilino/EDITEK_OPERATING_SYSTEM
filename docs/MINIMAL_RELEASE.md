@@ -125,3 +125,15 @@ The File Manager engineering baseline is implemented for the current EDITEKFS an
 - Host regression coverage verifies persistent VFS operations and 1,024-byte multiline text through remount and recursive copy. Workflows [#2460](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52814633800), [#2461](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52815046822), [#2462](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52815124459), and [#2465–#2468](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions) completed successfully with kernel/ISO build steps.
 
 **Limitations:** FAT32 remains read-only except for importing files into EDITEKFS; the built-in editor is limited to printable ASCII and 1,024 bytes. These workflows do not exercise the graphical interface at runtime. Owner-led ISO and hardware validation remains required.
+
+## MVP-3 boot and installer status (2026-12-30)
+
+**Not complete.** The current Limine configuration has one entry that boots the kernel prototype directly; it does not offer a live-versus-installer startup choice. The desktop's storage setup flow calls `editekfs_install()` to format the selected partition as an EDITEKFS data volume and verifies that it can be mounted. It does **not** copy the kernel or bootloader to the target, create or populate an EFI System Partition, install BIOS boot stages, or configure booting from the installed disk.
+
+The UI has therefore been corrected to call this feature **EDITEK STORAGE SETUP** and to report **STORAGE PREPARED - BOOT INSTALL PENDING**, rather than claiming that EDITEK OS has been installed. Partition selection and confirmation now identify known filesystem types (including read-only FAT32 and EDITEKFS V1/V2) and display the destructive formatting warning.
+
+- [#2471](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52816543148) and [#2472](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52816583438) passed with the corrected storage-setup wording.
+- [#2479](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52817213272), [#2480](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52817383026), and [#2481](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52817392531) passed with filesystem identification, read-only EDITEKFS V2 probing, and filesystem labels in the installer/File Manager.
+- Intermediate [#2473–#2478](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions) failed because the freestanding kernel cannot call libc `memset`; the filesystem-label initialization was changed to a local loop and verified by #2479.
+
+**Remaining MVP-3 engineering work:** define the installed-disk layout; implement a writable FAT32/EFI System Partition path; copy/install the Limine BIOS/UEFI boot files, kernel, and boot configuration; add a real startup choice; and verify installed-disk boot metadata and readback. Do not describe the current storage formatter as a bootable OS installer.
