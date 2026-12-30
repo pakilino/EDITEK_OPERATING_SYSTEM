@@ -20,6 +20,9 @@
 #define ATA_CMD_READ_PIO   0x20
 #define ATA_CMD_WRITE_PIO  0x30
 #define ATA_CMD_CACHE_FLUSH 0xE7
+#define ATA_CMD_READ_PIO_EXT 0x24
+#define ATA_CMD_WRITE_PIO_EXT 0x34
+#define ATA_CMD_CACHE_FLUSH_EXT 0xEA
 
 #define ATA_SR_ERR  0x01
 #define ATA_SR_DRQ  0x08
@@ -31,7 +34,9 @@ typedef struct {
     uint16_t control;
     uint8_t drive;
     uint8_t present;
-    uint32_t sectors;
+    uint8_t lba48;
+    uint8_t flush_ext;
+    uint64_t sectors;
 } ata_device_t;
 
 static ata_device_t detected[ATA_PIO_MAX_DEVICES];
@@ -84,12 +89,14 @@ static int wait_idle(uint16_t io) {
     }
     return 0;
 }
-static void select_device(const ata_device_t *d) {
-    outb((uint16_t)(d->io + ATA_REG_HDDEVSEL), (uint8_t)(0xE0 | (d->drive << 4)));
+static void select_device(const ata_device_t *d, int lba48) {
+    uint8_t value = (uint8_t)((lba48 ? 0x40u : 0xE0u) |
+                              (d->drive << 4));
+    outb((uint16_t)(d->io + ATA_REG_HDDEVSEL), value);
     io_delay(d->control);
 }
 static int identify(ata_device_t *d) {
-    select_device(d);
+    select_device(d, 0);
     outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), 0);
     outb((uint16_t)(d->io + ATA_REG_LBA0), 0);
     outb((uint16_t)(d->io + ATA_REG_LBA1), 0);
@@ -108,32 +115,69 @@ static int identify(ata_device_t *d) {
     if (!ata_pio_identify_512byte_sectors_valid(identify_data[106],
                                                  identify_data[117],
                                                  identify_data[118])) return 0;
-    /* LBA28 capacity is words 60-61. Reject unsupported/empty devices. */
-    uint32_t sectors = (uint32_t)identify_data[60] |
-                       ((uint32_t)identify_data[61] << 16);
-    if (!sectors || !(identify_data[49] & (1u << 9))) return 0;
-    /* The current command set is LBA28; expose only addressable sectors. */
-    d->sectors = sectors > ATA_PIO_LBA28_SECTOR_LIMIT ?
-                 (uint32_t)ATA_PIO_LBA28_SECTOR_LIMIT : sectors;
+    if (!(identify_data[49] & (1u << 9))) return 0;
+
+    /* LBA48 support is valid only when IDENTIFY word 83 has valid command
+       set bits and advertises 48-bit addressing. */
+    uint16_t command_sets = identify_data[83];
+    int supports_lba48 = (command_sets & 0xC000u) == 0x4000u &&
+                         (command_sets & (1u << 10));
+    uint64_t sectors48 = (uint64_t)identify_data[100] |
+        ((uint64_t)identify_data[101] << 16) |
+        ((uint64_t)identify_data[102] << 32) |
+        ((uint64_t)identify_data[103] << 48);
+    uint32_t sectors28 = (uint32_t)identify_data[60] |
+                         ((uint32_t)identify_data[61] << 16);
+    if (supports_lba48 && sectors48) {
+        const uint64_t limit = 0x0001000000000000ULL;
+        d->lba48 = 1;
+        d->flush_ext = (command_sets & (1u << 13)) != 0;
+        d->sectors = sectors48 > limit ? limit : sectors48;
+    } else {
+        if (!sectors28) return 0;
+        d->lba48 = 0;
+        d->flush_ext = 0;
+        d->sectors = sectors28 > ATA_PIO_LBA28_SECTOR_LIMIT
+            ? ATA_PIO_LBA28_SECTOR_LIMIT : sectors28;
+    }
     d->present = 1;
     return 1;
 }
-static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count, void *buffer) {
+static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count,
+                     void *buffer) {
     ata_device_t *d = (ata_device_t *)bd->context;
     uint8_t *out = (uint8_t *)buffer;
     if (!d || !d->present || !buffer ||
-        !ata_pio_lba28_range_valid(lba, count, d->sectors)) return 0;
+        !(d->lba48
+            ? ata_pio_lba48_range_valid(lba, count, d->sectors)
+            : ata_pio_lba28_range_valid(lba, count, d->sectors)))
+        return 0;
     while (count) {
-        uint32_t batch = count > 255 ? 255 : count;
+        uint32_t batch = d->lba48
+            ? (count > 65535u ? 65535u : count)
+            : (count > 255u ? 255u : count);
         if (!wait_not_busy(d->io)) return 0;
-        select_device(d);
-        outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)batch);
-        outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)lba);
-        outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 8));
-        outb((uint16_t)(d->io + ATA_REG_LBA2), (uint8_t)(lba >> 16));
-        outb((uint16_t)(d->io + ATA_REG_HDDEVSEL),
-             (uint8_t)(0xE0 | (d->drive << 4) | ((lba >> 24) & 0x0F)));
-        outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_READ_PIO);
+        select_device(d, d->lba48);
+        if (d->lba48) {
+            /* ATA LBA48 task-file writes send the high-order bytes first. */
+            outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)(batch >> 8));
+            outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)(lba >> 24));
+            outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 32));
+            outb((uint16_t)(d->io + ATA_REG_LBA2), (uint8_t)(lba >> 40));
+            outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)batch);
+            outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)lba);
+            outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 8));
+            outb((uint16_t)(d->io + ATA_REG_LBA2), (uint8_t)(lba >> 16));
+            outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_READ_PIO_EXT);
+        } else {
+            outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)batch);
+            outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)lba);
+            outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 8));
+            outb((uint16_t)(d->io + ATA_REG_LBA2), (uint8_t)(lba >> 16));
+            outb((uint16_t)(d->io + ATA_REG_HDDEVSEL),
+                 (uint8_t)(0xE0 | (d->drive << 4) | ((lba >> 24) & 0x0F)));
+            outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_READ_PIO);
+        }
         for (uint32_t sector = 0; sector < batch; ++sector) {
             if (!wait_data(d->io)) return 0;
             for (unsigned word = 0; word < 256; ++word) {
@@ -148,22 +192,40 @@ static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count, void *buff
     }
     return 1;
 }
-static int ata_write(block_device_t *bd, uint64_t lba, uint32_t count, const void *buffer) {
+static int ata_write(block_device_t *bd, uint64_t lba, uint32_t count,
+                      const void *buffer) {
     ata_device_t *d = (ata_device_t *)bd->context;
     const uint8_t *in = (const uint8_t *)buffer;
     if (!d || !d->present || !buffer ||
-        !ata_pio_lba28_range_valid(lba, count, d->sectors)) return 0;
+        !(d->lba48
+            ? ata_pio_lba48_range_valid(lba, count, d->sectors)
+            : ata_pio_lba28_range_valid(lba, count, d->sectors)))
+        return 0;
     while (count) {
-        uint32_t batch = count > 255 ? 255 : count;
+        uint32_t batch = d->lba48
+            ? (count > 65535u ? 65535u : count)
+            : (count > 255u ? 255u : count);
         if (!wait_not_busy(d->io)) return 0;
-        select_device(d);
-        outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)batch);
-        outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)lba);
-        outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 8));
-        outb((uint16_t)(d->io + ATA_REG_LBA2), (uint8_t)(lba >> 16));
-        outb((uint16_t)(d->io + ATA_REG_HDDEVSEL),
-             (uint8_t)(0xE0 | (d->drive << 4) | ((lba >> 24) & 0x0F)));
-        outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_WRITE_PIO);
+        select_device(d, d->lba48);
+        if (d->lba48) {
+            outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)(batch >> 8));
+            outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)(lba >> 24));
+            outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 32));
+            outb((uint16_t)(d->io + ATA_REG_LBA2), (uint8_t)(lba >> 40));
+            outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)batch);
+            outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)lba);
+            outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 8));
+            outb((uint16_t)(d->io + ATA_REG_LBA2), (uint8_t)(lba >> 16));
+            outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_WRITE_PIO_EXT);
+        } else {
+            outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), (uint8_t)batch);
+            outb((uint16_t)(d->io + ATA_REG_LBA0), (uint8_t)lba);
+            outb((uint16_t)(d->io + ATA_REG_LBA1), (uint8_t)(lba >> 8));
+            outb((uint16_t)(d->io + ATA_REG_LBA2), (uint8_t)(lba >> 16));
+            outb((uint16_t)(d->io + ATA_REG_HDDEVSEL),
+                 (uint8_t)(0xE0 | (d->drive << 4) | ((lba >> 24) & 0x0F)));
+            outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_WRITE_PIO);
+        }
         for (uint32_t sector = 0; sector < batch; ++sector) {
             if (!wait_data(d->io)) return 0;
             for (unsigned word = 0; word < 256; ++word) {
@@ -220,7 +282,8 @@ static int ata_flush(block_device_t *bd) {
     }
     select_device(d);
     if (!wait_not_busy(d->io)) return 0;
-    outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_CACHE_FLUSH);
+    outb((uint16_t)(d->io + ATA_REG_COMMAND),
+         d->flush_ext ? ATA_CMD_CACHE_FLUSH_EXT : ATA_CMD_CACHE_FLUSH);
     if (!wait_flush_complete(d->io)) {
 #ifdef EDITEK_QEMU_STORAGE_TEST
         ata_flush_diag("EDITEK ATA FLUSH POST-STATUS", inb((uint16_t)(d->io + ATA_REG_STATUS)));
@@ -245,6 +308,8 @@ size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_ma
             d->control = ctrl_ports[channel];
             d->drive = (uint8_t)drive;
             d->present = 0;
+            d->lba48 = 0;
+            d->flush_ext = 0;
             if (!identify(d)) continue;
             devices[found].name = channel == 0 ? (drive ? "ATA1" : "ATA0") :
                                                    (drive ? "ATA3" : "ATA2");
