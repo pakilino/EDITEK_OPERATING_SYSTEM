@@ -302,3 +302,8 @@ test-boot-options:
 	grep -q '^default_entry: 1' limine.conf
 	grep -q 'cmdline: editek.safe=0' limine.conf
 	grep -q 'cmdline: editek.safe=1' limine.conf
+
+test-ata-identify:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/ata_identify.c tests/ata_identify_test.c -o /tmp/editek-ata-identify-test
+	/tmp/editek-ata-identify-test
+	rm -f /tmp/editek-ata-identify-test
