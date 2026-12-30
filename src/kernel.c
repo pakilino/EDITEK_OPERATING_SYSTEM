@@ -1785,9 +1785,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     do { digits[digit_count++]=(char)('0'+number%10u); number/=10u; } while(number && digit_count<sizeof(digits));
                     while(digit_count && pos<sizeof(volume_name)-1u) volume_name[pos++]=digits[--digit_count];
                     volume_name[pos]=0; name=volume_name;
-                    if (i == disk_vfs_partition_index) kind = "EDITEKFS";
-                    else if (fat32_volumes[i].mounted) kind = "FAT32";
-                    else kind = "UNKNOWN";
+                    kind = storage_partition_fs_name(i);
                 } else {
                     const fat32_dirent_t *entry=&files_fat_entries[i];
                     name=entry->name;
