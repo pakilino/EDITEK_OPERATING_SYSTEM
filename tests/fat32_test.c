@@ -860,6 +860,8 @@ int main(void) {
     int imported = vfs_create_file_data(0, "APP.EDP", recovered,
                                         sizeof(recovered));
     assert(imported >= 0);
+    assert(vfs_create_file_data(0, "APP.EDP", recovered,
+                                sizeof(recovered)) == -1);
     vfs_init();
     assert(vfs_attach_storage(&editek_device));
     imported = vfs_find_path("/APP.EDP");
