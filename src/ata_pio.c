@@ -104,6 +104,10 @@ static int identify(ata_device_t *d) {
     uint16_t identify_data[256];
     for (unsigned i = 0; i < 256; ++i)
         identify_data[i] = inw((uint16_t)(d->io + ATA_REG_DATA));
+    /* Reject logical sector sizes the 512-byte block layer cannot represent. */
+    if (!ata_pio_identify_512byte_sectors_valid(identify_data[106],
+                                                 identify_data[117],
+                                                 identify_data[118])) return 0;
     /* LBA28 capacity is words 60-61. Reject unsupported/empty devices. */
     uint32_t sectors = (uint32_t)identify_data[60] |
                        ((uint32_t)identify_data[61] << 16);
