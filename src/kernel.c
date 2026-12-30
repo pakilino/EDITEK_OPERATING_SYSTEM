@@ -449,6 +449,7 @@ static char files_key_char(int key) {
 static int files_is_executable_node(const vfs_node_t *entry);
 static int files_is_package_node(const vfs_node_t *entry);
 static int files_is_package_manifest_node(const vfs_node_t *entry);
+static int files_is_protected_system_directory(const vfs_node_t *entry);
 static void files_open_applications_directory(void);
 static void files_finish_input(int save) {
     int selected = vfs_child_at(files_directory, (size_t)files_selected);
@@ -462,7 +463,8 @@ static void files_finish_input(int save) {
         result = created_node >= 0;
     } else if (save && files_mode == 3) {
         const vfs_node_t *target = vfs_get(selected);
-        if (target && !files_is_package_manifest_node(target))
+        if (target && !files_is_package_manifest_node(target) &&
+            !files_is_protected_system_directory(target))
             result = vfs_rename(selected, files_input);
     } else if (save && files_mode == 4) {
         const vfs_node_t *target = vfs_get(files_preview);
