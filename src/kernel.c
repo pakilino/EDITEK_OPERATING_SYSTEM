@@ -697,6 +697,19 @@ static void files_finish_input(int save) {
         const vfs_node_t *target = vfs_get(selected);
         if (target && !files_is_package_manifest_node(target))
             result = vfs_rename(selected, files_input);
+    } else if (save && files_view_mode == 2 && files_mode == 8) {
+        fat32_fs_t *volume = files_fat_volume_index < storage_partition_count
+            ? &fat32_volumes[files_fat_volume_index] : 0;
+        if (volume && volume->mounted && volume->device &&
+            volume->device->write && volume->device->flush &&
+            files_preview >= 0 &&
+            (size_t)files_preview < files_fat_entry_count) {
+            result = fat32_rename_entry(volume,
+                files_fat_cluster_stack[files_fat_depth - 1u],
+                &files_fat_entries[files_preview], files_input);
+        } else {
+            fat32_read_only = 1;
+        }
     } else if (save && files_view_mode == 2 && files_mode == 7) {
         fat32_fs_t *volume = files_fat_volume_index < storage_partition_count
             ? &fat32_volumes[files_fat_volume_index] : 0;
@@ -733,6 +746,11 @@ static void files_finish_input(int save) {
     if (save && result && (submitted_mode == 5 || submitted_mode == 6)) {
         files_load_fat_directory();
         files_status = "FAT32 DIRECTORY UPDATED";
+    } else if (save && result && submitted_mode == 8) {
+        files_preview = -1;
+        files_fat_preview_valid = 0;
+        files_load_fat_directory();
+        files_status = "FAT32 ITEM RENAMED";
     } else if (save && result && submitted_mode == 7) {
         int preview_index = files_preview;
         files_preview = -1;
@@ -762,7 +780,7 @@ static void files_finish_input(int save) {
 }
 static void files_insert_char(char ch) {
     size_t limit = (files_mode == 4 || files_mode == 7) ? FILES_EDITOR_MAX :
-                   (files_mode == 6 ? 13u : VFS_NAME_MAX);
+                   (files_mode == 6 ? 13u : (files_mode == 8 ? 12u : VFS_NAME_MAX));
     if (!ch || files_input_length >= limit ||
         files_input_length + 1u >= sizeof(files_input) ||
         files_input_cursor > files_input_length) return;
@@ -3749,6 +3767,13 @@ static void desktop_task(void *argument) {
                     files_begin_delete_selected(); /* D: confirm before recursive delete */
                 if(files_view_mode==2 && files_preview>=0 && key==0x17)
                     files_import_fat32_selected(); /* I: import FAT32 file */
+                if(files_view_mode==2 && files_preview>=0 && key==0x32) {
+                    const fat32_dirent_t *entry = &files_fat_entries[files_preview];
+                    if (entry->attributes & (0x01u | 0x08u))
+                        files_status = "FAT32 ITEM IS PROTECTED";
+                    else
+                        files_begin_input(8, entry->name); /* M: rename short 8.3 entry */
+                }
                 if(files_view_mode==2 && files_preview>=0 && key==0x12)
                     files_begin_fat_edit(); /* E: edit writable FAT32 text */
                 if(files_view_mode==2 && files_preview>=0 && key==0x20) {
