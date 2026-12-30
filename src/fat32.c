@@ -320,11 +320,12 @@ static void reset_lfn(char *name, uint8_t *expected,
     *valid = 0;
 }
 
-int fat32_list_directory(fat32_fs_t *fs, uint32_t directory_cluster,
-                         fat32_dirent_t *entries, size_t capacity,
-                         size_t *count) {
+int fat32_list_directory_page(fat32_fs_t *fs, uint32_t directory_cluster,
+                              size_t start_index, fat32_dirent_t *entries,
+                              size_t capacity, size_t *count, int *has_more) {
     if (!count) return 0;
     *count = 0;
+    if (has_more) *has_more = 0;
     if (!fs || !fs->mounted || (capacity && !entries) ||
         directory_cluster < 2u || directory_cluster > fs->max_cluster)
         return 0;
@@ -334,6 +335,7 @@ int fat32_list_directory(fat32_fs_t *fs, uint32_t directory_cluster,
     char long_name[FAT32_NAME_MAX + 1u];
     uint8_t lfn_expected = 0, lfn_checksum = 0;
     int lfn_valid = 0;
+    size_t logical_index = 0;
     reset_lfn(long_name, &lfn_expected, &lfn_checksum, &lfn_valid);
 
     for (uint32_t hops = 0; hops < fs->cluster_count; ++hops) {
@@ -431,6 +433,15 @@ int fat32_list_directory(fat32_fs_t *fs, uint32_t directory_cluster,
                      entry.first_cluster == 0u) ||
                     (entry.size && entry.first_cluster == 0u))
                     return 0;
+                if (logical_index++ < start_index) {
+                    reset_lfn(long_name, &lfn_expected, &lfn_checksum,
+                              &lfn_valid);
+                    continue;
+                }
+                if (*count >= capacity) {
+                    if (has_more) *has_more = 1;
+                    return 1;
+                }
                 fat32_dirent_t *destination = &entries[*count];
                 for (size_t character = 0;
                      character <= FAT32_NAME_MAX; ++character)
@@ -450,6 +461,13 @@ int fat32_list_directory(fat32_fs_t *fs, uint32_t directory_cluster,
         if (chain_status < 0) return 0;
     }
     return 0;
+}
+
+int fat32_list_directory(fat32_fs_t *fs, uint32_t directory_cluster,
+                         fat32_dirent_t *entries, size_t capacity,
+                         size_t *count) {
+    return fat32_list_directory_page(fs, directory_cluster, 0u, entries,
+                                     capacity, count, NULL);
 }
 
 int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
