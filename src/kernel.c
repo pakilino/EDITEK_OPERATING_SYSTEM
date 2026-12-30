@@ -419,7 +419,7 @@ static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
 static fat32_fs_t fat32_volumes[EDITEK_MAX_PARTITIONS];
 static size_t fat32_volume_count;
 static size_t storage_partition_count;
-/* File Manager view: 0=EDITEKFS/VFS, 1=FAT32 volumes, 2=FAT32 directory. */
+/* File Manager view: 0=EDITEKFS/VFS, 1=physical partitions, 2=FAT32 directory. */
 static int files_view_mode;
 static size_t files_fat_volume_index;
 static uint32_t files_fat_cluster_stack[16];
