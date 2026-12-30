@@ -35,6 +35,107 @@ static uint32_t crc32_test(const uint8_t *data, size_t length) {
     return ~crc;
 }
 
+#define SPARSE_SECTOR_COUNT ((1ULL << 33) + 4096ULL)
+static uint8_t sparse_data[4][BLOCKDEV_SECTOR_SIZE];
+static uint64_t sparse_lbas[4];
+
+static int sparse_read(block_device_t *device, uint64_t lba,
+                       uint32_t count, void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= SPARSE_SECTOR_COUNT ||
+        count > SPARSE_SECTOR_COUNT - lba) return 0;
+    uint8_t *out = (uint8_t *)buffer;
+    for (uint32_t n = 0; n < count; ++n) {
+        size_t slot = 0;
+        while (slot < 4u && sparse_lbas[slot] != lba + n) ++slot;
+        if (slot == 4u) return 0;
+        memcpy(out + (size_t)n * BLOCKDEV_SECTOR_SIZE,
+               sparse_data[slot], BLOCKDEV_SECTOR_SIZE);
+    }
+    return 1;
+}
+
+static int sparse_write(block_device_t *device, uint64_t lba,
+                        uint32_t count, const void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= SPARSE_SECTOR_COUNT ||
+        count > SPARSE_SECTOR_COUNT - lba) return 0;
+    const uint8_t *in = (const uint8_t *)buffer;
+    for (uint32_t n = 0; n < count; ++n) {
+        size_t slot = 0;
+        while (slot < 4u && sparse_lbas[slot] != lba + n) ++slot;
+        if (slot == 4u) return 0;
+        memcpy(sparse_data[slot],
+               in + (size_t)n * BLOCKDEV_SECTOR_SIZE,
+               BLOCKDEV_SECTOR_SIZE);
+    }
+    return 1;
+}
+
+static int sparse_flush(block_device_t *device) {
+    (void)device;
+    return 1;
+}
+
+static void test_gpt_64bit_partition_offsets(void) {
+    const uint64_t partition_start = (1ULL << 32) + 100u;
+    const uint64_t partition_sectors = 64u;
+    block_device_t large_disk = {
+        "sparse-large-disk", SPARSE_SECTOR_COUNT,
+        sparse_read, sparse_write, sparse_flush, 0
+    };
+    partition_blockdev_t view = {0};
+    mbr_partition_t found[4];
+    uint8_t payload[BLOCKDEV_SECTOR_SIZE];
+    uint8_t recovered[BLOCKDEV_SECTOR_SIZE];
+
+    memset(sparse_data, 0, sizeof(sparse_data));
+    sparse_lbas[0] = 0u;
+    sparse_lbas[1] = 1u;
+    sparse_lbas[2] = 2u;
+    sparse_lbas[3] = partition_start + 7u;
+
+    /* Protective MBR. */
+    sparse_data[0][510] = 0x55u;
+    sparse_data[0][511] = 0xAAu;
+    sparse_data[0][446u + 4u] = 0xEEu;
+    put32(sparse_data[0] + 446u + 8u, 1u);
+    put32(sparse_data[0] + 446u + 12u, 0xFFFFFFFFu);
+
+    /* Primary GPT header and one partition whose start exceeds 32-bit LBA. */
+    uint8_t *header = sparse_data[1];
+    memcpy(header, "EFI PART", 8u);
+    put32(header + 8u, 0x00010000u);
+    put32(header + 12u, 92u);
+    put64(header + 24u, 1u);
+    put64(header + 32u, SPARSE_SECTOR_COUNT - 1u);
+    put64(header + 40u, 34u);
+    put64(header + 48u, SPARSE_SECTOR_COUNT - 34u);
+    put64(header + 72u, 2u);
+    put32(header + 80u, 1u);
+    put32(header + 84u, 128u);
+
+    uint8_t *entry = sparse_data[2];
+    entry[0] = 0xA5u;
+    entry[16] = 0x5Au;
+    put64(entry + 32u, partition_start);
+    put64(entry + 40u, partition_start + partition_sectors - 1u);
+    put32(header + 88u, crc32_test(entry, 128u));
+    put32(header + 16u, crc32_test(header, 92u));
+
+    memset(payload, 0xC7, sizeof(payload));
+    memcpy(sparse_data[3], payload, sizeof(payload));
+
+    assert(partition_scan(&large_disk, found, 4u) == 1u);
+    assert(found[0].start_lba == partition_start);
+    assert(found[0].sector_count == partition_sectors);
+    assert(partition_view_init(&view, &large_disk, found[0].start_lba,
+                               found[0].sector_count));
+    assert(view.device.sector_count == partition_sectors);
+    assert(blockdev_read(&view.device, 7u, 1u, recovered));
+    assert(memcmp(payload, recovered, sizeof(payload)) == 0);
+}
+
 int main(void) {
     block_device_t diskdev = {"mock", SECTORS, read_disk, write_disk, flush_disk, 0};
     mbr_partition_t entries[PARTITION_MAX_ENTRIES];
@@ -355,5 +456,6 @@ int main(void) {
     assert(partition_scan(&diskdev, entries, 1u) == 0u);
     assert(entries[0].type == 0u && entries[0].start_lba == 0u &&
            entries[0].sector_count == 0u);
+    test_gpt_64bit_partition_offsets();
     return 0;
 }
