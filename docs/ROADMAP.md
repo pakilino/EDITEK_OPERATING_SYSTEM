@@ -25,7 +25,7 @@ The current MVP implementation target includes:
 - EDITEKFS writable storage and Files app create/edit/rename/delete/copy/move operations, including recursive folder copy.
 - FAT32 package-source scanning/import and native EDITEK application packages.
 
-The existing GitHub Actions workflow runs host regression tests and produces BIOS/UEFI ISO artifacts. **The MVP is not physically validated yet.** The owner must test the ISO on a supported PC; CI does not boot or test the ISO. USB HID, USB mass storage, NVMe, and a complete installed-disk bootloader/recovery flow remain outside this MVP hardware profile.
+The existing GitHub Actions workflow runs host regression tests and produces BIOS/UEFI ISO artifacts. **The MVP is not physically validated yet.** The owner must test the ISO on a supported PC; CI does not boot or test the ISO. USB HID, USB mass storage, NVMe, ACPI shutdown/reboot controls, and a complete installed-disk bootloader/recovery flow remain outside this MVP hardware profile.
 
 ## Unified product requirements
 
