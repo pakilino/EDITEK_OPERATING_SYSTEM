@@ -246,5 +246,24 @@ int main(void) {
     backup[16] ^= 0x01u;
     header[16] ^= 0x01u;
     assert(partition_scan(&diskdev, entries, 4) == 0);
+
+    /* Backup GPT arrays must sit after usable space and before the header. */
+    backup[16] ^= 0x01u; /* Restore its valid header checksum. */
+    put64(backup + 72, 99u);
+    put32(backup + 16, 0u);
+    put32(backup + 16, crc32_test(backup, 92u));
+    assert(partition_scan(&diskdev, entries, 4) == 0);
+
+    /* The backup header must point back to the primary header at LBA 1. */
+    put64(backup + 72, 101u);
+    put64(backup + 32, 2u);
+    put32(backup + 16, 0u);
+    put32(backup + 16, crc32_test(backup, 92u));
+    assert(partition_scan(&diskdev, entries, 4) == 0);
+
+    put64(backup + 32, 1u);
+    put32(backup + 16, 0u);
+    put32(backup + 16, crc32_test(backup, 92u));
+    assert(partition_scan(&diskdev, entries, 4) == 1);
     return 0;
 }
