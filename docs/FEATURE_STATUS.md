@@ -192,3 +192,9 @@ Do not infer manual boot success for any other build from a successful workflow 
 - The installer now includes FAT32 free-space preflight, one-entry ASCII LFN support for `limine.conf`, directory-chain extension, x86-64 ELF/PE32+ payload validation, and fresh-mount readback verification.
 - [#2535](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52829262920), [#2536](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52829296049), and [#2538](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52829618986) passed with free-space preflight, low-space no-write behavior, and post-install remount verification.
 - The remaining release gate is manual validation of the ISO and installed UEFI boot path on a disposable test disk. No ISO boot testing has been performed by CI.
+
+## UEFI installer payload and firmware limitation evidence (2026-12-30)
+
+- [#2543](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52829923174) passed with strict x86-64 PE32+ validation requiring the EFI application subsystem (10); invalid subsystem, wrong machine, and short optional-header cases are rejected before disk writes.
+- [#2544](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830033544) and [#2545](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830052681) passed with a visible Secure Boot unsupported warning and static regression coverage.
+- The installer still does not create UEFI NVRAM variables. The user must add/select the documented EFI/EDITEK/BOOTX64.EFI path in firmware. Secure Boot and installed-disk BIOS boot remain unsupported.
