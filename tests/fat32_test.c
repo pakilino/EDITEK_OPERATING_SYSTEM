@@ -497,6 +497,15 @@ static void test_empty_file_cluster_validation(block_device_t *device) {
     assert(!fat32_write_file(&fs, &invalid_empty_file, 0, 0u));
     assert(memcmp(directory_before, disk[2], sizeof(directory_before)) == 0);
 
+    make_volume();
+    put16(disk[2] + 20u, 0u);
+    put16(disk[2] + 26u, 128u);
+    put32(disk[2] + 28u, 0u);
+    assert(fat32_mount(&fs, device));
+    count = 99u;
+    assert(!fat32_list_root(&fs, entries, 2u, &count));
+    assert(count == 0u);
+
     /* Non-empty files cannot point to the reserved cluster-zero value. */
     make_volume();
     put16(disk[2] + 20u, 0u);
