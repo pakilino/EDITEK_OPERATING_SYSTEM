@@ -1160,10 +1160,10 @@ int fat32_delete_empty_directory(fat32_fs_t *fs,
     /* FAT directory enumeration omits only the mandatory dot entries.
      * Any other visible entry, including hidden/system files, blocks removal.
      */
-    fat32_dirent_t child;
+    fat32_dirent_t children[2];
     size_t child_count = 0u;
     if (!fat32_list_directory(fs, directory->first_cluster,
-                              &child, 1u, &child_count) ||
+                              children, 2u, &child_count) ||
         child_count != 0u)
         return 0;
 
