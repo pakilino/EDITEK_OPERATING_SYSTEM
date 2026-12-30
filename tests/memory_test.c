@@ -107,8 +107,48 @@ static void test_invalid_map(void) {
     assert(!pmm_init(&reserved_only, 0));
 }
 
+static void test_contiguous_dma_allocations(void) {
+    struct limine_memmap_entry low = {
+        .base = 0x100000ULL, .length = 0x5000ULL, .type = LIMINE_MEMMAP_USABLE
+    };
+    struct limine_memmap_entry high = {
+        .base = 0x140000000ULL, .length = 0x4000ULL, .type = LIMINE_MEMMAP_USABLE
+    };
+    struct limine_memmap_entry *entries[] = { &low, &high };
+    struct limine_memmap_response map = {
+        .revision = 0, .entry_count = 2, .entries = entries
+    };
+
+    assert(pmm_init(&map, 0xFFFF800000000000ULL));
+    assert(pmm_free_count() == 9);
+    /* 4 GiB is an exclusive ceiling for controllers without 64-bit DMA. */
+    uint64_t run = pmm_alloc_contiguous_pages(3, 0x100000000ULL);
+    assert(run == 0x100000ULL);
+    assert(pmm_free_count() == 6);
+    assert(!pmm_alloc_contiguous_pages(5, 0x105000ULL));
+    assert(!pmm_alloc_contiguous_pages(1, 0x80000ULL));
+    assert(pmm_free_contiguous_pages(run, 3));
+    assert(pmm_free_count() == 9);
+    assert(!pmm_free_contiguous_pages(run, 3));
+
+    run = pmm_alloc_contiguous_pages(5, 0x105000ULL);
+    assert(run == 0x100000ULL);
+    assert(!pmm_free_contiguous_pages(run, 6));
+    assert(pmm_free_count() == 4);
+    assert(pmm_free_contiguous_pages(run, 5));
+    assert(pmm_free_count() == 9);
+
+    /* A non-contiguous set of individual allocations cannot be freed as a run. */
+    uint64_t page = pmm_alloc_page();
+    assert(page == 0x100000ULL);
+    assert(pmm_free_page(page));
+    assert(!pmm_free_contiguous_pages(page, 2));
+    assert(pmm_free_count() == 9);
+}
+
 int main(void) {
     test_high_memory_allocation();
+    test_contiguous_dma_allocations();
     test_invalid_free_and_alignment();
     test_overlapping_and_overflow_ranges();
     test_direct_map_bounds();
