@@ -37,7 +37,7 @@ static uint32_t crc32_test(const uint8_t *data, size_t length) {
 
 int main(void) {
     block_device_t diskdev = {"mock", SECTORS, read_disk, write_disk, flush_disk, 0};
-    mbr_partition_t entries[MBR_PRIMARY_PARTITIONS];
+    mbr_partition_t entries[PARTITION_MAX_ENTRIES];
     partition_blockdev_t view;
     uint8_t data[BLOCKDEV_SECTOR_SIZE], out[BLOCKDEV_SECTOR_SIZE];
 
@@ -265,5 +265,30 @@ int main(void) {
     put32(backup + 16, 0u);
     put32(backup + 16, crc32_test(backup, 92u));
     assert(partition_scan(&diskdev, entries, 4) == 1);
+
+    /* The public scan capacity also covers more than four EBR logical volumes. */
+    memset(disk, 0, sizeof(disk));
+    disk[0][510] = 0x55u; disk[0][511] = 0xAAu;
+    disk[0][446u + 4u] = 0x0Fu;
+    put32(&disk[0][446u + 8u], 40u);
+    put32(&disk[0][446u + 12u], 88u);
+    for (uint32_t i = 0; i < 5u; ++i) {
+        uint32_t ebr_lba = 40u + i * 20u;
+        uint8_t *ebr = disk[ebr_lba];
+        ebr[510] = 0x55u; ebr[511] = 0xAAu;
+        ebr[446u + 4u] = 0x83u;
+        put32(ebr + 446u + 8u, 1u);
+        put32(ebr + 446u + 12u, 5u);
+        if (i < 4u) {
+            ebr[462u + 4u] = 0x0Fu;
+            put32(ebr + 462u + 8u, (i + 1u) * 20u);
+            put32(ebr + 462u + 12u, 68u - i * 20u);
+        }
+    }
+    assert(partition_scan_mbr(&diskdev, entries, PARTITION_MAX_ENTRIES) == 5u);
+    for (uint32_t i = 0; i < 5u; ++i) {
+        assert(entries[i].start_lba == 41u + i * 20u);
+        assert(entries[i].sector_count == 5u);
+    }
     return 0;
 }
