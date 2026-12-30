@@ -8,6 +8,7 @@
 #include "editekfs.h"
 #include "partition.h"
 #include "fat32.h"
+#include "uefi_installer.h"
 #include "scheduler.h"
 #include "cpu.h"
 #include "paging.h"
@@ -1581,7 +1582,15 @@ static void reset_app_window_state(int app) {
     } else if (app == 5) {
         installer_confirm = 0;
         edi_installer_flow_reset(&desktop_app_state[5].installer.flow);
-        installer_status = "SELECT A STORAGE PARTITION";
+        installer_status = "SELECT A WRITABLE FAT32 EFI SYSTEM PARTITION";
+        for (size_t i = 0; i < storage_partition_count; ++i) {
+            if (storage_partition_is_esp[i] &&
+                storage_partition_fs_types[i] == STORAGE_FS_FAT32 &&
+                storage_partitions[i].device.write) {
+                installer_selected = (int)i;
+                break;
+            }
+        }
     } else if (app == 6) {
         task_selected = 0;
         task_scroll_offset = 0;
@@ -1714,7 +1723,11 @@ static const char *storage_partition_fs_name(size_t index) {
     if (index >= storage_partition_count) return "UNKNOWN";
     switch (storage_partition_fs_types[index]) {
         case STORAGE_FS_FAT32:
-            return storage_partition_is_esp[index] ? "EFI ESP RO" : "FAT32 RO";
+            if (storage_partition_is_esp[index])
+                return storage_partitions[index].device.write
+                    ? "EFI ESP" : "EFI ESP RO";
+            return storage_partitions[index].device.write
+                ? "FAT32" : "FAT32 RO";
         case STORAGE_FS_EDITEKFS_V1: return "EDITEKFS V1";
         case STORAGE_FS_EDITEKFS_V2:
             return storage_partitions[index].device.write
@@ -1723,6 +1736,31 @@ static const char *storage_partition_fs_name(size_t index) {
             return storage_partitions[index].device.write
                 ? "UNKNOWN" : "UNKNOWN RO";
     }
+}
+
+static int kernel_install_uefi_partition(size_t index) {
+    if (index >= storage_partition_count ||
+        !storage_partition_is_esp[index] ||
+        storage_partition_fs_types[index] != STORAGE_FS_FAT32 ||
+        !fat32_volumes[index].mounted ||
+        !fat32_volumes[index].device ||
+        !fat32_volumes[index].device->write ||
+        !fat32_volumes[index].device->flush ||
+        !kernel_installer_modules_ready())
+        return 0;
+    if (installer_kernel_file->size > 0xFFFFFFFFu ||
+        installer_uefi_bootloader_file->size > 0xFFFFFFFFu ||
+        installer_limine_config_file->size > 0xFFFFFFFFu)
+        return 0;
+    editek_uefi_install_payload_t payload = {
+        .kernel_data = installer_kernel_file->address,
+        .kernel_size = (size_t)installer_kernel_file->size,
+        .bootloader_data = installer_uefi_bootloader_file->address,
+        .bootloader_size = (size_t)installer_uefi_bootloader_file->size,
+        .config_data = installer_limine_config_file->address,
+        .config_size = (size_t)installer_limine_config_file->size
+    };
+    return editek_uefi_install(&fat32_volumes[index], 1, &payload);
 }
 
 static void draw_partition_details(struct limine_framebuffer *fb,
@@ -1957,11 +1995,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+20,y+140,"GRAPHICAL SHELL PROTOTYPE",muted,1);
         draw_text(fb,x+20,y+176,"VERSION 0.1 DEVELOPMENT BUILD",muted,1);
     } else if(app==5) {
-        draw_text(fb,x+20,y+52,"EDITEK STORAGE SETUP",white,1);
-        if (disk_vfs_ready) {
-            draw_text(fb,x+20,y+92,"EDITEK VOLUME ALREADY MOUNTED",muted,1);
-            draw_text(fb,x+20,y+126,"FILES ARE USING DISK STORAGE",muted,1);
-        } else if (!storage_partition_count) {
+        draw_text(fb,x+20,y+52,"EDITEK UEFI INSTALLER",white,1);
+        if (!storage_partition_count) {
             draw_text(fb,x+20,y+92,"NO SUPPORTED PARTITIONS FOUND",muted,1);
             draw_text(fb,x+20,y+126,"CHECK DISK CONNECTION AND DRIVER",muted,1);
         } else if (installer_migration_mode == 3) {
@@ -1985,14 +2020,15 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                                     (size_t)installer_migration_destination);
             draw_text(fb,x+20,y+250,"ENTER CONFIRM  ESC CANCEL",muted,1);
         } else if (installer_confirm) {
-            draw_text(fb,x+20,y+82,"WARNING: FORMATTING ERASES ALL PARTITION DATA",white,1);
-            draw_text(fb,x+20,y+108,"STORAGE PARTITION",muted,1);
+            draw_text(fb,x+20,y+82,"COPY UEFI FILES TO EXISTING EFI PARTITION",white,1);
+            draw_text(fb,x+20,y+108,"NO FORMAT - EXISTING FILES ARE NEVER REPLACED",muted,1);
             char selected_number[21];
             format_u64_decimal((uint64_t)installer_selected + 1u,
                                selected_number);
-            draw_text(fb,x+180,y+108,selected_number,white,1);
-            draw_partition_details(fb,x+20,y+132,(size_t)installer_selected);
-            draw_text(fb,x+20,y+182,"ENTER CONFIRM  ESC CANCEL",muted,1);
+            draw_text(fb,x+20,y+136,"PARTITION",muted,1);
+            draw_text(fb,x+112,y+136,selected_number,white,1);
+            draw_partition_details(fb,x+20,y+154,(size_t)installer_selected);
+            draw_text(fb,x+20,y+202,"ENTER COPY  ESC CANCEL",muted,1);
         } else {
             if (installer_migration_mode == 1)
                 draw_text(fb,x+20,y+82,"SELECT LEGACY V1 SOURCE",muted,1);
@@ -2003,7 +2039,10 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                                    source_number);
                 draw_text(fb,x+230,y+82,source_number,white,1);
             } else {
-                draw_text(fb,x+20,y+82,"SELECT STORAGE PARTITION",muted,1);
+                draw_text(fb,x+20,y+82,
+                          disk_vfs_ready ? "EDITEK DATA VOLUME DETECTED" :
+                                           "SELECT EXISTING EFI SYSTEM PARTITION",
+                          muted,1);
             }
             size_t visible = storage_partition_count <
                     EDI_INSTALLER_FLOW_VISIBLE_ROWS
@@ -2038,7 +2077,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             else if (installer_migration_mode == 2)
                 draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER CHOOSE DESTINATION",muted,1);
             else
-                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER PREPARE STORAGE  M MIGRATE V1",muted,1);
+                draw_text(fb,x+20,y+(int)wh-48,"UP DOWN  ENTER INSTALL UEFI  M MIGRATE V1",muted,1);
         }
         draw_text(fb,x+20,y+(int)wh-28,installer_status,muted,1);
     } else if(app==6) {
@@ -3209,7 +3248,7 @@ static void desktop_task(void *argument) {
                 active_app=focus_topmost_app_window();
             }
         }
-        if (active_app==5 && !disk_vfs_ready && storage_partition_count) {
+        if (active_app==5 && storage_partition_count) {
             if (key==0x48 && !installer_confirm &&
                 installer_migration_mode!=EDI_INSTALLER_FLOW_CONFIRM) {
                 edi_installer_flow_move(&desktop_app_state[5].installer.flow,
@@ -3282,30 +3321,31 @@ static void desktop_task(void *argument) {
                     }
                     }
                 } else if (!installer_confirm) {
-                    installer_confirm=1;
-                    installer_status="CONFIRM TO FORMAT SELECTED PARTITION";
-                } else if ((size_t)installer_selected < storage_partition_count) {
-                    installer_status="PREPARING EDITEK STORAGE";
-                    if (editekfs_install(&storage_partitions[installer_selected].device)) {
-                        vfs_init();
-                        if (vfs_attach_storage(&storage_partitions[installer_selected].device)) {
-                            disk_vfs_ready=1;
-                            files_directory=0;
-                            files_selected=0;
-                            files_preview=-1;
-                            files_status="STORAGE READY - OS NOT YET BOOTABLE";
-                            installer_status="STORAGE PREPARED - BOOT INSTALL PENDING";
-                            installer_confirm=0;
-                            open_app_window(fb,1);
-                            active_app=1;
-                        } else {
-                            installer_status="STORAGE FORMATTED - MOUNT VERIFICATION FAILED";
-                            installer_confirm=0;
-                        }
+                    if (installer_selected < 0 ||
+                        (size_t)installer_selected >= storage_partition_count ||
+                        !storage_partition_is_esp[installer_selected] ||
+                        storage_partition_fs_types[installer_selected] != STORAGE_FS_FAT32 ||
+                        !fat32_volumes[installer_selected].mounted ||
+                        !storage_partitions[installer_selected].device.write) {
+                        installer_status="SELECT A WRITABLE FAT32 EFI SYSTEM PARTITION";
+                    } else if (!kernel_installer_modules_ready()) {
+                        installer_status="LIVE ISO INSTALLER MODULES UNAVAILABLE";
                     } else {
-                        installer_status="STORAGE FORMAT/WRITE FAILED";
-                        installer_confirm=0;
+                        installer_confirm=1;
+                        installer_status="CONFIRM UEFI FILE COPY - NO FORMAT";
                     }
+                } else if (installer_selected >= 0 &&
+                           (size_t)installer_selected < storage_partition_count) {
+                    installer_status="COPYING AND VERIFYING UEFI FILES";
+                    if (kernel_install_uefi_partition(
+                            (size_t)installer_selected)) {
+                        installer_status="UEFI FILES VERIFIED - ADD FIRMWARE BOOT ENTRY";
+                        boot_diag("EDITEK INSTALLER: UEFI FILES COPIED AND VERIFIED\r\n");
+                    } else {
+                        installer_status="UEFI INSTALL FAILED - EXISTING FILES PRESERVED";
+                        boot_diag("EDITEK INSTALLER: UEFI FILE COPY FAILED\r\n");
+                    }
+                    installer_confirm=0;
                 }
             }
         }

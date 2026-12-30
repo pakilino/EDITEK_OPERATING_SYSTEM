@@ -109,6 +109,14 @@ for module_token in (
         fail(f"installer module request is missing: {module_token}")
 if "kernel_installer_modules_ready()" not in source:
     fail("storage setup must report whether its boot source files were loaded")
+if "editek_uefi_install(&fat32_volumes[index], 1, &payload)" not in source:
+    fail("installer must copy boot files to the selected mounted ESP")
+if "!storage_partition_is_esp[installer_selected]" not in source:
+    fail("installer must refuse non-ESP partitions")
+if "CONFIRM UEFI FILE COPY - NO FORMAT" not in source:
+    fail("normal installer confirmation must be non-destructive")
+if "CONFIRM TO FORMAT SELECTED PARTITION" in source:
+    fail("normal installer must not format arbitrary partitions")
 if "default_entry: 1" not in limine_config or "timeout: 5" not in limine_config:
     fail("Limine must default to the live entry with a visible selection timeout")
 if "if (kernel_storage_setup_requested())" not in source or "open_app_window(fb,5)" not in source:
