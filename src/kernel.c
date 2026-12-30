@@ -395,7 +395,7 @@ static char files_uninstall_app_id[EDI_PACKAGE_APP_ID_MAX + 1u];
 #define installer_migration_destination desktop_app_state[5].installer.flow.destination
 #define installer_status desktop_app_state[5].installer.status
 
-#define EDITEK_MAX_PARTITIONS (ATA_PIO_MAX_DEVICES * MBR_PRIMARY_PARTITIONS)
+#define EDITEK_MAX_PARTITIONS ((ATA_PIO_MAX_DEVICES + EDITEK_AHCI_MAX_PORTS) * MBR_PRIMARY_PARTITIONS)
 static partition_blockdev_t storage_partitions[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
 static fat32_fs_t fat32_volumes[EDITEK_MAX_PARTITIONS];
