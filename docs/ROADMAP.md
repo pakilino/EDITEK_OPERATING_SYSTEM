@@ -15,6 +15,18 @@ Keep #104 unchanged as the known bootable baseline while completing the product.
 See [MVP_HARDWARE.md](MVP_HARDWARE.md) for the current supported physical-PC target and known hardware exclusions.
 See [FILES.md](FILES.md) for the Files application keyboard controls and current limits.
 
+## MVP candidate status on the feature branch
+
+The current MVP implementation target includes:
+
+- Limine BIOS and UEFI boot paths, a normal boot entry, and an AHCI-safe boot entry.
+- Framebuffer desktop and the existing PS/2 keyboard/mouse input path.
+- ATA PIO and AHCI SATA DMA block devices, with GPT/MBR partition discovery.
+- EDITEKFS writable storage and Files app create/edit/rename/delete/copy/move operations, including recursive folder copy.
+- FAT32 package-source scanning/import and native EDITEK application packages.
+
+The existing GitHub Actions workflow runs host regression tests and produces BIOS/UEFI ISO artifacts. **The MVP is not physically validated yet.** The owner must test the ISO on a supported PC; CI does not boot or test the ISO. USB HID, USB mass storage, NVMe, and a complete installed-disk bootloader/recovery flow remain outside this MVP hardware profile.
+
 ## Unified product requirements
 
 ### Boot, kernel, CPU and memory
