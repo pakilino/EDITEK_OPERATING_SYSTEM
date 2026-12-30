@@ -990,9 +990,23 @@ static void test_delete_file(block_device_t *device) {
     fat32_fs_t ro_fs = {0};
     assert(fat32_mount(&ro_fs, &read_only));
     assert(!fat32_delete_file(&ro_fs, &entries[0]));
-    fat32_dirent_t directory;
+    fat32_dirent_t directory, nested_file;
     assert(fat32_create_directory(&fs, 0, "KEEP", &directory));
     assert(!fat32_delete_file(&fs, &directory));
+    assert(!fat32_delete_empty_directory(&fs, &directory));
+    assert(fat32_create_file(&fs, &directory, "INSIDE.TXT", &nested_file));
+    assert(!fat32_delete_empty_directory(&fs, &directory));
+
+    fat32_dirent_t empty_directory;
+    assert(fat32_create_directory(&fs, 0, "REMOVE", &empty_directory));
+    uint32_t empty_cluster = empty_directory.first_cluster;
+    assert(fat32_delete_empty_directory(&fs, &empty_directory));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    for (size_t i = 0; i < count; ++i)
+        assert(strcmp(entries[i].name, "REMOVE") != 0);
+    assert(fat_entry_value(empty_cluster) == 0u);
+
+    assert(!fat32_delete_empty_directory(&ro_fs, &empty_directory));
 }
 
 
