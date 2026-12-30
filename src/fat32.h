@@ -53,6 +53,9 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
  */
 int fat32_create_file(fat32_fs_t *fs, const fat32_dirent_t *directory,
                       const char *name, fat32_dirent_t *created);
+int fat32_create_directory(fat32_fs_t *fs,
+                           const fat32_dirent_t *parent,
+                           const char *name, fat32_dirent_t *created);
 /* Allocates and zeroes one cluster; caller must link it into a chain. */
 int fat32_allocate_cluster(fat32_fs_t *fs, uint32_t *cluster_out);
 

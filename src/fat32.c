@@ -482,6 +482,97 @@ int fat32_list_root(fat32_fs_t *fs, fat32_dirent_t *entries,
 static int fat32_directory_entry_matches(const uint8_t *sector,
                                            const fat32_dirent_t *file);
 
+static int fat32_mark_entry_deleted(fat32_fs_t *fs,
+                                    const fat32_dirent_t *entry) {
+    uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    if (!blockdev_read(fs->device, entry->directory_sector, 1u, sector) ||
+        !fat32_directory_entry_matches(sector, entry))
+        return 0;
+    sector[entry->directory_offset] = 0xE5u;
+    return blockdev_write(fs->device, entry->directory_sector, 1u, sector) &&
+           blockdev_flush(fs->device);
+}
+
+static void fat32_set_entry_cluster(uint8_t *entry, uint32_t cluster) {
+    entry[20] = (uint8_t)(cluster >> 16);
+    entry[21] = (uint8_t)(cluster >> 24);
+    entry[26] = (uint8_t)cluster;
+    entry[27] = (uint8_t)(cluster >> 8);
+}
+
+int fat32_create_directory(fat32_fs_t *fs,
+                           const fat32_dirent_t *parent,
+                           const char *name, fat32_dirent_t *created) {
+    if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
+        !created)
+        return 0;
+    uint32_t parent_cluster = parent ? parent->first_cluster : fs->root_cluster;
+    fat32_dirent_t temporary;
+    if (!fat32_create_file(fs, parent, name, &temporary)) return 0;
+
+    uint32_t directory_cluster = 0u;
+    if (!fat32_allocate_cluster(fs, &directory_cluster)) {
+        (void)fat32_mark_entry_deleted(fs, &temporary);
+        return 0;
+    }
+    uint64_t directory_lba = 0u;
+    uint8_t directory_sector[FAT32_SECTOR_SIZE]
+        __attribute__((aligned(2))) = {0};
+    if (!cluster_lba(fs, directory_cluster, &directory_lba)) {
+        (void)fat32_write_fat_entry(fs, directory_cluster, 0u);
+        (void)fat32_mark_entry_deleted(fs, &temporary);
+        return 0;
+    }
+    uint8_t *dot = directory_sector;
+    dot[0] = '.';
+    for (size_t i = 1u; i < 11u; ++i) dot[i] = ' ';
+    dot[11] = 0x10u;
+    fat32_set_entry_cluster(dot, directory_cluster);
+    uint8_t *dotdot = directory_sector + 32u;
+    dotdot[0] = '.';
+    dotdot[1] = '.';
+    for (size_t i = 2u; i < 11u; ++i) dotdot[i] = ' ';
+    dotdot[11] = 0x10u;
+    fat32_set_entry_cluster(dotdot, parent_cluster);
+    if (!blockdev_write(fs->device, directory_lba, 1u, directory_sector) ||
+        !blockdev_flush(fs->device)) {
+        (void)fat32_write_fat_entry(fs, directory_cluster, 0u);
+        (void)fat32_mark_entry_deleted(fs, &temporary);
+        return 0;
+    }
+
+    uint8_t parent_sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+    uint8_t original_parent_sector[FAT32_SECTOR_SIZE]
+        __attribute__((aligned(2)));
+    if (!blockdev_read(fs->device, temporary.directory_sector, 1u,
+                       parent_sector) ||
+        !fat32_directory_entry_matches(parent_sector, &temporary)) {
+        (void)fat32_write_fat_entry(fs, directory_cluster, 0u);
+        (void)fat32_mark_entry_deleted(fs, &temporary);
+        return 0;
+    }
+    copy_bytes(original_parent_sector, parent_sector,
+               sizeof(original_parent_sector));
+    uint8_t *entry = parent_sector + temporary.directory_offset;
+    entry[11] = 0x10u;
+    fat32_set_entry_cluster(entry, directory_cluster);
+    if (!blockdev_write(fs->device, temporary.directory_sector, 1u,
+                        parent_sector) ||
+        !blockdev_flush(fs->device)) {
+        if (blockdev_write(fs->device, temporary.directory_sector, 1u,
+                           original_parent_sector) &&
+            blockdev_flush(fs->device)) {
+            (void)fat32_write_fat_entry(fs, directory_cluster, 0u);
+            (void)fat32_mark_entry_deleted(fs, &temporary);
+        }
+        return 0;
+    }
+    *created = temporary;
+    created->attributes = 0x10u;
+    created->first_cluster = directory_cluster;
+    return 1;
+}
+
 static int fat32_encode_short_name(const char *name, uint8_t output[11]) {
     if (!name || !output || !*name || name[0] == '.' || name[0] == ' ')
         return 0;

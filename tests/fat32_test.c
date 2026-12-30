@@ -703,6 +703,48 @@ static void test_create_file(block_device_t *device) {
 
 
 
+
+static void test_create_directories(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t root_entries[4], efi, efi_entries[4], boot, boot_entries[4];
+    fat32_dirent_t file;
+    size_t count = 0u;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_directory(&fs, 0, "EFI", &efi));
+    assert(efi.attributes == 0x10u && efi.first_cluster >= 5u);
+    assert(fat32_list_root(&fs, root_entries, 4u, &count));
+    assert(count == 2u && (root_entries[1].attributes & 0x10u));
+    assert(fat32_list_directory(&fs, efi.first_cluster, efi_entries,
+                                4u, &count));
+    assert(count == 0u);
+    uint8_t *dot = &disk[efi.first_cluster][0];
+    assert(dot[0] == '.' && dot[11] == 0x10u);
+    assert(dot[32] == '.' && dot[33] == '.' && dot[43] == 0x10u);
+    assert((uint32_t)dot[26] + ((uint32_t)dot[27] << 8) +
+           ((uint32_t)dot[20] << 16) + ((uint32_t)dot[21] << 24) ==
+           fs.root_cluster);
+
+    assert(fat32_create_directory(&fs, &root_entries[1], "BOOT", &boot));
+    assert(boot.attributes == 0x10u);
+    assert(fat32_list_directory(&fs, boot.first_cluster, boot_entries,
+                                4u, &count));
+    assert(count == 0u);
+    assert(fat32_create_file(&fs, &boot, "BOOTX64.EFI", &file));
+    assert(file.directory_sector ==
+           (uint64_t)(2u + (boot.first_cluster - 2u)));
+
+    /* A failed directory-cluster allocation must not leave a visible file. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    fail_write_lba = 5u;
+    assert(!fat32_create_directory(&fs, 0, "FAILDIR", &efi));
+    fail_write_lba = UINT64_MAX;
+    assert(fat32_list_root(&fs, root_entries, 4u, &count));
+    assert(count == 1u);
+    assert(disk[1][5u * 4u] == 0u);
+}
+
 static void test_create_and_extend_file(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -1087,6 +1129,7 @@ int main(void) {
     test_create_file(&device);
     test_create_and_extend_file(&device);
     test_create_file_in_subdirectory(&device);
+    test_create_directories(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
     test_active_fat_cluster_allocation(&device);
