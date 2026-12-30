@@ -84,6 +84,26 @@ int main(void) {
     assert(vfs_read_file(copied_nested_file, contents, sizeof(contents)) == 22u);
     assert(strcmp(contents, "RECURSIVE COPY CONTENT") == 0);
     assert(vfs_copy_node(tree, subfolder, "INVALID_COPY") == -1);
+
+    /* A partial tree copy must roll back when the node table is nearly full. */
+    int fillers[VFS_MAX_NODES];
+    size_t filler_count = 0u;
+    for (;;) {
+        size_t free_nodes = 0u;
+        for (int i = 0; i < VFS_MAX_NODES; ++i)
+            if (!vfs_get(i)) ++free_nodes;
+        if (free_nodes <= 1u) break;
+        char filler_name[VFS_NAME_MAX + 1];
+        snprintf(filler_name, sizeof(filler_name), "ROLLBACK%zu", filler_count);
+        int filler = vfs_create_file(root, filler_name, "x");
+        if (filler < 0) break;
+        fillers[filler_count++] = filler;
+    }
+    size_t root_children_before = vfs_child_count(root);
+    assert(vfs_copy_node(tree, root, "TREE_FAIL") == -1);
+    assert(vfs_child_count(root) == root_children_before);
+    while (filler_count) assert(vfs_delete(fillers[--filler_count]));
+
     assert(vfs_delete(copied_nested_file));
     assert(vfs_delete(copied_subfolder));
     assert(vfs_delete(tree_copy));
