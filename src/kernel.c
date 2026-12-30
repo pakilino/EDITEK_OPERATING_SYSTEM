@@ -30,6 +30,7 @@ typedef struct { int pci_ide_found; uint8_t ide_compatibility_channels; int ahci
 static storage_controller_inventory_t diagnostics_controllers;
 static size_t diagnostics_storage_device_count;
 static editek_cpu_info_t diagnostics_cpu;
+static int diagnostics_mouse_available;
 static uint32_t storage_pci_config_read(void *context, uint8_t bus,
                                        uint8_t device, uint8_t function,
                                        uint8_t offset) {
@@ -1986,12 +1987,24 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             }
         }
     } else if(app==2) {
-        draw_text(fb,x+20,y+58,"SYSTEM SETTINGS",white,2);
-        draw_text(fb,x+20,y+104,"DISPLAY",muted,1);
-        rect(p,pitch,w,h,x+20,y+120,ww-40,2,pale);
-        draw_text(fb,x+20,y+146,"INPUT",muted,1);
-        rect(p,pitch,w,h,x+20,y+162,ww-40,2,pale);
-        draw_text(fb,x+20,y+188,"MORE OPTIONS WILL BE ADDED",muted,1);
+        char width_text[21], height_text[21];
+        draw_text(fb,x+20,y+52,"SYSTEM SETTINGS AND DEVICE STATUS",white,1);
+        draw_text(fb,x+20,y+84,"DISPLAY RESOLUTION",muted,1);
+        format_u64_decimal(fb->width,width_text);
+        format_u64_decimal(fb->height,height_text);
+        draw_text(fb,x+210,y+84,width_text,white,1);
+        draw_text(fb,x+270,y+84,"X",muted,1);
+        draw_text(fb,x+292,y+84,height_text,white,1);
+        draw_text(fb,x+20,y+116,"FRAMEBUFFER",muted,1);
+        draw_text(fb,x+210,y+116,"32-BIT RGB",white,1);
+        draw_text(fb,x+20,y+148,"KEYBOARD INPUT",muted,1);
+        draw_text(fb,x+210,y+148,
+                  keyboard_irq_active?"IRQ ENABLED":"POLLING FALLBACK",white,1);
+        draw_text(fb,x+20,y+180,"MOUSE INPUT",muted,1);
+        draw_text(fb,x+210,y+180,
+                  diagnostics_mouse_available?"DETECTED":"NOT DETECTED",white,1);
+        draw_text(fb,x+20,y+224,"DISPLAY MODE IS SET BY THE BOOT FIRMWARE",muted,1);
+        draw_text(fb,x+20,y+248,"NO USER-ADJUSTABLE CONTROLS ARE AVAILABLE YET",muted,1);
     } else if(app==3) {
         draw_text(fb,x+20,y+58,"EDITEK OPERATING SYSTEM",white,2);
         draw_text(fb,x+20,y+104,"INDEPENDENT X86-64 OS PROJECT",muted,1);
@@ -2967,6 +2980,7 @@ static void desktop_task(void *argument) {
     for (size_t i = 0; i < 7; ++i) app_window_ids[i] = 0;
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
+    diagnostics_mouse_available = mouse_available;
     kernel_installer_modules_init();
     if (kernel_storage_setup_requested()) {
         if (kernel_installer_modules_ready())
