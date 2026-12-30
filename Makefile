@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo sdk-notepad test-installer-flow test-taskbar test-window-manager test-app-window-manager test-sdk-keyboard test-sdk-heap test-sdk-string test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition qemu-storage-test
+.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo sdk-notepad test-installer-flow test-taskbar test-p0-static-analysis test-window-manager test-app-window-manager test-sdk-keyboard test-sdk-heap test-sdk-string test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-ahci qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -112,12 +112,23 @@ test-gdt:
 	/tmp/editek-gdt-test
 	rm -f /tmp/editek-gdt-test
 
-test-interrupt-frame:
+test-interrupt-idt:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/interrupts.c tests/interrupts_test.c -o /tmp/editek-interrupt-idt-test
+	/tmp/editek-interrupt-idt-test
+	rm -f /tmp/editek-interrupt-idt-test
+
+test-p0-static-analysis:
+	@echo "EDITEK P0 STATIC ANALYSIS: GDT/TSS, IDT/interrupt, syscall, scheduler"
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src -I vendor/limine --analyze -Xanalyzer -analyzer-output=text src/gdt.c src/interrupts.c src/syscall.c src/scheduler.c
+
+test-interrupt-frame: test-interrupt-idt test-p0-static-analysis
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/interrupt_frame_test.c -o /tmp/editek-interrupt-frame-test
 	/tmp/editek-interrupt-frame-test
 	rm -f /tmp/editek-interrupt-frame-test
+	python3 tests/exception_entry_asm_test.py
+	python3 tests/boot_init_order_test.py
 test-syscall:
-	$(CC) -std=c11 -Wall -Wextra -Werror -fno-builtin -I src src/syscall.c src/app_window_manager.c src/app_data.c src/vfs.c src/editekfs.c src/blockdev.c tests/syscall_test.c -o /tmp/editek-syscall-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -fno-builtin -DEDITEK_HOST_TEST -I src src/syscall.c src/app_window_manager.c src/app_data.c src/vfs.c src/editekfs.c src/blockdev.c tests/syscall_test.c -o /tmp/editek-syscall-test
 	/tmp/editek-syscall-test
 	rm -f /tmp/editek-syscall-test
 
@@ -125,13 +136,14 @@ test-syscall-frame:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/syscall_frame_test.c -o /tmp/editek-syscall-frame-test
 	/tmp/editek-syscall-frame-test
 	rm -f /tmp/editek-syscall-frame-test
+	python3 tests/syscall_entry_asm_test.py
 
 test-sync:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/sync.c tests/sync_test.c -o /tmp/editek-sync-test
 	/tmp/editek-sync-test
 	rm -f /tmp/editek-sync-test
 
-test-pci:
+test-pci: test-ahci
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/pci.c tests/pci_test.c -o /tmp/editek-pci-test
 	/tmp/editek-pci-test
 	rm -f /tmp/editek-pci-test
@@ -149,7 +161,9 @@ test-elf-loader:
 test-acpi:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/acpi.c tests/acpi_test.c -o /tmp/editek-acpi-test
 	/tmp/editek-acpi-test
-	rm -f /tmp/editek-acpi-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/apic_route_test.c -o /tmp/editek-apic-route-test
+	/tmp/editek-apic-route-test
+	rm -f /tmp/editek-acpi-test /tmp/editek-apic-route-test
 
 test-sdk-heap: | $(BUILD)
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I sdk/include tests/sdk_heap_test.c sdk/heap.c -o $(BUILD)/sdk-heap-test
@@ -283,3 +297,8 @@ sdk-notepad: $(BUILD)/NOTEPAD.EDP
 	test -s $(BUILD)/NOTEPAD.EDX
 	test -s $(BUILD)/NOTEPAD.EDP
 
+
+test-ahci:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/ahci_test.c -o /tmp/editek-ahci-test
+	/tmp/editek-ahci-test
+	rm -f /tmp/editek-ahci-test

@@ -18,6 +18,9 @@ void vmm_set_nx_enabled(int enabled);
 int vmm_nx_enabled(void);
 int vmm_space_init(vmm_space_t*,uint64_t,void*,vmm_alloc_page_fn,vmm_free_page_fn,vmm_phys_to_virt_fn,vmm_invalidate_fn);
 int vmm_map_page(vmm_space_t*,uint64_t,uint64_t,uint64_t);
+/* Map a page-aligned physical MMIO range with write-through/cache-disable attributes.
+   The virtual range must be unused and remain within one canonical address half. */
+int vmm_map_mmio_range(vmm_space_t*,uint64_t,uint64_t,uint64_t);
 int vmm_unmap_page(vmm_space_t*,uint64_t);
 int vmm_translate(vmm_space_t*,uint64_t,uint64_t*,uint64_t*);
 #endif

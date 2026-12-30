@@ -28,6 +28,7 @@ extern void editek_apic_timer_stub(void);
 extern void editek_keyboard_irq1_stub(void);
 extern void editek_mouse_irq12_stub(void);
 extern void editek_syscall_stub(void);
+extern void editek_apic_spurious_stub(void);
 extern uint64_t *scheduler_on_timer(uint64_t *frame);
 static volatile uint64_t timer_tick_count;
 static volatile uint8_t keyboard_queue[64];
@@ -61,11 +62,17 @@ void editek_idt_init(void) {
     boot_diag("EDITEK IDT: CODE SELECTOR READ\r\n");
     for (unsigned i = 0; i < 32; ++i)
         set_gate(i, editek_isr_table[i], selector);
+    /* A dedicated TSS IST stack isolates double faults from a damaged
+       current kernel stack and prevents an immediate triple-fault escalation. */
+    idt[8].ist = 1;
     set_gate(32, editek_irq0_stub, selector);
     set_gate(0x40, editek_apic_timer_stub, selector);
     set_gate(0x41, editek_keyboard_irq1_stub, selector);
     set_gate(0x4C, editek_mouse_irq12_stub, selector);
     set_gate(0x80, editek_syscall_stub, selector);
+    /* APIC spurious-vector interrupts are acknowledged by hardware semantics;
+       the handler must return without issuing an EOI. */
+    set_gate(0xFF, editek_apic_spurious_stub, selector);
     idt[0x80].attributes = 0xEE; /* Present, DPL 3, 64-bit interrupt gate. */
     boot_diag("EDITEK IDT: EXCEPTION GATES SET\r\n");
     idtr_t descriptor = { (uint16_t)(sizeof(idt) - 1), (uint64_t)(uintptr_t)idt };
@@ -122,6 +129,11 @@ void editek_exception_handler(const editek_exception_frame_t *frame) {
     serial_text("\r\nRIP: "); serial_hex(frame->rip);
     serial_text("\r\nCS: "); serial_hex(frame->cs);
     serial_text("\r\nRFLAGS: "); serial_hex(frame->rflags);
+    if (frame->vector == 14u) {
+        uint64_t fault_address;
+        __asm__ volatile ("mov %%cr2, %0" : "=r"(fault_address));
+        serial_text("\r\nCR2: "); serial_hex(fault_address);
+    }
     serial_text("\r\nSystem halted.\r\n");
     for (;;) __asm__ volatile ("cli; hlt");
 }
@@ -202,11 +214,11 @@ void editek_timer_init(void) {
     if (edi_apic_timer_start()) {
         port_out8(0x21, 0xFF);
         port_out8(0xA1, 0xFF);
-        boot_diag("EDITEK APIC TIMER: 100 HZ ENABLED\\r\\n");
+        boot_diag("EDITEK APIC TIMER: 100 HZ ENABLED\r\n");
         __asm__ volatile ("sti");
         return;
     }
-    boot_diag("EDITEK APIC TIMER: UNAVAILABLE - USING PIT FALLBACK\\r\\n");
+    boot_diag("EDITEK APIC TIMER: UNAVAILABLE - USING PIT FALLBACK\r\n");
     port_out8(0x20, 0x11); port_out8(0xA0, 0x11);
     port_out8(0x21, 0x20); port_out8(0xA1, 0x28);
     port_out8(0x21, 0x04); port_out8(0xA1, 0x02);

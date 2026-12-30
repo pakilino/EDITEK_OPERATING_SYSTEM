@@ -23,6 +23,9 @@ static uint64_t heap_mapped_pages[32];
 static size_t heap_mapped_count;
 static unsigned heap_map_calls;
 static unsigned heap_map_fail_on_call;
+static uint64_t owned_test_mappings[4];
+static size_t owned_test_mapping_count;
+static uint64_t owned_test_map_fail_address;
 
 const uint8_t editek_user_test_start[] = {0x90};
 const uint8_t editek_user_test_end[] = {0x90, 0x90};
@@ -78,6 +81,11 @@ int editek_as_map_owned(editek_address_space_t *space,
             heap_mapped_count >= sizeof(heap_mapped_pages) / sizeof(heap_mapped_pages[0]))
             return 0;
         heap_mapped_pages[heap_mapped_count++] = virtual_address;
+    } else {
+        if (virtual_address == owned_test_map_fail_address ||
+            owned_test_mapping_count >= sizeof(owned_test_mappings) / sizeof(owned_test_mappings[0]))
+            return 0;
+        owned_test_mappings[owned_test_mapping_count++] = virtual_address;
     }
     return 1;
 }
@@ -96,7 +104,13 @@ int editek_as_unmap_owned(editek_address_space_t *space,
         }
         return 0;
     }
-    return 1;
+    for (size_t i = 0; i < owned_test_mapping_count; ++i) {
+        if (owned_test_mappings[i] == virtual_address) {
+            owned_test_mappings[i] = owned_test_mappings[--owned_test_mapping_count];
+            return 1;
+        }
+    }
+    return 0;
 }
 
 editek_process_t *scheduler_current_process(void) {
@@ -151,6 +165,15 @@ int main(void) {
     heap_map_fail_on_call = 0;
 
     editek_syscall_test_reset();
+
+    /* If stack mapping fails, test-image setup must release its code mapping. */
+    owned_test_mapping_count = 0;
+    owned_test_map_fail_address = 0x901000u;
+    assert(!editek_syscall_prepare_test_image(&test_process, 0x800000u,
+                                               0x902000u));
+    assert(owned_test_mapping_count == 0u);
+    owned_test_map_fail_address = 0;
+
     editek_syscall_frame_t frame = valid_frame(EDITEK_SYS_GETPID);
     editek_syscall_dispatch(&frame);
     assert(frame.rax == 42);
@@ -348,6 +371,16 @@ int main(void) {
     test_process.user_heap_base = 0x500000u;
     test_process.user_heap_break = 0x500000u;
     test_process.user_heap_limit = 0x540000u;
+
+    /* Reject corrupted heap metadata before mapping or unmapping pages. */
+    test_process.user_heap_break = 0x541000u;
+    frame = valid_frame(EDITEK_SYS_BRK);
+    frame.rdi = 0u;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+    assert(heap_mapped_count == 0u);
+    test_process.user_heap_break = test_process.user_heap_base;
+
     frame = valid_frame(EDITEK_SYS_BRK);
     frame.rdi = 0;
     editek_syscall_dispatch(&frame);
@@ -395,6 +428,32 @@ int main(void) {
     frame = valid_frame(EDITEK_SYS_WRITE);
     frame.rdi = 0x400000;
     frame.rsi = 129;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    /* Reject malformed user return stacks before dispatching any syscall. */
+    frame = valid_frame(EDITEK_SYS_GETPID);
+    frame.rsp = 0;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_GETPID);
+    frame.rsp = USER_TOP;
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_GETPID);
+    frame.rsp = 0x600001u; /* unmapped user stack page */
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_GETPID);
+    frame.rsp = 0x400001u; /* mapped but read-only code page */
+    editek_syscall_dispatch(&frame);
+    assert((int64_t)frame.rax == -1);
+
+    frame = valid_frame(EDITEK_SYS_GETPID);
+    frame.ss = 0x10u; /* kernel data selector is not a ring-3 stack */
     editek_syscall_dispatch(&frame);
     assert((int64_t)frame.rax == -1);
 

@@ -1,4 +1,5 @@
 #include "pci.h"
+#include "ahci.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -17,6 +18,33 @@ static void add(mock_t *m,uint8_t b,uint8_t d,uint8_t f,uint16_t ven,
     m->cfg[b][d][f][3]=(uint32_t)hdr<<16;
 }
 int main(void) {
+    uint64_t ahci_abar = 0;
+    assert(editek_ahci_decode_abar(0xFEBF0000u, &ahci_abar));
+    assert(ahci_abar == 0xFEBF0000u);
+    assert(editek_ahci_decode_abar(0xFEBF0008u, &ahci_abar));
+    assert(ahci_abar == 0xFEBF0000u);
+    assert(!editek_ahci_decode_abar(0u, &ahci_abar));
+    assert(!editek_ahci_decode_abar(0x1001u, &ahci_abar));
+    assert(!editek_ahci_decode_abar(0x1002u, &ahci_abar));
+    assert(!editek_ahci_decode_abar(0x1004u, &ahci_abar));
+    assert(!editek_ahci_decode_abar(0x1006u, &ahci_abar));
+    assert(!editek_ahci_decode_abar(0x1000u, 0));
+    assert(EDI_AHCI_MMIO_MIN_SIZE == 0x1100u);
+    assert(editek_ahci_cap_port_count(31u) == 32u);
+    assert(editek_ahci_cap_command_slots(7u << 8) == 8u);
+    assert(editek_ahci_has_64bit_dma(EDI_AHCI_CAP_S64A));
+    assert(editek_ahci_has_ncq(EDI_AHCI_CAP_SNCQ));
+    assert(editek_ahci_port_implemented(0x80000001u, 31u));
+    assert(!editek_ahci_port_implemented(0xFFFFFFFFu, 32u));
+    assert(editek_pci_ide_compatibility_channels(1,1,0)==3);
+    assert(editek_pci_ide_compatibility_channels(1,1,1)==2);
+    assert(editek_pci_ide_compatibility_channels(1,1,4)==1);
+    assert(editek_pci_ide_compatibility_channels(1,1,5)==0);
+    assert(editek_pci_ide_compatibility_channels(1,6,0)==0);
+    assert(editek_pci_is_ahci_controller(1,6));
+    assert(!editek_pci_is_ahci_controller(1,1));
+    assert(editek_pci_is_nvme_controller(1,8));
+    assert(!editek_pci_is_nvme_controller(1,6));
     static mock_t m; results_t r={0};
     add(&m,0,1,0,0x1234,0x5678,0x02,0x00,0x80);
     add(&m,0,1,1,0xabcd,0x1000,0x01,0x06,0x00);

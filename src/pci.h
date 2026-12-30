@@ -13,6 +13,23 @@ typedef struct {
     uint32_t bars[EDI_PCI_BAR_COUNT];
 } editek_pci_device_t;
 typedef int (*editek_pci_visit_fn)(void *context, const editek_pci_device_t *device);
+/* PCI IDE programming-interface bits describe active channel mode:
+   bit 0 = primary native mode, bit 2 = secondary native mode. */
+static inline uint8_t editek_pci_ide_compatibility_channels(
+    uint8_t class_code, uint8_t subclass, uint8_t programming_interface) {
+    if (class_code != 0x01u || subclass != 0x01u) return 0;
+    uint8_t mask = 0;
+    if (!(programming_interface & 0x01u)) mask |= 0x01u;
+    if (!(programming_interface & 0x04u)) mask |= 0x02u;
+    return mask;
+}
+static inline int editek_pci_is_ahci_controller(uint8_t class_code, uint8_t subclass) {
+    return class_code == 0x01u && subclass == 0x06u;
+}
+static inline int editek_pci_is_nvme_controller(uint8_t class_code, uint8_t subclass) {
+    return class_code == 0x01u && subclass == 0x08u;
+}
+
 uint32_t editek_pci_config_read32(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset);
 size_t editek_pci_enumerate(editek_pci_read_fn read_config, void *read_context,
                             editek_pci_visit_fn visit, void *visit_context);

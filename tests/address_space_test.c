@@ -4,10 +4,23 @@
 #include <stdio.h>
 #include <string.h>
 #define NP 256
+#define USER_TOP 0x0000800000000000ULL
 static uint8_t pages[NP][4096];
 static int used[NP];
 static uint64_t active_root;
-static uint64_t alloc(void *c){(void)c;for(int i=1;i<NP;i++)if(!used[i]){used[i]=1;return (uint64_t)i*4096;}return 0;}
+static int allocation_budget = -1;
+static uint64_t alloc(void *c){
+ (void)c;
+ if(allocation_budget==0)return 0;
+ if(allocation_budget>0)--allocation_budget;
+ for(int i=1;i<NP;i++)if(!used[i]){used[i]=1;return (uint64_t)i*4096;}
+ return 0;
+}
+static unsigned allocated_pages(void){
+ unsigned count=0;
+ for(int i=0;i<NP;i++)if(used[i])++count;
+ return count;
+}
 static void release(void*c,uint64_t p){(void)c;assert(p%4096==0&&p/4096<NP);used[p/4096]=0;}
 static void *map(void*c,uint64_t p){(void)c;if(p%4096||p/4096>=NP||!used[p/4096])return 0;return pages[p/4096];}
 static void inv(void*c,uint64_t a){(void)c;(void)a;}
@@ -28,6 +41,27 @@ int main(void){
  assert(editek_as_translate(&a,0x400000,&p,&f)&&(f&VMM_PAGE_USER));
  assert(!editek_as_translate(&b,0x400000,&p,&f));
  assert(!editek_as_map_owned(&a,0xffff800000000000ULL,VMM_PAGE_USER));
+ assert(!editek_as_map_owned(&a,USER_TOP,VMM_PAGE_USER));
+ unsigned before_invalid_maps=allocated_pages();
+ assert(!editek_as_map_owned(&a,0x400001,VMM_PAGE_USER));
+ assert(!editek_as_map_owned(&a,0x500000,VMM_PAGE_WRITABLE));
+ assert(allocated_pages()==before_invalid_maps);
+ assert(!editek_as_unmap_owned(&a,0x400001));
+ assert(!editek_as_unmap_owned(&a,0xffff800000000000ULL));
+ assert(!editek_as_unmap_owned(&a,USER_TOP));
+ assert(allocated_pages()==before_invalid_maps);
+
+ /* Fail each intermediate-table allocation and verify full rollback,
+    including the data page allocated by editek_as_map_owned. */
+ for(int budget=1;budget<=3;budget++){
+  unsigned before=allocated_pages();
+  uint64_t address=0xA00000ULL+(uint64_t)budget*4096ULL;
+  allocation_budget=budget;
+  assert(!editek_as_map_owned(&b,address,VMM_PAGE_WRITABLE|VMM_PAGE_USER));
+  allocation_budget=-1;
+  assert(allocated_pages()==before);
+  assert(!editek_as_translate(&b,address,&p,&f));
+ }
  assert(editek_as_activate(&a)&&active_root==a.vmm.root_physical);
  assert(!editek_as_destroy(&a)); /* active CR3 must not be reclaimed */
  assert(editek_as_activate_kernel(&manager));

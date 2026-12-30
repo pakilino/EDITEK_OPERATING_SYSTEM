@@ -81,7 +81,7 @@ make
 
 The output is `build/editek-kernel.elf`.
 
-The GitHub Actions workflow runs host-side checks, builds the bootable ISO, and uploads the ISO artifact plus a separate native Hello application package artifact. It does not boot or test the ISO. Download artifacts only from successful workflow runs; ISO testing is reserved for the owner.
+The GitHub Actions workflow runs host-side checks, builds the bootable ISO, and uploads the ISO/kernel artifact plus native Hello, Window Demo, and Notepad application artifacts. It does not boot or test the ISO. Download artifacts only from successful workflow runs; ISO testing is reserved for the owner.
 
 ## Boot testing
 
@@ -97,4 +97,4 @@ Initial target: x86-64 PCs. BIOS and UEFI boot paths are included in the ISO, bu
 
 Third-party components must be reviewed for license compatibility before inclusion. EDITEK-specific code will use a clearly documented project license. Do not use this prototype on production machines or important data.
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the unified completion requirements.
+See [docs/MINIMAL_RELEASE.md](docs/MINIMAL_RELEASE.md) for the first real-PC MVP scope, [docs/FEATURE_STATUS.md](docs/FEATURE_STATUS.md) for the evidence-based feature matrix, and [docs/ROADMAP.md](docs/ROADMAP.md) for the long-term completion requirements.

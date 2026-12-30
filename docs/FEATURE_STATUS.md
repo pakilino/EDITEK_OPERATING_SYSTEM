@@ -1,0 +1,111 @@
+# EDITEK OS — Evidence-based feature status
+
+This matrix distinguishes source implementation, automated test coverage, and owner-reported manual validation. "Implemented prototype" does not mean production-ready.
+
+## Repository and build evidence
+
+| Item | Evidence | What it establishes |
+|---|---|---|
+| Default branch | [main at 04fc588](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/commit/04fc5881428ebd2f815ab4eaeda8242cd1907515) | Current default-branch source revision; PR #115 is two commits behind this head |
+| Mainline build | [Workflow #1930](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52505671356) | Existing automated checks and BIOS/UEFI ISO packaging completed successfully |
+| Owner-confirmed desktop baseline | [Workflow #1931](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52520204366), commit `a28b4404cf5e9f1bca8a1bed9f4a51c0974662a2` | Owner reported that this ISO booted to a good desktop |
+| Owner-confirmed desktop build | [Workflow #1933](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52533759020), commit `e8350ee80d265addcb94c5d4ae003ac1b626e3a7` | Owner confirmed this build boots to a good desktop |
+| Latest owner-confirmed desktop build | [Workflow #1994](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52549994349), commit `21c20f4cb4604ded2e3bbd855f16d95e18a6a102` | Owner confirmed this build boots to a good desktop; its workflow completed successfully |
+| Latest owner-confirmed desktop build | [Workflow #1996](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52550956682), commit `bab87f3631f7de4712b7a087c27301ed9749ec4a` | Owner confirmed this build boots to a good desktop; its workflow completed successfully |
+| Latest owner-confirmed desktop build | [Workflow #2003](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52552267713), commit `c7b3190dc566cf3f9d7ee46486c34703bbed027f` | Owner confirmed this build is good; workflow completed successfully and produced the BIOS/UEFI ISO plus three native application artifacts |
+| Diagnostics follow-up | [Workflow #1995](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52550939741), commit `bab87f3631f7de4712b7a087c27301ed9749ec4a` | Timer diagnostic line endings corrected; all existing workflow steps and ISO packaging completed successfully. ISO not boot-tested by CI |
+
+The #1781 source commit remains preserved on [`rebuild/from-1781`](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/tree/rebuild/from-1781). Workflow success means only that the listed workflow steps passed. No CI workflow boot-tests the ISO.
+
+## Implemented prototype functionality
+
+- Limine-based x86-64 BIOS/UEFI ISO build path and freestanding kernel.
+- Framebuffer desktop prototype, basic keyboard/mouse input, and native window-manager state handling.
+- Process-owned native windows with drawing and input-event interfaces.
+- Native EDITEKX1 executable format and EDITEKP1 package format, package validation, and basic install/launch flows.
+- VFS and EDITEKFS v2 persistent-storage foundations; ATA PIO path for the documented legacy IDE development target.
+- FAT32 read-only package discovery/import path.
+- Prototype Files, Settings, Diagnostics, Installer, Task Manager, and Notepad functionality.
+- Process/thread, syscall, user-heap, and per-application private-data foundations.
+
+These are limited prototype implementations. The README and roadmap describe their current constraints; none should be interpreted as a complete production feature.
+
+## Automated-tested capabilities
+
+The existing `EDITEK OS build` workflow includes host-side checks for:
+
+- Physical memory allocation and invalid frees (`make test-memory`).
+- Virtual-memory mapping, translation, unmapping, and permission flags (`make test-paging`).
+- CPU feature discovery (`make test-cpu`).
+- GDT/TSS validation and interrupt-frame ABI layout (`make test-gdt`, `make test-interrupt-frame`).
+- Syscall dispatch, pointer validation, and syscall-entry frame ABI (`make test-syscall`, `make test-syscall-frame`).
+- Process/address-space, thread, synchronization, PCI, ACPI, heap, VFS, block-device, EDITEKFS, partition, FAT32, ELF-loader, package, SDK, and window-manager state paths.
+
+The workflow also builds and validates the kernel and packages a BIOS/UEFI ISO. The interrupt-frame test is an ABI/layout check; it is not an end-to-end hardware interrupt or spurious-interrupt test. The memory and paging tests cover selected host-side paths, not all hardware memory configurations.
+
+## Manually tested by the owner
+
+- The owner reported that the ISO from #1931, built from the #1781 source commit on `rebuild/from-1781`, booted and displayed a good desktop.
+- The owner subsequently confirmed #1933, #1994, #1996, and #2003 as good desktop builds in the development conversation. These are owner-reported results, not CI boot-test evidence.
+- #2005 was reported as the last successful build workflow at the time, but no separate owner confirmation that its ISO booted to a good desktop is recorded here.
+
+Do not infer manual boot success for any other build from a successful workflow or ISO packaging.
+
+## Incomplete
+
+- Fully interactive desktop and complete application set.
+- Production-ready preemptive scheduler, process lifecycle, and fault isolation.
+- Complete USB/HID, display, audio, and broad storage-driver support.
+- Network stack, supported Ethernet adapters, and Wi-Fi.
+- User accounts, complete security model, and comprehensive capability enforcement.
+- Complete package browser, publisher authentication/signatures, dependencies, update/rollback, and recovery.
+- Production-grade installer, updater, backup, and recovery environment.
+
+## Unsupported or not claimed
+
+- Windows PE `.exe` binary compatibility.
+- Universal x86-64 PC or device compatibility.
+- General Wi-Fi support.
+- Production readiness or safe use on primary computers and important data.
+
+## P0 findings and candidate changes
+
+- The existing workflow is a single sequential job. It has focused host-test steps, kernel compilation, and ISO packaging, but no separate static-analysis job, no explicit job timeout, and no consolidated feature-by-feature test summary. The existing workflow has not been changed and no new workflow has been added.
+- The interrupt audit found that the local APIC was configured with spurious vector 0xFF while the IDT did not install a gate for that vector. The P0 branch installs an IDT gate and minimal return stub for vector 0xFF. Per the APIC spurious-interrupt rule, the stub deliberately does not issue an EOI. A host-side IDT descriptor test verifies that the gate is present.
+- The same candidate adds CR2 (the faulting linear address) to the serial diagnostics for page-fault exceptions. The interrupt and page-fault diagnostic changes, expanded PMM/VMM boundary tests, CPU null-output test, and VMM allocation rollback regression test all passed the existing build workflow in [#1961](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52542124055). All 48 workflow steps passed, including kernel compilation and BIOS/UEFI ISO packaging. Host CI cannot prove the hardware exception or interrupt path at runtime.
+- CPU discovery is x86-64-only and the boot path requires long mode. APIC and NX are optional paths with PIC/PIT and NX-disabled fallbacks respectively; this is the current code behavior, not a promise of broad CPU compatibility.
+
+## P0 coverage completed on the candidate branch
+
+- IDT host tests verify the configured exception gates, timer/input vectors, syscall privilege level, and APIC spurious vector.
+- PMM host tests cover HHDM conversion bounds, invalid/empty maps, and arithmetic overflow cases.
+- VMM host tests cover root validation, invalid physical addresses and flags, canonical-address edges, invalid unmaps, and rollback of intermediate page-table allocations after forced allocation exhaustion.
+- APIC routing tests cover unique I/O APIC GSI ranges, gaps, overlapping ranges, null inputs, and 32-bit upper-bound arithmetic. The APIC initialization path now retains each I/O APIC's MADT-provided GSI base instead of assuming it is zero.
+- CPU discovery host tests reject a null output pointer and verify that the unsupported-NX path disables NX page mappings without executing privileged MSR instructions.
+- GDT/TSS host tests inspect the loaded descriptor table contents, code/data segment descriptors, 64-bit TSS descriptor base/limit, I/O-map offset, and kernel-stack alignment/canonical-address policy. The privileged LGDT/LTR instructions themselves are stubbed in host tests.
+- Source-contract tests inspect syscall and exception assembly save/restore order, stack alignment, dispatch/return sequence, user-entry selectors, all 32 exception-vector stubs, hardware-error-code classification, and common exception-frame cleanup. Clang static analysis is run over GDT/TSS, IDT/interrupt, syscall, and scheduler C sources by an existing workflow-invoked Makefile target. These checks do not execute privileged transitions or prove hardware interrupt delivery.
+- The complete branch passed [workflow #1961](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52542124055), including all 48 workflow steps. This is host/build/ISO-packaging evidence only.
+
+## P0 gaps still requiring engineering work
+
+- End-to-end interrupt behavior tests, including controller acknowledgement and spurious-interrupt delivery on supported hardware/virtual-machine configurations. The IDT gate and GSI-range selection are host-tested, but actual controller delivery remains unverified.
+- Runtime exception/fault-path validation beyond the serial page-fault address diagnostic and host-side structure tests.
+- Complete GDT/TSS and exception initialization/error-path audit.
+- A more precise supported CPU/platform contract based on actual owner-validated hardware and virtual-machine targets.
+- CI reporting improvements: a feature-level summary and clearer separation of host tests, kernel compilation, and ISO artifact creation. Existing workflow YAML remains unchanged; no new workflow has been added.
+
+
+## Latest P0 verification update (2026-12-29)
+
+- The syscall-entry and exception-entry assembly source-contract tests are integrated into existing workflow-invoked Makefile targets. Clang static analysis covers GDT/TSS, IDT/interrupt, syscall, and scheduler C sources.
+- A boot-initialization-order source-contract test now checks the critical sequence in `kmain()`: interrupts disabled and legacy PIC masked, GDT before IDT, CPU and memory initialization, process/thread managers, scheduler self-tests, timer/preemption, user-mode syscall self-test, and fail-stop handling for critical failures.
+- Workflows [#2073](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52591969154) and [#2074](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52591976648) completed successfully with all 48 workflow steps. They include the assembly source-contract checks and Clang static analysis.
+- Workflow [#2077](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595208235) is the first run containing the boot-initialization-order check and completed successfully. Follow-up runs [#2079](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595325135), [#2080](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595333000), [#2081](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595351651), [#2082](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595360796), [#2083](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595558371), [#2084](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595564588), and [#2085](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595570255) also completed successfully, each with all 48 steps. PR #115 remains unmerged and is 85 commits ahead / 2 behind current main; the divergence needs review before any merge.
+- These checks inspect source structure and host-side behavior only. They do not execute privileged transitions, boot the ISO, prove controller delivery/EOI behavior, or validate nested hardware timer preemption. The owner remains responsible for later ISO boot and hardware validation.
+
+
+## Latest repository evidence refresh (2026-12-29)
+
+- Workflows [#2083](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595558371), [#2084](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595564588), [#2085](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52595570255), [#2086](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52596052741), [#2087](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52596060780), and [#2088](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52596074840) completed successfully with all 48 steps.
+- The two commits by which `main` advanced beyond the PR base add and then remove the same APIC route test file; the net change is zero files. This is branch-history divergence, not a missing lasting source change. PR #115 remains unmerged and unrebased pending review.
+- Host-side checks and ISO packaging remain distinct from owner boot validation and hardware interrupt testing.

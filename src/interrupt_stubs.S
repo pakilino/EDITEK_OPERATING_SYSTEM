@@ -267,6 +267,12 @@ editek_mouse_irq12_stub:
     popq %rax
     iretq
 
+.global editek_apic_spurious_stub
+.type editek_apic_spurious_stub,@function
+editek_apic_spurious_stub:
+    /* Spurious APIC interrupts do not receive an EOI. */
+    iretq
+
 .global editek_load_idt
 .type editek_load_idt,@function
 editek_load_idt:

@@ -74,6 +74,21 @@ int main(void) {
     put32(&disk[0][446 + 12], 20);
     assert(partition_scan_mbr(&diskdev, entries, 4) == 0);
 
+    /* Validate every MBR slot even when the caller can store only one.
+       A later malformed entry must not leave a partial result behind. */
+    memset(disk, 0, sizeof(disk));
+    disk[0][510] = 0x55; disk[0][511] = 0xAA;
+    disk[0][446 + 4] = 0x83;
+    put32(&disk[0][446 + 8], 10);
+    put32(&disk[0][446 + 12], 10);
+    disk[0][462 + 4] = 0x83;
+    put32(&disk[0][462 + 8], 120);
+    put32(&disk[0][462 + 12], 20);
+    memset(entries, 0xA5, sizeof(entries));
+    assert(partition_scan_mbr(&diskdev, entries, 1) == 0);
+    assert(entries[0].type == 0 && entries[0].start_lba == 0 &&
+           entries[0].sector_count == 0);
+
     disk[0][510] = 0;
     assert(partition_scan_mbr(&diskdev, entries, 4) == 0);
 
@@ -100,6 +115,26 @@ int main(void) {
     put64(entry + 32, 40);
     put64(entry + 40, 79);
     put32(header + 88, crc32_test(&disk[2][0], 4u * 128u));
+    put32(header + 16, crc32_test(header, 92));
+    assert(partition_scan(&diskdev, entries, 4) == 1);
+    assert(entries[0].start_lba == 40 && entries[0].sector_count == 40);
+
+    /* A second invalid GPT entry is still checked with output capacity one. */
+    uint8_t *bad_entry = &disk[2][128];
+    bad_entry[0] = 0xC4;
+    bad_entry[16] = 0xD5;
+    put64(bad_entry + 32, 90);
+    put64(bad_entry + 40, 110);
+    put32(header + 88, crc32_test(&disk[2][0], 4u * 128u));
+    put32(header + 16, 0);
+    put32(header + 16, crc32_test(header, 92));
+    memset(entries, 0xA5, sizeof(entries));
+    assert(partition_scan(&diskdev, entries, 1) == 0);
+    assert(entries[0].type == 0 && entries[0].start_lba == 0 &&
+           entries[0].sector_count == 0);
+    memset(bad_entry, 0, 128);
+    put32(header + 88, crc32_test(&disk[2][0], 4u * 128u));
+    put32(header + 16, 0);
     put32(header + 16, crc32_test(header, 92));
     assert(partition_scan(&diskdev, entries, 4) == 1);
     assert(entries[0].start_lba == 40 && entries[0].sector_count == 40);

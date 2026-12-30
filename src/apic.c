@@ -1,4 +1,5 @@
 #include "apic.h"
+#include "apic_route.h"
 #include <stddef.h>
 
 #define IA32_APIC_BASE 0x1B
@@ -108,6 +109,9 @@ int edi_apic_init(const edi_acpi_info_t *info, vmm_space_t *kernel_space, uint64
         map_mmio_page(kernel_space, info->local_apic_address, 0);
     if (!new_lapic) return 0;
     for (size_t i = 0; i < info->ioapic_count; ++i) {
+        /* Preserve the MADT GSI base; routing must not assume every I/O APIC
+           owns a range beginning at GSI 0. */
+        ioapic_gsi_base[i] = info->ioapics[i].gsi_base;
         ioapic_bases[i] = map_mmio_page(kernel_space,
                                          info->ioapics[i].address, i + 1);
         if (!ioapic_bases[i]) return 0;
@@ -168,18 +172,12 @@ int edi_apic_route_isa_irq(uint8_t irq, uint8_t vector) {
     if (!polarity) polarity = 1u; /* ISA conforming default: active high. */
     if (!trigger) trigger = 1u;   /* ISA conforming default: edge triggered. */
 
-    size_t controller = EDI_ACPI_MAX_IOAPICS;
-    uint32_t pin = 0;
-    for (size_t i = 0; i < EDI_ACPI_MAX_IOAPICS; ++i) {
-        if (!ioapic_bases[i] || !ioapic_gsi_count[i]) continue;
-        if (gsi >= ioapic_gsi_base[i] &&
-            (uint64_t)gsi < (uint64_t)ioapic_gsi_base[i] + ioapic_gsi_count[i]) {
-            if (controller != EDI_ACPI_MAX_IOAPICS) return 0;
-            controller = i;
-            pin = gsi - ioapic_gsi_base[i];
-        }
-    }
-    if (controller == EDI_ACPI_MAX_IOAPICS) return 0;
+    size_t controller;
+    uint32_t pin;
+    if (!edi_apic_select_ioapic(ioapic_gsi_base, ioapic_gsi_count,
+                                EDI_ACPI_MAX_IOAPICS, gsi,
+                                &controller, &pin)) return 0;
+    if (!ioapic_bases[controller]) return 0;
 
     uint64_t rflags;
     __asm__ volatile ("pushfq; popq %0; cli" : "=r"(rflags) :: "memory");

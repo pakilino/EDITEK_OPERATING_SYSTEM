@@ -4,6 +4,7 @@
 #include "vfs.h"
 #include "memory.h"
 #include "ata_pio.h"
+#include "pci.h"
 #include "editekfs.h"
 #include "partition.h"
 #include "fat32.h"
@@ -24,6 +25,24 @@
 #include "app_window_manager.h"
 static editek_process_manager_t kernel_process_manager;
 static uint32_t desktop_process_id;
+typedef struct { int pci_ide_found; uint8_t ide_compatibility_channels; int ahci_found; int nvme_found; } storage_controller_inventory_t;
+static uint32_t storage_pci_config_read(void *context, uint8_t bus,
+                                       uint8_t device, uint8_t function,
+                                       uint8_t offset) {
+    (void)context;
+    return editek_pci_config_read32(bus, device, function, offset);
+}
+static int storage_controller_visit(void *context, const editek_pci_device_t *device) {
+    storage_controller_inventory_t *inventory = (storage_controller_inventory_t *)context;
+    if (device->class_code == 0x01u && device->subclass == 0x01u) {
+        inventory->pci_ide_found = 1;
+        inventory->ide_compatibility_channels |= editek_pci_ide_compatibility_channels(
+            device->class_code, device->subclass, device->programming_interface);
+    }
+    if (editek_pci_is_ahci_controller(device->class_code, device->subclass)) inventory->ahci_found = 1;
+    if (editek_pci_is_nvme_controller(device->class_code, device->subclass)) inventory->nvme_found = 1;
+    return 1;
+}
 #include "taskbar.h"
 #include "installer_flow.h"
 #include "app_package.h"
@@ -1712,7 +1731,9 @@ static int user_mode_syscall_selftest(void) {
     editek_syscall_test_require_window(1);
     user_yield_worker_ran=0;
     editek_process_t *process=editek_process_create(&kernel_process_manager,0,"user-syscall-test");
-    if(!process || !scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
+    if(!process) return 0;
+    process->capabilities = EDI_PROCESS_CAP_WINDOW;
+    if(!scheduler_bind_thread_manager(&kernel_thread_manager)) return 0;
     if(!build_user_test_elf(process) ||
        !scheduler_create_thread(process->pid,"user-mode-test",user_mode_test_entry,0) ||
        !scheduler_create_thread(process->pid,"yield-worker",user_yield_worker,0))
@@ -2538,8 +2559,24 @@ void kmain(void) {
     boot_diag("EDITEK PROCESS: ADDRESS-SPACE AND PROCESS MANAGERS READY\r\n");
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
+    storage_controller_inventory_t controller_inventory = {0};
+    (void)editek_pci_enumerate(storage_pci_config_read, NULL,
+                               storage_controller_visit, &controller_inventory);
+    uint8_t legacy_ata_channels = controller_inventory.pci_ide_found
+        ? controller_inventory.ide_compatibility_channels : 0x03u;
+    if (controller_inventory.pci_ide_found)
+        boot_diag(legacy_ata_channels
+            ? "EDITEK PCI: IDE COMPATIBILITY CHANNELS AVAILABLE\r\n"
+            : "EDITEK PCI: IDE NATIVE MODE NOT SUPPORTED\r\n");
+    if (controller_inventory.ahci_found)
+        boot_diag("EDITEK PCI: AHCI FOUND - DRIVER NOT AVAILABLE\r\n");
+    if (controller_inventory.nvme_found)
+        boot_diag("EDITEK PCI: NVME FOUND - DRIVER NOT AVAILABLE\r\n");
+    if (!controller_inventory.pci_ide_found)
+        boot_diag("EDITEK PCI: NO PCI IDE - TRY LEGACY ISA PORTS\r\n");
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
-    size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
+    size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES,
+                                        legacy_ata_channels);
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
     disk_vfs_ready = 0;

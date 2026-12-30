@@ -4,8 +4,32 @@
 #include "blockdev.h"
 
 #define ATA_PIO_MAX_DEVICES 4
+#define ATA_PIO_LBA28_SECTOR_LIMIT 0x10000000ULL
+
+/* Validate a transfer against device capacity and LBA28 addressability. */
+static inline int ata_pio_lba28_range_valid(uint64_t lba, uint32_t count,
+                                            uint64_t sector_count) {
+    return count && lba < sector_count && lba < ATA_PIO_LBA28_SECTOR_LIMIT &&
+           (uint64_t)count <= sector_count - lba &&
+           (uint64_t)count <= ATA_PIO_LBA28_SECTOR_LIMIT - lba;
+}
+
+/* Return true only when IDENTIFY describes 512-byte logical sectors.
+   If word 106 is invalid or does not advertise an extended logical size,
+   ATA's legacy 256-word (512-byte) sector size applies. */
+static inline int ata_pio_identify_512byte_sectors_valid(uint16_t word106,
+                                                          uint16_t word117,
+                                                          uint16_t word118) {
+    if ((word106 & 0xC000u) == 0x4000u && (word106 & (1u << 12))) {
+        uint32_t logical_sector_words = (uint32_t)word117 |
+                                        ((uint32_t)word118 << 16);
+        return logical_sector_words == 256u;
+    }
+    return 1;
+}
 
 /* Probe legacy ATA PIO channels and register detected LBA28 disks. */
-size_t ata_pio_init(block_device_t *devices, size_t capacity);
+/* Mask bit 0 enables primary; bit 1 enables secondary compatibility mode. */
+size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_mask);
 
 #endif

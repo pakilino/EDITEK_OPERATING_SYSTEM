@@ -11,6 +11,9 @@
 
 int pmm_init(const struct limine_memmap_response *memory_map, uint64_t hhdm_offset);
 uint64_t pmm_alloc_page(void);
+/* Allocate/release physically contiguous pages wholly below max_address (exclusive). */
+uint64_t pmm_alloc_contiguous_pages(size_t page_count, uint64_t max_address);
+int pmm_free_contiguous_pages(uint64_t physical_address, size_t page_count);
 int pmm_free_page(uint64_t physical_address);
 uint64_t pmm_free_count(void);
 void *pmm_phys_to_virt(uint64_t physical_address);

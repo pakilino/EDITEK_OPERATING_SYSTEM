@@ -4,11 +4,15 @@ This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) 
 
 ## Current verified snapshot
 
-The default branch contains a native framebuffer window-manager core; binary-safe VFS and EDITEKFS v2 storage with checksums, bounded extents, best-fit allocation, and v1-to-v2 copy migration; a guarded installer migration flow; process/thread and syscall foundations; and a limited Files-to-user-process launch path. The kernel accepts native EDITEKX1 v1 executables and a static ELF64 compatibility subset. Host-side edxpack and edipack tools create .EDX executables and .EDP application packages. The kernel validates packages and installs their executable and manifest under /APPLICATIONS/<app-id>; Files can install an already-visible .EDP package when selected.
+The default branch `main` has advanced to `04fc5881428ebd2f815ab4eaeda8242cd1907515` (two commits beyond PR #115's base `68383a5d8f2cfe852c610003b6ae87d3d781cea7`). The owner-confirmed bootable desktop baseline is #1781 at `a28b4404cf5e9f1bca8a1bed9f4a51c0974662a2`, preserved on `rebuild/from-1781`; the owner reported that its ISO booted with a good desktop.
 
-The current package workflow does not yet provide external USB/FAT32 package import, a full application manager, update/rollback, signed publisher verification, per-app capability enforcement, dynamic linking, or Windows PE/.exe compatibility. The ring-3 runtime self-test is compiled into the kernel but is not executed by CI.
+A separate capability correction at `e8350ee80d265addcb94c5d4ae003ac1b626e3a7` passed build workflow #1933, but it is still an isolated candidate branch and has not been reported as manually boot-tested. Do not equate its successful build with a verified boot fix.
 
-**ISO policy:** GitHub Actions runs host-side tests, builds the freestanding kernel, creates a BIOS/UEFI ISO, and uploads the artifact with a SHA-256 sidecar. CI must not boot or test generated ISO files. ISO testing, installation, and interactive validation are reserved for the owner’s later manual testing.
+The current P0 work remains isolated in draft PR [#115](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/115) on `feat/p0-baseline-reconciliation`; it is not merged. The branch head at this snapshot is `1ffcbf2ddf86afe629b65b800d3bc8862f6f6710`. The branch is 85 commits ahead and 2 commits behind current `main`; inspection of those two mainline commits shows one APIC route test added and then reverted, leaving no net file changes. This is history divergence, not a missing lasting source change; PR #115 remains unmerged and unrebased pending review. Workflows #2079–#2088 completed successfully with all 48 steps each. Runs #2089 and #2090 were triggered by the latest documentation update and were queued at the time of this snapshot. #2077 was the first run containing the boot-initialization-order source-contract test. These runs include host checks, kernel build, BIOS/UEFI ISO creation, checksum, and artifact uploads. No ISO is boot-tested by CI; successful packaging is not manual boot validation.
+
+The default branch includes the framebuffer desktop and native window manager, process-owned windows, native EDITEKX1 executables and EDITEKP1 packages, VFS/EDITEKFS v2 storage, FAT32 package import, Notepad, Task Manager, process/thread/syscall foundations, and host-side tests across memory, paging, CPU discovery, GDT/TSS, interrupt-frame ABI, syscalls, storage, and desktop state. The exact implemented, automated-tested, manually-tested, incomplete, and unsupported status is maintained in [FEATURE_STATUS.md](FEATURE_STATUS.md).
+
+**ISO policy:** GitHub Actions runs host-side tests, builds the freestanding kernel, creates a BIOS/UEFI ISO, and uploads artifacts with a SHA-256 sidecar. CI must not boot or test generated ISO files. ISO testing, installation, and interactive validation are reserved for the owner’s later manual testing.
 
 ## Working rules
 
@@ -22,30 +26,47 @@ The current package workflow does not yet provide external USB/FAT32 package imp
 ## Priority 0 — Establish a trustworthy development baseline
 
 ### P0.1 Reconcile project status documentation
-- [ ] Compare README, roadmap, current default-branch commit, open PRs, and latest successful workflows.
-- [ ] Replace stale build numbers and feature claims with commit-linked evidence.
-- [ ] Publish a concise feature matrix: implemented, automated-tested, manually-tested, incomplete, and unsupported.
-- [ ] Ensure every documented limitation matches the code and CI configuration.
+- [x] Compare README, roadmap, current default-branch commit, open PRs, and latest successful workflows.
+- [x] Replace stale build numbers and feature claims with commit-linked evidence.
+- [x] Publish a concise feature matrix: implemented, automated-tested, manually-tested, incomplete, and unsupported.
+- [x] Reconcile documented limitations with the inspected code and CI configuration; continue updating the matrix as implementation changes.
 
 **Acceptance:** documentation names the exact baseline commit and links to the workflows/artifacts that prove each claimed capability.
 
 ### P0.2 Establish a feature-level CI matrix
-- [ ] Inventory existing workflow jobs and their exact assertions.
+- [x] Inventory existing workflow jobs and their exact assertions.
+- [x] Add targeted Clang static analysis for GDT/TSS, IDT/interrupt, syscall, and scheduler sources to an existing workflow-invoked Makefile test target; the workflow YAML and workflow inventory remain unchanged.
 - [ ] Separate compile, host-unit, static-analysis, and ISO-artifact creation results. Do not add CI jobs that boot or test generated ISOs.
 - [ ] Make logs and failure diagnostics available as workflow artifacts.
 - [ ] Add timeouts and deterministic cleanup for host-side test processes and artifact packaging.
-- [ ] Ensure a failed required job fails the overall workflow.
+- [x] Ensure a failed required job fails the overall workflow; failed required test steps produced failed workflow runs during P0 regression checks.
 
 **Acceptance:** CI summary makes it clear which capability was tested and which was not; no broad "OS passed" claim is based only on compilation.
 
 ### P0.3 Kernel safety and diagnostics audit
-- [ ] Audit exception/IDT/GDT/TSS initialization order and error paths.
-- [ ] Validate interrupt acknowledgement, handler registration, and spurious-interrupt behavior for supported controllers.
-- [ ] Add bounds/overflow tests for physical and virtual memory allocation and mapping.
-- [ ] Add diagnostic tests for invalid pointers, invalid syscall arguments, and unrecoverable faults.
-- [ ] Document currently supported CPU/platform assumptions.
+- [ ] Complete the exception/IDT/GDT/TSS initialization-order and error-path audit, including owner validation of privileged transition paths.
+- [ ] Specifically audit the `int 0x80` syscall entry path: it enables interrupts before dispatch, so nested timer preemption, per-thread TSS `RSP0`, saved register frames, and return-to-user state need an explicit reentrancy/error-path review and focused tests.
+- [x] Add source-contract regression checks for syscall assembly register save/restore order, stack alignment, dispatch/return ordering, user-entry selectors, all 32 exception stubs, hardware-error-code vector classification, and common exception-frame cleanup. These tests are run by existing workflow-invoked Makefile targets; they do not execute privileged transitions or prove hardware delivery.
+- [x] Add a boot-initialization-order source-contract check for CLI/PIC masking, GDT before IDT, CPU and memory setup, process/thread managers, scheduler self-tests, timer/preemption, user-mode syscall self-test, and fail-stop handling. It is included in the existing interrupt-frame test target; workflow #2077 is the first run with this check.
+- [ ] Validate interrupt acknowledgement and spurious-interrupt delivery on supported controllers. Host tests now verify IDT gate registration and GSI-range selection, but cannot prove real controller delivery.
+- [x] Add bounds/overflow tests for physical and virtual memory allocation and mapping, including VMM allocation rollback.
+- [x] Add host-side GDT/TSS descriptor-layout and stack-policy tests, plus IDT gate registration tests.
+- [x] Provision a dedicated aligned TSS IST1 stack for double-fault vector 8 and verify the TSS pointer and IDT IST selector with host tests; actual double-fault delivery remains hardware-unvalidated.
+- [x] Extend syscall and interrupt frame tests to assert every saved-register offset and total frame size against the assembly entry layout.
+- [x] Add process/thread ID exhaustion and bounded-name tests, plus process/thread stack-allocation and translation-failure cleanup tests.
+- [x] Add address-space tests for invalid user-range operations and rollback after each intermediate page-table allocation failure.
+- [x] Correct APIC timer/PIT fallback diagnostic line endings; existing workflow #1995 passed all required checks and generated the BIOS/UEFI ISO artifact.
+- [x] Existing syscall host tests exercise invalid user pointers and invalid syscall arguments.
+- [ ] Add owner-validated unrecoverable exception/fault-path tests beyond serial page-fault address diagnostics.
+- [x] Document the current x86-64/long-mode requirement and optional APIC/NX fallbacks; owner validation is still needed to publish a tested compatibility list.
 
 **Acceptance:** focused tests cover success and rejection paths; Host-test output identifies the failure source without relying on ambiguous text parsing.
+
+**P0 assembly/static-analysis follow-up (2026-12-29):** Existing workflow-invoked tests include source-contract checks for `src/syscall_entry.S` and `src/interrupt_stubs.S`, plus Clang static analysis over `src/gdt.c`, `src/interrupts.c`, `src/syscall.c`, and `src/scheduler.c`. A further source-contract check now guards critical `kmain()` initialization ordering and fail-stop branches. Workflows #2073 and #2074 passed the assembly/static-analysis checks; #2077 is the first run containing the boot-order check. Documentation evidence was subsequently refreshed through #2088, including successful completion of #2086–#2088. These are source/static-analysis results only; ring transitions, nested timer preemption, controller EOI behavior, spurious-interrupt delivery, and unrecoverable fault handling still require owner-led hardware validation. No workflow YAML or new workflow was added.
+
+**Syscall/scheduler audit evidence (2026-12-29):** `src/gdt_load.S` executes `LGDT`, reloads CS and the kernel data/stack selectors, then executes `LTR` for selector `0x28`. `kmain()` calls GDT/TSS initialization before IDT initialization. The TSS `RSP0` is populated by the managed scheduler with the selected thread's kernel-stack top before switching into that thread; the user-mode syscall self-test enters ring 3 from such a managed thread. The syscall assembly saves a 160-byte register/privilege-return frame, matching the compile-time offsets in `tests/syscall_frame_test.c`, and enables interrupts before C dispatch. A timer interrupt during dispatch therefore nests on the current thread's kernel stack; the scheduler's saved context and interrupt frame are per-thread. These are source/host-test findings, not proof of actual ring transitions or nested hardware interrupt delivery. Hardware validation remains owner-led.
+
+**Interrupt-controller audit evidence (2026-12-29):** Source review confirms the APIC timer path masks legacy PIC lines and masks LINT0 ExtINT before enabling the periodic Local APIC timer. If APIC timer calibration is unavailable, the PIT fallback remaps the PIC, unmasks only IRQ0, and the IRQ0 handler acknowledges both the PIC and Local APIC ExtINT path. Keyboard and mouse use IOAPIC-routed vectors and issue a Local APIC EOI; the APIC spurious-vector stub returns without EOI. ISA override polarity/trigger flags and MADT GSI bases are applied during routing. Host tests cover IDT vector/gate registration and GSI-range selection, but do not execute MMIO/MSR operations or prove hardware delivery/EOI behavior. No verified source defect was established in this review; controller delivery and fallback behavior remain owner-led hardware checks. The current GDT/TSS and double-fault IST storage is a single static instance; any future SMP/AP startup must provision a separate TSS and IST stack per CPU before starting application processors.
 
 ## Priority 1 — Complete the application-facing desktop foundation
 
@@ -145,10 +166,10 @@ The current package workflow does not yet provide external USB/FAT32 package imp
 
 ## Immediate execution order
 
-1. Reconcile documentation and establish a commit-linked feature/CI matrix.
-2. Finish and validate the native SDK controls and desktop input/focus behavior.
-3. Complete native executable/package lifecycle with host-side format, manifest, and storage tests.
-4. Expand hardware discovery and add the first explicitly supported network device.
-5. Complete isolation, installer/recovery, and the unified release gate.
+1. Finish the P0 syscall/interrupt/scheduler error-path audit and add focused regression coverage where behavior can be tested without privileged execution.
+2. Complete owner-led validation of ring transitions, TSS `RSP0`, nested timer interrupts, and real interrupt-controller delivery; do not boot-test ISOs in CI.
+3. Close the P0 CI evidence gaps within the existing workflow constraints; do not add workflows or edit workflow YAML without authorization.
+4. Finish native SDK controls and desktop input/focus behavior.
+5. Complete native executable/package lifecycle, storage integrity, isolation, installer/recovery, and the unified release gate.
 
 Update this backlog as pull requests land. Checkboxes should be marked complete only with links to code and passing evidence.
