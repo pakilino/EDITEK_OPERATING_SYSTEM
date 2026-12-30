@@ -18,6 +18,14 @@ typedef int (*editek_pci_visit_fn)(void *context, const editek_pci_device_t *dev
 uint32_t editek_pci_config_read32(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset);
 int editek_pci_config_write32(uint8_t bus, uint8_t device, uint8_t function,
                               uint8_t offset, uint32_t value);
+int editek_pci_enable_mmio_decode(editek_pci_read_fn read_config,
+                                  editek_pci_write_fn write_config,
+                                  void *context, uint8_t bus,
+                                  uint8_t device, uint8_t function);
+int editek_pci_enable_bus_master(editek_pci_read_fn read_config,
+                                 editek_pci_write_fn write_config,
+                                 void *context, uint8_t bus,
+                                 uint8_t device, uint8_t function);
 int editek_pci_enable_mmio_bus_master(editek_pci_read_fn read_config,
                                       editek_pci_write_fn write_config,
                                       void *context, uint8_t bus,
