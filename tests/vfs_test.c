@@ -10,6 +10,12 @@ int main(void) {
     int root = vfs_root();
     assert(root == 0);
     assert(vfs_child_count(root) == 3);
+    assert(vfs_find_path("/") == root);
+    assert(vfs_find_path("/DOCUMENTS") == 1);
+    assert(vfs_find_path("/DOCUMENTS/") == 1);
+    assert(vfs_find_path("/DOCUMENTS/WELCOME.TXT") == 2);
+    assert(vfs_find_path("/DOCUMENTS/WELCOME.TXT/") == -1);
+    assert(vfs_find_path("/DOCUMENTS//") == -1);
 
     /* Path components must not contain separators or traversal names. */
     assert(vfs_create_file(root, ".", "invalid") == -1);
