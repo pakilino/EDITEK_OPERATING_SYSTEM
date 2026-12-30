@@ -21,8 +21,8 @@ static void test_register_fis_builders(void) {
     assert(fis[12] == 8u && fis[13] == 0u);
 
     assert(editek_ahci_build_register_fis(
-        fis, 0xC8u, 0x0ABCDEFu, 4u, 0, 0));
-    assert(fis[4] == 0xEFu && fis[5] == 0xCDu && fis[6] == 0xABu);
+        fis, 0xC8u, 0x0ABCDEF0u, 4u, 0, 0));
+    assert(fis[4] == 0xF0u && fis[5] == 0xDEu && fis[6] == 0xBCu);
     assert(fis[7] == 0x4Au && fis[12] == 4u && fis[13] == 0u);
 
     assert(editek_ahci_build_register_fis(fis, 0xECu, 0u, 0u, 0, 1));
@@ -44,7 +44,7 @@ static void test_prdt_builder(void) {
     uint32_t words[4] = {0};
     assert(editek_ahci_build_prdt_words(
         words, 0x12345678000ULL, 4096u));
-    assert(words[0] == 0x5678000u);
+    assert(words[0] == 0x45678000u);
     assert(words[1] == 0x123u);
     assert(words[2] == 0u);
     assert(words[3] == 0x80000FFFu);
