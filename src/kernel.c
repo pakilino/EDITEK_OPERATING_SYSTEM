@@ -743,7 +743,10 @@ static void files_finish_input(int save) {
     } else {
         files_status = submitted_mode == 4
             ? "SAVE FAILED - STORAGE OR FILESYSTEM ERROR"
-            : "OPERATION FAILED - CHECK NAME OR CAPACITY";
+            : (submitted_mode == 8
+                ? (fat32_read_only ? "FAT32 VOLUME IS READ ONLY"
+                                   : "RENAME FAILED - USE UNIQUE 8.3 NAME")
+                : "OPERATION FAILED - CHECK NAME OR CAPACITY");
     }
     files_mode = 0;
     if (save && result && (submitted_mode == 5 || submitted_mode == 6)) {
