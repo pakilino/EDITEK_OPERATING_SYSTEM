@@ -720,9 +720,10 @@ static void test_create_directories(block_device_t *device) {
     assert(count == 0u);
     uint8_t *dot = &disk[efi.first_cluster][0];
     assert(dot[0] == '.' && dot[11] == 0x10u);
-    assert(dot[32] == '.' && dot[33] == '.' && dot[43] == 0x10u);
-    assert((uint32_t)dot[26] + ((uint32_t)dot[27] << 8) +
-           ((uint32_t)dot[20] << 16) + ((uint32_t)dot[21] << 24) ==
+    uint8_t *dotdot = dot + 32u;
+    assert(dotdot[0] == '.' && dotdot[1] == '.' && dotdot[11] == 0x10u);
+    assert((uint32_t)dotdot[26] + ((uint32_t)dotdot[27] << 8) +
+           ((uint32_t)dotdot[20] << 16) + ((uint32_t)dotdot[21] << 24) ==
            fs.root_cluster);
 
     assert(fat32_create_directory(&fs, &root_entries[1], "BOOT", &boot));
