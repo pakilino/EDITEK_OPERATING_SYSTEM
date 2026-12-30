@@ -826,7 +826,8 @@ static void test_uefi_installer(block_device_t *device) {
 
     /* Reinstall refuses to replace existing EDITEK files. */
     uint8_t replacement[sizeof(bootloader)];
-    memset(replacement, 0xE1, sizeof(replacement));
+    memcpy(replacement, bootloader, sizeof(replacement));
+    replacement[300u] ^= 0x5Au;
     payload.bootloader_data = replacement;
     assert(!editek_uefi_install(&fs, 1, &payload));
     assert(fat32_read_file(&fs, &boot_file, 0u, recovered_boot,
