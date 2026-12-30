@@ -52,6 +52,8 @@ int vfs_storage_ready(void) { return storage_active; }
 
 int vfs_attach_storage(block_device_t *device) {
     storage_active = 0;
+    /* VFS storage is writable: never report readiness for a read-only mount. */
+    if (!device || !device->write || !device->flush) return 0;
     if (!editekfs_mount(device)) return 0;
     for (size_t i = 0; i < VFS_MAX_NODES; ++i) {
         if (!editekfs_read_node((unsigned)i, &disk_nodes[i])) return 0;
