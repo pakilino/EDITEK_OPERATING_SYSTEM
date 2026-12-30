@@ -39,7 +39,7 @@ int editek_ahci_initialize(vmm_space_t *kernel_space,
                            editek_ahci_info_t *info);
 
 /* Enable DMA, initialize SATA ports, and expose identified disks as block devices. */
-size_t editek_ahci_start_storage(const editek_ahci_info_t *info,
+size_t editek_ahci_start_storage(editek_ahci_info_t *info,
                                  block_device_t *devices, size_t capacity);
 
 #endif
