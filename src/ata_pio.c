@@ -40,6 +40,7 @@ typedef struct {
     uint8_t flush_ext;
     uint8_t write_cache_may_be_enabled;
     uint64_t sectors;
+    char model[41];
 } ata_device_t;
 
 static ata_device_t detected[ATA_PIO_MAX_DEVICES];
@@ -148,6 +149,8 @@ static int identify(ata_device_t *d) {
         d->sectors = sectors28 > ATA_PIO_LBA28_SECTOR_LIMIT
             ? ATA_PIO_LBA28_SECTOR_LIMIT : sectors28;
     }
+    ata_pio_identify_string(&identify_data[27], 20u,
+                            d->model, sizeof(d->model));
     d->present = 1;
     return 1;
 }
@@ -307,6 +310,12 @@ static int ata_flush(block_device_t *bd) {
     }
     return 1;
 }
+const char *ata_pio_model(const block_device_t *device) {
+    if (!device || !device->context) return "";
+    const ata_device_t *d = (const ata_device_t *)device->context;
+    return d->present ? d->model : "";
+}
+
 size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_mask) {
     static const uint16_t io_ports[2] = { ATA_PRIMARY_IO, ATA_SECONDARY_IO };
     static const uint16_t ctrl_ports[2] = { ATA_PRIMARY_CTRL, ATA_SECONDARY_CTRL };
@@ -327,6 +336,7 @@ size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_ma
             d->flush_supported = 0;
             d->flush_ext = 0;
             d->write_cache_may_be_enabled = 0;
+            d->model[0] = 0;
             if (!identify(d)) continue;
             devices[found].name = channel == 0 ? (drive ? "ATA1" : "ATA0") :
                                                    (drive ? "ATA3" : "ATA2");
