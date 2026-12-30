@@ -540,6 +540,9 @@ static void test_empty_file_cluster_validation(block_device_t *device) {
     assert(fat32_mount(&fs, device));
     assert(fat32_list_root(&fs, entries, 2u, &count));
     assert(count == 1u && entries[0].first_cluster == 0u);
+    uint8_t empty_byte = 0xA5u;
+    assert(fat32_read_file(&fs, &entries[0], 0u, &empty_byte, 0u));
+    assert(empty_byte == 0xA5u);
     assert(fat32_write_file(&fs, &entries[0], 0, 0u));
     assert(disk[2][28] == 0u && disk[2][29] == 0u &&
            disk[2][30] == 0u && disk[2][31] == 0u);
