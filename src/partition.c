@@ -32,8 +32,21 @@ static int gpt_signature(const uint8_t *sector) {
     return 1;
 }
 
+static void clear_partitions(mbr_partition_t *partitions, size_t capacity,
+                             size_t maximum) {
+    size_t count = capacity < maximum ? capacity : maximum;
+    for (size_t i = 0; i < count; ++i) {
+        partitions[i].type = 0;
+        partitions[i].start_lba = 0;
+        partitions[i].sector_count = 0;
+    }
+}
+
 static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
                        mbr_partition_t *partitions, size_t capacity) {
+    mbr_partition_t discovered[GPT_MAX_ENTRIES];
+    size_t found = 0;
+    clear_partitions(partitions, capacity, GPT_MAX_ENTRIES);
     uint8_t header_copy[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
     for (size_t i = 0; i < sizeof(header_copy); ++i) header_copy[i] = header_sector[i];
 
@@ -63,8 +76,7 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
 
     uint64_t first_usable = read_le64(header_sector + 40);
     uint64_t last_usable = read_le64(header_sector + 48);
-    size_t found = 0;
-    for (uint32_t i = 0; i < entry_count && found < capacity; ++i) {
+    for (uint32_t i = 0; i < entry_count; ++i) {
         const uint8_t *entry = &gpt_entries[(size_t)i * entry_size];
         int empty_guid = 1;
         for (unsigned j = 0; j < 16; ++j) if (entry[j]) empty_guid = 0;
@@ -81,19 +93,22 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
             if (first < other_start + other_count &&
                 other_start < first + count) return 0;
         }
-        partitions[found].type = 0xEEu;
-        partitions[found].start_lba = first;
-        partitions[found].sector_count = count;
+        discovered[found].type = 0xEEu;
+        discovered[found].start_lba = first;
+        discovered[found].sector_count = count;
         ++found;
     }
-    return found;
+    size_t copied = found < capacity ? found : capacity;
+    for (size_t i = 0; i < copied; ++i) partitions[i] = discovered[i];
+    return copied;
 }
 
 size_t partition_scan(block_device_t *disk,
                       mbr_partition_t *partitions, size_t capacity) {
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
-    if (!disk || !partitions || !capacity || !blockdev_read(disk, 0, 1, sector))
-        return 0;
+    if (!partitions || !capacity) return 0;
+    clear_partitions(partitions, capacity, GPT_MAX_ENTRIES);
+    if (!disk || !blockdev_read(disk, 0, 1, sector)) return 0;
     if (sector[510] == 0x55u && sector[511] == 0xAAu) {
         uint8_t header[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
         if (disk->sector_count > 1 && blockdev_read(disk, 1, 1, header) &&
@@ -109,12 +124,14 @@ size_t partition_scan(block_device_t *disk,
 size_t partition_scan_mbr(block_device_t *disk,
                           mbr_partition_t *partitions, size_t capacity) {
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
-    if (!disk || !partitions || !capacity || !blockdev_read(disk, 0, 1, sector))
-        return 0;
+    mbr_partition_t discovered[MBR_PRIMARY_PARTITIONS];
+    size_t found = 0;
+    if (!partitions || !capacity) return 0;
+    clear_partitions(partitions, capacity, MBR_PRIMARY_PARTITIONS);
+    if (!disk || !blockdev_read(disk, 0, 1, sector)) return 0;
     if (sector[510] != 0x55u || sector[511] != 0xAAu) return 0;
 
-    size_t found = 0;
-    for (size_t i = 0; i < MBR_PRIMARY_PARTITIONS && found < capacity; ++i) {
+    for (size_t i = 0; i < MBR_PRIMARY_PARTITIONS; ++i) {
         const uint8_t *entry = &sector[446u + i * 16u];
         uint8_t type = entry[4];
         uint64_t start = read_le32(entry + 8);
@@ -130,12 +147,14 @@ size_t partition_scan_mbr(block_device_t *disk,
             if (start < other_start + other_count &&
                 other_start < start + count) return 0;
         }
-        partitions[found].type = type;
-        partitions[found].start_lba = start;
-        partitions[found].sector_count = count;
+        discovered[found].type = type;
+        discovered[found].start_lba = start;
+        discovered[found].sector_count = count;
         ++found;
     }
-    return found;
+    size_t copied = found < capacity ? found : capacity;
+    for (size_t i = 0; i < copied; ++i) partitions[i] = discovered[i];
+    return copied;
 }
 
 static int partition_read(block_device_t *device, uint64_t lba,
