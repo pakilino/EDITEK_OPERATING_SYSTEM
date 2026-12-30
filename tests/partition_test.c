@@ -296,6 +296,15 @@ int main(void) {
         assert(entries[i].start_lba == 41u + i * 10u);
         assert(entries[i].sector_count == 5u);
     }
+    assert(partition_scan_mbr(&diskdev, entries, 1u) == 1u);
+    uint8_t *last_ebr =
+        &disk[40u + (PARTITION_MAX_ENTRIES - 1u) * 10u][0];
+    put32(last_ebr + 446u + 12u, SECTORS);
+    memset(entries, 0xA5, sizeof(entries));
+    assert(partition_scan_mbr(&diskdev, entries, 1u) == 0u);
+    assert(entries[0].type == 0u && entries[0].start_lba == 0u &&
+           entries[0].sector_count == 0u);
+
     /* GPT entry arrays are also accepted at their full 128-entry bound. */
     memset(disk, 0, sizeof(disk));
     disk[0][510] = 0x55u; disk[0][511] = 0xAAu;
