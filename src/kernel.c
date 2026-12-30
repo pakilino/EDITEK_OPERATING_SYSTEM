@@ -2029,6 +2029,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             draw_text(fb,x+112,y+136,selected_number,white,1);
             draw_partition_details(fb,x+20,y+154,(size_t)installer_selected);
             draw_text(fb,x+20,y+202,"ENTER COPY  ESC CANCEL",muted,1);
+            draw_text(fb,x+20,y+226,"SECURE BOOT IS NOT SUPPORTED",muted,1);
         } else {
             if (installer_migration_mode == 1)
                 draw_text(fb,x+20,y+82,"SELECT LEGACY V1 SOURCE",muted,1);
