@@ -204,3 +204,13 @@ Do not infer manual boot success for any other build from a successful workflow 
 - Diagnostics renders CPU vendor/family/model, NX support, ATA PIO device count, partition/FAT32 volume counts, EDITEKFS readiness, and PCI IDE/AHCI/NVMe detection state. [#2552](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830742339), [#2553](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830875754), and [#2554](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830882304) passed.
 - Settings reports actual framebuffer resolution/format and keyboard/mouse detection/input mode; it explicitly states that no user-adjustable controls are currently available. [#2556](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52831025318) passed.
 - Shutdown/restart and owner validation of keyboard/mouse remain incomplete.
+
+
+## MVP-4 confirmed power controls and storage flush evidence (2026-12-30)
+
+- The desktop exposes F8 Shutdown and F9 Restart with an Enter confirmation and Escape cancellation overlay. Confirmation keystrokes are captured by the power dialog and not delivered to open applications.
+- Before either transition, the kernel flushes every writable physical ATA device through its block-device flush callback. Read-only disks are skipped; missing or failed flush callbacks block the transition.
+- Host regression cases cover no devices, invalid null device lists, read-only media, missing flush support, successful flush, failed flush, and attempting all writable devices.
+- Shutdown safely halts the CPU after successful flush and instructs the user to use the physical power button. ACPI soft-off is not implemented, so this is not automatic electrical power-off.
+- Restart sends the legacy 8042 controller reset request after successful flush. This path and actual power behavior still require owner validation on supported hardware.
+- Source and tests: `src/power.c`, `src/power.h`, `tests/power_test.c`, and `tests/boot_init_order_test.py`. CI does not boot-test an ISO.
