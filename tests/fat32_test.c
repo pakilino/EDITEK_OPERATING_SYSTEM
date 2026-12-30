@@ -267,6 +267,29 @@ static void test_nested_directory_listing(block_device_t *device) {
     assert(!fat32_list_root(&fs, entries, 4u, &count));
 }
 
+static void test_read_only_mount(block_device_t *device) {
+    make_volume();
+    block_device_t read_only = *device;
+    read_only.write = 0;
+    read_only.flush = 0;
+
+    fat32_fs_t fs = {0};
+    fat32_dirent_t entries[2];
+    size_t count = 0;
+    uint8_t recovered[700];
+
+    assert(fat32_mount(&fs, &read_only));
+    assert(fat32_list_root(&fs, entries, 2u, &count));
+    assert(count == 1u && entries[0].size == sizeof(recovered));
+    assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
+                           sizeof(recovered)));
+    assert(!fat32_write_file(&fs, &entries[0], recovered,
+                             sizeof(recovered)));
+    uint32_t allocated = 0xDEADBEEFu;
+    assert(!fat32_allocate_cluster(&fs, &allocated));
+    assert(allocated == 0xDEADBEEFu);
+}
+
 static void test_in_place_file_write(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -548,6 +571,7 @@ int main(void) {
     test_lfn_names(&device);
     test_active_fat_selection(&device);
     test_nested_directory_listing(&device);
+    test_read_only_mount(&device);
     test_in_place_file_write(&device);
     test_empty_file_cluster_validation(&device);
     test_cluster_allocation(&device);
