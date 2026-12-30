@@ -154,6 +154,18 @@ static void test_install_get_manifest_and_uninstall(void) {
     assert(editek_package_get_manifest("calculator", &manifest));
     assert(strcmp(manifest.display_name, "EDITEK Calculator") == 0);
     assert(manifest.flags == EDI_PROCESS_CAP_ALL);
+
+    /* A manifest with trailing data is not accepted as a valid install record. */
+    uint8_t oversized_manifest[sizeof(manifest) + 1u];
+    memcpy(oversized_manifest, &manifest, sizeof(manifest));
+    oversized_manifest[sizeof(manifest)] = 0u;
+    assert(vfs_write_file_data(installed.manifest_file, oversized_manifest,
+                               sizeof(oversized_manifest)));
+    assert(!editek_package_get_manifest("calculator", &manifest));
+    assert(vfs_write_file_data(installed.manifest_file, &manifest,
+                               sizeof(manifest)));
+    assert(editek_package_get_manifest("calculator", &manifest));
+
     editek_process_t launched_process = {0};
     assert(editek_package_apply_manifest_capabilities("calculator",
                                                        &launched_process));

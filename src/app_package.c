@@ -249,11 +249,21 @@ int editek_package_get_manifest(const char *app_id,
                         EDI_PACKAGE_APP_ID_MAX, 1))
         return 0;
     int applications = find_child(vfs_root(), "APPLICATIONS");
-    if (applications < 0) return 0;
+    const vfs_node_t *applications_entry = vfs_get(applications);
+    if (applications < 0 || !applications_entry ||
+        applications_entry->type != VFS_DIRECTORY)
+        return 0;
     int app_directory = find_child(applications, app_id);
-    if (app_directory < 0) return 0;
+    const vfs_node_t *app_entry = vfs_get(app_directory);
+    if (app_directory < 0 || !app_entry ||
+        app_entry->type != VFS_DIRECTORY)
+        return 0;
     int manifest_node = find_child(app_directory, EDI_PACKAGE_MANIFEST_FILE);
-    if (manifest_node < 0) return 0;
+    const vfs_node_t *manifest_entry = vfs_get(manifest_node);
+    if (manifest_node < 0 || !manifest_entry ||
+        manifest_entry->type != VFS_FILE ||
+        manifest_entry->size != sizeof(*manifest))
+        return 0;
     size_t bytes_read = 0;
     if (!vfs_read_file_data(manifest_node, 0, manifest,
                             sizeof(*manifest), &bytes_read) ||
