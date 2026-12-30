@@ -1,4 +1,5 @@
 #include "boot_options.h"
+#include <stddef.h>
 
 static int is_space(char value) {
     return value == ' ' || value == '\t' || value == '\r' || value == '\n';
