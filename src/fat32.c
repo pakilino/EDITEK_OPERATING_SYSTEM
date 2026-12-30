@@ -690,6 +690,7 @@ int fat32_create_file_lfn13(fat32_fs_t *fs,
     int end_marker_seen = 0;
     uint32_t cluster = directory_cluster;
     uint32_t slow = cluster, fast = cluster;
+    uint32_t tail_cluster = 0u;
     uint8_t sector[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
     for (uint32_t hops = 0; hops < fs->cluster_count; ++hops) {
         uint64_t first_lba = 0u;
@@ -722,12 +723,38 @@ int fat32_create_file_lfn13(fat32_fs_t *fs,
         }
         {
             int status = advance_chain(fs, &cluster, &slow, &fast);
-            if (status == 0) break;
+            if (status == 0) {
+                tail_cluster = cluster;
+                break;
+            }
             if (status < 0) return 0;
         }
     }
 lfn_slots_found:
-    if (free_count != 2u) return 0;
+    if (free_count < 2u) {
+        if (!tail_cluster) return 0;
+        uint32_t extension_cluster = 0u;
+        if (!fat32_allocate_cluster(fs, &extension_cluster)) return 0;
+        if (!fat32_write_fat_entry(fs, tail_cluster, extension_cluster)) {
+            (void)fat32_write_fat_entry(fs, extension_cluster, 0u);
+            return 0;
+        }
+        uint64_t extension_lba = 0u;
+        if (!cluster_lba(fs, extension_cluster, &extension_lba)) {
+            (void)fat32_write_fat_entry(fs, tail_cluster, 0x0FFFFFFFu);
+            (void)fat32_write_fat_entry(fs, extension_cluster, 0u);
+            return 0;
+        }
+        if (free_count == 0u) {
+            slot_lba[0] = extension_lba;
+            slot_offset[0] = 0u;
+            free_count = 1u;
+        }
+        slot_lba[1] = extension_lba;
+        slot_offset[1] = (uint16_t)(free_count == 1u && slot_lba[0] != extension_lba
+                                    ? 0u : 32u);
+        free_count = 2u;
+    }
 
     static const uint8_t offsets[13] = {
         1u, 3u, 5u, 7u, 9u, 14u, 16u,
@@ -750,11 +777,29 @@ lfn_slots_found:
     uint8_t short_entry[32] = {0};
     copy_bytes(short_entry, alias, sizeof(alias));
     short_entry[11] = 0x20u;
-    if (!fat32_write_directory_slot(fs, slot_lba[0], slot_offset[0], lfn))
+    int extended_directory = slot_lba[1] != slot_lba[0] &&
+        slot_lba[1] == slot_lba[0] + fs->sectors_per_cluster;
+    uint32_t extension_cluster = 0u;
+    if (extended_directory) {
+        /* The extension is the cluster immediately linked after the old tail. */
+        extension_cluster = fat32_next_cluster(fs, tail_cluster);
+    }
+    if (!fat32_write_directory_slot(fs, slot_lba[0], slot_offset[0], lfn)) {
+        if (extended_directory && extension_cluster >= 2u &&
+            extension_cluster <= fs->max_cluster) {
+            (void)fat32_write_fat_entry(fs, tail_cluster, 0x0FFFFFFFu);
+            (void)fat32_write_fat_entry(fs, extension_cluster, 0u);
+        }
         return 0;
+    }
     if (!fat32_write_directory_slot(fs, slot_lba[1], slot_offset[1],
                                     short_entry)) {
         fat32_delete_directory_slot(fs, slot_lba[0], slot_offset[0]);
+        if (extended_directory && extension_cluster >= 2u &&
+            extension_cluster <= fs->max_cluster) {
+            (void)fat32_write_fat_entry(fs, tail_cluster, 0x0FFFFFFFu);
+            (void)fat32_write_fat_entry(fs, extension_cluster, 0u);
+        }
         return 0;
     }
     for (size_t i = 0; i < name_length; ++i) created->name[i] = name[i];
@@ -830,6 +875,7 @@ int fat32_create_file(fat32_fs_t *fs,
     if (!fat32_encode_short_name(name, short_name)) return 0;
     uint32_t cluster = directory_cluster;
     uint32_t slow = cluster, fast = cluster;
+    uint32_t tail_cluster = 0u;
     uint64_t free_sector = 0u;
     uint16_t free_offset = 0u;
     int have_free_slot = 0;
@@ -870,14 +916,41 @@ int fat32_create_file(fat32_fs_t *fs,
         }
         {
             int status = advance_chain(fs, &cluster, &slow, &fast);
-            if (status == 0) break;
+            if (status == 0) {
+                tail_cluster = cluster;
+                break;
+            }
             if (status < 0) return 0;
         }
     }
 
 directory_scan_complete:
-    if (!have_free_slot) return 0;
-    if (!blockdev_read(fs->device, free_sector, 1u, sector)) return 0;
+    uint32_t extension_cluster = 0u;
+    int extended_directory = 0;
+    if (!have_free_slot) {
+        if (!tail_cluster ||
+            !fat32_allocate_cluster(fs, &extension_cluster))
+            return 0;
+        if (!fat32_write_fat_entry(fs, tail_cluster, extension_cluster)) {
+            (void)fat32_write_fat_entry(fs, extension_cluster, 0u);
+            return 0;
+        }
+        if (!cluster_lba(fs, extension_cluster, &free_sector)) {
+            (void)fat32_write_fat_entry(fs, tail_cluster, 0x0FFFFFFFu);
+            (void)fat32_write_fat_entry(fs, extension_cluster, 0u);
+            return 0;
+        }
+        free_offset = 0u;
+        have_free_slot = 1;
+        extended_directory = 1;
+    }
+    if (!blockdev_read(fs->device, free_sector, 1u, sector)) {
+        if (extended_directory) {
+            (void)fat32_write_fat_entry(fs, tail_cluster, 0x0FFFFFFFu);
+            (void)fat32_write_fat_entry(fs, extension_cluster, 0u);
+        }
+        return 0;
+    }
     uint8_t original[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
     copy_bytes(original, sector, sizeof(original));
     uint8_t *entry = sector + free_offset;
@@ -888,6 +961,10 @@ directory_scan_complete:
         !blockdev_flush(fs->device)) {
         (void)blockdev_write(fs->device, free_sector, 1u, original);
         (void)blockdev_flush(fs->device);
+        if (extended_directory) {
+            (void)fat32_write_fat_entry(fs, tail_cluster, 0x0FFFFFFFu);
+            (void)fat32_write_fat_entry(fs, extension_cluster, 0u);
+        }
         return 0;
     }
 

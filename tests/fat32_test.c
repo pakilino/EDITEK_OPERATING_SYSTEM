@@ -848,6 +848,48 @@ static void test_delete_file(block_device_t *device) {
     assert(!fat32_delete_file(&fs, &directory));
 }
 
+
+static void test_full_directory_extension(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t created, entries[32];
+    size_t count = 0u;
+    assert(fat32_mount(&fs, device));
+    for (size_t i = 1u; i < 16u; ++i) {
+        uint8_t *entry = &disk[2][i * 32u];
+        char name[11] = {
+            'F', (char)('0' + (i / 10u)), (char)('0' + (i % 10u)),
+            'A','A','A','A','A','T','X','T'
+        };
+        memcpy(entry, name, sizeof(name));
+        entry[11] = 0x20u;
+    }
+    assert(fat32_create_file(&fs, 0, "NEWFILE.TXT", &created));
+    assert(created.directory_sector == 5u && created.directory_offset == 0u);
+    assert(fat32_list_root(&fs, entries, 32u, &count));
+    assert(count == 17u);
+    assert(strcmp(entries[16].name, "NEWFILE.TXT") == 0);
+    assert(fat32_next_cluster(&fs, fs.root_cluster) == 5u);
+
+    /* A one-slot tail is extended so the LFN and short entry stay adjacent. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    for (size_t i = 1u; i < 15u; ++i) {
+        uint8_t *entry = &disk[2][i * 32u];
+        char name[11] = {
+            'G', (char)('0' + (i / 10u)), (char)('0' + (i % 10u)),
+            'B','B','B','B','B','T','X','T'
+        };
+        memcpy(entry, name, sizeof(name));
+        entry[11] = 0x20u;
+    }
+    assert(fat32_create_file_lfn13(&fs, 0, "limine.conf", &created));
+    assert(created.directory_sector == 5u && created.directory_offset == 0u);
+    assert(fat32_list_root(&fs, entries, 32u, &count));
+    assert(count == 16u);
+    assert(strcmp(entries[15].name, "limine.conf") == 0);
+}
+
 static void test_create_lfn_file(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -1327,6 +1369,7 @@ int main(void) {
     test_create_directories(&device);
     test_delete_file(&device);
     test_uefi_installer(&device);
+    test_full_directory_extension(&device);
     test_create_lfn_file(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
