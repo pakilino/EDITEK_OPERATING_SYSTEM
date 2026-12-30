@@ -105,6 +105,45 @@ int main(void) {
     disk[0][510] = 0;
     assert(partition_scan_mbr(&diskdev, entries, 4) == 0);
 
+    /* Extended MBR partitions expose bounded logical partitions via EBRs. */
+    memset(disk, 0, sizeof(disk));
+    disk[0][510] = 0x55; disk[0][511] = 0xAA;
+    disk[0][446 + 4] = 0x83;
+    put32(&disk[0][446 + 8], 10);
+    put32(&disk[0][446 + 12], 10);
+    disk[0][462 + 4] = 0x0F;
+    put32(&disk[0][462 + 8], 40);
+    put32(&disk[0][462 + 12], 50);
+    disk[40][510] = 0x55; disk[40][511] = 0xAA;
+    disk[40][446 + 4] = 0x83;
+    put32(&disk[40][446 + 8], 1);
+    put32(&disk[40][446 + 12], 10);
+    disk[40][462 + 4] = 0x0F;
+    put32(&disk[40][462 + 8], 20);
+    put32(&disk[40][462 + 12], 30);
+    disk[60][510] = 0x55; disk[60][511] = 0xAA;
+    disk[60][446 + 4] = 0x83;
+    put32(&disk[60][446 + 8], 1);
+    put32(&disk[60][446 + 12], 15);
+    assert(partition_scan_mbr(&diskdev, entries, 4) == 3);
+    assert(entries[0].start_lba == 10 && entries[0].sector_count == 10);
+    assert(entries[1].start_lba == 41 && entries[1].sector_count == 10);
+    assert(entries[2].start_lba == 61 && entries[2].sector_count == 15);
+
+    /* A logical extent outside its extended container invalidates the scan. */
+    put32(&disk[60][446 + 12], 40);
+    memset(entries, 0xA5, sizeof(entries));
+    assert(partition_scan_mbr(&diskdev, entries, 1) == 0);
+    assert(entries[0].type == 0 && entries[0].start_lba == 0 &&
+           entries[0].sector_count == 0);
+
+    /* EBR cycles are rejected rather than traversed indefinitely. */
+    put32(&disk[60][446 + 12], 15);
+    disk[60][462 + 4] = 0x0F;
+    put32(&disk[60][462 + 8], 0);
+    put32(&disk[60][462 + 12], 30);
+    assert(partition_scan_mbr(&diskdev, entries, 4) == 0);
+
     /* Valid GPT with a protective MBR and one usable partition. */
     memset(disk, 0, sizeof(disk));
     disk[0][510] = 0x55; disk[0][511] = 0xAA;

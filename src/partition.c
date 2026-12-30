@@ -145,37 +145,132 @@ size_t partition_scan(block_device_t *disk,
     return partition_scan_mbr(disk, partitions, capacity);
 }
 
+static int extended_partition_type(uint8_t type) {
+    return type == 0x05u || type == 0x0Fu || type == 0x85u;
+}
+
+static int ranges_overlap(uint64_t a_start, uint64_t a_count,
+                          uint64_t b_start, uint64_t b_count) {
+    return a_start < b_start + b_count && b_start < a_start + a_count;
+}
+
+/* Follow the bounded EBR chain inside one validated extended partition. */
+static int scan_extended_mbr(block_device_t *disk, uint64_t base,
+                             uint64_t extent, mbr_partition_t *discovered,
+                             size_t *found) {
+    uint64_t end = base + extent;
+    uint64_t visited[GPT_MAX_ENTRIES];
+    size_t visited_count = 0;
+    uint64_t current = base;
+
+    for (size_t hop = 0; hop < GPT_MAX_ENTRIES; ++hop) {
+        if (current < base || current >= end) return 0;
+        for (size_t i = 0; i < visited_count; ++i)
+            if (visited[i] == current) return 0;
+        for (size_t i = 0; i < *found; ++i)
+            if (current >= discovered[i].start_lba &&
+                current - discovered[i].start_lba <
+                    discovered[i].sector_count)
+                return 0;
+        visited[visited_count++] = current;
+
+        uint8_t ebr[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+        if (!blockdev_read(disk, current, 1u, ebr) ||
+            ebr[510] != 0x55u || ebr[511] != 0xAAu)
+            return 0;
+
+        const uint8_t *logical = ebr + 446u;
+        uint8_t logical_type = logical[4];
+        uint64_t logical_relative = read_le32(logical + 8u);
+        uint64_t logical_count = read_le32(logical + 12u);
+        if (logical_type || logical_count) {
+            if (!logical_type || !logical_count ||
+                extended_partition_type(logical_type) ||
+                !logical_relative || logical_relative > end - current)
+                return 0;
+            uint64_t logical_start = current + logical_relative;
+            if (logical_start >= end || logical_count > end - logical_start ||
+                *found >= GPT_MAX_ENTRIES)
+                return 0;
+            for (size_t i = 0; i < *found; ++i)
+                if (ranges_overlap(logical_start, logical_count,
+                                   discovered[i].start_lba,
+                                   discovered[i].sector_count))
+                    return 0;
+            discovered[*found].type = logical_type;
+            discovered[*found].start_lba = logical_start;
+            discovered[*found].sector_count = logical_count;
+            ++*found;
+        }
+
+        const uint8_t *link = ebr + 462u;
+        uint8_t link_type = link[4];
+        uint64_t link_relative = read_le32(link + 8u);
+        uint64_t link_count = read_le32(link + 12u);
+        if (!link_type && !link_count) return 1;
+        if (!extended_partition_type(link_type) || !link_count ||
+            !link_relative || link_relative >= extent)
+            return 0;
+        uint64_t next = base + link_relative;
+        if (next >= end || link_count > end - next) return 0;
+        current = next;
+    }
+    return 0;
+}
+
 size_t partition_scan_mbr(block_device_t *disk,
                           mbr_partition_t *partitions, size_t capacity) {
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
-    mbr_partition_t discovered[MBR_PRIMARY_PARTITIONS];
+    mbr_partition_t discovered[GPT_MAX_ENTRIES];
     size_t found = 0;
+    uint64_t extended_start = 0;
+    uint64_t extended_count = 0;
+    int has_extended = 0;
     if (!partitions || !capacity) return 0;
-    clear_partitions(partitions, capacity, MBR_PRIMARY_PARTITIONS);
+    clear_partitions(partitions, capacity, GPT_MAX_ENTRIES);
     if (!disk || !blockdev_read(disk, 0, 1, sector)) return 0;
     if (sector[510] != 0x55u || sector[511] != 0xAAu) return 0;
 
     for (size_t i = 0; i < MBR_PRIMARY_PARTITIONS; ++i) {
         const uint8_t *entry = &sector[446u + i * 16u];
         uint8_t type = entry[4];
-        uint64_t start = read_le32(entry + 8);
-        uint64_t count = read_le32(entry + 12);
+        uint64_t start = read_le32(entry + 8u);
+        uint64_t count = read_le32(entry + 12u);
         if (!type && !count) continue;
-        if (!type || !count || type == 0x05u || type == 0x0Fu || type == 0x85u)
+        if (!type || !count || start == 0 || start >= disk->sector_count ||
+            count > disk->sector_count - start)
+            return 0;
+
+        if (extended_partition_type(type)) {
+            if (has_extended) return 0;
+            for (size_t j = 0; j < found; ++j)
+                if (ranges_overlap(start, count, discovered[j].start_lba,
+                                   discovered[j].sector_count))
+                    return 0;
+            extended_start = start;
+            extended_count = count;
+            has_extended = 1;
             continue;
-        if (start == 0 || start >= disk->sector_count ||
-            count > disk->sector_count - start) return 0;
-        for (size_t j = 0; j < found; ++j) {
-            uint64_t other_start = discovered[j].start_lba;
-            uint64_t other_count = discovered[j].sector_count;
-            if (start < other_start + other_count &&
-                other_start < start + count) return 0;
         }
+
+        if (has_extended &&
+            ranges_overlap(start, count, extended_start, extended_count))
+            return 0;
+        for (size_t j = 0; j < found; ++j)
+            if (ranges_overlap(start, count, discovered[j].start_lba,
+                               discovered[j].sector_count))
+                return 0;
         discovered[found].type = type;
         discovered[found].start_lba = start;
         discovered[found].sector_count = count;
         ++found;
     }
+
+    if (has_extended &&
+        !scan_extended_mbr(disk, extended_start, extended_count,
+                           discovered, &found))
+        return 0;
+
     size_t copied = found < capacity ? found : capacity;
     for (size_t i = 0; i < copied; ++i) partitions[i] = discovered[i];
     return copied;
