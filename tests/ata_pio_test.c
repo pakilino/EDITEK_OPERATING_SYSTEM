@@ -20,6 +20,18 @@ static void test_lba28_ranges(void) {
                                       2u, ATA_PIO_LBA28_SECTOR_LIMIT + 1u));
 }
 
+static void test_lba48_ranges(void) {
+    const uint64_t limit = 0x0001000000000000ULL;
+    assert(ata_pio_lba48_range_valid(0u, 1u, 1u));
+    assert(ata_pio_lba48_range_valid(limit - 1u, 1u, limit));
+    assert(ata_pio_lba48_range_valid(limit - 255u, 255u, limit));
+    assert(!ata_pio_lba48_range_valid(0u, 0u, 1u));
+    assert(!ata_pio_lba48_range_valid(1u, 1u, 1u));
+    assert(!ata_pio_lba48_range_valid(limit, 1u, limit + 1u));
+    assert(!ata_pio_lba48_range_valid(limit - 1u, 2u, limit));
+    assert(!ata_pio_lba48_range_valid(limit - 1u, 2u, limit + 1u));
+}
+
 static void test_identify_logical_sector_size(void) {
     /* Invalid word 106 and legacy 512-byte sectors use ATA's default size. */
     assert(ata_pio_identify_512byte_sectors_valid(0u, 0u, 0u));
@@ -35,6 +47,7 @@ static void test_identify_logical_sector_size(void) {
 
 int main(void) {
     test_lba28_ranges();
+    test_lba48_ranges();
     test_identify_logical_sector_size();
     puts("ATA PIO bounds and IDENTIFY tests passed");
     return 0;
