@@ -373,6 +373,7 @@ typedef struct {
     int mode; /* 1 folder, 2 file, 3 rename, 4 edit file */
     char input[FILES_EDITOR_MAX + 1u];
     size_t input_length;
+    size_t input_cursor;
     const char *status;
 } files_window_state_t;
 
@@ -408,7 +409,10 @@ static desktop_app_state_t desktop_app_state[6] = {
 #define files_mode desktop_app_state[1].files.mode
 #define files_input desktop_app_state[1].files.input
 #define files_input_length desktop_app_state[1].files.input_length
+#define files_input_cursor desktop_app_state[1].files.input_cursor
 #define files_status desktop_app_state[1].files.status
+static char files_editor_display[FILES_EDITOR_MAX + 2u];
+static size_t files_editor_scroll_line;
 static int files_is_executable_node(const vfs_node_t *entry);
 static int files_is_package_node(const vfs_node_t *entry);
 static int files_is_package_manifest_node(const vfs_node_t *entry);
@@ -473,6 +477,8 @@ static void files_begin_edit(int node) {
     }
     files_preview = node;
     files_input_length = length;
+    files_input_cursor = length;
+    files_editor_scroll_line = 0;
     files_mode = 4;
     files_status = "ENTER NEW LINE  CTRL+S SAVE  ESC CANCEL";
 }
@@ -520,6 +526,8 @@ static void files_begin_input(int mode, const char *initial) {
         }
         files_input[files_input_length] = 0;
     }
+    files_input_cursor = files_input_length;
+    files_editor_scroll_line = 0;
 }
 static char files_key_char(int key) {
     static const char *const rows[] = {
@@ -572,6 +580,8 @@ static void files_finish_input(int save) {
     if (result && files_preview >= 0)
         files_load_preview_text(files_preview);
     files_input_length = 0;
+    files_input_cursor = 0;
+    files_editor_scroll_line = 0;
     files_input[0] = 0;
     if (created_node >= 0) {
         size_t count = vfs_child_count(files_directory);
@@ -583,19 +593,109 @@ static void files_finish_input(int save) {
     }
     files_clamp_selection();
 }
-static void files_append_key(int key) {
-    char ch = files_key_char(key);
+static void files_insert_char(char ch) {
     size_t limit = files_mode == 4 ? FILES_EDITOR_MAX : VFS_NAME_MAX;
     if (!ch || files_input_length >= limit ||
-        files_input_length + 1u >= sizeof(files_input)) return;
-    files_input[files_input_length++] = ch;
+        files_input_length + 1u >= sizeof(files_input) ||
+        files_input_cursor > files_input_length) return;
+    for (size_t i = files_input_length; i > files_input_cursor; --i)
+        files_input[i] = files_input[i - 1u];
+    files_input[files_input_cursor++] = ch;
+    ++files_input_length;
     files_input[files_input_length] = 0;
 }
+static void files_append_key(int key) {
+    files_insert_char(files_key_char(key));
+}
 static void files_insert_newline(void) {
-    if (files_input_length >= FILES_EDITOR_MAX ||
-        files_input_length + 1u >= sizeof(files_input)) return;
-    files_input[files_input_length++] = '\n';
-    files_input[files_input_length] = 0;
+    if (files_mode == 4) files_insert_char('\n');
+}
+static void files_backspace(void) {
+    if (!files_input_cursor || files_input_cursor > files_input_length) return;
+    for (size_t i = files_input_cursor - 1u; i < files_input_length; ++i)
+        files_input[i] = files_input[i + 1u];
+    --files_input_cursor;
+    --files_input_length;
+}
+static void files_delete_at_cursor(void) {
+    if (files_input_cursor >= files_input_length) return;
+    for (size_t i = files_input_cursor; i < files_input_length; ++i)
+        files_input[i] = files_input[i + 1u];
+    --files_input_length;
+}
+static void files_move_cursor(int direction) {
+    if (direction < 0 && files_input_cursor) --files_input_cursor;
+    else if (direction > 0 && files_input_cursor < files_input_length)
+        ++files_input_cursor;
+}
+static void files_move_cursor_vertical(int direction) {
+    size_t line_start = files_input_cursor;
+    while (line_start && files_input[line_start - 1u] != '\n') --line_start;
+    size_t column = files_input_cursor - line_start;
+    if (direction < 0) {
+        if (!line_start) return;
+        size_t previous_end = line_start - 1u;
+        size_t previous_start = previous_end;
+        while (previous_start && files_input[previous_start - 1u] != '\n')
+            --previous_start;
+        size_t previous_length = previous_end - previous_start;
+        files_input_cursor = previous_start +
+            (column < previous_length ? column : previous_length);
+    } else {
+        size_t next_start = files_input_cursor;
+        while (next_start < files_input_length &&
+               files_input[next_start] != '\n') ++next_start;
+        if (next_start == files_input_length) return;
+        ++next_start;
+        size_t next_end = next_start;
+        while (next_end < files_input_length &&
+               files_input[next_end] != '\n') ++next_end;
+        size_t next_length = next_end - next_start;
+        files_input_cursor = next_start +
+            (column < next_length ? column : next_length);
+    }
+}
+static void files_build_editor_display(void) {
+    size_t output = 0;
+    for (size_t i = 0; i <= files_input_length; ++i) {
+        if (i == files_input_cursor)
+            files_editor_display[output++] = '|';
+        if (i < files_input_length)
+            files_editor_display[output++] = files_input[i];
+    }
+    files_editor_display[output] = 0;
+}
+static size_t files_editor_cursor_line(void) {
+    size_t line = 0;
+    for (size_t i = 0; i < files_input_cursor; ++i)
+        if (files_input[i] == '\n') ++line;
+    return line;
+}
+static void draw_text_wrapped(struct limine_framebuffer *fb, int x, int y,
+                              const char *s, uint32_t color, unsigned scale,
+                              int max_width, int max_height, size_t skip_lines) {
+    int start_x = x;
+    int right = x + max_width;
+    int bottom = y + max_height;
+    size_t line = 0;
+    for (; *s; ++s) {
+        if (*s == '\n') {
+            ++line;
+            x = start_x;
+            y += (int)(9u * scale);
+            continue;
+        }
+        if (x + (int)(5u * scale) > right) {
+            ++line;
+            x = start_x;
+            y += (int)(9u * scale);
+        }
+        if (line < skip_lines) continue;
+        if (y + (int)(7u * scale) > bottom) break;
+        char one[2] = {*s, 0};
+        draw_text(fb, x, y, one, color, scale);
+        x += (int)(6u * scale);
+    }
 }
 static void files_clamp_selection(void) {
     size_t count = vfs_child_count(files_directory);
@@ -1520,7 +1620,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             } else if (entry && entry->size == 0u) {
                 draw_text(fb,x+20,y+148,"EMPTY TEXT FILE",muted,1);
             } else if (entry && files_preview_text_valid) {
-                draw_text(fb,x+20,y+148,files_preview_text,white,1);
+                draw_text_wrapped(fb,x+20,y+148,files_preview_text,white,1,
+                                  (int)ww-40,(int)wh-220,0);
                 if (entry->size > FILES_EDITOR_MAX)
                     draw_text(fb,x+20,y+270,"PREVIEW ONLY - EDIT LIMIT 1024 BYTES",muted,1);
             } else {
@@ -1598,9 +1699,19 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             }
             if (files_mode == 4) {
                 draw_text(fb,x+20,y+82,"TEXT EDITOR - 1024 BYTE LIMIT",white,1);
-                draw_text(fb,x+20,y+108,files_input,muted,1);
+                files_build_editor_display();
+                size_t cursor_line = files_editor_cursor_line();
+                size_t visible_lines = wh > 170u ? (wh - 170u) / 9u : 1u;
+                if (visible_lines == 0u) visible_lines = 1u;
+                if (cursor_line < files_editor_scroll_line)
+                    files_editor_scroll_line = cursor_line;
+                else if (cursor_line >= files_editor_scroll_line + visible_lines)
+                    files_editor_scroll_line = cursor_line - visible_lines + 1u;
+                draw_text_wrapped(fb,x+20,y+108,files_editor_display,muted,1,
+                                  (int)ww-40,(int)wh-170,
+                                  files_editor_scroll_line);
                 draw_text(fb,x+20,y+(int)wh-48,
-                          "ENTER NEW LINE  CTRL+S SAVE  ESC CANCEL",muted,1);
+                          "ARROWS MOVE  ENTER NEW LINE  CTRL+S SAVE  ESC CANCEL",muted,1);
                 draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
             } else if (files_mode) {
                 draw_text(fb,x+20,y+(int)wh-78,
@@ -2972,12 +3083,21 @@ static void desktop_task(void *argument) {
                 if (files_mode == 4 && key == 0x1F &&
                     (keyboard_modifier_keys & (4u | 8u)))
                     files_finish_input(1);
+                else if (files_mode == 4 && key == 0x4B)
+                    files_move_cursor(-1);
+                else if (files_mode == 4 && key == 0x4D)
+                    files_move_cursor(1);
+                else if (files_mode == 4 && key == 0x48)
+                    files_move_cursor_vertical(-1);
+                else if (files_mode == 4 && key == 0x50)
+                    files_move_cursor_vertical(1);
+                else if (files_mode == 4 && key == 0x53)
+                    files_delete_at_cursor();
                 else if (key == 0x1C) {
                     if (files_mode == 4) files_insert_newline();
                     else files_finish_input(1);
-                } else if (key == 0x0E) {
-                    if (files_input_length) files_input[--files_input_length]=0;
-                } else files_append_key(key);
+                } else if (key == 0x0E) files_backspace();
+                else files_append_key(key);
             } else {
                 if (files_uninstall_pending && key != 0x1C) {
                     files_uninstall_pending = 0;
