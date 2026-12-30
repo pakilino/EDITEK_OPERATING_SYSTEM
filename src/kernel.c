@@ -1714,6 +1714,7 @@ static void reset_app_window_state(int app) {
         files_preview = -1;
         files_scroll = 0;
         files_mode = 0;
+        files_fat_delete_pending = 0;
         files_input_length = 0;
         files_input[0] = 0;
         files_status = "C FOLDER  N FILE  M RENAME  D DELETE  P COPY  X CUT  V PASTE  E EDIT";
