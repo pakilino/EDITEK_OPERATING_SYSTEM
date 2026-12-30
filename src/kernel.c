@@ -732,7 +732,10 @@ static void files_finish_input(int save) {
             result = vfs_write_file_data(files_preview, files_input,
                                          files_input_length);
     }
-    if (!save) files_status = "INPUT CANCELLED";
+    if (!save) {
+        files_status = "INPUT CANCELLED";
+        if (submitted_mode == 8) files_preview = -1;
+    }
     else if (result) files_status = "CHANGES SAVED";
     else if (submitted_mode == 5 || submitted_mode == 6) {
         files_status = fat32_read_only ? "FAT32 VOLUME IS READ ONLY" :
@@ -1466,7 +1469,7 @@ static void files_load_fat_directory(void) {
     int writable = volume->device && volume->device->write &&
                    volume->device->flush;
     files_status = files_fat_has_more
-        ? (writable ? "FAT32 PGDN NEXT PAGE  C DIR  N FILE  ENTER OPEN"
+        ? (writable ? "FAT32 PGDN NEXT PAGE  C DIR  N FILE  M RENAME  ENTER OPEN"
                     : "FAT32 READ ONLY  PGDN NEXT PAGE  ENTER OPEN")
         : (files_fat_page_start
             ? (writable ? "FAT32 PGUP PREVIOUS PAGE  M RENAME" :
@@ -3767,12 +3770,16 @@ static void desktop_task(void *argument) {
                     files_begin_delete_selected(); /* D: confirm before recursive delete */
                 if(files_view_mode==2 && files_preview>=0 && key==0x17)
                     files_import_fat32_selected(); /* I: import FAT32 file */
-                if(files_view_mode==2 && files_preview>=0 && key==0x32) {
-                    const fat32_dirent_t *entry = &files_fat_entries[files_preview];
+                if(files_view_mode==2 && files_preview<0 && key==0x32 &&
+                   files_selected>=0 &&
+                   (size_t)files_selected<files_fat_entry_count) {
+                    const fat32_dirent_t *entry = &files_fat_entries[files_selected];
                     if (entry->attributes & (0x01u | 0x08u))
                         files_status = "FAT32 ITEM IS PROTECTED";
-                    else
+                    else {
+                        files_preview = files_selected;
                         files_begin_input(8, entry->name); /* M: rename short 8.3 entry */
+                    }
                 }
                 if(files_view_mode==2 && files_preview>=0 && key==0x12)
                     files_begin_fat_edit(); /* E: edit writable FAT32 text */
