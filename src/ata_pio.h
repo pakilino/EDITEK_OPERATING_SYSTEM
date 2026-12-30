@@ -5,6 +5,7 @@
 
 #define ATA_PIO_MAX_DEVICES 4
 #define ATA_PIO_LBA28_SECTOR_LIMIT 0x10000000ULL
+#define ATA_PIO_LBA48_SECTOR_LIMIT 0x0001000000000000ULL
 
 /* Validate a transfer against device capacity and LBA28 addressability. */
 static inline int ata_pio_lba28_range_valid(uint64_t lba, uint32_t count,
@@ -16,10 +17,10 @@ static inline int ata_pio_lba28_range_valid(uint64_t lba, uint32_t count,
 
 static inline int ata_pio_lba48_range_valid(uint64_t lba, uint32_t count,
                                             uint64_t sector_count) {
-    const uint64_t limit = 0x0001000000000000ULL;
-    return count && lba < sector_count && lba < limit &&
+    return count && lba < sector_count &&
+           lba < ATA_PIO_LBA48_SECTOR_LIMIT &&
            (uint64_t)count <= sector_count - lba &&
-           (uint64_t)count <= limit - lba;
+           (uint64_t)count <= ATA_PIO_LBA48_SECTOR_LIMIT - lba;
 }
 
 /* Return true only when IDENTIFY describes 512-byte logical sectors.
@@ -70,6 +71,12 @@ static inline uint64_t ata_pio_identify_lba48_sector_count(
     uint16_t word102, uint16_t word103) {
     return (uint64_t)word100 | ((uint64_t)word101 << 16) |
            ((uint64_t)word102 << 32) | ((uint64_t)word103 << 48);
+}
+
+/* IDENTIFY LBA48 capacity is a sector count, so 2^48 is the maximum
+   valid value; larger values indicate malformed/reserved high bits. */
+static inline int ata_pio_identify_lba48_capacity_valid(uint64_t sectors) {
+    return sectors != 0u && sectors <= ATA_PIO_LBA48_SECTOR_LIMIT;
 }
 
 /* Probe legacy ATA PIO channels and register LBA28/LBA48 disks. */
