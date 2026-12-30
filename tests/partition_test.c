@@ -80,10 +80,10 @@ int main(void) {
     assert(blockdev_flush(&view.device));
     assert(disk[10][0] == 0xA5);
 
-    assert(!partition_view_init(&view, &diskdev, 120, 20));
+    assert(!partition_view_init(&view, &diskdev, SECTORS - 10u, 20));
     assert(!partition_view_init(&view, &diskdev, 0, 10));
 
-    put32(&disk[0][446 + 8], 120);
+    put32(&disk[0][446 + 8], SECTORS - 10u);
     put32(&disk[0][446 + 12], 20);
     assert(partition_scan_mbr(&diskdev, entries, 4) == 0);
 
@@ -95,7 +95,7 @@ int main(void) {
     put32(&disk[0][446 + 8], 10);
     put32(&disk[0][446 + 12], 10);
     disk[0][462 + 4] = 0x83;
-    put32(&disk[0][462 + 8], 120);
+    put32(&disk[0][462 + 8], SECTORS - 10u);
     put32(&disk[0][462 + 12], 20);
     memset(entries, 0xA5, sizeof(entries));
     assert(partition_scan_mbr(&diskdev, entries, 1) == 0);
