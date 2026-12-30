@@ -731,14 +731,16 @@ int fat32_create_file_lfn13(fat32_fs_t *fs,
         }
     }
 lfn_slots_found:
+    uint32_t extension_cluster = 0u;
+    int extended_directory = 0;
     if (free_count < 2u) {
         if (!tail_cluster) return 0;
-        uint32_t extension_cluster = 0u;
         if (!fat32_allocate_cluster(fs, &extension_cluster)) return 0;
         if (!fat32_write_fat_entry(fs, tail_cluster, extension_cluster)) {
             (void)fat32_write_fat_entry(fs, extension_cluster, 0u);
             return 0;
         }
+        extended_directory = 1;
         uint64_t extension_lba = 0u;
         if (!cluster_lba(fs, extension_cluster, &extension_lba)) {
             (void)fat32_write_fat_entry(fs, tail_cluster, 0x0FFFFFFFu);
@@ -777,13 +779,6 @@ lfn_slots_found:
     uint8_t short_entry[32] = {0};
     copy_bytes(short_entry, alias, sizeof(alias));
     short_entry[11] = 0x20u;
-    int extended_directory = slot_lba[1] != slot_lba[0] &&
-        slot_lba[1] == slot_lba[0] + fs->sectors_per_cluster;
-    uint32_t extension_cluster = 0u;
-    if (extended_directory) {
-        /* The extension is the cluster immediately linked after the old tail. */
-        extension_cluster = fat32_next_cluster(fs, tail_cluster);
-    }
     if (!fat32_write_directory_slot(fs, slot_lba[0], slot_offset[0], lfn)) {
         if (extended_directory && extension_cluster >= 2u &&
             extension_cluster <= fs->max_cluster) {

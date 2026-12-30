@@ -70,6 +70,13 @@ static void make_volume(void);
 static void fat_entry(uint32_t cluster, uint32_t value) {
     put32(&disk[1][cluster * 4u], value);
 }
+static uint32_t fat_entry_value(uint32_t cluster) {
+    uint32_t value = (uint32_t)disk[1][cluster * 4u] |
+        ((uint32_t)disk[1][cluster * 4u + 1u] << 8) |
+        ((uint32_t)disk[1][cluster * 4u + 2u] << 16) |
+        ((uint32_t)disk[1][cluster * 4u + 3u] << 24);
+    return value & 0x0FFFFFFFu;
+}
 static void fat_entry_copy(uint32_t copy, uint32_t cluster,
                            uint32_t value) {
     put32(&disk[1u + copy][cluster * 4u], value);
@@ -869,7 +876,7 @@ static void test_full_directory_extension(block_device_t *device) {
     assert(fat32_list_root(&fs, entries, 32u, &count));
     assert(count == 17u);
     assert(strcmp(entries[16].name, "NEWFILE.TXT") == 0);
-    assert(fat32_next_cluster(&fs, fs.root_cluster) == 5u);
+    assert(fat_entry_value(fs.root_cluster) == 5u);
 
     /* A one-slot tail is extended so the LFN and short entry stay adjacent. */
     make_volume();
