@@ -288,6 +288,22 @@ static void test_in_place_file_write(block_device_t *device) {
                              sizeof(replacement)));
     assert(!fat32_write_file(&fs, &entries[0], replacement, 1025u));
 
+    /* Reject forged directory metadata before touching boot/FAT sectors. */
+    uint8_t boot_before[BLOCKDEV_SECTOR_SIZE];
+    uint8_t fat_before[BLOCKDEV_SECTOR_SIZE];
+    memcpy(boot_before, disk[0], sizeof(boot_before));
+    memcpy(fat_before, disk[1], sizeof(fat_before));
+    fat32_dirent_t forged = entries[0];
+    forged.directory_sector = 1u; /* FAT sector, not a directory sector. */
+    assert(!fat32_write_file(&fs, &forged, replacement,
+                             sizeof(replacement)));
+    forged = entries[0];
+    forged.directory_offset = 1u; /* Not a 32-byte directory-entry boundary. */
+    assert(!fat32_write_file(&fs, &forged, replacement,
+                             sizeof(replacement)));
+    assert(memcmp(boot_before, disk[0], sizeof(boot_before)) == 0);
+    assert(memcmp(fat_before, disk[1], sizeof(fat_before)) == 0);
+
     /* A remount must observe the persisted directory size and data. */
     fs.mounted = 0;
     assert(fat32_mount(&fs, device));

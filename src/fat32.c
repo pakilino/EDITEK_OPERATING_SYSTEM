@@ -509,6 +509,8 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
         !file || (length && !buffer) || length > 0xFFFFFFFFu ||
         (file->attributes & (0x01u | 0x08u | 0x10u)) ||
         file->directory_offset > FAT32_SECTOR_SIZE - 32u ||
+        (file->directory_offset % 32u) != 0u ||
+        file->directory_sector < fs->first_data_sector ||
         file->directory_sector >= fs->total_sectors)
         return 0;
     if (length && (file->first_cluster < 2u ||
