@@ -539,6 +539,8 @@ int fat32_create_file(fat32_fs_t *fs,
     if (directory_cluster < 2u || directory_cluster > fs->max_cluster)
         return 0;
 
+    /* Never write into a directory cluster that the FAT marks free or bad. */
+    if (!fat32_next_cluster(fs, directory_cluster)) return 0;
     uint8_t short_name[11];
     if (!fat32_encode_short_name(name, short_name)) return 0;
     uint32_t cluster = directory_cluster;

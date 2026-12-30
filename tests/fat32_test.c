@@ -699,6 +699,41 @@ static void test_create_file(block_device_t *device) {
     assert(strcmp(entries[1].name, "BOOTX64.EFI") == 0);
 }
 
+
+static void test_create_file_in_subdirectory(block_device_t *device) {
+    make_volume();
+    uint8_t *directory_entry = &disk[2][32u];
+    memcpy(directory_entry, "SUBDIR     ", 11u);
+    directory_entry[11] = 0x10u;
+    put16(directory_entry + 20u, 0u);
+    put16(directory_entry + 26u, 5u);
+    put32(directory_entry + 28u, 0u);
+    fat_entry(5u, 0x0FFFFFFFu);
+
+    fat32_fs_t fs = {0};
+    fat32_dirent_t root_entries[4], created, child_entries[4];
+    size_t count = 0u;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, root_entries, 4u, &count));
+    assert(count == 2u);
+    assert(root_entries[1].attributes & 0x10u);
+    assert(fat32_create_file(&fs, &root_entries[1], "BOOTX64.EFI",
+                             &created));
+    assert(created.directory_sector == 5u);
+    assert(fat32_list_directory(&fs, 5u, child_entries, 4u, &count));
+    assert(count == 1u);
+    assert(strcmp(child_entries[0].name, "BOOTX64.EFI") == 0);
+
+    /* A directory entry cannot authorize writes into an unallocated cluster. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    uint8_t root_before[BLOCKDEV_SECTOR_SIZE];
+    memcpy(root_before, disk[2], sizeof(root_before));
+    fat_entry(2u, 0u);
+    assert(!fat32_create_file(&fs, 0, "NOCLUSTER.TXT", &created));
+    assert(memcmp(root_before, disk[2], sizeof(root_before)) == 0);
+}
+
 static void test_cluster_allocation(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -996,6 +1031,7 @@ int main(void) {
     test_in_place_file_write(&device);
     test_empty_file_cluster_validation(&device);
     test_create_file(&device);
+    test_create_file_in_subdirectory(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
     test_active_fat_cluster_allocation(&device);
