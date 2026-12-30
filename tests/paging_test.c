@@ -21,8 +21,49 @@ static void test_failed_map_rolls_back_allocations(void) {
  assert(m.inv==0);
 }
 
+static void test_mmio_range_mapping(void) {
+ M m={0};
+ for(int i=0;i<N;i++)m.p[i]=0x300000+(uint64_t)i*4096;
+ m.used[0]=1;
+ vmm_space_t s;
+ assert(vmm_space_init(&s,m.p[0],&m,a,f,v,inv));
+ vmm_set_nx_enabled(1);
+ const uint64_t va=0xffffc00000000000ULL;
+ const uint64_t pa=0xfebf0000ULL;
+ assert(vmm_map_mmio_range(&s,va,pa,0x1100));
+ uint64_t out=0,flags=0;
+ assert(vmm_translate(&s,va,&out,&flags) && out==pa);
+ assert((flags&VMM_PAGE_WRITABLE) &&
+        (flags&VMM_PAGE_WRITE_THROUGH) &&
+        (flags&VMM_PAGE_CACHE_DISABLE) &&
+        (flags&VMM_PAGE_NO_EXEC));
+ assert(vmm_translate(&s,va+0x1000,&out,&flags) && out==pa+0x1000);
+ assert((flags&VMM_PAGE_CACHE_DISABLE) && (flags&VMM_PAGE_NO_EXEC));
+ assert(!vmm_map_mmio_range(&s,va,pa,0x1000)); /* Existing mapping. */
+ assert(!vmm_map_mmio_range(&s,va+1,pa,0x1000));
+ assert(!vmm_map_mmio_range(&s,va,pa+1,0x1000));
+ assert(!vmm_map_mmio_range(&s,va,pa,0));
+ assert(!vmm_map_mmio_range(&s,0x0000800000000000ULL,pa,0x1000));
+ assert(!vmm_map_mmio_range(&s,0xfffffffffffff000ULL,pa,0x2000));
+ assert(!vmm_map_mmio_range(&s,va,0x000ffffffffff000ULL,0x2000));
+ assert(!vmm_map_mmio_range(&s,va,pa,UINT64_MAX));
+
+ /* A collision on the second page must roll back only the first page. */
+ M collision={0};
+ for(int i=0;i<N;i++)collision.p[i]=0x400000+(uint64_t)i*4096;
+ collision.used[0]=1;
+ vmm_space_t cs;
+ assert(vmm_space_init(&cs,collision.p[0],&collision,a,f,v,inv));
+ const uint64_t cva=0xffffc10000000000ULL;
+ assert(vmm_map_page(&cs,cva+0x1000,0xfee00000,VMM_PAGE_WRITABLE));
+ assert(!vmm_map_mmio_range(&cs,cva,0xfed00000,0x2000));
+ assert(!vmm_translate(&cs,cva,&out,&flags));
+ assert(vmm_translate(&cs,cva+0x1000,&out,&flags) && out==0xfee00000);
+}
+
 int main(void){
  test_failed_map_rolls_back_allocations();
+ test_mmio_range_mapping();
  M m={0};for(int i=0;i<N;i++)m.p[i]=0x100000+(uint64_t)i*4096;m.used[0]=1;
  vmm_space_t s;
  assert(!vmm_space_init(&s,0,&m,a,f,v,inv));
