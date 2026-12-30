@@ -1631,10 +1631,14 @@ static void task_request_exit_selected(void) {
 static const char *storage_partition_fs_name(size_t index) {
     if (index >= storage_partition_count) return "UNKNOWN";
     switch (storage_partition_fs_types[index]) {
-        case STORAGE_FS_FAT32: return "FAT32";
+        case STORAGE_FS_FAT32: return "FAT32 RO";
         case STORAGE_FS_EDITEKFS_V1: return "EDITEKFS V1";
-        case STORAGE_FS_EDITEKFS_V2: return "EDITEKFS V2";
-        default: return "UNKNOWN";
+        case STORAGE_FS_EDITEKFS_V2:
+            return storage_partitions[index].device.write
+                ? "EDITEKFS V2" : "EDITEKFS V2 RO";
+        default:
+            return storage_partitions[index].device.write
+                ? "UNKNOWN" : "UNKNOWN RO";
     }
 }
 
