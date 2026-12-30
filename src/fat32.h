@@ -22,6 +22,8 @@ typedef struct {
     uint32_t reserved_sectors;
     uint32_t fat_count;
     uint32_t active_fat;
+    uint32_t next_free_hint;
+    int fat_mirroring_enabled;
     uint32_t sectors_per_fat;
     uint32_t root_cluster;
     uint32_t total_sectors;
@@ -43,5 +45,7 @@ int fat32_read_file(fat32_fs_t *fs, const fat32_dirent_t *file,
 /* Rewrites an existing regular file without allocating or extending clusters. */
 int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
                      const void *buffer, size_t length);
+/* Allocates and zeroes one cluster; caller must link it into a chain. */
+int fat32_allocate_cluster(fat32_fs_t *fs, uint32_t *cluster_out);
 
 #endif
