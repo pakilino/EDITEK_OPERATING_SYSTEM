@@ -689,6 +689,49 @@ static void test_cluster_allocation_exhaustion(block_device_t *device) {
     assert(untouched == 0xDEADBEEFu);
 }
 
+#define HIGH_LBA_PARTITION_START ((1ULL << 32) + 100u)
+#define HIGH_LBA_DISK_SECTORS ((1ULL << 33) + 4096u)
+static uint8_t high_lba_volume[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
+
+static int high_lba_read(block_device_t *device, uint64_t lba,
+                         uint32_t count, void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba < HIGH_LBA_PARTITION_START ||
+        lba - HIGH_LBA_PARTITION_START >= TEST_SECTORS ||
+        count > TEST_SECTORS - (lba - HIGH_LBA_PARTITION_START))
+        return 0;
+    memcpy(buffer, &high_lba_volume[lba - HIGH_LBA_PARTITION_START][0],
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+
+static void test_fat32_mount_above_32bit_lba(void) {
+    make_volume();
+    memcpy(high_lba_volume, disk, sizeof(high_lba_volume));
+
+    block_device_t large_parent = {
+        "large-lba-parent", HIGH_LBA_DISK_SECTORS,
+        high_lba_read, 0, 0, 0
+    };
+    partition_blockdev_t view = {0};
+    fat32_fs_t fs = {0};
+    fat32_dirent_t entries[2];
+    size_t count = 0u;
+    uint8_t recovered[700];
+
+    assert(partition_view_init_read_only(&view, &large_parent,
+                                         HIGH_LBA_PARTITION_START,
+                                         TEST_SECTORS));
+    assert(fat32_mount(&fs, &view.device));
+    assert(fat32_list_root(&fs, entries, 2u, &count));
+    assert(count == 1u);
+    assert(strcmp(entries[0].name, "APP.EDP") == 0);
+    assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
+                           sizeof(recovered)));
+    for (size_t i = 0; i < sizeof(recovered); ++i)
+        assert(recovered[i] == (uint8_t)((i * 3u) & 0xFFu));
+}
+
 int main(void) {
     block_device_t device = {
         "fat32-test", TEST_DISK_SECTORS, disk_read, disk_write, disk_flush, 0
@@ -744,6 +787,7 @@ int main(void) {
     test_nested_directory_listing(&device);
     test_multi_cluster_directory_cycle(&device);
     test_partition_offset_mount();
+    test_fat32_mount_above_32bit_lba();
     test_read_only_mount(&device);
     test_in_place_file_write(&device);
     test_empty_file_cluster_validation(&device);
