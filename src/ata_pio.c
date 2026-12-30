@@ -342,7 +342,10 @@ size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_ma
                                                    (drive ? "ATA3" : "ATA2");
             devices[found].sector_count = d->sectors;
             devices[found].read = ata_read;
-            devices[found].write = ata_write;
+            devices[found].write =
+                ata_pio_write_persistence_supported(
+                    d->flush_supported, d->write_cache_may_be_enabled)
+                    ? ata_write : 0;
             devices[found].flush = ata_flush;
             devices[found].context = d;
             ++found;
