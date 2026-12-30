@@ -695,6 +695,19 @@ static void files_finish_input(int save) {
         const vfs_node_t *target = vfs_get(selected);
         if (target && !files_is_package_manifest_node(target))
             result = vfs_rename(selected, files_input);
+    } else if (save && files_view_mode == 2 && files_mode == 7) {
+        fat32_fs_t *volume = files_fat_volume_index < storage_partition_count
+            ? &fat32_volumes[files_fat_volume_index] : 0;
+        if (volume && volume->mounted && volume->device &&
+            volume->device->write && volume->device->flush &&
+            files_preview >= 0 &&
+            (size_t)files_preview < files_fat_entry_count) {
+            result = fat32_write_file(volume,
+                &files_fat_entries[files_preview], files_input,
+                files_input_length);
+        } else {
+            fat32_read_only = 1;
+        }
     } else if (save && files_mode == 4) {
         const vfs_node_t *target = vfs_get(files_preview);
         if (target && target->size <= FILES_EDITOR_MAX &&
@@ -718,6 +731,16 @@ static void files_finish_input(int save) {
     if (save && result && (submitted_mode == 5 || submitted_mode == 6)) {
         files_load_fat_directory();
         files_status = "FAT32 DIRECTORY UPDATED";
+    } else if (save && result && submitted_mode == 7) {
+        int preview_index = files_preview;
+        files_preview = -1;
+        files_load_fat_directory();
+        if (preview_index >= 0 &&
+            (size_t)preview_index < files_fat_entry_count) {
+            files_selected = preview_index;
+            files_open_selected();
+        }
+        files_status = "FAT32 FILE SAVED";
     }
     if (result && files_preview >= 0)
         files_load_preview_text(files_preview);
@@ -736,7 +759,7 @@ static void files_finish_input(int save) {
     files_clamp_selection();
 }
 static void files_insert_char(char ch) {
-    size_t limit = files_mode == 4 ? FILES_EDITOR_MAX :
+    size_t limit = (files_mode == 4 || files_mode == 7) ? FILES_EDITOR_MAX :
                    (files_mode == 6 ? 13u : VFS_NAME_MAX);
     if (!ch || files_input_length >= limit ||
         files_input_length + 1u >= sizeof(files_input) ||
@@ -1401,6 +1424,44 @@ static void files_load_fat_directory(void) {
             : (writable ? "FAT32 C DIR  N FILE  ENTER OPEN  BACKSPACE UP"
                         : "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP"));
 }
+static void files_begin_fat_edit(void) {
+    if (files_view_mode != 2 || files_preview < 0 ||
+        (size_t)files_preview >= files_fat_entry_count) {
+        files_status = "SELECT A FAT32 FILE FIRST";
+        return;
+    }
+    const fat32_dirent_t *entry = &files_fat_entries[files_preview];
+    fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
+    if ((entry->attributes & (0x01u | 0x08u | 0x10u)) ||
+        entry->size > FILES_EDITOR_MAX) {
+        files_status = "FAT32 FILE IS PROTECTED OR EXCEEDS 1024 BYTES";
+        return;
+    }
+    if (!volume->mounted || !volume->device || !volume->device->write ||
+        !volume->device->flush) {
+        files_status = "FAT32 VOLUME IS READ ONLY";
+        return;
+    }
+    if (entry->size && !fat32_read_file(volume, entry, 0u,
+                                        files_input, entry->size)) {
+        files_status = "FAT32 FILE READ FAILED";
+        return;
+    }
+    for (size_t i = 0; i < entry->size; ++i) {
+        uint8_t ch = (uint8_t)files_input[i];
+        if ((ch < 0x20u && ch != '\n' && ch != '\r' && ch != '\t') ||
+            ch > 0x7Eu) {
+            files_status = "BINARY FILES CANNOT BE EDITED";
+            return;
+        }
+    }
+    files_input_length = entry->size;
+    files_input[files_input_length] = 0;
+    files_input_cursor = files_input_length;
+    files_editor_scroll_line = 0;
+    files_mode = 7;
+    files_status = "FAT32 TEXT EDITOR  CTRL+S SAVE  ESC CANCEL";
+}
 static void files_open_selected(void) {
     if (files_view_mode == 1) {
         size_t partition_index = (size_t)files_selected;
@@ -1890,7 +1951,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     draw_text(fb,x+20,y+178,"BINARY OR NON-PRINTABLE FILE",muted,1);
                 }
             }
-            draw_text(fb,x+20,y+(int)wh-48,"I IMPORT TO EDITEKFS  R REFRESH  BACKSPACE RETURN",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,"I IMPORT  E EDIT (WRITABLE ASCII <=1024B)  R REFRESH",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else if (files_preview >= 0) {
             const vfs_node_t *entry = vfs_get(files_preview);
@@ -1951,6 +2012,22 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             else
                 draw_text(fb,x+20,y+(int)wh-30,
                           "FOLDER NAME USES FAT 8.3 FORMAT",muted,1);
+        } else if (files_view_mode == 2 && files_mode == 7) {
+            draw_text(fb,x+20,y+82,"FAT32 TEXT EDITOR - 1024 BYTE LIMIT",white,1);
+            files_build_editor_display();
+            size_t cursor_line = files_editor_cursor_line((int)ww-40);
+            size_t visible_lines = wh > 170u ? (wh - 170u) / 9u : 1u;
+            if (visible_lines == 0u) visible_lines = 1u;
+            if (cursor_line < files_editor_scroll_line)
+                files_editor_scroll_line = cursor_line;
+            else if (cursor_line >= files_editor_scroll_line + visible_lines)
+                files_editor_scroll_line = cursor_line - visible_lines + 1u;
+            draw_text_wrapped(fb,x+20,y+108,files_editor_display,muted,1,
+                              (int)ww-40,(int)wh-170,
+                              files_editor_scroll_line);
+            draw_text(fb,x+20,y+(int)wh-48,
+                      "ARROWS MOVE  ENTER NEW LINE  CTRL+S SAVE  ESC CANCEL",muted,1);
+            draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else if (files_view_mode == 1 || files_view_mode == 2) {
             int in_partitions = files_view_mode == 1;
             draw_text(fb,x+20,y+82,in_partitions ? "DETECTED PHYSICAL PARTITIONS" : "FAT32 DIRECTORY (READ ONLY)",muted,1);
@@ -3632,6 +3709,8 @@ static void desktop_task(void *argument) {
                     files_begin_delete_selected(); /* D: confirm before recursive delete */
                 if(files_view_mode==2 && files_preview>=0 && key==0x17)
                     files_import_fat32_selected(); /* I: import FAT32 file */
+                if(files_view_mode==2 && files_preview>=0 && key==0x12)
+                    files_begin_fat_edit(); /* E: edit writable FAT32 text */
                 if(files_view_mode==0 && files_preview>=0 && key==0x12)
                     files_begin_edit(files_preview);
             }
