@@ -484,7 +484,7 @@ static void files_finish_input(int save) {
         }
     }
     files_status = !save ? "INPUT CANCELLED" :
-                   result ? (files_mode == 5 ? "FILE COPIED" : "CHANGES SAVED") :
+                   result ? (files_mode == 5 ? "ITEM COPIED" : "CHANGES SAVED") :
                    "OPERATION FAILED - CHECK NAME OR CAPACITY";
     files_mode = 0;
     files_input_length = 0;
