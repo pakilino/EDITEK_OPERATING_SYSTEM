@@ -35,6 +35,10 @@ Host-side tests cover volume geometry, active FAT selection, mirrored and active
 The FAT32 layer includes a bounded single-cluster allocator. It scans valid cluster entries from a next-free hint, follows active-FAT selection when mirroring is disabled, updates every FAT copy when mirroring is enabled, preserves the reserved high nibble of each FAT entry, zeroes the cluster before marking it allocated, and flushes data and FAT metadata. The allocator returns an unlinked cluster; callers must link it into a directory or file chain. File/directory creation, chain extension, and cluster reclamation remain future work.
 
 
+## Short-name rename
+
+Writable FAT32 volumes support renaming a regular file or directory whose directory entry has no preceding long-filename slots. The replacement must be a valid 8.3 ASCII name (A-Z, 0-9, underscore, or hyphen); existing names and read-only/protected entries are rejected. Entries that use LFNs are deliberately refused so the operation never leaves stale long-filename records behind. The File Manager exposes this operation with the M key while previewing an item.
+
 ## Empty directory deletion
 
 The writable FAT32 API supports deleting an empty non-root directory. The operation refuses read-only, root, stale, malformed, protected, and non-empty directory entries. The File Manager asks for explicit confirmation before deletion. Recursive FAT32 directory deletion is intentionally not supported yet; move any contents first. The operation releases the directory cluster chain after marking the parent entry deleted and flushing the directory metadata.
