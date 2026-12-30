@@ -289,6 +289,41 @@ static void make_volume(void) {
 }
 
 
+static void test_directory_paging(block_device_t *device) {
+    static const uint32_t clusters[] = {2u, 5u, 6u, 7u, 8u};
+    make_volume();
+    fat_entry(2u, 5u);
+    fat_entry(5u, 6u);
+    fat_entry(6u, 7u);
+    fat_entry(7u, 8u);
+    fat_entry(8u, 0x0FFFFFFFu);
+    for (unsigned i = 0; i < 65u; ++i) {
+        uint8_t *entry = &disk[clusters[i / 16u]][(i % 16u) * 32u];
+        char name[12];
+        int length = snprintf(name, sizeof(name), "F%07uTXT", i);
+        assert(length == 11);
+        memcpy(entry, name, 11u);
+        entry[11] = 0x20u;
+    }
+    uint8_t *end = &disk[clusters[4]][(65u % 16u) * 32u];
+    memset(end, 0, 32u);
+
+    fat32_fs_t fs = {0};
+    assert(fat32_mount(&fs, device));
+    fat32_dirent_t page[64];
+    size_t count = 0;
+    int has_more = 0;
+    assert(fat32_list_directory_page(&fs, fs.root_cluster, 0u,
+                                     page, 64u, &count, &has_more));
+    assert(count == 64u && has_more);
+    assert(strcmp(page[0].name, "F0000000.TXT") == 0);
+    assert(strcmp(page[63].name, "F0000063.TXT") == 0);
+    assert(fat32_list_directory_page(&fs, fs.root_cluster, 64u,
+                                     page, 64u, &count, &has_more));
+    assert(count == 1u && !has_more);
+    assert(strcmp(page[0].name, "F0000064.TXT") == 0);
+}
+
 static void test_nested_directory_listing(block_device_t *device) {
     make_volume();
     uint8_t *root = disk[2];
@@ -447,6 +482,8 @@ static void test_read_only_mount(block_device_t *device) {
 }
 
 static void test_in_place_file_write(block_device_t *device) {
+    make_volume();
+    test_directory_paging(&device);
     make_volume();
     fat32_fs_t fs = {0};
     fat32_dirent_t entries[4];
