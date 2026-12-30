@@ -106,12 +106,11 @@ static int valid_node_name(const char *name) {
         return 0;
     for (size_t i = 0; i < length; ++i)
         if ((unsigned char)name[i] < 0x20u ||
+            (unsigned char)name[i] == 0x7Fu ||
             name[i] == '/' || name[i] == '\\')
-            name[i] == '/' || name[i] == '\\\\')
             return 0;
     return 1;
 }
-
 static uint32_t file_data_checksum(const void *data, size_t size) {
     const uint8_t *bytes = (const uint8_t *)data;
     uint32_t hash = 2166136261u;
