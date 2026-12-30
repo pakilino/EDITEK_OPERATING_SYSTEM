@@ -27,3 +27,8 @@ The Files application scans detected ATA partitions for read-only FAT32 volumes.
 - Unbounded directory enumeration or an indexed package catalogue.
 
 Host-side tests cover volume geometry, active FAT selection, LFN validation/fallback, directory traversal, file reads, in-place file writes, write protection, and cluster-chain corruption. CI builds and uploads the BIOS/UEFI ISO artifact but does not boot or test generated ISO files; the owner performs ISO testing later.
+
+
+## Cluster allocation milestone
+
+The FAT32 layer includes a bounded single-cluster allocator. It scans valid cluster entries from a next-free hint, follows active-FAT selection when mirroring is disabled, updates every FAT copy when mirroring is enabled, preserves the reserved high nibble of each FAT entry, zeroes the cluster before marking it allocated, and flushes data and FAT metadata. The allocator returns an unlinked cluster; callers must link it into a directory or file chain. File/directory creation, chain extension, and cluster reclamation remain future work.
