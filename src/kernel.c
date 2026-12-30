@@ -3463,6 +3463,8 @@ void kmain(void) {
                 boot_diag("EDITEK STORAGE: READ-ONLY FAT32 PARTITION FOUND\r\n");
             } else if (editekfs_is_v1(&view->device)) {
                 storage_partition_fs_types[partition_index] = STORAGE_FS_EDITEKFS_V1;
+            } else if (editekfs_is_v2(&view->device)) {
+                storage_partition_fs_types[partition_index] = STORAGE_FS_EDITEKFS_V2;
             }
             if (!disk_vfs_ready && vfs_attach_storage(&view->device)) {
                 storage_partition_fs_types[partition_index] = STORAGE_FS_EDITEKFS_V2;
