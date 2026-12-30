@@ -26,6 +26,12 @@
 static editek_process_manager_t kernel_process_manager;
 static uint32_t desktop_process_id;
 typedef struct { int pci_ide_found; uint8_t ide_compatibility_channels; int ahci_found; int nvme_found; } storage_controller_inventory_t;
+static uint32_t storage_pci_config_read(void *context, uint8_t bus,
+                                       uint8_t device, uint8_t function,
+                                       uint8_t offset) {
+    (void)context;
+    return editek_pci_config_read32(bus, device, function, offset);
+}
 static int storage_controller_visit(void *context, const editek_pci_device_t *device) {
     storage_controller_inventory_t *inventory = (storage_controller_inventory_t *)context;
     if (device->class_code == 0x01u && device->subclass == 0x01u) {
@@ -2554,7 +2560,7 @@ void kmain(void) {
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     storage_controller_inventory_t controller_inventory = {0};
-    (void)editek_pci_enumerate(editek_pci_config_read32, NULL,
+    (void)editek_pci_enumerate(storage_pci_config_read, NULL,
                                storage_controller_visit, &controller_inventory);
     uint8_t legacy_ata_channels = controller_inventory.pci_ide_found
         ? controller_inventory.ide_compatibility_channels : 0x03u;
