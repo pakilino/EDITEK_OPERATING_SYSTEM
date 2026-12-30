@@ -1082,10 +1082,9 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         } else if (installer_confirm) {
             draw_text(fb,x+20,y+82,"WARNING: PARTITION WILL BE ERASED",white,1);
             draw_text(fb,x+20,y+108,"TARGET PARTITION",muted,1);
-            char selected_number[3] = {
-                (char)('0'+(installer_selected+1)/10),
-                (char)('0'+(installer_selected+1)%10),0
-            };
+            char selected_number[21];
+            format_u64_decimal((uint64_t)installer_selected + 1u,
+                               selected_number);
             draw_text(fb,x+180,y+108,selected_number,white,1);
             draw_partition_details(fb,x+20,y+132,(size_t)installer_selected);
             draw_text(fb,x+20,y+182,"ENTER CONFIRM  ESC CANCEL",muted,1);
@@ -1094,10 +1093,9 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+20,y+82,"SELECT LEGACY V1 SOURCE",muted,1);
             else if (installer_migration_mode == 2) {
                 draw_text(fb,x+20,y+82,"SELECT SEPARATE V2 DESTINATION",muted,1);
-                char source_number[3] = {
-                    (char)('0'+(installer_migration_source+1)/10),
-                    (char)('0'+(installer_migration_source+1)%10),0
-                };
+                char source_number[21];
+                format_u64_decimal((uint64_t)installer_migration_source + 1u,
+                                   source_number);
                 draw_text(fb,x+230,y+82,source_number,white,1);
             } else {
                 draw_text(fb,x+20,y+82,"SELECT TARGET PARTITION",muted,1);
@@ -1115,10 +1113,8 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     rect(p,pitch,w,h,x+16,row_y-3,ww-32,24,pale);
                 draw_text(fb,x+28,row_y,"PARTITION",
                           (int)index==installer_selected?white:muted,1);
-                char number[3] = {
-                    (char)('0'+(index+1)/10),
-                    (char)('0'+(index+1)%10),0
-                };
+                char number[21];
+                format_u64_decimal((uint64_t)index + 1u, number);
                 draw_text(fb,x+104,row_y,number,
                           index==(size_t)installer_selected?white:muted,1);
                 if (storage_partition_types[index]==0xEEu)
