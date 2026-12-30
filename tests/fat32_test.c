@@ -311,6 +311,13 @@ static void test_nested_directory_listing(block_device_t *device) {
     put16(root + 32u + 26u, (uint16_t)(fs.max_cluster + 1u));
     assert(!fat32_list_root(&fs, entries, 4u, &count));
 
+    count = 123u;
+    assert(!fat32_list_directory(&fs, fs.root_cluster, 0, 4u, &count));
+    assert(count == 0u);
+    count = 123u;
+    assert(!fat32_list_root(&fs, 0, 4u, &count));
+    assert(count == 0u);
+
     fs.mounted = 0;
     count = 123u;
     assert(!fat32_list_root(&fs, entries, 4u, &count));
