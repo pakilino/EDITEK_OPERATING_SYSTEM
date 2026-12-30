@@ -1025,8 +1025,6 @@ static void test_rename_entry(block_device_t *device) {
     assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "OTHER.TXT"));
     assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "long-name.txt"));
     assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "../BAD.TXT"));
-    assert(fat32_create_file_lfn13(&fs, 0, "longname.txt", &long_name));
-    assert(!fat32_rename_entry(&fs, fs.root_cluster, &long_name, "SHORT.TXT"));
 
     block_device_t read_only = *device;
     read_only.write = 0;
@@ -1035,6 +1033,13 @@ static void test_rename_entry(block_device_t *device) {
     assert(fat32_mount(&ro_fs, &read_only));
     assert(!fat32_rename_entry(&ro_fs, ro_fs.root_cluster, &renamed,
                                "READONLY.TXT"));
+
+    /* Use a fresh fixture with enough contiguous directory slots for the LFN. */
+    make_volume();
+    fs = (fat32_fs_t){0};
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file_lfn13(&fs, 0, "limine.conf", &long_name));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &long_name, "SHORT.TXT"));
 }
 
 static void test_full_directory_extension(block_device_t *device) {
