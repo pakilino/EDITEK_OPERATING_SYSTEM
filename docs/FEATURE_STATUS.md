@@ -149,3 +149,8 @@ Do not infer manual boot success for any other build from a successful workflow 
 - [#2486](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52817952121) and [#2487](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52817956801) passed with a standalone exact-token boot-mode parser and host tests.
 - [#2488](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818012817), [#2489](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818021194), [#2490](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818032921), and [#2491](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818037404) passed after the kernel adopted the tested parser and CI began running both parser and Limine-config checks.
 - Selecting Storage Setup opens the storage preparation app automatically. It does not install boot files or create an installed-disk boot path.
+
+## MVP-3 startup mode follow-up evidence (2026-12-30)
+
+- [#2495](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818525065) passed with static assertions that the default Limine entry is Live Desktop, the storage setup entry opens the storage setup application, and the five-second selection timeout is configured.
+- [#2496](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818712683) passed after the File Manager made clear that physical partition inventory is scanned at boot and a reboot is required to rescan it.
