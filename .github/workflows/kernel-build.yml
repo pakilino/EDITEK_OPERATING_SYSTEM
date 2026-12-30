@@ -75,6 +75,8 @@ jobs:
 
       - name: Run PCI enumeration tests
         run: make test-pci
+      - name: Run AHCI controller discovery tests
+        run: make test-ahci-probe
 
       - name: Run kernel heap allocator tests
         run: make test-heap
