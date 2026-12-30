@@ -3076,6 +3076,9 @@ void kmain(void) {
                                         legacy_ata_channels);
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
+    for (size_t i = 0; i < storage_count; ++i)
+        if (!storage_devices[i].write)
+            boot_diag("EDITEK STORAGE: READ-ONLY - SAFE CACHE FLUSH UNAVAILABLE\r\n");
     disk_vfs_ready = 0;
     disk_vfs_partition_index = EDITEK_MAX_PARTITIONS;
     storage_partition_count = 0;
