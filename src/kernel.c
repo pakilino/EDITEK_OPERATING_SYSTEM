@@ -1413,14 +1413,19 @@ static void files_confirm_fat_delete(void) {
         files_status = "FAT32 VOLUME IS READ ONLY";
         return;
     }
-    if (!fat32_delete_file(volume, entry)) {
-        files_status = "DELETE FAILED - FILE PROTECTED OR STORAGE ERROR";
+    int deleted = (entry->attributes & 0x10u)
+        ? fat32_delete_empty_directory(volume, entry)
+        : fat32_delete_file(volume, entry);
+    if (!deleted) {
+        files_status = (entry->attributes & 0x10u)
+            ? "DELETE FAILED - DIRECTORY NOT EMPTY OR STORAGE ERROR"
+            : "DELETE FAILED - FILE PROTECTED OR STORAGE ERROR";
         return;
     }
     files_preview = -1;
     files_fat_preview_valid = 0;
     files_load_fat_directory();
-    files_status = "FAT32 FILE DELETED";
+    files_status = "FAT32 ITEM DELETED";
 }
 static void files_load_fat_directory(void) {
     if (!files_fat_depth || files_fat_depth > 16u) {
@@ -3748,7 +3753,9 @@ static void desktop_task(void *argument) {
                     files_begin_fat_edit(); /* E: edit writable FAT32 text */
                 if(files_view_mode==2 && files_preview>=0 && key==0x20) {
                     files_fat_delete_pending = 1;
-                    files_status = "DELETE FAT32 FILE? ENTER CONFIRM  ESC CANCEL";
+                    files_status = (files_fat_entries[files_preview].attributes & 0x10u)
+                        ? "DELETE EMPTY DIRECTORY? ENTER CONFIRM  ESC CANCEL"
+                        : "DELETE FAT32 FILE? ENTER CONFIRM  ESC CANCEL";
                 }
                 if(files_view_mode==0 && files_preview>=0 && key==0x12)
                     files_begin_edit(files_preview);
