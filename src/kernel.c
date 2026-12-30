@@ -77,6 +77,10 @@ __attribute__((used, section(".limine_requests")))
 static volatile struct limine_tsc_frequency_request tsc_frequency_request = {
     .id = LIMINE_TSC_FREQUENCY_REQUEST_ID, .revision = 0, .response = NULL
 };
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_executable_cmdline_request executable_cmdline_request = {
+    .id = LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID, .revision = 0, .response = NULL
+};
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
@@ -85,6 +89,26 @@ static const void *acpi_phys_map(void *ctx, uint64_t pa, size_t length) {
     if (!length || pa > UINT64_MAX - offset || pa + length < pa) return NULL;
     return (const void *)(uintptr_t)(offset + pa);
 }
+static int kernel_storage_setup_requested(void) {
+    struct limine_executable_cmdline_response *response =
+        executable_cmdline_request.response;
+    if (!response || !response->cmdline) return 0;
+    static const char option[] = "editek.mode=storage-setup";
+    const char *cursor = response->cmdline;
+    while (*cursor) {
+        while (*cursor == ' ' || *cursor == '\t') ++cursor;
+        const char *start = cursor;
+        while (*cursor && *cursor != ' ' && *cursor != '\t') ++cursor;
+        size_t length = (size_t)(cursor - start);
+        if (length == sizeof(option) - 1u) {
+            size_t i = 0;
+            while (i < length && start[i] == option[i]) ++i;
+            if (i == length) return 1;
+        }
+    }
+    return 0;
+}
+
 static void halt_forever(void) {
     for (;;) __asm__ volatile ("cli; hlt");
 }
@@ -2805,6 +2829,11 @@ static void desktop_task(void *argument) {
     for (size_t i = 0; i < 7; ++i) app_window_ids[i] = 0;
     int mouse_x=(int)(fb->width/2), mouse_y=(int)(fb->height/2);
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
+    if (kernel_storage_setup_requested()) {
+        boot_diag("EDITEK BOOT: STORAGE SETUP MODE SELECTED\r\n");
+        open_app_window(fb,5);
+        active_app=5;
+    }
     keyboard_irq_active = keyboard_irq_enable();
     boot_diag(keyboard_irq_active
         ? "EDITEK IOAPIC: ISA IRQ1 KEYBOARD ROUTED TO VECTOR 0x41\r\n"
