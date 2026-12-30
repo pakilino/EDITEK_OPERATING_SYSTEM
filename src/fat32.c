@@ -234,6 +234,7 @@ int fat32_mount(fat32_fs_t *fs, block_device_t *device) {
         !fat_size32 ||
         fs_version != 0u ||
         ((ext_flags & 0x0080u) && active_fat >= fats) ||
+        (ext_flags & 0xFF70u) != 0u ||
         !total || total > device->sector_count || root_cluster < 2u)
         return 0;
 
