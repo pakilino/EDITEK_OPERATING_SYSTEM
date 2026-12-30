@@ -214,6 +214,7 @@ static uint8_t fat_test_disk[FAT_TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 
 #define STORAGE_TEST_SECTORS 256u
 static uint8_t storage_test_disk[STORAGE_TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
+static uint64_t fail_storage_write_lba = UINT64_MAX;
 
 static int storage_disk_read(block_device_t *device, uint64_t lba,
                              uint32_t count, void *buffer) {
@@ -228,7 +229,8 @@ static int storage_disk_write(block_device_t *device, uint64_t lba,
                               uint32_t count, const void *buffer) {
     (void)device;
     if (!buffer || !count || lba >= STORAGE_TEST_SECTORS ||
-        count > STORAGE_TEST_SECTORS - lba) return 0;
+        count > STORAGE_TEST_SECTORS - lba || lba == fail_storage_write_lba)
+        return 0;
     memcpy(&storage_test_disk[lba][0], buffer,
            (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
@@ -359,6 +361,11 @@ static void test_fat32_install_persists_to_editekfs(void) {
     assert(memcmp(actual, package + header->executable_offset,
                   sizeof(actual)) == 0);
 
+    /* Fail the manifest-node write after the executable node is removed. */
+    fail_storage_write_lba = 2u + 10u;
+    assert(!editek_package_uninstall("calculator"));
+    fail_storage_write_lba = UINT64_MAX;
+    /* Retrying must finish the partially completed uninstall safely. */
     assert(editek_package_uninstall("calculator"));
     vfs_init();
     assert(vfs_attach_storage(&internal));
