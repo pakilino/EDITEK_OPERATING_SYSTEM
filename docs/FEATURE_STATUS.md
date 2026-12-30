@@ -154,3 +154,10 @@ Do not infer manual boot success for any other build from a successful workflow 
 
 - [#2495](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818525065) passed with static assertions that the default Limine entry is Live Desktop, the storage setup entry opens the storage setup application, and the five-second selection timeout is configured.
 - [#2496](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52818712683) passed after the File Manager made clear that physical partition inventory is scanned at boot and a reboot is required to rescan it.
+
+## MVP-3 FAT32 write foundation evidence (2026-12-30)
+
+- [#2508](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52824071510) passed with allocation and persistence of growing file writes, including empty-file creation, multi-cluster allocation, remount readback, and failure cleanup.
+- [#2511](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52824681035) passed with nested FAT32 directory creation, correct `.`/`..` entries, nested short-name file creation, and a freestanding kernel link.
+- [#2512](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52824964513) passed with extension of existing file chains, persistence after remount, and safe handling of uncertain directory-metadata write failures.
+- FAT32 creation currently supports short 8.3 names only. The installer still needs LFN creation for `limine.conf`, directory-chain extension, live-ISO module access, ESP identification, and the actual copy/verification flow.
