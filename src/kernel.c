@@ -3340,7 +3340,7 @@ static void desktop_task(void *argument) {
                     installer_status="COPYING AND VERIFYING UEFI FILES";
                     if (kernel_install_uefi_partition(
                             (size_t)installer_selected)) {
-                        installer_status="UEFI FILES VERIFIED - ADD BOOT ENTRY MANUALLY";
+                        installer_status="FILES VERIFIED - FIRMWARE: EFI/EDITEK/BOOTX64.EFI";
                         boot_diag("EDITEK INSTALLER: UEFI FILES COPIED AND VERIFIED\r\n");
                     } else {
                         installer_status="UEFI INSTALL FAILED - EXISTING FILES PRESERVED";
