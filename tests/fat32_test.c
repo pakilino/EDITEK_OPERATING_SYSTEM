@@ -297,15 +297,30 @@ static void test_directory_paging(block_device_t *device) {
     fat_entry(6u, 7u);
     fat_entry(7u, 8u);
     fat_entry(8u, 0x0FFFFFFFu);
-    for (unsigned i = 0; i < 65u; ++i) {
-        uint8_t *entry = &disk[clusters[i / 16u]][(i % 16u) * 32u];
+
+    /* Hidden/deleted slots must not consume visible page indexes. */
+    unsigned visible = 0u;
+    for (unsigned slot = 0; slot < 69u; ++slot) {
+        uint8_t *entry = &disk[clusters[slot / 16u]][(slot % 16u) * 32u];
+        memset(entry, 0, 32u);
+        if (slot == 2u || slot == 33u) {
+            entry[0] = 0xE5u;
+            continue;
+        }
+        if (slot == 17u || slot == 48u) {
+            memcpy(entry, "VOLUME     ", 11u);
+            entry[11] = 0x08u;
+            continue;
+        }
         char name[12];
-        int length = snprintf(name, sizeof(name), "F%07uTXT", i);
+        int length = snprintf(name, sizeof(name), "F%07uTXT", visible);
         assert(length == 11);
         memcpy(entry, name, 11u);
         entry[11] = 0x20u;
+        ++visible;
     }
-    uint8_t *end = &disk[clusters[4]][(65u % 16u) * 32u];
+    assert(visible == 65u);
+    uint8_t *end = &disk[clusters[4]][(69u % 16u) * 32u];
     memset(end, 0, 32u);
 
     fat32_fs_t fs = {0};
@@ -323,7 +338,6 @@ static void test_directory_paging(block_device_t *device) {
     assert(count == 1u && !has_more);
     assert(strcmp(page[0].name, "F0000064.TXT") == 0);
 }
-
 static void test_nested_directory_listing(block_device_t *device) {
     make_volume();
     uint8_t *root = disk[2];
