@@ -649,7 +649,7 @@ static void test_create_file(block_device_t *device) {
     size_t count = 0u;
     assert(fat32_mount(&fs, device));
 
-    assert(fat32_create_file(&fs, fs.root_cluster, "BOOTX64.EFI",
+    assert(fat32_create_file(&fs, 0, "BOOTX64.EFI",
                              &created));
     assert(strcmp(created.name, "BOOTX64.EFI") == 0);
     assert(created.attributes == 0x20u);
@@ -658,20 +658,22 @@ static void test_create_file(block_device_t *device) {
     assert(count == 2u);
     assert(strcmp(entries[1].name, "BOOTX64.EFI") == 0);
     assert(entries[1].size == 0u);
+    assert(!fat32_create_file(&fs, &entries[0], "BADPARENT.TXT",
+                              &created));
 
     /* A second create must never replace the first file. */
     uint8_t before[BLOCKDEV_SECTOR_SIZE];
     memcpy(before, disk[2], sizeof(before));
-    assert(!fat32_create_file(&fs, fs.root_cluster, "bootx64.efi",
+    assert(!fat32_create_file(&fs, 0, "bootx64.efi",
                               &created));
     assert(memcmp(before, disk[2], sizeof(before)) == 0);
 
     /* Reject names that cannot be represented safely as 8.3 aliases. */
-    assert(!fat32_create_file(&fs, fs.root_cluster, "../BOOT.EFI",
+    assert(!fat32_create_file(&fs, 0, "../BOOT.EFI",
                               &created));
-    assert(!fat32_create_file(&fs, fs.root_cluster, "TOO-LONG-NAME.EFI",
+    assert(!fat32_create_file(&fs, 0, "TOO-LONG-NAME.EFI",
                               &created));
-    assert(!fat32_create_file(&fs, fs.root_cluster, "BOOT.EFIF",
+    assert(!fat32_create_file(&fs, 0, "BOOT.EFIF",
                               &created));
     assert(memcmp(before, disk[2], sizeof(before)) == 0);
 
@@ -681,10 +683,10 @@ static void test_create_file(block_device_t *device) {
     read_only.flush = 0;
     fat32_fs_t ro_fs = {0};
     assert(fat32_mount(&ro_fs, &read_only));
-    assert(!fat32_create_file(&ro_fs, ro_fs.root_cluster, "READONLY.TXT",
+    assert(!fat32_create_file(&ro_fs, 0, "READONLY.TXT",
                               &created));
     fail_write_lba = 2u;
-    assert(!fat32_create_file(&fs, fs.root_cluster, "FAILED.TXT",
+    assert(!fat32_create_file(&fs, 0, "FAILED.TXT",
                               &created));
     fail_write_lba = UINT64_MAX;
     assert(memcmp(before, disk[2], sizeof(before)) == 0);
