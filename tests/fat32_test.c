@@ -422,21 +422,23 @@ static void test_in_place_file_write(block_device_t *device) {
     fat32_fs_t fs = {0};
     fat32_dirent_t entries[4];
     size_t count = 0;
-    uint8_t replacement[600];
+    uint8_t replacement_storage[601];
+    uint8_t *replacement = replacement_storage + 1u;
+    const size_t replacement_size = 600u;
     uint8_t recovered[600];
 
     assert(fat32_mount(&fs, device));
     assert(fat32_list_root(&fs, entries, 4u, &count));
     assert(count == 1u);
-    for (size_t i = 0; i < sizeof(replacement); ++i)
+    for (size_t i = 0; i < replacement_size; ++i)
         replacement[i] = (uint8_t)(0xA5u ^ (i * 7u));
     assert(fat32_write_file(&fs, &entries[0], replacement,
-                            sizeof(replacement)));
+                            replacement_size));
     assert(fat32_list_root(&fs, entries, 4u, &count));
-    assert(entries[0].size == sizeof(replacement));
+    assert(entries[0].size == replacement_size);
     assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
                            sizeof(recovered)));
-    assert(memcmp(replacement, recovered, sizeof(replacement)) == 0);
+    assert(memcmp(replacement, recovered, replacement_size) == 0);
 
     /* A stale handle must not overwrite data after its directory entry changes. */
     uint8_t first_cluster_before[BLOCKDEV_SECTOR_SIZE];
@@ -447,12 +449,12 @@ static void test_in_place_file_write(block_device_t *device) {
     --stale.size;
     assert(!fat32_read_file(&fs, &stale, 0u, recovered, 1u));
     assert(!fat32_write_file(&fs, &stale, replacement,
-                             sizeof(replacement)));
+                             replacement_size));
     stale = entries[0];
     stale.first_cluster = 4u;
     assert(!fat32_read_file(&fs, &stale, 0u, recovered, 1u));
     assert(!fat32_write_file(&fs, &stale, replacement,
-                             sizeof(replacement)));
+                             replacement_size));
     assert(memcmp(first_cluster_before, disk[3],
                   sizeof(first_cluster_before)) == 0);
     assert(memcmp(second_cluster_before, disk[4],
@@ -461,7 +463,7 @@ static void test_in_place_file_write(block_device_t *device) {
     fat32_dirent_t read_only = entries[0];
     read_only.attributes |= 0x01u;
     assert(!fat32_write_file(&fs, &read_only, replacement,
-                             sizeof(replacement)));
+                             replacement_size));
     assert(!fat32_write_file(&fs, &entries[0], replacement, 1025u));
 
     /* Reject forged directory metadata before touching boot/FAT sectors. */
@@ -472,11 +474,11 @@ static void test_in_place_file_write(block_device_t *device) {
     fat32_dirent_t forged = entries[0];
     forged.directory_sector = 1u; /* FAT sector, not a directory sector. */
     assert(!fat32_write_file(&fs, &forged, replacement,
-                             sizeof(replacement)));
+                             replacement_size));
     forged = entries[0];
     forged.directory_offset = 1u; /* Not a 32-byte directory-entry boundary. */
     assert(!fat32_write_file(&fs, &forged, replacement,
-                             sizeof(replacement)));
+                             replacement_size));
     assert(memcmp(boot_before, disk[0], sizeof(boot_before)) == 0);
     assert(memcmp(fat_before, disk[1], sizeof(fat_before)) == 0);
 
@@ -484,10 +486,10 @@ static void test_in_place_file_write(block_device_t *device) {
     fs.mounted = 0;
     assert(fat32_mount(&fs, device));
     assert(fat32_list_root(&fs, entries, 4u, &count));
-    assert(entries[0].size == sizeof(replacement));
+    assert(entries[0].size == replacement_size);
     assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
                            sizeof(recovered)));
-    assert(memcmp(replacement, recovered, sizeof(replacement)) == 0);
+    assert(memcmp(replacement, recovered, replacement_size) == 0);
 }
 
 static void test_empty_file_cluster_validation(block_device_t *device) {
