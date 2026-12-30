@@ -52,5 +52,10 @@ int main(void) {
     assert(!blockdev_read(&d, 128, 1, sector));
     assert(!blockdev_write(&d, 127, 2, sector));
     assert(!blockdev_read(&d, 0, 1, 0));
+    assert(!blockdev_write(&d, 0, 1, 0));
+    assert(!blockdev_read(&d, 0, 0, sector));
+    assert(!blockdev_write(&d, 0, 0, sector));
+    /* Rejected requests must not reach the device callbacks. */
+    assert(reads == 1 && writes == 1 && flushes == 1);
     return 0;
 }
