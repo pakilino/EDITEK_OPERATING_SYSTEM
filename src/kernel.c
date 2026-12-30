@@ -2560,14 +2560,14 @@ void kmain(void) {
         ? controller_inventory.ide_compatibility_channels : 0x03u;
     if (controller_inventory.pci_ide_found)
         boot_diag(legacy_ata_channels
-            ? "EDITEK PCI: IDE COMPATIBILITY CHANNELS AVAILABLE\\r\\n"
-            : "EDITEK PCI: IDE NATIVE MODE NOT SUPPORTED\\r\\n");
+            ? "EDITEK PCI: IDE COMPATIBILITY CHANNELS AVAILABLE\r\n"
+            : "EDITEK PCI: IDE NATIVE MODE NOT SUPPORTED\r\n");
     if (controller_inventory.ahci_found)
-        boot_diag("EDITEK PCI: AHCI FOUND - DRIVER NOT AVAILABLE\\r\\n");
+        boot_diag("EDITEK PCI: AHCI FOUND - DRIVER NOT AVAILABLE\r\n");
     if (controller_inventory.nvme_found)
-        boot_diag("EDITEK PCI: NVME FOUND - DRIVER NOT AVAILABLE\\r\\n");
+        boot_diag("EDITEK PCI: NVME FOUND - DRIVER NOT AVAILABLE\r\n");
     if (!controller_inventory.pci_ide_found)
-        boot_diag("EDITEK PCI: NO PCI IDE - TRY LEGACY ISA PORTS\\r\\n");
+        boot_diag("EDITEK PCI: NO PCI IDE - TRY LEGACY ISA PORTS\r\n");
     static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
     size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES,
                                         legacy_ata_channels);
