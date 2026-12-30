@@ -2540,11 +2540,13 @@ void kmain(void) {
     vfs_init();
     boot_diag("EDITEK BOOT: RAM FILESYSTEM READY\r\n");
     editek_ahci_controller_t ahci_controller;
+    editek_ahci_info_t ahci_info = {0};
+    int ahci_ready = 0;
     if (editek_ahci_probe(&ahci_controller)) {
-        editek_ahci_info_t ahci_info;
         if (editek_ahci_initialize(&kernel_address_space, &ahci_controller,
                                    &ahci_info)) {
-            boot_diag("EDITEK STORAGE: AHCI CONTROLLER INITIALIZED; DMA DRIVER NOT YET ENABLED\r\n");
+            ahci_ready = 1;
+            boot_diag("EDITEK STORAGE: AHCI CONTROLLER INITIALIZED; DMA DRIVER READY FOR PORT SETUP\r\n");
             if (ahci_info.sata_port_count)
                 boot_diag("EDITEK STORAGE: ACTIVE SATA PORTS DISCOVERED\r\n");
             else
@@ -2555,8 +2557,16 @@ void kmain(void) {
     } else {
         boot_diag("EDITEK STORAGE: NO AHCI CONTROLLER FOUND\r\n");
     }
-    static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
+    static block_device_t storage_devices[ATA_PIO_MAX_DEVICES + EDITEK_AHCI_MAX_PORTS];
     size_t storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES);
+    if (ahci_ready) {
+        size_t ahci_count = editek_ahci_start_storage(
+            &ahci_info, storage_devices + storage_count,
+            EDITEK_AHCI_MAX_PORTS);
+        storage_count += ahci_count;
+        if (ahci_count)
+            boot_diag("EDITEK STORAGE: AHCI SATA BLOCK DEVICES READY\r\n");
+    }
     if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
     else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
     disk_vfs_ready = 0;
