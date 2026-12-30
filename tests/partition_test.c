@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#define SECTORS 128u
+#define SECTORS 2048u
 static uint8_t disk[SECTORS][BLOCKDEV_SECTOR_SIZE];
 static int read_disk(block_device_t *d, uint64_t lba, uint32_t count, void *out) {
     (void)d;
@@ -266,28 +266,30 @@ int main(void) {
     put32(backup + 16, crc32_test(backup, 92u));
     assert(partition_scan(&diskdev, entries, 4) == 1);
 
-    /* The public scan capacity also covers more than four EBR logical volumes. */
+    /* The public scan capacity supports the full 128-entry EBR bound. */
     memset(disk, 0, sizeof(disk));
     disk[0][510] = 0x55u; disk[0][511] = 0xAAu;
     disk[0][446u + 4u] = 0x0Fu;
     put32(&disk[0][446u + 8u], 40u);
-    put32(&disk[0][446u + 12u], 88u);
-    for (uint32_t i = 0; i < 5u; ++i) {
-        uint32_t ebr_lba = 40u + i * 20u;
+    put32(&disk[0][446u + 12u], 2000u);
+    for (uint32_t i = 0; i < PARTITION_MAX_ENTRIES; ++i) {
+        uint32_t ebr_lba = 40u + i * 10u;
         uint8_t *ebr = disk[ebr_lba];
         ebr[510] = 0x55u; ebr[511] = 0xAAu;
         ebr[446u + 4u] = 0x83u;
         put32(ebr + 446u + 8u, 1u);
         put32(ebr + 446u + 12u, 5u);
-        if (i < 4u) {
+        if (i + 1u < PARTITION_MAX_ENTRIES) {
+            uint32_t next_relative = (i + 1u) * 10u;
             ebr[462u + 4u] = 0x0Fu;
-            put32(ebr + 462u + 8u, (i + 1u) * 20u);
-            put32(ebr + 462u + 12u, 68u - i * 20u);
+            put32(ebr + 462u + 8u, next_relative);
+            put32(ebr + 462u + 12u, 2000u - next_relative);
         }
     }
-    assert(partition_scan_mbr(&diskdev, entries, PARTITION_MAX_ENTRIES) == 5u);
-    for (uint32_t i = 0; i < 5u; ++i) {
-        assert(entries[i].start_lba == 41u + i * 20u);
+    assert(partition_scan_mbr(&diskdev, entries, PARTITION_MAX_ENTRIES) ==
+           PARTITION_MAX_ENTRIES);
+    for (uint32_t i = 0; i < PARTITION_MAX_ENTRIES; ++i) {
+        assert(entries[i].start_lba == 41u + i * 10u);
         assert(entries[i].sector_count == 5u);
     }
     return 0;
