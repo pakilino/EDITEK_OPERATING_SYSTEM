@@ -1410,7 +1410,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+30,row_y,name,(int)i==files_selected?white:muted,1);
                 draw_text(fb,x+(int)ww-104,row_y,kind,muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B EDITEK FILES" : "ARROWS NAV  ENTER OPEN  BACKSPACE UP  B EDITEK FILES",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B EDITEK FILES" : "ARROWS NAV  PGUP/PGDN PAGES  ENTER OPEN  BACKSPACE UP",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else {
             const vfs_node_t *directory = vfs_get(files_directory);
