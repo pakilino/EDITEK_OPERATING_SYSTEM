@@ -381,6 +381,16 @@ static void test_nested_directory_listing(block_device_t *device) {
     for (unsigned i = 0; i < sizeof(recovered); ++i)
         assert(recovered[i] == (uint8_t)((i * 3u) & 0xFFu));
 
+    /* Offset reads must cross both sector and cluster boundaries safely. */
+    uint8_t slice[4] = {0};
+    assert(fat32_read_file(&fs, &entries[0], 510u, slice, sizeof(slice)));
+    for (size_t i = 0; i < sizeof(slice); ++i)
+        assert(slice[i] == (uint8_t)(((510u + i) * 3u) & 0xFFu));
+    assert(fat32_read_file(&fs, &entries[0], 698u, slice, 2u));
+    assert(slice[0] == (uint8_t)((698u * 3u) & 0xFFu));
+    assert(slice[1] == (uint8_t)((699u * 3u) & 0xFFu));
+    assert(!fat32_read_file(&fs, &entries[0], 699u, slice, 2u));
+
     count = 123u;
     assert(!fat32_list_directory(&fs, 1u, entries, 4u, &count));
     assert(count == 0u);
