@@ -1492,7 +1492,7 @@ static void reset_app_window_state(int app) {
     } else if (app == 5) {
         installer_confirm = 0;
         edi_installer_flow_reset(&desktop_app_state[5].installer.flow);
-        installer_status = "SELECT A TARGET PARTITION";
+        installer_status = "SELECT A STORAGE PARTITION";
     } else if (app == 6) {
         task_selected = 0;
         task_scroll_offset = 0;
