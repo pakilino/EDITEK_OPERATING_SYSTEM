@@ -1009,6 +1009,31 @@ static void test_delete_file(block_device_t *device) {
 }
 
 
+static void test_rename_entry(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t original, second, entries[8];
+    size_t count = 0u;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file(&fs, 0, "OLD.TXT", &original));
+    assert(fat32_create_file(&fs, 0, "OTHER.TXT", &second));
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &original, "NEW.TXT"));
+    assert(fat32_list_root(&fs, entries, 8u, &count));
+    assert(find_named_entry(entries, count, "NEW.TXT", 0));
+    assert(!find_named_entry(entries, count, "OLD.TXT", 0));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &entries[1], "OTHER.TXT"));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &entries[1], "long-name.txt"));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &entries[1], "../BAD.TXT"));
+
+    block_device_t read_only = *device;
+    read_only.write = 0;
+    read_only.flush = 0;
+    fat32_fs_t ro_fs = {0};
+    assert(fat32_mount(&ro_fs, &read_only));
+    assert(!fat32_rename_entry(&ro_fs, ro_fs.root_cluster, &entries[1],
+                               "READONLY.TXT"));
+}
+
 static void test_full_directory_extension(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -1528,6 +1553,7 @@ int main(void) {
     test_create_file_in_subdirectory(&device);
     test_create_directories(&device);
     test_delete_file(&device);
+    test_rename_entry(&device);
     test_fat32_free_cluster_count(&device);
     test_uefi_installer(&device);
     test_full_directory_extension(&device);
