@@ -169,6 +169,8 @@ if 'base_code == 0x42u' not in source or 'base_code == 0x43u' not in source:
     fail("F8 shutdown and F9 restart shortcuts must be present")
 if "CONFIRM SHUTDOWN?" not in source or "CONFIRM RESTART?" not in source:
     fail("power actions must require visible confirmation")
+if "SAVE OPEN FILES BEFORE CONTINUING" not in source:
+    fail("power confirmation must warn about unsaved application data")
 if "DISK FLUSH FAILED - ACTION BLOCKED" not in source:
     fail("power transition must be blocked when a writable disk cannot flush")
 if "SAFE TO POWER OFF - USE POWER BUTTON" not in source:
