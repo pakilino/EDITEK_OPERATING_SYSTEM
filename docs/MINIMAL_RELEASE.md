@@ -156,3 +156,11 @@ The UI is now labelled **EDITEK UEFI INSTALLER**. It only accepts a writable FAT
 - [#2544](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830033544) and [#2545](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830052681) passed with an explicit Secure Boot unsupported warning in the installer UI and a regression check for that warning.
 
 **Remaining MVP-3 work:** manually validate the ISO and installed UEFI path on the documented legacy-ATA target using a disposable test disk, confirm firmware can launch `EFI/EDITEK/BOOTX64.EFI`, and record the results. The installer does not create UEFI NVRAM boot variables. Secure Boot and installed-disk BIOS boot remain unsupported/deferred. CI and mock-disk tests do not prove that the ISO or installed system boots on hardware.
+
+## MVP-4 desktop essentials status (2026-12-30)
+
+**Partially implemented.** The Diagnostics app now reports detected CPU vendor/family/model and NX support, ATA PIO disk count, partition count, FAT32 volume count, EDITEKFS readiness, and PCI IDE/AHCI/NVMe detection with explicit driver limitations. The Settings app reports actual framebuffer resolution, framebuffer format, keyboard IRQ/polling state, and mouse detection; it does not expose nonfunctional adjustment controls. Host/static CI checks verify that these panels are populated from live kernel state. This does not yet complete MVP-4: shutdown/restart, owner-validated keyboard/mouse operation, and broader desktop interaction validation remain outstanding.
+
+- [#2552](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830742339) passed with static checks for live storage diagnostics.
+- [#2553](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830875754) and [#2554](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830882304) passed with CPU vendor/family/model and NX capability reporting in Diagnostics.
+- [#2556](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52831025318) passed with Settings reporting actual display resolution, framebuffer format, keyboard input mode, and mouse detection without presenting fake controls.
