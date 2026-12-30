@@ -106,6 +106,6 @@ Do not call EDITEK OS complete or publish a final release until all of the follo
 
 ## MVP storage implementation status
 
-- AHCI controller discovery is being added as a first step toward SATA support. The probe identifies PCI class 01/subclass 06/programming interface 01 devices and validates the ABAR memory BAR without changing controller state.
-- This discovery code is **not** an AHCI block driver: DMA command structures, controller/port initialization, sector I/O, cache handling, and hardware validation remain outstanding.
+- AHCI support now discovers the PCI controller, enables MMIO decoding, maps the ABAR uncached, performs the BIOS/OS ownership handoff when advertised, resets the HBA, enables AHCI mode, and identifies active SATA links. Host tests cover capability and port-signature parsing.
+- This is still **not** an AHCI block driver: DMA command structures, port command-engine setup, IDENTIFY/READ/WRITE/FLUSH commands, sector I/O, cache handling, and hardware validation remain outstanding. PCI bus-master enablement and bounded DMA-page allocation are being prepared separately; bus mastering is not enabled by the current controller initialization path.
 - The existing ATA PIO path remains the only implemented disk I/O driver. Do not describe AHCI storage as supported until the full driver and its tests are complete.
