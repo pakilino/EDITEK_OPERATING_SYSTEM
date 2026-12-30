@@ -62,7 +62,8 @@ static void test_identify_lba48_capacity(void) {
 }
 
 static void test_identify_model_string(void) {
-    uint16_t words[20] = {0};
+    uint16_t words[20];
+    for (size_t i = 0; i < 20u; ++i) words[i] = 0x2020u;
     const char model[] = "EDITEK MODEL 123";
     for (size_t i = 0; i < sizeof(model) - 1u; i += 2u) {
         uint8_t high = (uint8_t)model[i];
