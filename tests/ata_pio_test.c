@@ -33,6 +33,13 @@ static void test_lba48_ranges(void) {
     assert(!ata_pio_lba48_range_valid(limit - 1u, 2u, limit + 1u));
 }
 
+static void test_write_persistence_policy(void) {
+    assert(ata_pio_write_persistence_supported(0, 0));
+    assert(ata_pio_write_persistence_supported(1, 0));
+    assert(ata_pio_write_persistence_supported(1, 1));
+    assert(!ata_pio_write_persistence_supported(0, 1));
+}
+
 static void test_identify_flush_capabilities(void) {
     /* Word 83 validity gates both standard and extended flush commands. */
     assert(ata_pio_identify_flush_supported(0x5000u, 0));
@@ -104,6 +111,7 @@ int main(void) {
     test_lba48_ranges();
     test_identify_lba48_capacity();
     test_identify_flush_capabilities();
+    test_write_persistence_policy();
     test_identify_logical_sector_size();
     test_identify_model_string();
     puts("ATA PIO bounds and IDENTIFY tests passed");
