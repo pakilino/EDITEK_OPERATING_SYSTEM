@@ -263,16 +263,20 @@ static void test_nested_directory_listing(block_device_t *device) {
     assert(!fat32_list_directory(&fs, fs.max_cluster + 1u,
                                  entries, 4u, &count));
     assert(count == 0u);
-    fs.mounted = 0;
+    /* Directory entries must reference real clusters even when size is zero. */
+    put16(root + 32u + 26u, 1u);
+    count = 123u;
+    assert(!fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 0u);
+    put16(root + 32u + 26u, (uint16_t)(fs.max_cluster + 1u));
     count = 123u;
     assert(!fat32_list_root(&fs, entries, 4u, &count));
     assert(count == 0u);
 
-    /* Directory entries must reference real clusters even when size is zero. */
-    put16(root + 32u + 26u, 1u);
+    fs.mounted = 0;
+    count = 123u;
     assert(!fat32_list_root(&fs, entries, 4u, &count));
-    put16(root + 32u + 26u, (uint16_t)(fs.max_cluster + 1u));
-    assert(!fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 0u);
 }
 
 static void test_read_only_mount(block_device_t *device) {
