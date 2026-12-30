@@ -1,5 +1,7 @@
 #include "fat32.h"
 #include "partition.h"
+#include "vfs.h"
+#include "editekfs.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -9,6 +11,33 @@
 #define TEST_DISK_SECTORS 256u
 static uint8_t disk[TEST_DISK_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint64_t fail_write_lba = UINT64_MAX;
+
+#define EDITEK_TEST_SECTORS 128u
+static uint8_t editek_disk[EDITEK_TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
+static int editek_disk_read(block_device_t *device, uint64_t lba,
+                            uint32_t count, void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= EDITEK_TEST_SECTORS ||
+        count > EDITEK_TEST_SECTORS - lba) return 0;
+    memcpy(buffer, &editek_disk[lba][0],
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int editek_disk_write(block_device_t *device, uint64_t lba,
+                             uint32_t count, const void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= EDITEK_TEST_SECTORS ||
+        count > EDITEK_TEST_SECTORS - lba) return 0;
+    memcpy(&editek_disk[lba][0], buffer,
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int editek_disk_flush(block_device_t *device) {
+    (void)device;
+    return 1;
+}
+void boot_diag(const char *message) { (void)message; }
+
 
 static void put16(uint8_t *p, uint16_t value) {
     p[0] = (uint8_t)value; p[1] = (uint8_t)(value >> 8);
@@ -776,6 +805,34 @@ int main(void) {
                            sizeof(recovered)));
     for (unsigned i = 0; i < sizeof(recovered); ++i)
         assert(recovered[i] == (uint8_t)((i * 3u) & 0xFFu));
+
+    /* Exercise the same FAT32-read -> EDITEKFS-write path used by File Manager. */
+    block_device_t editek_device = {
+        "editekfs-test", EDITEK_TEST_SECTORS, editek_disk_read,
+        editek_disk_write, editek_disk_flush, 0
+    };
+    memset(editek_disk, 0, sizeof(editek_disk));
+    assert(editekfs_format(&editek_device));
+    editekfs_node_t root = {0};
+    root.type = VFS_DIRECTORY;
+    root.parent = -1;
+    strcpy(root.name, "EDITEK");
+    assert(editekfs_write_node(0u, &root));
+    vfs_init();
+    assert(vfs_attach_storage(&editek_device));
+    int imported = vfs_create_file_data(0, "APP.EDP", recovered,
+                                        sizeof(recovered));
+    assert(imported >= 0);
+    vfs_init();
+    assert(vfs_attach_storage(&editek_device));
+    imported = vfs_find_path("/APP.EDP");
+    assert(imported >= 0);
+    uint8_t imported_bytes[700];
+    size_t imported_count = 0;
+    assert(vfs_read_file_data(imported, 0u, imported_bytes,
+                              sizeof(imported_bytes), &imported_count));
+    assert(imported_count == sizeof(recovered));
+    assert(memcmp(imported_bytes, recovered, sizeof(recovered)) == 0);
 
     uint8_t unaligned[701];
     assert(fat32_read_file(&fs, &entries[0], 0u, unaligned + 1u, 700u));
