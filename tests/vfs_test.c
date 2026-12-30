@@ -7,6 +7,7 @@ void boot_diag(const char *message) { (void)message; }
 
 int main(void) {
     vfs_init();
+    assert(!vfs_storage_ready());
     int root = vfs_root();
     assert(root == 0);
     assert(vfs_child_count(root) == 3);
