@@ -655,6 +655,12 @@ int main(void) {
     test_root_cluster_allocation_validation(&device);
     test_cluster_allocation_exhaustion(&device);
 
+    /* A BPB volume larger than its backing device must not mount. */
+    make_volume();
+    block_device_t short_device = device;
+    short_device.sector_count = TEST_SECTORS - 1u;
+    assert(!fat32_mount(&fs, &short_device));
+
     /* Invalid sector geometry must not mount. */
     make_volume();
     put16(disk[0] + 11, 1024u);
