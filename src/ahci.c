@@ -478,10 +478,11 @@ static int ahci_issue(ahci_port_t *port, uint8_t command, uint64_t lba,
 static int ahci_identify(ahci_port_t *port) {
     if (!ahci_issue(port, AHCI_CMD_IDENTIFY, 0u, 0u, 0, AHCI_SECTOR_BYTES, 1))
         return 0;
+    const uint16_t *words = (const uint16_t *)port->bounce;
+    if (!editek_ata_identify_supports_dma(words)) return 0;
     uint64_t sectors = 0u;
     int lba48 = 0;
-    if (!editek_parse_ata_identify((const uint16_t *)port->bounce,
-                                   &sectors, &lba48))
+    if (!editek_parse_ata_identify(words, &sectors, &lba48))
         return 0;
     port->lba48 = (uint8_t)lba48;
     port->sectors = sectors;
