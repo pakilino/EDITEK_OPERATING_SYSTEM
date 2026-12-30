@@ -36,7 +36,9 @@ typedef struct {
     uint8_t drive;
     uint8_t present;
     uint8_t lba48;
+    uint8_t flush_supported;
     uint8_t flush_ext;
+    uint8_t write_cache_may_be_enabled;
     uint64_t sectors;
 } ata_device_t;
 
@@ -122,6 +124,15 @@ static int identify(ata_device_t *d) {
        set bits and advertises 48-bit addressing. */
     uint16_t command_sets = identify_data[83];
     int supports_lba48 = ata_pio_identify_lba48_supported(command_sets);
+    d->flush_supported =
+        (uint8_t)ata_pio_identify_flush_supported(command_sets,
+                                                   supports_lba48);
+    d->flush_ext =
+        (uint8_t)ata_pio_identify_flush_ext_supported(command_sets,
+                                                       supports_lba48);
+    d->write_cache_may_be_enabled =
+        (uint8_t)ata_pio_identify_write_cache_may_be_enabled(
+            identify_data[82], identify_data[85], identify_data[87]);
     uint64_t sectors48 = ata_pio_identify_lba48_sector_count(
         identify_data[100], identify_data[101],
         identify_data[102], identify_data[103]);
@@ -130,12 +141,10 @@ static int identify(ata_device_t *d) {
     if (supports_lba48 && sectors48) {
         const uint64_t limit = 0x0001000000000000ULL;
         d->lba48 = 1;
-        d->flush_ext = (command_sets & (1u << 13)) != 0;
         d->sectors = sectors48 > limit ? limit : sectors48;
     } else {
         if (!sectors28) return 0;
         d->lba48 = 0;
-        d->flush_ext = 0;
         d->sectors = sectors28 > ATA_PIO_LBA28_SECTOR_LIMIT
             ? ATA_PIO_LBA28_SECTOR_LIMIT : sectors28;
     }
@@ -277,6 +286,9 @@ static int wait_flush_complete(uint16_t io) {
 static int ata_flush(block_device_t *bd) {
     ata_device_t *d = (ata_device_t *)bd->context;
     if (!d || !d->present) return 0;
+    /* A disabled/absent write cache needs no flush. Never claim persistence
+       when a possibly active write cache has no supported flush command. */
+    if (!d->flush_supported) return !d->write_cache_may_be_enabled;
     if (!wait_idle(d->io)) {
 #ifdef EDITEK_QEMU_STORAGE_TEST
         ata_flush_diag("EDITEK ATA FLUSH PRE-STATUS", inb((uint16_t)(d->io + ATA_REG_STATUS)));
@@ -312,7 +324,9 @@ size_t ata_pio_init(block_device_t *devices, size_t capacity, uint8_t channel_ma
             d->drive = (uint8_t)drive;
             d->present = 0;
             d->lba48 = 0;
+            d->flush_supported = 0;
             d->flush_ext = 0;
+            d->write_cache_may_be_enabled = 0;
             if (!identify(d)) continue;
             devices[found].name = channel == 0 ? (drive ? "ATA1" : "ATA0") :
                                                    (drive ? "ATA3" : "ATA2");
