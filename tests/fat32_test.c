@@ -813,6 +813,20 @@ static void test_uefi_installer(block_device_t *device) {
     payload.config_data = config;
     payload.config_size = sizeof(config_text);
 
+    /* A low-space ESP is rejected before creating directories or files. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    for (uint32_t cluster = 5u; cluster <= fs.max_cluster; ++cluster)
+        fat_entry(cluster, 0x0FFFFFFFu);
+    uint32_t free_clusters = 0u;
+    assert(fat32_count_free_clusters(&fs, &free_clusters));
+    assert(free_clusters == 0u);
+    memcpy(snapshot, disk, sizeof(disk));
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    assert(memcmp(snapshot, disk, sizeof(disk)) == 0);
+
+    make_volume();
+    assert(fat32_mount(&fs, device));
     assert(editek_uefi_install(&fs, 1, &payload));
     fat32_dirent_t root[8], efi, editek, boot, files[8];
     size_t count = 0u;
