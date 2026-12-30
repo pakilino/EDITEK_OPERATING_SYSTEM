@@ -91,18 +91,42 @@ size_t editek_pci_enumerate(editek_pci_read_fn read, void *rctx,
     return found;
 }
 
-int editek_pci_enable_mmio_bus_master(editek_pci_read_fn read_config,
-                                      editek_pci_write_fn write_config,
-                                      void *context, uint8_t bus,
-                                      uint8_t device, uint8_t function) {
+static int pci_set_command_bits(editek_pci_read_fn read_config,
+                                editek_pci_write_fn write_config,
+                                void *context, uint8_t bus, uint8_t device,
+                                uint8_t function, uint16_t bits) {
     if (!read_config || !write_config || device >= 32u || function >= 8u)
         return 0;
     uint32_t command_status = read_config(context, bus, device, function, 0x04u);
     if (command_status == 0xFFFFFFFFu) return 0;
-    uint32_t command = (command_status & 0xFFFFu) | 0x0006u;
+    uint32_t command = (command_status & 0xFFFFu) | bits;
     /* Write zero to the status half: PCI status bits are write-one-to-clear. */
     if (!write_config(context, bus, device, function, 0x04u, command))
         return 0;
     uint32_t verify = read_config(context, bus, device, function, 0x04u);
-    return verify != 0xFFFFFFFFu && (verify & 0x0006u) == 0x0006u;
+    return verify != 0xFFFFFFFFu && (verify & bits) == bits;
+}
+
+int editek_pci_enable_mmio_decode(editek_pci_read_fn read_config,
+                                  editek_pci_write_fn write_config,
+                                  void *context, uint8_t bus,
+                                  uint8_t device, uint8_t function) {
+    return pci_set_command_bits(read_config, write_config, context, bus,
+                                device, function, 0x0002u);
+}
+
+int editek_pci_enable_bus_master(editek_pci_read_fn read_config,
+                                 editek_pci_write_fn write_config,
+                                 void *context, uint8_t bus,
+                                 uint8_t device, uint8_t function) {
+    return pci_set_command_bits(read_config, write_config, context, bus,
+                                device, function, 0x0004u);
+}
+
+int editek_pci_enable_mmio_bus_master(editek_pci_read_fn read_config,
+                                      editek_pci_write_fn write_config,
+                                      void *context, uint8_t bus,
+                                      uint8_t device, uint8_t function) {
+    return pci_set_command_bits(read_config, write_config, context, bus,
+                                device, function, 0x0006u);
 }
