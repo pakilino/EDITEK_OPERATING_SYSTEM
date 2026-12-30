@@ -22,11 +22,12 @@ typedef struct {
     int read_only;
 } partition_blockdev_t;
 
-/* Detects GPT first, then falls back to validated primary MBR entries. */
+/* Detects GPT first, then falls back to validated MBR/EBR entries.
+   Returns at most PARTITION_MAX_ENTRIES discovered partitions. */
 size_t partition_scan(block_device_t *disk,
                       mbr_partition_t *partitions, size_t capacity);
 
-/* Reads and validates the four primary MBR entries. */
+/* Reads validated primary MBR entries and bounded EBR logical partitions. */
 size_t partition_scan_mbr(block_device_t *disk,
                           mbr_partition_t *partitions, size_t capacity);
 
