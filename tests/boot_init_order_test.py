@@ -129,6 +129,18 @@ if "default_entry: 1" not in limine_config or "timeout: 5" not in limine_config:
     fail("Limine must default to the live entry with a visible selection timeout")
 if "if (kernel_storage_setup_requested())" not in source or "open_app_window(fb,5)" not in source:
     fail("storage setup boot mode must automatically open the storage setup app")
+if "} else if(app==4) {" not in source:
+    fail("Diagnostics application must render a real diagnostics panel")
+for diagnostic in (
+    "diagnostics_storage_device_count",
+    "storage_partition_count",
+    "fat32_volume_count",
+    "diagnostics_controllers.ahci_found",
+    "diagnostics_controllers.nvme_found",
+    "disk_vfs_ready",
+):
+    if diagnostic not in source:
+        fail(f"Diagnostics panel is missing live status: {diagnostic}")
 
 print("PASS: Limine exposes explicit live and storage setup startup choices")
 print("PASS: kernel requests and parses the selected boot mode")
