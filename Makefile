@@ -291,7 +291,7 @@ test-ahci-probe:
 	rm -f /tmp/editek-ahci-probe-test
 
 test-ahci-controller:
-	$(CC) -std=c11 -Wall -Wextra -Werror -fno-builtin -I src -I vendor/limine src/memory.c src/paging.c src/pci.c src/ahci_probe.c src/ahci.c tests/ahci_controller_test.c -o /tmp/editek-ahci-controller-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -fno-builtin -I src -I vendor/limine src/memory.c src/paging.c src/pci.c src/ata_identify.c src/ahci_probe.c src/ahci.c tests/ahci_controller_test.c -o /tmp/editek-ahci-controller-test
 	/tmp/editek-ahci-controller-test
 	rm -f /tmp/editek-ahci-controller-test
 
