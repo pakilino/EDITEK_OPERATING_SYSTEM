@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo sdk-notepad test-installer-flow test-taskbar test-p0-static-analysis test-window-manager test-app-window-manager test-sdk-keyboard test-sdk-heap test-sdk-string test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-ata test-ahci qemu-storage-test
+.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo sdk-notepad test-installer-flow test-taskbar test-boot-mode test-p0-static-analysis test-window-manager test-app-window-manager test-sdk-keyboard test-sdk-heap test-sdk-string test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-ata test-ahci qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -197,6 +197,11 @@ test-taskbar:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/window_manager.c src/taskbar.c tests/taskbar_test.c -o /tmp/editek-taskbar-test
 	/tmp/editek-taskbar-test
 	rm -f /tmp/editek-taskbar-test
+
+test-boot-mode:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/boot_mode_test.c -o /tmp/editek-boot-mode-test
+	/tmp/editek-boot-mode-test
+	rm -f /tmp/editek-boot-mode-test
 
 test-installer-flow:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/installer_flow.c tests/installer_flow_test.c -o /tmp/editek-installer-flow-test
