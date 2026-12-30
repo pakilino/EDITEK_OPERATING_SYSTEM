@@ -4,6 +4,8 @@ EDITEK OS is an independent x86-64 operating system intended to provide a usable
 
 This is one integrated product target, not a sequence of user-facing stages. Work may require multiple engineering commits and automated test runs, but experimental intermediate builds are not to be presented as finished releases. The final release is accepted only when the complete acceptance requirements below pass together.
 
+**First-release direction:** EDITEK OS will target a smaller, genuinely usable real-PC MVP before the full long-term feature set is complete. The MVP's required scope and acceptance gates are defined in [MINIMAL_RELEASE.md](MINIMAL_RELEASE.md). This roadmap remains the long-term destination; deferred capabilities here must not block the first release unless they are necessary for the explicitly supported hardware profile or safe operation.
+
 ## Current baseline and honest status
 
 The default branch `main` is currently at commit `68383a5d8f2cfe852c610003b6ae87d3d781cea7`. Its latest recorded build is [workflow #1930](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52505671356), which completed successfully. This proves that the workflow's host-side checks, kernel build, and ISO packaging steps passed; it does not prove that this ISO boots or that the OS is generally usable.
