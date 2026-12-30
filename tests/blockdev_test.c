@@ -53,6 +53,13 @@ int main(void) {
     assert(!ata_pio_lba48_range_valid(lba48_limit - 1u, 2u,
                                       lba48_limit));
 
+    /* LBA48 is advertised only when IDENTIFY word 83 is valid. */
+    assert(ata_pio_identify_lba48_supported(0x4400u));
+    assert(!ata_pio_identify_lba48_supported(0x8400u));
+    assert(!ata_pio_identify_lba48_supported(0xC400u));
+    assert(!ata_pio_identify_lba48_supported(0x0400u));
+    assert(!ata_pio_identify_lba48_supported(0x4000u));
+
     /* IDENTIFY word 106 may advertise a non-512-byte logical sector. */
     assert(ata_pio_identify_512byte_sectors_valid(0, 0, 0));
     assert(ata_pio_identify_512byte_sectors_valid(0x4000u, 0, 0));
