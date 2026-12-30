@@ -200,6 +200,38 @@ static int cluster_lba(fat32_fs_t *fs, uint32_t cluster, uint64_t *lba) {
     return 1;
 }
 
+int fat32_count_free_clusters(fat32_fs_t *fs, uint32_t *free_count) {
+    if (!fs || !fs->mounted || !fs->device || !fs->device->read ||
+        !free_count || !fs->sectors_per_fat || !fs->sectors_per_cluster ||
+        fs->max_cluster < 2u)
+        return 0;
+    uint32_t fat_index = fs->fat_mirroring_enabled ? 0u : fs->active_fat;
+    if (fat_index >= fs->fat_count) return 0;
+    uint64_t fat_start = (uint64_t)fs->reserved_sectors +
+                         (uint64_t)fat_index * fs->sectors_per_fat;
+    if (fat_start + fs->sectors_per_fat > fs->total_sectors) return 0;
+
+    uint32_t available = 0u;
+    uint8_t sector[512] __attribute__((aligned(2)));
+    for (uint32_t sector_index = 0; sector_index < fs->sectors_per_fat;
+         ++sector_index) {
+        if (!blockdev_read(fs->device, fat_start + sector_index, 1u, sector))
+            return 0;
+        uint64_t first_entry = (uint64_t)sector_index * 128u;
+        for (uint32_t entry_index = 0; entry_index < 128u; ++entry_index) {
+            uint64_t cluster = first_entry + entry_index;
+            if (cluster < 2u || cluster > fs->max_cluster) continue;
+            uint32_t value = (uint32_t)sector[entry_index * 4u] |
+                ((uint32_t)sector[entry_index * 4u + 1u] << 8) |
+                ((uint32_t)sector[entry_index * 4u + 2u] << 16) |
+                ((uint32_t)sector[entry_index * 4u + 3u] << 24);
+            if ((value & 0x0FFFFFFFu) == 0u) ++available;
+        }
+    }
+    *free_count = available;
+    return 1;
+}
+
 int fat32_mount(fat32_fs_t *fs, block_device_t *device) {
     if (!fs) return 0;
     fs->mounted = 0;

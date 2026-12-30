@@ -50,8 +50,8 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
                      const void *buffer, size_t length);
 /* Deletes only a regular writable file and releases its cluster chain. */
 int fat32_delete_file(fat32_fs_t *fs, const fat32_dirent_t *file);
-/* Creates an empty regular 8.3 file in an existing directory.
- * Existing names are never replaced; full directories fail without mutation.
+/* Creates an empty regular 8.3 file; full directories grow by one cluster.
+ * Existing names are never replaced.
  */
 int fat32_create_file(fat32_fs_t *fs, const fat32_dirent_t *directory,
                       const char *name, fat32_dirent_t *created);
@@ -62,6 +62,8 @@ int fat32_create_file_lfn13(fat32_fs_t *fs,
 int fat32_create_directory(fat32_fs_t *fs,
                            const fat32_dirent_t *parent,
                            const char *name, fat32_dirent_t *created);
+/* Counts free data clusters using the active FAT. */
+int fat32_count_free_clusters(fat32_fs_t *fs, uint32_t *free_count);
 /* Allocates and zeroes one cluster; caller must link it into a chain. */
 int fat32_allocate_cluster(fat32_fs_t *fs, uint32_t *cluster_out);
 

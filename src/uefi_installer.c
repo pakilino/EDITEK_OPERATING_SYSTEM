@@ -207,6 +207,20 @@ int editek_uefi_install(fat32_fs_t *fs, int is_efi_system_partition,
     if (find_entry(fs, fs->root_cluster, "limine.conf", NULL) != 0)
         return 0;
 
+    uint64_t cluster_bytes =
+        (uint64_t)fs->sectors_per_cluster * 512u;
+    if (!cluster_bytes) return 0;
+    uint64_t required_clusters =
+        ((uint64_t)payload->kernel_size + cluster_bytes - 1u) / cluster_bytes +
+        ((uint64_t)payload->bootloader_size + cluster_bytes - 1u) / cluster_bytes +
+        ((uint64_t)payload->config_size + cluster_bytes - 1u) / cluster_bytes;
+    required_clusters += (efi_found == 0) + (editek_found == 0) +
+                         (boot_found == 0) + 3u;
+    uint32_t free_clusters = 0u;
+    if (!fat32_count_free_clusters(fs, &free_clusters) ||
+        free_clusters < required_clusters)
+        return 0;
+
     if (!ensure_directory(fs, NULL, fs->root_cluster, "EFI", &efi_directory))
         return 0;
     if (!ensure_directory(fs, &efi_directory, efi_directory.first_cluster,

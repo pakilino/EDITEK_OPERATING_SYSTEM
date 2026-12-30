@@ -743,6 +743,19 @@ static void test_create_file(block_device_t *device) {
 
 
 
+static void test_fat32_free_cluster_count(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    uint32_t free_count = 0u;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_count_free_clusters(&fs, &free_count));
+    assert(free_count == fs.cluster_count - 3u);
+    fat32_dirent_t directory;
+    assert(fat32_create_directory(&fs, 0, "COUNT", &directory));
+    assert(fat32_count_free_clusters(&fs, &free_count));
+    assert(free_count == fs.cluster_count - 4u);
+}
+
 static void test_uefi_installer(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -1443,6 +1456,7 @@ int main(void) {
     test_create_file_in_subdirectory(&device);
     test_create_directories(&device);
     test_delete_file(&device);
+    test_fat32_free_cluster_count(&device);
     test_uefi_installer(&device);
     test_full_directory_extension(&device);
     test_create_lfn_file(&device);
