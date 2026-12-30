@@ -87,7 +87,7 @@ test-power:
 	/tmp/editek-power-test
 	rm -f /tmp/editek-power-test
 
-test-blockdev:
+test-blockdev: test-power
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c tests/blockdev_test.c -o /tmp/editek-blockdev-test
 	/tmp/editek-blockdev-test
 	rm -f /tmp/editek-blockdev-test
