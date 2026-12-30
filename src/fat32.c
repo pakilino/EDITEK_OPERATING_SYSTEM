@@ -865,7 +865,7 @@ static int fat32_encode_short_name(const char *name, uint8_t output[11]) {
             output[8u + extension++] = ch;
         }
     }
-    return base != 0u;
+    return base != 0u && (!in_extension || extension != 0u);
 }
 
 int fat32_create_file(fat32_fs_t *fs,
