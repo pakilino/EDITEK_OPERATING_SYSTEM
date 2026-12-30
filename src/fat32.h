@@ -51,7 +51,7 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
 /* Creates an empty regular 8.3 file in an existing directory.
  * Existing names are never replaced; full directories fail without mutation.
  */
-int fat32_create_file(fat32_fs_t *fs, uint32_t directory_cluster,
+int fat32_create_file(fat32_fs_t *fs, const fat32_dirent_t *directory,
                       const char *name, fat32_dirent_t *created);
 /* Allocates and zeroes one cluster; caller must link it into a chain. */
 int fat32_allocate_cluster(fat32_fs_t *fs, uint32_t *cluster_out);
