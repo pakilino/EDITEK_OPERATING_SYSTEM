@@ -1,0 +1,193 @@
+#include "uefi_installer.h"
+
+static void copy_entry(fat32_dirent_t *destination,
+                       const fat32_dirent_t *source) {
+    for (size_t i = 0; i <= FAT32_NAME_MAX; ++i)
+        destination->name[i] = source->name[i];
+    destination->attributes = source->attributes;
+    destination->first_cluster = source->first_cluster;
+    destination->size = source->size;
+    destination->directory_sector = source->directory_sector;
+    destination->directory_offset = source->directory_offset;
+}
+
+static int ascii_name_equal(const char *left, const char *right) {
+    if (!left || !right) return 0;
+    while (*left && *right) {
+        char a = *left++, b = *right++;
+        if (a >= 'a' && a <= 'z') a = (char)(a - 'a' + 'A');
+        if (b >= 'a' && b <= 'z') b = (char)(b - 'a' + 'A');
+        if (a != b) return 0;
+    }
+    return *left == 0 && *right == 0;
+}
+
+/* Returns 1 when found, 0 when absent, and -1 on an enumeration error. */
+static int find_entry(fat32_fs_t *fs, uint32_t directory_cluster,
+                      const char *name, fat32_dirent_t *found) {
+    size_t start_index = 0u;
+    for (size_t page = 0; page < 4096u; ++page) {
+        fat32_dirent_t entries[32];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(fs, directory_cluster, start_index,
+                                       entries, 32u, &count, &has_more))
+            return -1;
+        for (size_t i = 0; i < count; ++i) {
+            if (ascii_name_equal(entries[i].name, name)) {
+                if (found) copy_entry(found, &entries[i]);
+                return 1;
+            }
+        }
+        if (!has_more) return 0;
+        if (!count) return -1;
+        start_index += count;
+    }
+    return -1;
+}
+
+static int ensure_directory(fat32_fs_t *fs,
+                            const fat32_dirent_t *parent,
+                            uint32_t parent_cluster,
+                            const char *name,
+                            fat32_dirent_t *directory) {
+    fat32_dirent_t existing;
+    int found = find_entry(fs, parent_cluster, name, &existing);
+    if (found < 0) return 0;
+    if (found == 1) {
+        if (!(existing.attributes & 0x10u) || (existing.attributes & 0x08u))
+            return 0;
+        copy_entry(directory, &existing);
+        return 1;
+    }
+    return fat32_create_directory(fs, parent, name, directory);
+}
+
+static int verify_file(fat32_fs_t *fs, uint32_t directory_cluster,
+                       const char *name, const void *expected,
+                       size_t expected_size) {
+    fat32_dirent_t file;
+    if (find_entry(fs, directory_cluster, name, &file) != 1 ||
+        (file.attributes & (0x01u | 0x08u | 0x10u)) ||
+        file.size != expected_size)
+        return 0;
+    const uint8_t *bytes = (const uint8_t *)expected;
+    uint8_t scratch[512];
+    size_t offset = 0u;
+    while (offset < expected_size) {
+        size_t chunk = expected_size - offset;
+        if (chunk > sizeof(scratch)) chunk = sizeof(scratch);
+        if (!fat32_read_file(fs, &file, offset, scratch, chunk))
+            return 0;
+        for (size_t i = 0; i < chunk; ++i)
+            if (scratch[i] != bytes[offset + i]) return 0;
+        offset += chunk;
+    }
+    return 1;
+}
+
+static void rollback_file(fat32_fs_t *fs, uint32_t directory_cluster,
+                          const char *name) {
+    fat32_dirent_t file;
+    if (find_entry(fs, directory_cluster, name, &file) == 1 &&
+        !(file.attributes & (0x08u | 0x10u)))
+        (void)fat32_delete_file(fs, &file);
+}
+
+static int create_write_verify(fat32_fs_t *fs,
+                               const fat32_dirent_t *directory,
+                               uint32_t directory_cluster,
+                               const char *name, int use_lfn,
+                               const void *data, size_t size) {
+    fat32_dirent_t existing;
+    if (find_entry(fs, directory_cluster, name, &existing) != 0)
+        return 0;
+    fat32_dirent_t created;
+    int created_ok = use_lfn
+        ? fat32_create_file_lfn13(fs, directory, name, &created)
+        : fat32_create_file(fs, directory, name, &created);
+    if (!created_ok) return 0;
+    if (!fat32_write_file(fs, &created, data, size) ||
+        !verify_file(fs, directory_cluster, name, data, size)) {
+        rollback_file(fs, directory_cluster, name);
+        return 0;
+    }
+    return 1;
+}
+
+int editek_uefi_install(fat32_fs_t *fs, int is_efi_system_partition,
+                        const editek_uefi_install_payload_t *payload) {
+    if (!is_efi_system_partition || !fs || !fs->mounted || !fs->device ||
+        !fs->device->write || !fs->device->flush || !payload ||
+        !payload->kernel_data || !payload->kernel_size ||
+        !payload->bootloader_data || !payload->bootloader_size ||
+        !payload->config_data || !payload->config_size ||
+        payload->kernel_size > 0xFFFFFFFFu ||
+        payload->bootloader_size > 0xFFFFFFFFu ||
+        payload->config_size > 0xFFFFFFFFu)
+        return 0;
+
+    fat32_dirent_t efi_directory, editek_directory, boot_directory;
+    fat32_dirent_t root_efi, root_boot;
+    int efi_found = find_entry(fs, fs->root_cluster, "EFI", &root_efi);
+    int boot_found = find_entry(fs, fs->root_cluster, "BOOT", &root_boot);
+    if (efi_found < 0 || boot_found < 0) return 0;
+    if (efi_found == 1 && !(root_efi.attributes & 0x10u)) return 0;
+    if (boot_found == 1 && !(root_boot.attributes & 0x10u)) return 0;
+
+    int editek_found = 0;
+    if (efi_found == 1) {
+        editek_found = find_entry(fs, root_efi.first_cluster,
+                                  "EDITEK", &editek_directory);
+        if (editek_found < 0 ||
+            (editek_found == 1 && !(editek_directory.attributes & 0x10u)))
+            return 0;
+    }
+    if (efi_found == 1 && editek_found == 1) {
+        if (find_entry(fs, editek_directory.first_cluster,
+                       "BOOTX64.EFI", NULL) != 0)
+            return 0;
+    }
+    if (boot_found == 1 &&
+        find_entry(fs, root_boot.first_cluster, "EDITEK-K.ELF", NULL) != 0)
+        return 0;
+    if (find_entry(fs, fs->root_cluster, "limine.conf", NULL) != 0)
+        return 0;
+
+    if (!ensure_directory(fs, NULL, fs->root_cluster, "EFI", &efi_directory))
+        return 0;
+    if (!ensure_directory(fs, &efi_directory, efi_directory.first_cluster,
+                          "EDITEK", &editek_directory))
+        return 0;
+    if (!ensure_directory(fs, NULL, fs->root_cluster, "BOOT", &boot_directory))
+        return 0;
+
+    int bootloader_written = 0;
+    int kernel_written = 0;
+    if (!create_write_verify(fs, &editek_directory,
+                             editek_directory.first_cluster,
+                             "BOOTX64.EFI", 0,
+                             payload->bootloader_data,
+                             payload->bootloader_size))
+        return 0;
+    bootloader_written = 1;
+
+    if (!create_write_verify(fs, &boot_directory,
+                             boot_directory.first_cluster,
+                             "EDITEK-K.ELF", 0,
+                             payload->kernel_data, payload->kernel_size)) {
+        rollback_file(fs, editek_directory.first_cluster, "BOOTX64.EFI");
+        return 0;
+    }
+    kernel_written = 1;
+
+    if (!create_write_verify(fs, NULL, fs->root_cluster, "limine.conf", 1,
+                             payload->config_data, payload->config_size)) {
+        if (kernel_written)
+            rollback_file(fs, boot_directory.first_cluster, "EDITEK-K.ELF");
+        if (bootloader_written)
+            rollback_file(fs, editek_directory.first_cluster, "BOOTX64.EFI");
+        return 0;
+    }
+    return 1;
+}

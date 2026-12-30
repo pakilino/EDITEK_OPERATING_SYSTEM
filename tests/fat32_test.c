@@ -1,4 +1,5 @@
 #include "fat32.h"
+#include "uefi_installer.h"
 #include "partition.h"
 #include "vfs.h"
 #include "editekfs.h"
@@ -706,6 +707,79 @@ static void test_create_file(block_device_t *device) {
 
 
 
+
+static void test_uefi_installer(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    uint8_t kernel[1200], bootloader[700], config[220];
+    for (size_t i = 0; i < sizeof(kernel); ++i)
+        kernel[i] = (uint8_t)((i * 3u + 17u) & 0xFFu);
+    for (size_t i = 0; i < sizeof(bootloader); ++i)
+        bootloader[i] = (uint8_t)((i * 7u + 29u) & 0xFFu);
+    const char config_text[] =
+        "timeout: 5\n"
+        "default_entry: 1\n"
+        "/EDITEK OS - Installed UEFI\n"
+        "    protocol: limine\n"
+        "    path: boot():/boot/EDITEK-K.ELF\n"
+        "    cmdline: editek.mode=live\n";
+    memcpy(config, config_text, sizeof(config_text));
+    editek_uefi_install_payload_t payload = {
+        kernel, sizeof(kernel), bootloader, sizeof(bootloader),
+        config, sizeof(config_text)
+    };
+    assert(fat32_mount(&fs, device));
+    uint8_t snapshot[sizeof(disk)];
+    memcpy(snapshot, disk, sizeof(disk));
+    assert(!editek_uefi_install(&fs, 0, &payload));
+    assert(memcmp(snapshot, disk, sizeof(disk)) == 0);
+
+    assert(editek_uefi_install(&fs, 1, &payload));
+    fat32_dirent_t root[8], efi, editek, boot, files[8];
+    size_t count = 0u;
+    assert(fat32_list_root(&fs, root, 8u, &count));
+    assert(find_named_entry(root, count, "EFI", &efi));
+    assert(find_named_entry(root, count, "BOOT", &boot));
+    assert(find_named_entry(root, count, "limine.conf", 0));
+    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
+    assert(find_named_entry(files, count, "EDITEK", &editek));
+    assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
+    fat32_dirent_t boot_file;
+    assert(find_named_entry(files, count, "BOOTX64.EFI", &boot_file));
+    uint8_t recovered_boot[sizeof(bootloader)];
+    assert(fat32_read_file(&fs, &boot_file, 0u, recovered_boot,
+                           sizeof(recovered_boot)));
+    assert(memcmp(recovered_boot, bootloader, sizeof(bootloader)) == 0);
+    assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u, &count));
+    fat32_dirent_t kernel_file;
+    assert(find_named_entry(files, count, "EDITEK-K.ELF", &kernel_file));
+    uint8_t recovered_kernel[sizeof(kernel)];
+    assert(fat32_read_file(&fs, &kernel_file, 0u, recovered_kernel,
+                           sizeof(recovered_kernel)));
+    assert(memcmp(recovered_kernel, kernel, sizeof(kernel)) == 0);
+
+    /* Reinstall refuses to replace existing EDITEK files. */
+    uint8_t replacement[sizeof(bootloader)];
+    memset(replacement, 0xE1, sizeof(replacement));
+    payload.bootloader_data = replacement;
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    assert(fat32_read_file(&fs, &boot_file, 0u, recovered_boot,
+                           sizeof(recovered_boot)));
+    assert(memcmp(recovered_boot, bootloader, sizeof(bootloader)) == 0);
+
+    /* A failed first data-cluster write removes the newly-created file. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    fail_write_lba = 8u;
+    payload.bootloader_data = bootloader;
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    fail_write_lba = UINT64_MAX;
+    assert(fat32_list_root(&fs, root, 8u, &count));
+    assert(!find_named_entry(root, count, "limine.conf", 0));
+    assert(fat32_list_directory(&fs, 7u, files, 8u, &count));
+    assert(count == 0u);
+}
+
 static void test_delete_file(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -1220,6 +1294,7 @@ int main(void) {
     test_create_file_in_subdirectory(&device);
     test_create_directories(&device);
     test_delete_file(&device);
+    test_uefi_installer(&device);
     test_create_lfn_file(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
