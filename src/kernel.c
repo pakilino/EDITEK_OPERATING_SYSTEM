@@ -952,6 +952,7 @@ static void files_load_fat_directory(void) {
         return;
     }
     fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
+    files_fat_has_more = 0;
     if (!volume->mounted || !fat32_list_directory_page(
             volume, files_fat_cluster_stack[files_fat_depth - 1u],
             files_fat_page_start, files_fat_entries, 64u,
