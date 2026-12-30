@@ -313,8 +313,10 @@ int main(void) {
     put64(header + 72u, 2u);
     put32(header + 80u, PARTITION_MAX_ENTRIES);
     put32(header + 84u, 128u);
+    uint8_t *gpt_array =
+        (uint8_t *)disk + 2u * BLOCKDEV_SECTOR_SIZE;
     for (uint32_t i = 0; i < PARTITION_MAX_ENTRIES; ++i) {
-        uint8_t *gpt_entry = &disk[2][i * 128u];
+        uint8_t *gpt_entry = gpt_array + i * 128u;
         gpt_entry[0] = 1u;
         gpt_entry[16] = (uint8_t)(i + 1u);
         uint64_t first = 40u + (uint64_t)i * 10u;
@@ -322,7 +324,7 @@ int main(void) {
         put64(gpt_entry + 40u, first + 4u);
     }
     put32(header + 88u,
-          crc32_test(&disk[2][0], PARTITION_MAX_ENTRIES * 128u));
+          crc32_test(gpt_array, PARTITION_MAX_ENTRIES * 128u));
     put32(header + 16u, crc32_test(header, 92u));
     assert(partition_scan(&diskdev, entries, PARTITION_MAX_ENTRIES) ==
            PARTITION_MAX_ENTRIES);
@@ -334,7 +336,7 @@ int main(void) {
     /* A small output buffer must not hide a malformed final GPT entry. */
     assert(partition_scan(&diskdev, entries, 1u) == 1u);
     uint8_t *last_entry =
-        &disk[2][(PARTITION_MAX_ENTRIES - 1u) * 128u];
+        gpt_array + (PARTITION_MAX_ENTRIES - 1u) * 128u;
     put64(last_entry + 40u, 2000u);
     put32(header + 88u,
           crc32_test(&disk[2][0], PARTITION_MAX_ENTRIES * 128u));
