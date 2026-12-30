@@ -653,6 +653,22 @@ int editekfs_mount(block_device_t *device) {
     return 1;
 }
 
+int editekfs_is_v2(block_device_t *device) {
+    fs_super_t super __attribute__((aligned(2)));
+    if (!device || !device->read ||
+        device->sector_count < (uint64_t)FS_DATA_LBA + 1u ||
+        !blockdev_read(device, FS_SUPER_LBA, 1, &super))
+        return 0;
+    return bytes_equal(super.magic, FS_SUPER_MAGIC, sizeof(super.magic)) &&
+           super.version == EDITEKFS_VERSION &&
+           super.node_count == EDITEKFS_MAX_NODES &&
+           super.device_sectors <= device->sector_count &&
+           super.device_sectors >= (uint64_t)FS_DATA_LBA + 1u &&
+           super.data_start_lba == FS_DATA_LBA &&
+           super.data_sector_count ==
+               super.device_sectors - super.data_start_lba;
+}
+
 int editekfs_is_v1(block_device_t *device) {
     static const uint8_t expected_magic[8] =
         {'E','D','I','T','E','K','F','S'};
