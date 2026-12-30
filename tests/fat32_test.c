@@ -359,6 +359,49 @@ static void test_mirrored_fat_allocation(block_device_t *device) {
         assert(disk[6][i] == 0u);
 }
 
+static void test_active_fat_cluster_allocation(block_device_t *device) {
+    make_volume();
+    uint8_t root[BLOCKDEV_SECTOR_SIZE];
+    uint8_t first_data[BLOCKDEV_SECTOR_SIZE];
+    uint8_t second_data[BLOCKDEV_SECTOR_SIZE];
+    memcpy(root, disk[2], sizeof(root));
+    memcpy(first_data, disk[3], sizeof(first_data));
+    memcpy(second_data, disk[4], sizeof(second_data));
+    memcpy(disk[3], root, sizeof(root));
+    memcpy(disk[4], first_data, sizeof(first_data));
+    memcpy(disk[5], second_data, sizeof(second_data));
+    memset(disk[1], 0, BLOCKDEV_SECTOR_SIZE);
+    memset(disk[2], 0, BLOCKDEV_SECTOR_SIZE);
+    disk[0][16] = 2u;
+    put16(disk[0] + 40, 0x0081u); /* Mirroring off; FAT 1 active. */
+
+    for (uint32_t copy = 0; copy < 2u; ++copy) {
+        fat_entry_copy(copy, 2u, 0x0FFFFFFFu);
+        fat_entry_copy(copy, 3u, 4u);
+        fat_entry_copy(copy, 4u, 0x0FFFFFFFu);
+    }
+    /* FAT 0 marks cluster 5 occupied; active FAT 1 leaves it free. */
+    fat_entry_copy(0u, 5u, 0x0FFFFFFFu);
+
+    fat32_fs_t fs = {0};
+    assert(fat32_mount(&fs, device));
+    assert(fs.active_fat == 1u);
+    assert(fs.fat_mirroring_enabled == 0);
+    uint32_t allocated = 0u;
+    assert(fat32_allocate_cluster(&fs, &allocated));
+    assert(allocated == 5u);
+
+    size_t offset = 5u * 4u;
+    assert(disk[1][offset] == 0xFFu);
+    assert(disk[1][offset + 1u] == 0xFFu);
+    assert(disk[1][offset + 2u] == 0xFFu);
+    assert(disk[1][offset + 3u] == 0x0Fu);
+    assert(disk[2][offset] == 0xFFu);
+    assert(disk[2][offset + 1u] == 0xFFu);
+    assert(disk[2][offset + 2u] == 0xFFu);
+    assert(disk[2][offset + 3u] == 0x0Fu);
+}
+
 static void test_cluster_allocation_exhaustion(block_device_t *device) {
     make_volume();
     for (uint32_t cluster = 5u; cluster <= 127u; ++cluster)
@@ -420,6 +463,7 @@ int main(void) {
     test_in_place_file_write(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
+    test_active_fat_cluster_allocation(&device);
     test_cluster_allocation_exhaustion(&device);
 
     /* Invalid sector geometry must not mount. */
