@@ -6,6 +6,7 @@
 
 #define TEST_SECTORS 128u
 static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
+static uint64_t fail_write_lba = UINT64_MAX;
 
 static void put16(uint8_t *p, uint16_t value) {
     p[0] = (uint8_t)value; p[1] = (uint8_t)(value >> 8);
@@ -26,7 +27,7 @@ static int disk_write(block_device_t *device, uint64_t lba,
                       uint32_t count, const void *buffer) {
     (void)device;
     if (!buffer || !count || lba >= TEST_SECTORS ||
-        count > TEST_SECTORS - lba) return 0;
+        count > TEST_SECTORS - lba || lba == fail_write_lba) return 0;
     memcpy(&disk[lba][0], buffer, (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
 }
@@ -336,7 +337,15 @@ static void test_mirrored_fat_allocation(block_device_t *device) {
     fat32_fs_t fs = {0};
     assert(fat32_mount(&fs, device));
     assert(fs.fat_mirroring_enabled == 1);
-    uint32_t allocated = 0u;
+    uint32_t allocated = 0xDEADBEEFu;
+    /* Fail the second FAT copy: the first copy must be rolled back. */
+    fail_write_lba = 2u;
+    assert(!fat32_allocate_cluster(&fs, &allocated));
+    assert(allocated == 0xDEADBEEFu);
+    assert(disk[1][5u * 4u] == 0u);
+    assert(disk[2][5u * 4u] == 0u);
+    fail_write_lba = UINT64_MAX;
+
     assert(fat32_allocate_cluster(&fs, &allocated));
     assert(allocated == 5u);
     for (uint32_t copy = 0; copy < 2u; ++copy) {
