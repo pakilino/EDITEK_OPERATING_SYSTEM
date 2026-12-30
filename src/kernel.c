@@ -82,13 +82,17 @@ __attribute__((used, section(".limine_requests")))
 static volatile struct limine_executable_cmdline_request executable_cmdline_request = {
     .id = LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID, .revision = 0, .response = NULL
 };
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_executable_file_request executable_file_request = {
+    .id = LIMINE_EXECUTABLE_FILE_REQUEST_ID, .revision = 0, .response = NULL
+};
 static struct limine_internal_module installer_uefi_module = {
-    .path = "/EFI/BOOT/BOOTX64.EFI",
+    .path = "../EFI/BOOT/BOOTX64.EFI",
     .string = "editek-uefi-bootloader",
     .flags = 0
 };
 static struct limine_internal_module installer_config_module = {
-    .path = "/limine.conf",
+    .path = "../limine.conf",
     .string = "editek-limine-config",
     .flags = 0
 };
@@ -104,6 +108,7 @@ static volatile struct limine_module_request installer_module_request = {
     .internal_module_count = 2,
     .internal_modules = installer_internal_modules
 };
+static struct limine_file *installer_kernel_file;
 static struct limine_file *installer_uefi_bootloader_file;
 static struct limine_file *installer_limine_config_file;
 __attribute__((used, section(".limine_requests_end")))
@@ -138,6 +143,9 @@ static struct limine_file *kernel_find_installer_module(const char *identifier) 
 }
 
 static void kernel_installer_modules_init(void) {
+    struct limine_executable_file_response *executable =
+        executable_file_request.response;
+    installer_kernel_file = executable ? executable->executable_file : NULL;
     installer_uefi_bootloader_file =
         kernel_find_installer_module("editek-uefi-bootloader");
     installer_limine_config_file =
@@ -145,7 +153,9 @@ static void kernel_installer_modules_init(void) {
 }
 
 static int kernel_installer_modules_ready(void) {
-    return installer_uefi_bootloader_file && installer_limine_config_file;
+    return installer_kernel_file && installer_kernel_file->address &&
+           installer_kernel_file->size &&
+           installer_uefi_bootloader_file && installer_limine_config_file;
 }
 
 static int kernel_storage_setup_requested(void) {
