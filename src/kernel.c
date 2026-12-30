@@ -45,6 +45,7 @@ static int storage_controller_visit(void *context, const editek_pci_device_t *de
 }
 #include "taskbar.h"
 #include "installer_flow.h"
+#include "boot_mode.h"
 #include "app_package.h"
 #include "app_data.h"
 
@@ -92,21 +93,9 @@ static const void *acpi_phys_map(void *ctx, uint64_t pa, size_t length) {
 static int kernel_storage_setup_requested(void) {
     struct limine_executable_cmdline_response *response =
         executable_cmdline_request.response;
-    if (!response || !response->cmdline) return 0;
-    static const char option[] = "editek.mode=storage-setup";
-    const char *cursor = response->cmdline;
-    while (*cursor) {
-        while (*cursor == ' ' || *cursor == '\t') ++cursor;
-        const char *start = cursor;
-        while (*cursor && *cursor != ' ' && *cursor != '\t') ++cursor;
-        size_t length = (size_t)(cursor - start);
-        if (length == sizeof(option) - 1u) {
-            size_t i = 0;
-            while (i < length && start[i] == option[i]) ++i;
-            if (i == length) return 1;
-        }
-    }
-    return 0;
+    return response &&
+        editek_boot_mode_parse(response->cmdline) ==
+            EDITEK_BOOT_MODE_STORAGE_SETUP;
 }
 
 static void halt_forever(void) {
