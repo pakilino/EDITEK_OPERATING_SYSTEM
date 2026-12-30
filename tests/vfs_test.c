@@ -64,6 +64,33 @@ int main(void) {
     assert(vfs_get(copied) == NULL);
     assert(vfs_delete(folder));
 
+    /* Recursive directory copy preserves nested folders and file contents. */
+    int tree = vfs_create_directory(root, "TREE");
+    assert(tree >= 0);
+    int subfolder = vfs_create_directory(tree, "SUB");
+    assert(subfolder >= 0);
+    int nested_file = vfs_create_file(subfolder, "NESTED.TXT",
+                                      "RECURSIVE COPY CONTENT");
+    assert(nested_file >= 0);
+    int tree_copy = vfs_copy_node(tree, root, "TREE_COPY");
+    assert(tree_copy >= 0);
+    assert(vfs_get(tree_copy)->type == VFS_DIRECTORY);
+    int copied_subfolder = vfs_child_at(tree_copy, 0);
+    assert(copied_subfolder >= 0);
+    assert(vfs_get(copied_subfolder)->type == VFS_DIRECTORY);
+    int copied_nested_file = vfs_child_at(copied_subfolder, 0);
+    assert(copied_nested_file >= 0);
+    memset(contents, 0, sizeof(contents));
+    assert(vfs_read_file(copied_nested_file, contents, sizeof(contents)) == 22u);
+    assert(strcmp(contents, "RECURSIVE COPY CONTENT") == 0);
+    assert(vfs_copy_node(tree, subfolder, "INVALID_COPY") == -1);
+    assert(vfs_delete(copied_nested_file));
+    assert(vfs_delete(copied_subfolder));
+    assert(vfs_delete(tree_copy));
+    assert(vfs_delete(nested_file));
+    assert(vfs_delete(subfolder));
+    assert(vfs_delete(tree));
+
     /* Deleted slots remain reusable even after the node table reached capacity. */
     int allocated[VFS_MAX_NODES];
     size_t allocated_count = 0;
