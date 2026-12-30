@@ -2671,7 +2671,7 @@ void kmain(void) {
     int ahci_ready = 0;
     int safe_mode = kernel_safe_mode_enabled();
     if (safe_mode) {
-        boot_diag("EDITEK BOOT: SAFE MODE - AHCI DMA DISABLED\r\n");
+        boot_diag("EDITEK BOOT: SAFE MODE - AHCI INITIALIZATION SKIPPED\r\n");
     } else if (editek_ahci_probe(&ahci_controller)) {
         if (editek_ahci_initialize(&kernel_address_space, &ahci_controller,
                                    &ahci_info)) {
