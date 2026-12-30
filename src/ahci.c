@@ -154,6 +154,7 @@ int editek_ahci_initialize(vmm_space_t *kernel_space,
     abar[AHCI_GHC / 4u] = AHCI_GHC_AE;
     if (!(abar[AHCI_GHC / 4u] & AHCI_GHC_AE)) return 0;
     if (!editek_ahci_parse_registers(abar, info)) return 0;
+    ahci_global_registers = abar;
     return 1;
 }
 
@@ -270,7 +271,8 @@ static void ahci_release_page(uint64_t *physical, void **virtual_address) {
 
 static void ahci_release_port(ahci_port_t *port) {
     if (!port) return;
-    if (port->started) (void)ahci_stop_engine(port);
+    /* Never free DMA memory while the controller may still own the engine. */
+    if (port->prepared && !ahci_stop_engine(port)) return;
     void *command_list = port->command_list;
     void *received_fis = port->registers
         ? pmm_phys_to_virt(port->received_fis_physical) : 0;
@@ -356,6 +358,7 @@ static int ahci_issue(ahci_port_t *port, uint8_t command, uint64_t lba,
                       int identify) {
     if (!port || !port->started || !port->command_list ||
         !port->command_table || !port->bounce) return 0;
+    if (!ahci_wait_clear(&port->registers[AHCI_PORT_CI / 4u], 1u)) return 0;
     volatile uint32_t *tfd = &port->registers[AHCI_PORT_TFD / 4u];
     if (!ahci_wait_clear(tfd, AHCI_TFD_BSY | AHCI_TFD_DRQ)) return 0;
 
