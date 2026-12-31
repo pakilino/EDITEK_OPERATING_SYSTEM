@@ -1151,7 +1151,7 @@ static void test_create_long_lfn_file(block_device_t *device) {
     uint8_t before[BLOCKDEV_SECTOR_SIZE];
     memcpy(before, disk[5], sizeof(before));
     assert(!fat32_create_file_lfn13(&fs, 0,
-        "ABCDEF-another-long-name.txt", &created));
+        "ABCDEFANOTHERLONGNAME", &created));
     assert(!fat32_create_file_lfn13(&fs, 0, "INVALID NAME. ", &created));
     assert(memcmp(before, disk[5], sizeof(before)) == 0);
 
