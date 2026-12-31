@@ -2873,7 +2873,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             int in_disks = files_view_mode == 3;
             int in_partitions = files_view_mode == 1;
             draw_text(fb,x+20,y+82,
-                      in_disks ? "CONNECTED PHYSICAL DISKS" :
+                      in_disks ? "DETECTED SUPPORTED DISKS" :
                       (in_partitions ? "PARTITIONS ON SELECTED DISK" : "FAT32 DIRECTORY"),
                       muted,1);
             size_t count = in_disks ? storage_count :
@@ -2881,7 +2881,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     ? files_disk_partition_count(files_selected_disk_index)
                     : files_fat_entry_count);
             if (!count) {
-                const char *empty = in_disks ? "NO SUPPORTED PHYSICAL DISKS FOUND" :
+                const char *empty = in_disks ? "NO SUPPORTED DISKS FOUND" :
                     (in_partitions ? "NO PARTITIONS ON THIS DISK" : "NO ITEMS FOUND");
                 draw_text(fb,x+28,y+126,empty,muted,1);
             }
