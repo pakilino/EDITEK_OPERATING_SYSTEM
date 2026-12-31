@@ -56,7 +56,7 @@ int edi_acpi_discover(const void*vp,edi_acpi_map_fn map,void*ctx,edi_acpi_info_t
    }
   }
  }
- return out->has_madt;
+ return out->has_madt || out->has_fadt;
 }
 
 /*
