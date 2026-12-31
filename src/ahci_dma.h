@@ -117,11 +117,32 @@ int editek_ahci_port_dma_release(
     editek_ahci_port_dma_resources_t *resources,
     const editek_ahci_dma_allocator_t *allocator);
 
+/* Quiesce any implemented port before enabling controller bus mastering. */
+editek_ahci_port_dma_program_status_t editek_ahci_port_quiesce(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    uint32_t poll_limit);
+
 /* Stop both port engines with bounded waits, then program CLB/FB.
    This does not enable PCI bus mastering or restart either engine. */
 editek_ahci_port_dma_program_status_t editek_ahci_port_dma_program(
     const editek_ahci_port_mmio_ops_t *ops, unsigned port,
     const editek_ahci_port_dma_resources_t *resources,
+    uint32_t poll_limit);
+
+typedef enum {
+    EDI_AHCI_FIS_ENGINE_OK = 0,
+    EDI_AHCI_FIS_ENGINE_INVALID,
+    EDI_AHCI_FIS_ENGINE_START_TIMEOUT,
+    EDI_AHCI_FIS_ENGINE_STOP_TIMEOUT,
+    EDI_AHCI_FIS_ENGINE_WRITE_FAILED
+} editek_ahci_fis_engine_status_t;
+
+/* Start/stop only the FIS receive engine. PxCMD.ST remains clear. */
+editek_ahci_fis_engine_status_t editek_ahci_port_fis_start(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    uint32_t poll_limit);
+editek_ahci_fis_engine_status_t editek_ahci_port_fis_stop(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
     uint32_t poll_limit);
 
 #endif

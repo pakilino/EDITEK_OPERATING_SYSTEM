@@ -39,6 +39,16 @@ static inline int editek_pci_is_ahci_1_0_controller(uint8_t class_code,
 }
 
 #define EDI_PCI_COMMAND_MEMORY_SPACE (1u << 1)
+#define EDI_PCI_COMMAND_BUS_MASTER (1u << 2)
+static inline uint16_t editek_pci_command_enable_bus_master(uint16_t command) {
+    return (uint16_t)(command | EDI_PCI_COMMAND_BUS_MASTER);
+}
+static inline uint16_t editek_pci_command_disable_bus_master(uint16_t command) {
+    return (uint16_t)(command & (uint16_t)~EDI_PCI_COMMAND_BUS_MASTER);
+}
+static inline int editek_pci_command_bus_master_enabled(uint16_t command) {
+    return (command & EDI_PCI_COMMAND_BUS_MASTER) != 0u;
+}
 /* Preserve all existing command bits; do not enable bus mastering here. */
 static inline uint16_t editek_pci_command_enable_memory_space(uint16_t command) {
     return (uint16_t)(command | EDI_PCI_COMMAND_MEMORY_SPACE);
@@ -58,6 +68,13 @@ int editek_pci_config_write16(uint8_t bus, uint8_t device, uint8_t function,
 int editek_pci_enable_memory_space(editek_pci_read16_fn read_config,
                                    editek_pci_write16_fn write_config, void *context,
                                    uint8_t bus, uint8_t device, uint8_t function);
+/* Bus mastering is enabled only after all controller DMA structures are ready. */
+int editek_pci_enable_bus_master(editek_pci_read16_fn read_config,
+                                editek_pci_write16_fn write_config, void *context,
+                                uint8_t bus, uint8_t device, uint8_t function);
+int editek_pci_disable_bus_master(editek_pci_read16_fn read_config,
+                                 editek_pci_write16_fn write_config, void *context,
+                                 uint8_t bus, uint8_t device, uint8_t function);
 size_t editek_pci_enumerate(editek_pci_read_fn read_config, void *read_context,
                             editek_pci_visit_fn visit, void *visit_context);
 #endif
