@@ -1047,7 +1047,7 @@ static void test_rename_entry(block_device_t *device) {
     assert(!fat32_rename_entry(&fs, fs.root_cluster, &long_name,
                                "EDITEK-BOOT.TXT"));
     assert(fat32_rename_entry(&fs, fs.root_cluster, &long_name, "EDITEK.txt"));
-    assert(!fat32_rename_entry(&fs, fs.root_cluster, &long_name, "OTHER.TXT"));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &long_name, "APP.EDP"));
     assert(fat32_list_root(&fs, entries, 8u, &count));
     assert(find_named_entry(entries, count, "EDITEK.txt", 0));
     assert(!find_named_entry(entries, count, "limine.conf", 0));
