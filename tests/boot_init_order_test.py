@@ -168,7 +168,7 @@ if ahci_start < 0:
 ahci_end = source.find("if (dma_ready &&", ahci_start)
 if ahci_end < 0:
     fail("could not locate AHCI bus-master enable gate")
-ahci_setup = source[ahci_start:ahci_end + 300]
+ahci_setup = source[ahci_start:ahci_start + 6000]
 ahci_order = [
     "editek_ahci_port_quiesce(",
     "editek_pci_disable_bus_master(",
