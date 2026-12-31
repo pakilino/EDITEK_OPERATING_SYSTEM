@@ -1502,7 +1502,7 @@ static void files_open_disk_view(void) {
     files_scroll = 0;
     files_preview = -1;
     files_status = storage_count
-        ? "SELECT DISK  ENTER VIEW PARTITIONS  R REFRESH  B EDITEK FILES"
+        ? "SELECT DISK  ENTER PARTITIONS  B EDITEK FILES  REBOOT TO RESCAN"
         : (diagnostics_controllers.nvme_found
             ? "NO SUPPORTED DISKS - NVME DRIVER NOT AVAILABLE"
             : "NO SUPPORTED PHYSICAL DISKS DETECTED");
@@ -2937,7 +2937,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 }
             }
             const char *hint = in_disks
-                ? "ARROWS SELECT  ENTER PARTITIONS  R REFRESH  B EDITEK FILES"
+                ? "ARROWS SELECT  ENTER PARTITIONS  B EDITEK FILES  REBOOT TO RESCAN"
                 : (in_partitions
                     ? "ARROWS SELECT  ENTER OPEN FAT32  BACKSPACE ALL DISKS"
                     : "ARROWS NAV  PGUP/PGDN  ENTER OPEN  C DIR  N FILE  M RENAME  D DELETE  BACKSPACE UP");
