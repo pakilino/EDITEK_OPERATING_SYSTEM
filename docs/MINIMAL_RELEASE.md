@@ -128,12 +128,13 @@ The File Manager now has writable FAT32 operations alongside the persistent EDIT
 - Create FAT32 regular files and directories with printable ASCII long names up to 255 characters (multi-slot LFN records); Unicode LFN names are not supported.
 - Rename existing FAT32 LFN entries in place when the replacement fits the currently allocated LFN slots. Renames requiring additional slots are rejected safely. Short-name 8.3 rename remains supported.
 - Delete FAT32 regular files and empty directories, reclaiming validated LFN slots even when the record crosses a directory-cluster boundary. Non-empty directory deletion remains protected.
-- Copy and move regular files between FAT32 volumes and EDITEKFS using P (copy), X (cut/move), and V (paste). FAT32-to-FAT32 copies stream sectors; transfers involving EDITEKFS are limited to 16 MiB per file. Folder transfers are not implemented yet.
+- Copy and move regular files between FAT32 volumes and EDITEKFS using P (copy), X (cut/move), and V (paste). FAT32-to-FAT32 file copies stream sectors; transfers involving EDITEKFS are limited to 16 MiB per file.
+- Recursively copy/move FAT32 folders between FAT32 directories/volumes, including nested files and folders, with an eight-level depth limit, descendant-copy protection, and read-only preflight before source deletion. Folder transfers between FAT32 and EDITEKFS are not supported.
 - EDITEKFS/VFS retains recursive copy/cut/paste and confirmed recursive deletion. FAT32 and EDITEKFS text editing remains limited to printable ASCII up to 1,024 bytes.
 - Preview supported printable text, identify binary/non-printable files, show file type and exact byte size, and surface operation/storage errors.
-- Host tests cover multi-slot and 255-character LFN create/list/remount, LFN rename and deletion/reuse, long folder create/delete/recreate, and FAT32-to-FAT32 file copy across two independent block devices. Workflow #2689 passed host regressions, kernel build, BIOS/UEFI ISO creation, checksums, and artifact uploads.
+- Host tests cover multi-slot and 255-character LFN create/list/remount, LFN rename and deletion/reuse, long folder create/delete/recreate, FAT32-to-FAT32 file copy across two independent block devices, and recursive nested directory copy/move with read-only preflight. Workflow #2698 passed host regressions, kernel build, BIOS/UEFI ISO creation, checksums, and artifact uploads.
 
-**Remaining MVP-2 work:** recursive FAT32 directory copy/move; editor support beyond 1,024 printable-ASCII bytes; and owner-led runtime validation of FAT32 create/rename/delete, cross-volume P/X/V transfers, graphical interaction, and persistence on a disposable disk. CI compiles/packages the UI but does not exercise graphical interactions or boot the ISO.
+**Remaining MVP-2 work:** directory transfer between EDITEKFS and FAT32; editor support beyond 1,024 printable-ASCII bytes; and owner-led runtime validation of FAT32 create/rename/delete, file/folder P/X/V transfers, graphical interaction, and persistence on a disposable disk. CI compiles/packages the UI but does not exercise graphical interactions or boot the ISO.
 
 ## MVP-3 boot and installer status (2026-12-30)
 
