@@ -67,14 +67,6 @@ static void io_delay(uint16_t control) {
     (void)inb(control);
     (void)inb(control);
 }
-static int wait_not_busy(uint16_t io) {
-    for (uint32_t i = 0; i < 1000000; ++i) {
-        uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
-        if (!ata_pio_status_valid(status)) return 0;
-        if (!(status & ATA_SR_BSY)) return !(status & (ATA_SR_ERR | ATA_SR_DF));
-    }
-    return 0;
-}
 static int wait_data(uint16_t io) {
     for (uint32_t i = 0; i < 1000000; ++i) {
         uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
@@ -103,6 +95,7 @@ static void select_device(const ata_device_t *d, int lba48) {
 }
 static int identify(ata_device_t *d) {
     select_device(d, 0);
+    if (!wait_idle(d->io)) return 0;
     outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), 0);
     outb((uint16_t)(d->io + ATA_REG_LBA0), 0);
     outb((uint16_t)(d->io + ATA_REG_LBA1), 0);
@@ -110,13 +103,14 @@ static int identify(ata_device_t *d) {
     outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_IDENTIFY);
     uint8_t status = inb((uint16_t)(d->io + ATA_REG_STATUS));
     if (status == 0 || status == 0xFF) return 0;
-    if (!wait_not_busy(d->io)) return 0;
+    if (!wait_idle(d->io)) return 0;
     if (inb((uint16_t)(d->io + ATA_REG_LBA1)) != 0 ||
         inb((uint16_t)(d->io + ATA_REG_LBA2)) != 0) return 0;
     if (!wait_data(d->io)) return 0;
     uint16_t identify_data[256];
     for (unsigned i = 0; i < 256; ++i)
         identify_data[i] = inw((uint16_t)(d->io + ATA_REG_DATA));
+    if (!wait_idle(d->io)) return 0;
     /* Reject logical sector sizes the 512-byte block layer cannot represent. */
     if (!ata_pio_identify_512byte_sectors_valid(identify_data[106],
                                                  identify_data[117],
