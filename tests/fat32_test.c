@@ -103,6 +103,7 @@ static int find_named_entry(const fat32_dirent_t *entries,
                 found->size = entries[i].size;
                 found->directory_sector = entries[i].directory_sector;
                 found->directory_offset = entries[i].directory_offset;
+                found->parent_cluster = entries[i].parent_cluster;
             }
             return 1;
         }
@@ -1009,6 +1010,38 @@ static void test_delete_file(block_device_t *device) {
 }
 
 
+static void test_delete_lfn_file(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t created, entries[4];
+    size_t count = 0u;
+    char name[FAT32_NAME_MAX + 1u];
+    for (size_t i = 0u; i < FAT32_NAME_MAX; ++i)
+        name[i] = (char)('A' + (i % 26u));
+    name[FAT32_NAME_MAX] = 0;
+
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file_lfn13(&fs, 0, name, &created));
+    assert(created.parent_cluster == fs.root_cluster);
+    assert(created.directory_sector == 5u);
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u && strcmp(entries[1].name, name) == 0);
+
+    /* The LFN record spans the original root cluster and its extension. */
+    assert(fat32_delete_file(&fs, &entries[1]));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 1u);
+    for (size_t slot = 1u; slot < 16u; ++slot)
+        assert(disk[2][slot * 32u] == 0xE5u);
+    for (size_t slot = 0u; slot < 6u; ++slot)
+        assert(disk[5][slot * 32u] == 0xE5u);
+
+    /* Deleted LFN slots are reusable for a new file with the same name. */
+    assert(fat32_create_file_lfn13(&fs, 0, name, &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u && strcmp(entries[1].name, name) == 0);
+}
+
 static void test_rename_entry(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -1632,6 +1665,7 @@ int main(void) {
     test_create_file_in_subdirectory(&device);
     test_create_directories(&device);
     test_delete_file(&device);
+    test_delete_lfn_file(&device);
     test_rename_entry(&device);
     test_fat32_free_cluster_count(&device);
     test_uefi_installer(&device);
