@@ -1779,11 +1779,51 @@ rename_scan_complete:
     }
     if (!valid_lfn) target_lfn_count = 0u;
 
-    /* Growing an LFN would require relocating the directory record. Refuse
-       safely when the existing record has too few LFN slots. */
+    /* Relocate the short entry when a longer LFN needs more slots. The
+       replacement keeps the original cluster chain and metadata. */
     if (!short_rename &&
-        (!target_lfn_count || new_lfn_count > target_lfn_count))
-        return 0;
+        (!target_lfn_count || new_lfn_count > target_lfn_count)) {
+        fat32_dirent_t relocated;
+        if (!fat32_create_file_lfn13_at(fs, parent_cluster, new_name,
+                                        &relocated))
+            return 0;
+        uint8_t relocated_sector[FAT32_SECTOR_SIZE]
+            __attribute__((aligned(2)));
+        uint8_t original_relocated_sector[FAT32_SECTOR_SIZE]
+            __attribute__((aligned(2)));
+        if (!blockdev_read(fs->device, relocated.directory_sector, 1u,
+                           relocated_sector) ||
+            !fat32_directory_entry_matches(relocated_sector, &relocated)) {
+            (void)fat32_mark_entry_deleted(fs, &relocated);
+            return 0;
+        }
+        copy_bytes(original_relocated_sector, relocated_sector,
+                   sizeof(original_relocated_sector));
+        uint8_t *new_short_entry =
+            relocated_sector + relocated.directory_offset;
+        copy_bytes(new_short_entry + 11u, short_entry + 11u, 21u);
+        if (!blockdev_write(fs->device, relocated.directory_sector, 1u,
+                            relocated_sector) ||
+            !blockdev_flush(fs->device)) {
+            (void)blockdev_write(fs->device, relocated.directory_sector, 1u,
+                                 original_relocated_sector);
+            (void)blockdev_flush(fs->device);
+            (void)fat32_mark_entry_deleted(fs, &relocated);
+            return 0;
+        }
+
+        relocated.attributes = short_entry[11];
+        relocated.first_cluster = entry->first_cluster;
+        relocated.size = entry->size;
+        fat32_dirent_t old_entry;
+        copy_bytes(&old_entry, entry, sizeof(old_entry));
+        old_entry.parent_cluster = parent_cluster;
+        if (!fat32_mark_entry_deleted(fs, &old_entry)) {
+            (void)fat32_mark_entry_deleted(fs, &relocated);
+            return 0;
+        }
+        return 1;
+    }
 
     uint8_t original_target[FAT32_SECTOR_SIZE]
         __attribute__((aligned(2)));
