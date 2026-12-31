@@ -112,6 +112,15 @@ int main(void) {
            sizeof("UPDATED ON DISK") - 1u);
     assert(strcmp(text, "UPDATED ON DISK") == 0);
 
+    /* A failed multi-sector payload write must preserve the previous file. */
+    fail_write_lba = 2u + EDITEKFS_MAX_NODES + 1u;
+    assert(!vfs_write_file_data(created, text_payload, sizeof(text_payload)));
+    fail_write_lba = UINT64_MAX;
+    assert(vfs_get(created)->size == sizeof("UPDATED ON DISK") - 1u);
+    assert(vfs_read_file(created, text, sizeof(text)) ==
+           sizeof("UPDATED ON DISK") - 1u);
+    assert(strcmp(text, "UPDATED ON DISK") == 0);
+
     /* A 32 KiB editor-sized text file must remain binary-safe and persistent. */
     for (size_t i = 0; i < sizeof(text_payload); ++i)
         text_payload[i] = (i % 40u == 39u) ? (uint8_t)'\n' :
