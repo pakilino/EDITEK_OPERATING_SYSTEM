@@ -103,7 +103,7 @@ static int port_mock_write(void *context, unsigned port, uint32_t offset,
             m->registers[offset/4u]&=~EDI_AHCI_PXCMD_FR;
     }
     if (offset==EDI_AHCI_PORT_REG_CI && (value&1u) &&
-        m->complete_identify) {
+        m->complete_identify && !m->hold_ci) {
         if (m->identify_resources) {
             editek_ahci_command_header_t *headers =
                 (editek_ahci_command_header_t *)m->identify_resources->command_list;
