@@ -233,3 +233,40 @@ power_test = (ROOT / "tests/power_test.c").read_text(encoding="utf-8")
 for case in ("NULL, 0", "NULL, 1", "flush_result = 1", "flush_result = 0"):
     if case not in power_test:
         fail(f"power flush regression coverage is missing: {case}")
+
+# Legacy ATA PIO must wait for the selected device to become idle before
+# writing its task file, and after the LBA28 device/head update.
+ata_source = (ROOT / "src" / "ata_pio.c").read_text(encoding="utf-8")
+identify_start = ata_source.find("static int identify(")
+identify_end = ata_source.find("static int ata_read(", identify_start)
+if identify_start < 0 or identify_end < 0:
+    fail("ATA PIO IDENTIFY routine is missing")
+identify_body = ata_source[identify_start:identify_end]
+identify_command = identify_body.find("ATA_CMD_IDENTIFY")
+if (identify_body.find("if (!wait_idle(d->io)) return 0;") < 0 or
+        identify_body.find("if (!wait_idle(d->io)) return 0;") > identify_command or
+        identify_body.rfind("if (!wait_idle(d->io)) return 0;") <
+        identify_body.find("identify_data[i] = inw")):
+    fail("ATA IDENTIFY must wait for idle before issue and after its data phase")
+
+for function_name, next_name, command in (
+    ("static int ata_read(", "static int ata_write(", "ATA_CMD_READ_PIO"),
+    ("static int ata_write(", "#ifdef EDITEK_QEMU_STORAGE_TEST", "ATA_CMD_WRITE_PIO"),
+):
+    start = ata_source.find(function_name)
+    end = ata_source.find(next_name, start)
+    if start < 0 or end < 0:
+        fail(f"ATA PIO routine is missing: {function_name}")
+    body = ata_source[start:end]
+    select = body.find("select_device(d, d->lba48);")
+    after_select = body.find("if (!wait_idle(d->io)) return 0;", select)
+    issue = body.find(command, select)
+    if select < 0 or after_select < 0 or issue < 0 or after_select > issue:
+        fail(f"{function_name} must wait for the selected ATA device before issuing I/O")
+    head = body.find("ATA_REG_HDDEVSEL", select)
+    if head >= 0:
+        delay = body.find("io_delay(d->control);", head)
+        ready = body.find("if (!wait_idle(d->io)) return 0;", delay)
+        if delay < 0 or ready < 0 or ready > issue:
+            fail(f"{function_name} LBA28 head update must settle before command issue")
+
