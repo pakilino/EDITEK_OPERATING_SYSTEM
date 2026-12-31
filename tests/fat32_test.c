@@ -1060,12 +1060,16 @@ static void test_uefi_installer(block_device_t *device) {
         assert(!find_named_entry(root, count, "limine.conf", 0));
         int have_efi = find_named_entry(root, count, "EFI", &efi);
         int have_boot = find_named_entry(root, count, "BOOT", &boot);
+        uint32_t retained_directory_clusters =
+            (uint32_t)(have_efi == 1) + (uint32_t)(have_boot == 1);
         if (have_efi) {
             assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u,
                                         &count));
             int have_editek = find_named_entry(files, count, "EDITEK", &editek);
             int have_efi_boot = find_named_entry(files, count, "BOOT",
                                                   &efi_boot);
+            retained_directory_clusters += (uint32_t)(have_editek == 1) +
+                                            (uint32_t)(have_efi_boot == 1);
             if (have_editek) {
                 assert(fat32_list_directory(&fs, editek.first_cluster, files,
                                             8u, &count));
@@ -1082,6 +1086,12 @@ static void test_uefi_installer(block_device_t *device) {
                                         &count));
             assert(!find_named_entry(files, count, "EDITEK-K.ELF", 0));
         }
+        /* The transaction may retain only the empty directories it created.
+           No failed write position may leak a file/data cluster. */
+        uint32_t free_after_failure = 0u;
+        assert(fat32_count_free_clusters(&fs, &free_after_failure));
+        assert(free_after_failure + retained_directory_clusters ==
+               free_before);
     }
 }
 
