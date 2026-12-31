@@ -314,6 +314,6 @@ sdk-notepad: $(BUILD)/NOTEPAD.EDP
 
 
 test-ahci:
-	$(CC) -std=c11 -Wall -Wextra -Werror -I src tests/ahci_test.c -o /tmp/editek-ahci-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/paging.c tests/ahci_test.c -o /tmp/editek-ahci-test
 	/tmp/editek-ahci-test
 	rm -f /tmp/editek-ahci-test
