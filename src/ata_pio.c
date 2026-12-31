@@ -278,8 +278,9 @@ static void ata_flush_diag(const char *prefix, uint8_t status) {
 #endif
 
 static int wait_flush_complete(uint16_t io) {
-    /* CACHE FLUSH has no data phase: ATA completion is BSY=0 with no ERR/DF.
-       Use a longer deadline because rotating/virtual devices may flush slowly. */
+    /* CACHE FLUSH has no data phase: completion requires BSY=DRQ=ERR=DF=0.
+       Delay after command issue before polling so stale pre-command DRDY is
+       not mistaken for completion. Allow extra time for slow devices. */
     for (uint32_t i = 0; i < 10000000u; ++i) {
         uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
         if (ata_pio_status_idle(status)) return 1;
@@ -306,6 +307,7 @@ static int ata_flush(block_device_t *bd) {
     if (!wait_not_busy(d->io)) return 0;
     outb((uint16_t)(d->io + ATA_REG_COMMAND),
          d->flush_ext ? ATA_CMD_CACHE_FLUSH_EXT : ATA_CMD_CACHE_FLUSH);
+    io_delay(d->control);
     if (!wait_flush_complete(d->io)) {
 #ifdef EDITEK_QEMU_STORAGE_TEST
         ata_flush_diag("EDITEK ATA FLUSH POST-STATUS", inb((uint16_t)(d->io + ATA_REG_STATUS)));
