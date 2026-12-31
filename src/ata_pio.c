@@ -87,6 +87,15 @@ static int wait_idle(uint16_t io) {
     }
     return 0;
 }
+static int wait_not_busy(uint16_t io) {
+    for (uint32_t i = 0; i < 1000000; ++i) {
+        uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
+        if (!ata_pio_status_valid(status) ||
+            (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
+        if (!(status & ATA_SR_BSY)) return 1;
+    }
+    return 0;
+}
 static void select_device(const ata_device_t *d, int lba48) {
     uint8_t value = (uint8_t)((lba48 ? 0x40u : 0xE0u) |
                               (d->drive << 4));
@@ -102,8 +111,8 @@ static int identify(ata_device_t *d) {
     outb((uint16_t)(d->io + ATA_REG_LBA2), 0);
     outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_IDENTIFY);
     uint8_t status = inb((uint16_t)(d->io + ATA_REG_STATUS));
-    if (status == 0 || status == 0xFF) return 0;
-    if (!wait_idle(d->io)) return 0;
+    if (!ata_pio_status_valid(status)) return 0;
+    if (!wait_not_busy(d->io)) return 0;
     if (inb((uint16_t)(d->io + ATA_REG_LBA1)) != 0 ||
         inb((uint16_t)(d->io + ATA_REG_LBA2)) != 0) return 0;
     if (!wait_data(d->io)) return 0;
