@@ -17,6 +17,8 @@ static uint8_t large_text_output[32768];
 static uint64_t fail_write_lba = UINT64_MAX;
 static long fail_write_after = -1;
 static long write_attempt_count = 0;
+static long fail_flush_after = -1;
+static long flush_attempt_count = 0;
 
 #define EDITEK_TEST_SECTORS 128u
 static uint8_t editek_disk[EDITEK_TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
@@ -74,7 +76,15 @@ static int disk_write(block_device_t *device, uint64_t lba,
     memcpy(&disk[lba][0], buffer, (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
 }
-static int disk_flush(block_device_t *device) { (void)device; return 1; }
+static int disk_flush(block_device_t *device) {
+    (void)device;
+    ++flush_attempt_count;
+    if (fail_flush_after > 0 && flush_attempt_count == fail_flush_after) {
+        fail_flush_after = -1; /* Fail exactly once so cleanup can proceed. */
+        return 0;
+    }
+    return 1;
+}
 
 static int second_disk_read(block_device_t *device, uint64_t lba,
                             uint32_t count, void *buffer) {
@@ -656,6 +666,34 @@ static void test_in_place_file_write(block_device_t *device) {
     assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
                            sizeof(recovered)));
     assert(memcmp(replacement, recovered, replacement_size) == 0);
+
+    /* A failed data flush must not publish the new file's cluster or size. */
+    fat32_dirent_t pending = {0};
+    uint8_t pending_payload[32];
+    memset(pending_payload, 0x6Du, sizeof(pending_payload));
+    assert(fat32_create_file(&fs, 0, "FLUSHFAIL.TXT", &pending));
+    fail_flush_after = flush_attempt_count + 3; /* zero, FAT, then file data */
+    assert(!fat32_write_file(&fs, &pending, pending_payload,
+                             sizeof(pending_payload)));
+    assert(fail_flush_after == -1);
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    size_t pending_index = count;
+    for (size_t i = 0; i < count; ++i)
+        if (strcmp(entries[i].name, "FLUSHFAIL.TXT") == 0)
+            pending_index = i;
+    assert(pending_index < count);
+    assert(entries[pending_index].size == 0u);
+    assert(entries[pending_index].first_cluster == 0u);
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    pending_index = count;
+    for (size_t i = 0; i < count; ++i)
+        if (strcmp(entries[i].name, "FLUSHFAIL.TXT") == 0)
+            pending_index = i;
+    assert(pending_index < count);
+    assert(entries[pending_index].size == 0u);
+    assert(entries[pending_index].first_cluster == 0u);
 }
 
 static void test_empty_file_cluster_validation(block_device_t *device) {
