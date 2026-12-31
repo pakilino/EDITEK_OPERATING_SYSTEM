@@ -290,6 +290,16 @@ int main(void) {
     assert(z.power.pm1a_control_port == 0u);
     assert(z.power.pm1b_control_port == 0u);
     assert(z.power.pm1_control_length == 0u);
+
+    /* An extended PM1b GAS block also supersedes both legacy control ports. */
+    make_tables();
+    p64(f + 188u, 0xFED01000u);
+    fix(f, sizeof(f));
+    assert(edi_acpi_discover(r, map, 0, &z));
+    assert(z.power.has_s5);
+    assert(z.power.pm1a_control_port == 0u);
+    assert(z.power.pm1b_control_port == 0u);
+    assert(z.power.pm1_control_length == 0u);
     make_tables();
 
     test_s5_parser();
