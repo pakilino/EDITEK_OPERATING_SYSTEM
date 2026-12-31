@@ -4918,6 +4918,7 @@ void kmain(void) {
                                                         flush_command = EDI_AHCI_CMD_FLUSH_CACHE;
                                                     int cache_may_be_enabled =
                                                         ata_pio_identify_write_cache_may_be_enabled(
+                                                            identify_words[83],
                                                             identify_words[82],
                                                             identify_words[85],
                                                             identify_words[87]);
