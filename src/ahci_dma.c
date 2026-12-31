@@ -442,7 +442,7 @@ editek_ahci_identify_status_t editek_ahci_identify_device(
     if ((interrupt_status & EDI_AHCI_PXIS_TFES) ||
         (tfd & EDI_AHCI_PXTFD_ERR))
         return EDI_AHCI_IDENTIFY_DEVICE_ERROR;
-    if (headers[0].transferred_bytes < 512u)
+    if (headers[0].transferred_bytes != 512u)
         return EDI_AHCI_IDENTIFY_SHORT_TRANSFER;
     return EDI_AHCI_IDENTIFY_OK;
 }
@@ -636,7 +636,7 @@ static editek_ahci_dma_command_status_t ahci_submit_dma_command(
     if ((interrupt_status & EDI_AHCI_PXIS_TFES) ||
         (tfd & EDI_AHCI_PXTFD_ERR))
         return EDI_AHCI_DMA_COMMAND_DEVICE_ERROR;
-    if (!flush && headers[0].transferred_bytes < bytes)
+    if (!flush && headers[0].transferred_bytes != bytes)
         return EDI_AHCI_DMA_COMMAND_SHORT_TRANSFER;
     __sync_synchronize();
     if (!flush && !write) {
