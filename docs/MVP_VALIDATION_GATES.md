@@ -14,7 +14,7 @@ This checklist separates implementation evidence, automated CI evidence, and own
 | Area | Implemented / automated evidence | Remaining gate |
 |---|---|---|
 | Boot media | #2618 is the known-good build; CI packages BIOS and UEFI media. | Owner records exact firmware mode and hardware; verify both modes separately before advertising both. |
-| Storage | Legacy ATA PIO inventory and read/write path; bounded MBR/EBR/GPT discovery; EDITEKFS persistence and flush/error regression tests. | AHCI/NVMe are diagnostic-only. Record exact working controller and disk model. Test persistence and read-only handling on a disposable disk. |
+| Storage | Legacy ATA PIO fallback plus initial AHCI SATA DMA path; PCI/ABAR discovery, bounded HBA handoff/enable, active SATA port scan, DMA allocation, port quiesce/base programming, FIS reception, IDENTIFY, LBA48 DMA read/write/flush, and common block-device integration. Host tests and CI pass. | Owner must validate the exact AHCI controller/drive/firmware, disk persistence, cache flush, reboot, and shutdown on a disposable disk. AHCI limits: first AHCI 1.0 controller only, 512-byte logical sectors, LBA48, serialized slot zero, no NCQ/interrupts/ATAPI/NVMe/multi-controller/hot-plug/advanced recovery. ATA PIO remains fallback. |
 | File Manager | EDITEKFS create/read/write/rename/move/copy/delete; FAT32 browse/import; ASCII LFN file/folder creation up to 255 characters; LFN rename with directory-record relocation when additional slots are required; LFN slot reclamation on deletion; regular-file and folder copy/move between FAT32 volumes and EDITEKFS (16 MiB limit when EDITEKFS participates). | editor support beyond 32,768 printable-ASCII bytes, FAT32-to-EDITEKFS imports of nested names longer than 24 characters, and owner validation of graphical workflows/persistence. Recursive folder transfers in both directions are limited to eight levels and 16 MiB per file. |
 | UEFI installer | Selects writable FAT32 EFI System Partitions, explicit confirmation, non-formatting copy, payload validation, read-back verification. | Does not create firmware NVRAM entries. Owner must verify installation and boot from a disposable GPT disk. |
 | Desktop/input | Desktop shell, app windows, taskbar, keyboard routing, mouse detection, Settings and Diagnostics; Diagnostics reports ACPI S5 metadata availability without promising hardware power-off. | Owner must verify keyboard/mouse, focus, move/resize/minimize/restore/close, task switching, and responsiveness on target hardware. |
@@ -77,11 +77,12 @@ For each item record PASS, FAIL, or NOT TESTED, plus notes and logs.
 
 The MVP may be called **engineering-complete** only when required code and automated checks pass. It may be advertised as **hardware-validated** only for the exact PC/controller/firmware profiles recorded above after the owner completes the relevant tests.
 
-Do not claim universal x86-64 compatibility, AHCI/NVMe support, Secure Boot support, installed-disk BIOS boot, or automatic ACPI power-off while those capabilities remain unimplemented or unvalidated.
+Do not claim universal x86-64 compatibility, NVMe/ATAPI/NCQ support, Secure Boot support, installed-disk BIOS boot, or automatic ACPI power-off while those capabilities remain unimplemented or unvalidated. AHCI implementation is CI-verified but must remain hardware-unvalidated until the owner records successful tests for the exact controller/drive/firmware profile.
 
 ## Immediate engineering follow-ups
 
-1. Improve the built-in editor beyond 32,768 printable-ASCII bytes and consider Unicode LFN support.
-2. Complete owner hardware validation of ACPI S5 and restart on the target PC. FADT/DSDT parsing, bounded SCI enable, PM1 register programming, and safe fallback have host coverage; extended GAS handling remains deferred unless the target firmware requires it.
-3. Keep the UEFI installer non-destructive and document manual firmware boot-entry creation.
-4. Generate the final release ISO only from the reviewed, known-good MVP branch; the owner performs all ISO boot and hardware validation.
+1. Owner-validate the AHCI backend on a disposable disk, including real DMA reads/writes, cache flush, persistence after reboot, and shutdown.
+2. Improve the built-in editor beyond 32,768 printable-ASCII bytes and consider Unicode LFN support.
+3. Complete owner hardware validation of ACPI S5 and restart on the target PC. FADT/DSDT parsing, bounded SCI enable, PM1 register programming, and safe fallback have host coverage; extended GAS handling remains deferred unless the target firmware requires it.
+4. Keep the UEFI installer non-destructive and document manual firmware boot-entry creation.
+5. Generate the final release ISO only from the reviewed, known-good MVP branch; the owner performs all ISO boot and hardware validation.
