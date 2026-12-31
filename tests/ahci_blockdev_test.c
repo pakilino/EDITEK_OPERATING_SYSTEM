@@ -1,5 +1,6 @@
 #include "ahci_blockdev.h"
 #include "partition.h"
+#include "fat32.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -85,6 +86,15 @@ static int mock_write(void *context,unsigned port,uint32_t offset,uint32_t value
         m->registers[EDI_AHCI_PORT_REG_CI/4u]=0u;
     }
     return 1;
+}
+
+
+static void put16(uint8_t *p,uint16_t value) {
+    p[0]=(uint8_t)value; p[1]=(uint8_t)(value>>8);
+}
+static void put32(uint8_t *p,uint32_t value) {
+    p[0]=(uint8_t)value; p[1]=(uint8_t)(value>>8);
+    p[2]=(uint8_t)(value>>16); p[3]=(uint8_t)(value>>24);
 }
 
 int main(void) {
@@ -222,6 +232,45 @@ int main(void) {
                   sizeof(partition_payload))==0);
     assert(blockdev_flush(&partition_view.device));
     assert(integration_disk[510]==0x55u&&integration_disk[511]==0xaau);
+
+    /* Exercise FAT32 create/write/read/remount through AHCI DMA and the
+       bounded partition view, not a separate memory-disk implementation. */
+    uint8_t *volume=integration_disk+2048u*BLOCKDEV_SECTOR_SIZE;
+    memset(volume,0,128u*BLOCKDEV_SECTOR_SIZE);
+    put16(volume+11u,512u);
+    volume[13u]=1u;
+    put16(volume+14u,1u);
+    volume[16u]=1u;
+    put32(volume+32u,128u);
+    put32(volume+36u,1u);
+    put32(volume+44u,2u);
+    volume[510u]=0x55u; volume[511u]=0xaau;
+    put32(volume+BLOCKDEV_SECTOR_SIZE+0u,0x0FFFFFF8u);
+    put32(volume+BLOCKDEV_SECTOR_SIZE+4u,0xFFFFFFFFu);
+    put32(volume+BLOCKDEV_SECTOR_SIZE+8u,0x0FFFFFFFu);
+
+    fat32_fs_t fat;
+    memset(&fat,0,sizeof(fat));
+    assert(fat32_mount(&fat,&partition_view.device));
+    fat32_dirent_t root={0},created={0},listed[4];
+    root.first_cluster=fat.root_cluster;
+    assert(fat32_create_file(&fat,&root,"PERSIST.TXT",&created));
+    uint8_t payload[700],recovered[700];
+    for(unsigned i=0;i<sizeof(payload);i++)payload[i]=(uint8_t)(i*7u+3u);
+    assert(fat32_write_file(&fat,&created,payload,sizeof(payload)));
+    assert(blockdev_flush(&partition_view.device));
+    fat32_fs_t remounted;
+    memset(&remounted,0,sizeof(remounted));
+    assert(fat32_mount(&remounted,&partition_view.device));
+    size_t listed_count=0u;
+    assert(fat32_list_root(&remounted,listed,4u,&listed_count));
+    assert(listed_count==1u);
+    assert(strcmp(listed[0].name,"PERSIST.TXT")==0);
+    assert(listed[0].size==sizeof(payload));
+    memset(recovered,0,sizeof(recovered));
+    assert(fat32_read_file(&remounted,&listed[0],0u,recovered,sizeof(recovered)));
+    assert(memcmp(payload,recovered,sizeof(payload))==0);
+    assert(blockdev_flush(&partition_view.device));
 
     puts("AHCI block-device integration tests passed");
     return 0;
