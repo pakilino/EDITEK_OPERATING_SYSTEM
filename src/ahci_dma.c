@@ -129,3 +129,101 @@ int editek_ahci_port_dma_release(
     }
     return success;
 }
+
+
+static int dma_region_valid(uint64_t physical, uint64_t bytes,
+                            uint64_t limit) {
+    return physical && !(physical & (EDI_AHCI_DMA_PAGE_SIZE - 1u)) &&
+           physical < limit && bytes && bytes <= limit - physical;
+}
+
+static int wait_port_command_clear(const editek_ahci_port_mmio_ops_t *ops,
+                                   unsigned port, uint32_t mask,
+                                   uint32_t poll_limit) {
+    for (uint32_t i = 0; i < poll_limit; ++i) {
+        uint32_t command = ops->read32(ops->context, port,
+                                       EDI_AHCI_PORT_REG_CMD);
+        if (command == UINT32_MAX) return -1;
+        if (!(command & mask)) return 1;
+        if (ops->relax) ops->relax(ops->context);
+    }
+    return 0;
+}
+
+editek_ahci_port_dma_program_status_t editek_ahci_port_dma_program(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    const editek_ahci_port_dma_resources_t *resources,
+    uint32_t poll_limit) {
+    if (!ops || !ops->read32 || !ops->write32 || !resources ||
+        port >= 32u || !poll_limit ||
+        !resources->command_list || !resources->received_fis ||
+        !resources->command_tables || !resources->data_buffer ||
+        !resources->command_slots || resources->command_slots > 32u ||
+        !resources->command_table_pages ||
+        (resources->dma_address_limit != EDI_AHCI_DMA_ADDRESS_LIMIT_32 &&
+         resources->dma_address_limit != EDI_AHCI_DMA_ADDRESS_LIMIT_64))
+        return EDI_AHCI_PORT_DMA_PROGRAM_INVALID;
+
+    uint64_t table_bytes =
+        (uint64_t)resources->command_slots *
+        sizeof(editek_ahci_command_table_t);
+    uint64_t table_capacity =
+        (uint64_t)resources->command_table_pages *
+        EDI_AHCI_DMA_PAGE_SIZE;
+    if (table_capacity < table_bytes ||
+        !dma_region_valid(resources->command_list_physical,
+                          EDI_AHCI_DMA_PAGE_SIZE,
+                          resources->dma_address_limit) ||
+        !dma_region_valid(resources->received_fis_physical,
+                          EDI_AHCI_DMA_PAGE_SIZE,
+                          resources->dma_address_limit) ||
+        !dma_region_valid(resources->command_tables_physical,
+                          table_capacity, resources->dma_address_limit) ||
+        !dma_region_valid(resources->data_buffer_physical,
+                          EDI_AHCI_DMA_PAGE_SIZE,
+                          resources->dma_address_limit) ||
+        ((uintptr_t)resources->command_tables & 127u))
+        return EDI_AHCI_PORT_DMA_PROGRAM_INVALID;
+
+    uint32_t command = ops->read32(ops->context, port,
+                                   EDI_AHCI_PORT_REG_CMD);
+    if (command == UINT32_MAX)
+        return EDI_AHCI_PORT_DMA_PROGRAM_INVALID;
+    if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CMD,
+                      command & ~EDI_AHCI_PXCMD_ST))
+        return EDI_AHCI_PORT_DMA_PROGRAM_WRITE_FAILED;
+
+    int stopped = wait_port_command_clear(ops, port, EDI_AHCI_PXCMD_CR,
+                                          poll_limit);
+    if (stopped < 0) return EDI_AHCI_PORT_DMA_PROGRAM_INVALID;
+    if (!stopped)
+        return EDI_AHCI_PORT_DMA_PROGRAM_COMMAND_STOP_TIMEOUT;
+
+    command = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_CMD);
+    if (command == UINT32_MAX)
+        return EDI_AHCI_PORT_DMA_PROGRAM_INVALID;
+    if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CMD,
+                      command & ~EDI_AHCI_PXCMD_FRE))
+        return EDI_AHCI_PORT_DMA_PROGRAM_WRITE_FAILED;
+
+    stopped = wait_port_command_clear(ops, port, EDI_AHCI_PXCMD_FR,
+                                      poll_limit);
+    if (stopped < 0) return EDI_AHCI_PORT_DMA_PROGRAM_INVALID;
+    if (!stopped)
+        return EDI_AHCI_PORT_DMA_PROGRAM_FIS_STOP_TIMEOUT;
+
+    if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_IE, 0u) ||
+        !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_IS, UINT32_MAX) ||
+        !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_SERR, UINT32_MAX) ||
+        !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CLB,
+                      (uint32_t)resources->command_list_physical) ||
+        !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CLBU,
+                      (uint32_t)(resources->command_list_physical >> 32)) ||
+        !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_FB,
+                      (uint32_t)resources->received_fis_physical) ||
+        !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_FBU,
+                      (uint32_t)(resources->received_fis_physical >> 32)))
+        return EDI_AHCI_PORT_DMA_PROGRAM_WRITE_FAILED;
+
+    return EDI_AHCI_PORT_DMA_PROGRAM_OK;
+}
