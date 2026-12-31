@@ -17,6 +17,12 @@ def fail(message: str) -> None:
 
 
 source = SOURCE.read_text(encoding="utf-8")
+
+if '"FAT32 DIRECTORY (READ ONLY)"' in source:
+    fail("writable FAT32 File Manager must not be labelled read-only")
+if '"FAT32 DIRECTORY"' not in source:
+    fail("FAT32 File Manager directory label is missing")
+
 start = source.find("void kmain(void) {")
 if start < 0:
     fail("missing kmain entry point")

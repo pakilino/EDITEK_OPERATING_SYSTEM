@@ -2834,7 +2834,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                       "PRINTABLE ASCII NAME; 255-CHARACTER MAXIMUM",muted,1);
         } else if (files_view_mode == 1 || files_view_mode == 2) {
             int in_partitions = files_view_mode == 1;
-            draw_text(fb,x+20,y+82,in_partitions ? "DETECTED PHYSICAL PARTITIONS" : "FAT32 DIRECTORY (READ ONLY)",muted,1);
+            draw_text(fb,x+20,y+82,in_partitions ? "DETECTED PHYSICAL PARTITIONS" : "FAT32 DIRECTORY",muted,1);
             size_t count = in_partitions ? storage_partition_count : files_fat_entry_count;
             if (!count) draw_text(fb,x+28,y+126,"NO ITEMS FOUND",muted,1);
             if ((size_t)files_selected < (size_t)files_scroll) files_scroll = files_selected;
