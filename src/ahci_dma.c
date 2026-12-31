@@ -264,6 +264,18 @@ editek_ahci_port_dma_program_status_t editek_ahci_port_dma_program(
     if (!stopped)
         return EDI_AHCI_PORT_DMA_PROGRAM_FIS_STOP_TIMEOUT;
 
+    /* Do not replace CLB/FB while the controller still reports outstanding
+       commands. This guard also protects callers that do not first invoke
+       editek_ahci_port_quiesce(). */
+    uint32_t command_issue = ops->read32(ops->context, port,
+                                         EDI_AHCI_PORT_REG_CI);
+    uint32_t sata_active = ops->read32(ops->context, port,
+                                       EDI_AHCI_PORT_REG_SACT);
+    if (command_issue == UINT32_MAX || sata_active == UINT32_MAX)
+        return EDI_AHCI_PORT_DMA_PROGRAM_INVALID;
+    if (command_issue || sata_active)
+        return EDI_AHCI_PORT_DMA_PROGRAM_COMMAND_ACTIVE;
+
     if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_IE, 0u) ||
         !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_IS, UINT32_MAX) ||
         !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_SERR, UINT32_MAX) ||
