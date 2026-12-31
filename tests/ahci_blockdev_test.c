@@ -13,6 +13,7 @@ typedef struct {
     unsigned flush_count;
     uint32_t fail_offset;
     int hold_ci;
+    int command_error;
     unsigned ci_write_count;
     const uint8_t *expected_write;
     uint32_t expected_write_offset;
@@ -84,6 +85,8 @@ static int mock_write(void *context,unsigned port,uint32_t offset,uint32_t value
             ++m->command_count;
         }
         m->registers[EDI_AHCI_PORT_REG_CI/4u]=0u;
+        if(m->command_error)
+            m->registers[EDI_AHCI_PORT_REG_IS/4u]|=EDI_AHCI_PXIS_TFES;
     }
     return 1;
 }
@@ -227,6 +230,38 @@ int main(void) {
     assert(!blockdev_write(&flush_failure_device,4u,1u,write_buffer));
     assert(!blockdev_flush(&flush_failure_device));
     assert(flush_failure_mock.ci_write_count==failed_flush_submissions);
+
+    /* A completed SATA command reporting TFES must fail-close the disk. */
+    editek_ahci_port_dma_resources_t device_error_resources=resources;
+    device_error_resources.command_active=0u;
+    blockdev_mock_t device_error_mock={0};
+    device_error_mock.resources=&device_error_resources;
+    device_error_mock.fail_offset=UINT32_MAX;
+    device_error_mock.command_error=1;
+    editek_ahci_port_mmio_ops_t device_error_ops={
+        &device_error_mock,mock_read,mock_write,0
+    };
+    editek_ahci_blockdev_context_t device_error_context;
+    block_device_t device_error_device;
+    assert(editek_ahci_blockdev_init(&device_error_device,
+             &device_error_context,"AHCI-DEVICE-ERR",&device_error_ops,
+             1u,&device_error_resources,100u,
+             EDI_AHCI_CMD_FLUSH_CACHE_EXT,1));
+    device_error_mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
+    memset(read_buffer,0x7bu,sizeof(read_buffer));
+    assert(!blockdev_read(&device_error_device,3u,1u,read_buffer));
+    assert(device_error_context.failed);
+    assert(device_error_resources.command_active==0u);
+    for(unsigned i=0;i<BLOCKDEV_SECTOR_SIZE;i++)
+        assert(read_buffer[i]==0x7bu);
+    unsigned failed_command_submissions=device_error_mock.ci_write_count;
+    assert(failed_command_submissions==1u);
+    assert(!blockdev_read(&device_error_device,3u,1u,read_buffer));
+    assert(!blockdev_write(&device_error_device,4u,1u,write_buffer));
+    assert(!blockdev_flush(&device_error_device));
+    assert(device_error_mock.ci_write_count==failed_command_submissions);
 
     /* Exercise the real partition scanner and bounded view over AHCI I/O. */
     static uint8_t integration_disk[4096u*BLOCKDEV_SECTOR_SIZE];
