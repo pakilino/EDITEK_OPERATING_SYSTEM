@@ -114,7 +114,7 @@ static uint32_t storage_ahci_port_read32(void *context, unsigned port,
 static int storage_ahci_port_write32(void *context, unsigned port,
                                      uint32_t offset, uint32_t value) {
     if (!context || port >= 32u || (offset & 3u) ||
-        offset > EDI_AHCI_PORT_REG_SERR)
+        offset > EDI_AHCI_PORT_REG_CI)
         return 0;
     volatile uint8_t *base = (volatile uint8_t *)context;
     volatile uint32_t *reg = (volatile uint32_t *)(base +
