@@ -60,7 +60,7 @@ For each item record PASS, FAIL, or NOT TESTED, plus notes and logs.
 | FAT32 browse and file import | NOT TESTED | Include nested directories and long names. |
 | FAT32 create/edit/rename/delete, including long ASCII names | NOT TESTED | Use only a disposable test partition; verify long-name slot reuse and record supported-name limits. |
 | FAT32 ↔ EDITEKFS file/folder copy/move and FAT32 ↔ FAT32 file/folder copy/move | NOT TESTED | Test small and empty files, nested folders up to the eight-level limit, read-only contents, and persistence. FAT32-to-EDITEKFS child names are limited to 24 characters. |
-| 8 KiB printable-ASCII text editing on EDITEKFS and FAT32 | NOT TESTED | Verify open, edit, save, reopen, and persistence for files larger than 1 KiB on a disposable disk. |
+| 16 KiB printable-ASCII text editing on EDITEKFS and FAT32 | NOT TESTED | Verify open, edit, save, reopen, and persistence for files larger than 1 KiB on a disposable disk. |
 | EDITEKFS create/copy/move/rename/delete | NOT TESTED | Verify nested directories and persistence. |
 | Reboot and confirm written data persists | NOT TESTED | Confirm content, not only filenames. |
 | Unsupported/read-only disk is reported honestly | NOT TESTED | Verify writes are not offered or falsely reported as successful. |
@@ -80,7 +80,7 @@ Do not claim universal x86-64 compatibility, AHCI/NVMe support, Secure Boot supp
 
 ## Immediate engineering follow-ups
 
-1. Improve the built-in editor beyond 8,192 printable-ASCII bytes and consider Unicode LFN support.
+1. Improve the built-in editor beyond 16,384 printable-ASCII bytes and consider Unicode LFN support.
 2. Finish desktop interaction and power-management engineering where feasible; ACPI soft-off requires validated firmware table/AML handling and must fail safely when unsupported.
 3. Keep the UEFI installer non-destructive and document manual firmware boot-entry creation.
 4. Generate the final release ISO only from the reviewed, known-good MVP branch; the owner performs all ISO boot and hardware validation.
