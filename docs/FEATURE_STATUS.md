@@ -226,7 +226,7 @@ Do not infer manual boot success for any other build from a successful workflow 
 - Before either transition, the kernel flushes every writable physical ATA device through its block-device flush callback. Read-only disks are skipped; missing or failed flush callbacks block the transition.
 - Host regression cases cover no devices, invalid null device lists, read-only media, missing flush support, successful flush, failed flush, and attempting all writable devices.
 - Shutdown flushes writable disks and attempts a bounded ACPI S5 soft-off using discovered static AML `_S5_` metadata and validated legacy PM1 control ports; unsupported or failed cases fall back to a safe CPU halt and manual power-off instruction. Restart retains the legacy 8042 controller reset request after successful flush.
-- ACPI discovery, `_S5_` extraction, bounded SCI enable, PM1 programming, and safe fallback have host-side regression coverage. Actual electrical power-off and restart behavior still require owner validation on the target firmware; extended GAS PM1 blocks are unsupported.
+- ACPI discovery, `_S5_` extraction, bounded SCI enable, PM1 programming, and safe fallback have host-side regression coverage. When an extended PM1 GAS address is advertised, the current driver disables the legacy-port shutdown path rather than using potentially stale legacy addresses; extended GAS access is not implemented. Actual electrical power-off and restart behavior still require owner validation on the target firmware.
 - Source and tests: `src/power.c`, `src/acpi.c`, `src/power.h`, `src/acpi.h`, `tests/power_test.c`, `tests/acpi_test.c`, and `tests/boot_init_order_test.py`. CI does not boot-test an ISO.
 
 
