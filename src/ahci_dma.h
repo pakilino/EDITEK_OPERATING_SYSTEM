@@ -71,6 +71,7 @@ typedef struct {
 #define EDI_AHCI_PORT_REG_SERR 0x30u
 #define EDI_AHCI_PXIS_TFES (1u << 30)
 #define EDI_AHCI_PXTFD_ERR (1u << 0)
+#define EDI_AHCI_PXTFD_DF  (1u << 5)
 #define EDI_AHCI_PXTFD_DRQ (1u << 3)
 #define EDI_AHCI_PXTFD_BSY (1u << 7)
 #define EDI_AHCI_PXCMD_ST (1u << 0)

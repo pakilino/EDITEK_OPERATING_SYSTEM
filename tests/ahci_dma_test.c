@@ -72,6 +72,7 @@ typedef struct {
     int complete_identify;
     int identify_error;
     int task_file_error;
+    int task_file_device_fault;
     uint32_t identify_bytes;
     editek_ahci_port_dma_resources_t *identify_resources;
     const uint8_t *expected_write_data;
@@ -127,6 +128,8 @@ static int port_mock_write(void *context, unsigned port, uint32_t offset,
             m->registers[EDI_AHCI_PORT_REG_IS/4u]|=EDI_AHCI_PXIS_TFES;
         if (m->task_file_error)
             m->registers[EDI_AHCI_PORT_REG_TFD/4u]|=EDI_AHCI_PXTFD_ERR;
+        if (m->task_file_device_fault)
+            m->registers[EDI_AHCI_PORT_REG_TFD/4u]|=EDI_AHCI_PXTFD_DF;
     }
     return 1;
 }
@@ -416,6 +419,21 @@ static void test_identify_device(void) {
     assert(editek_ahci_identify_device(&ops,2u,&resources,4u)==
            EDI_AHCI_IDENTIFY_DEVICE_ERROR);
 
+    /* IDENTIFY must reject TFD.DF even without TFES. */
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.w1c_semantics=1;
+    mock.complete_identify=1;
+    mock.task_file_device_fault=1;
+    mock.identify_bytes=512u;
+    mock.identify_resources=&resources;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|EDI_AHCI_PXCMD_ST|
+        EDI_AHCI_PXCMD_CR;
+    ops.context=&mock;
+    assert(editek_ahci_identify_device(&ops,2u,&resources,4u)==
+           EDI_AHCI_IDENTIFY_DEVICE_ERROR);
+
     mock=(port_mock_t){0};
     mock.fail_offset=UINT32_MAX;
     mock.w1c_semantics=1;
@@ -572,6 +590,24 @@ static void test_dma_read_write_flush(void) {
     mock.w1c_semantics=1;
     mock.complete_identify=1;
     mock.task_file_error=1;
+    mock.identify_bytes=512u;
+    mock.identify_resources=&resources;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
+    for(unsigned i=0;i<512u;i++) read_buffer[i]=0x7bu;
+    ops.context=&mock;
+    assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,1u,
+             read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_DEVICE_ERROR);
+    assert(resources.command_active==0u);
+    for(unsigned i=0;i<512u;i++) assert(read_buffer[i]==0x7bu);
+
+    /* TFD.DF is independently fatal even when TFES and TFD.ERR are clear. */
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.w1c_semantics=1;
+    mock.complete_identify=1;
+    mock.task_file_device_fault=1;
     mock.identify_bytes=512u;
     mock.identify_resources=&resources;
     mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
