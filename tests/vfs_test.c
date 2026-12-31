@@ -60,6 +60,31 @@ int main(void) {
     assert(vfs_parent(folder) == docs);
     assert(!vfs_move(docs, folder)); /* reject directory cycles */
 
+    int nested = vfs_create_directory(folder, "NESTED");
+    int leaf = vfs_create_file(folder, "LEAF.TXT", "DIRECTORY COPY");
+    int deep = vfs_create_file(nested, "DEEP.TXT", "NESTED CONTENT");
+    assert(nested >= 0 && leaf >= 0 && deep >= 0);
+    assert(vfs_copy_node(folder, root, "MOVE_COPY") >= 0);
+    int copied_folder = vfs_find_path("/MOVE_COPY");
+    int copied_nested = vfs_find_path("/MOVE_COPY/NESTED");
+    int copied_leaf = vfs_find_path("/MOVE_COPY/LEAF.TXT");
+    int copied_deep = vfs_find_path("/MOVE_COPY/NESTED/DEEP.TXT");
+    assert(copied_folder >= 0 && copied_nested >= 0 &&
+           copied_leaf >= 0 && copied_deep >= 0);
+    char copied_text[VFS_CONTENT_MAX];
+    assert(vfs_read_file(copied_leaf, copied_text, sizeof(copied_text)) == 14);
+    assert(strcmp(copied_text, "DIRECTORY COPY") == 0);
+    assert(vfs_read_file(copied_deep, copied_text, sizeof(copied_text)) == 14);
+    assert(strcmp(copied_text, "NESTED CONTENT") == 0);
+    assert(vfs_copy_node(folder, nested, "INVALID") == -1);
+
+    assert(vfs_delete(copied_deep));
+    assert(vfs_delete(copied_nested));
+    assert(vfs_delete(copied_leaf));
+    assert(vfs_delete(copied_folder));
+    assert(vfs_delete(deep));
+    assert(vfs_delete(nested));
+    assert(vfs_delete(leaf));
     assert(vfs_delete(copied));
     assert(vfs_get(copied) == NULL);
     assert(vfs_delete(folder));
