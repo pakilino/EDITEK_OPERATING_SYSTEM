@@ -556,7 +556,7 @@ static int fat32_mark_entry_deleted(fat32_fs_t *fs,
                      offset += 32u) {
                     const uint8_t *raw = sector + offset;
                     if (raw[0] == 0u) goto delete_scan_complete;
-                    if (raw[0] == 0xE5u || (raw[11] & 0x08u)) {
+                    if (raw[0] == 0xE5u) {
                         pending_count = 0u;
                         continue;
                     }
@@ -569,6 +569,10 @@ static int fat32_mark_entry_deleted(fat32_fs_t *fs,
                         } else {
                             pending_count = 0u;
                         }
+                        continue;
+                    }
+                    if (raw[11] & 0x08u) {
+                        pending_count = 0u;
                         continue;
                     }
                     if (first_lba + si == entry->directory_sector &&
