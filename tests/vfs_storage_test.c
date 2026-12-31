@@ -123,6 +123,6 @@ int main(void) {
     assert(bytes_read == sizeof(app_replacement));
     assert(memcmp(app_output, app_replacement, sizeof(app_replacement)) == 0);
     assert(vfs_copy_file(app, docs, "APP-COPY.ELF") == -1);
-    assert(vfs_get(start) == vfs_get(app));
+    assert(vfs_get(start) == 0); /* deleted node must stay absent after reload */
     return 0;
 }
