@@ -14,6 +14,7 @@ typedef struct {
     uint32_t size;
     uint64_t directory_sector;
     uint16_t directory_offset;
+    uint32_t parent_cluster;
 } fat32_dirent_t;
 
 typedef struct {
