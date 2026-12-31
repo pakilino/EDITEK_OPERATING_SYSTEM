@@ -188,6 +188,23 @@ static void test_port_dma_program(void) {
     assert(mock.registers[EDI_AHCI_PORT_REG_CLB/4u]==0u);
 
     mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.registers[EDI_AHCI_PORT_REG_CI/4u]=1u;
+    ops.context=&mock;
+    assert(editek_ahci_port_dma_program(&ops,2u,&r,4u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_COMMAND_ACTIVE);
+    assert(mock.registers[EDI_AHCI_PORT_REG_CLB/4u]==0u);
+    assert(mock.registers[EDI_AHCI_PORT_REG_FB/4u]==0u);
+
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.registers[EDI_AHCI_PORT_REG_SACT/4u]=4u;
+    ops.context=&mock;
+    assert(editek_ahci_port_dma_program(&ops,2u,&r,4u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_COMMAND_ACTIVE);
+    assert(mock.registers[EDI_AHCI_PORT_REG_CLB/4u]==0u);
+
+    mock=(port_mock_t){0};
     mock.fail_offset=EDI_AHCI_PORT_REG_FB;
     ops.context=&mock;
     assert(editek_ahci_port_dma_program(&ops,2u,&r,4u)==
