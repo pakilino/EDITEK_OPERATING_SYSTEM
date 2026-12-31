@@ -42,6 +42,14 @@ int main(void) {
     assert(editek_pci_ide_compatibility_channels(1,1,5)==0);
     assert(editek_pci_ide_compatibility_channels(1,6,0)==0);
     assert(editek_pci_is_ahci_controller(1,6));
+    assert(editek_pci_is_ahci_1_0_controller(1,6,1));
+    assert(!editek_pci_is_ahci_1_0_controller(1,6,0));
+    assert(!editek_pci_is_ahci_1_0_controller(1,6,2));
+    assert(!editek_pci_is_ahci_1_0_controller(1,1,1));
+    assert(editek_pci_command_memory_space_enabled(
+        editek_pci_command_enable_memory_space(0x0005u)));
+    assert(editek_pci_command_enable_memory_space(0x0005u) == 0x0007u);
+    assert(editek_pci_command_enable_memory_space(0x0007u) == 0x0007u);
     assert(!editek_pci_is_ahci_controller(1,1));
     assert(editek_pci_is_nvme_controller(1,8));
     assert(!editek_pci_is_nvme_controller(1,6));
