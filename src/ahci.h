@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "paging.h"
 
 #define EDI_AHCI_PORT_BASE 0x100u
 #define EDI_AHCI_PORT_STRIDE 0x80u
@@ -86,6 +87,9 @@ typedef struct {
     volatile uint32_t vendor[4];
 } editek_ahci_port_regs_t;
 
+/* One dedicated kernel MMIO slot. Mapping fails safely if any page is occupied. */
+#define EDI_AHCI_MMIO_VIRTUAL_BASE 0xffffc00000000000ull
+
 typedef struct {
     volatile uint32_t capabilities;
     volatile uint32_t global_host_control;
@@ -102,6 +106,24 @@ typedef struct {
     volatile uint32_t vendor[24];
     editek_ahci_port_regs_t ports[32];
 } editek_ahci_hba_regs_t;
+
+/* Map the standard AHCI register aperture with UC/WC-safe VMM attributes.
+   This maps registers only: it does not reset or enable the HBA or DMA. */
+static inline int editek_ahci_map_abar(
+    vmm_space_t *space, uint32_t bar5, uint64_t virtual_base,
+    editek_ahci_hba_regs_t **registers, uint64_t *mapped_length) {
+    if (!space || !registers || !mapped_length) return 0;
+    uint64_t physical = 0, length = 0;
+    if (!editek_ahci_abar_mapping_preflight(
+            bar5, virtual_base, EDI_AHCI_MMIO_MIN_SIZE,
+            &physical, &length))
+        return 0;
+    if (!vmm_map_mmio_range(space, virtual_base, physical, length))
+        return 0;
+    *registers = (editek_ahci_hba_regs_t *)(uintptr_t)virtual_base;
+    *mapped_length = length;
+    return 1;
+}
 
 _Static_assert(sizeof(editek_ahci_port_regs_t) == EDI_AHCI_PORT_STRIDE,
                "AHCI port register stride mismatch");
