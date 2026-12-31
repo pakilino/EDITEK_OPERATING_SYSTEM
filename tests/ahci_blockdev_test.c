@@ -193,6 +193,41 @@ int main(void) {
     assert(!blockdev_flush(&timeout_device));
     assert(mock.ci_write_count==timed_out_submissions);
 
+    /* A failed cache flush after a completed write must fail-close the
+       device: callers must not mistake later writes for durable storage. */
+    editek_ahci_port_dma_resources_t flush_failure_resources=resources;
+    flush_failure_resources.command_active=0u;
+    blockdev_mock_t flush_failure_mock={0};
+    flush_failure_mock.resources=&flush_failure_resources;
+    flush_failure_mock.fail_offset=UINT32_MAX;
+    flush_failure_mock.expected_write=write_buffer;
+    flush_failure_mock.write_data_ok=1;
+    editek_ahci_port_mmio_ops_t flush_failure_ops={
+        &flush_failure_mock,mock_read,mock_write,0
+    };
+    editek_ahci_blockdev_context_t flush_failure_context;
+    block_device_t flush_failure_device;
+    assert(editek_ahci_blockdev_init(&flush_failure_device,
+             &flush_failure_context,"AHCI-FLUSH-FAIL",&flush_failure_ops,
+             1u,&flush_failure_resources,100u,
+             EDI_AHCI_CMD_FLUSH_CACHE_EXT,1));
+    flush_failure_mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
+    assert(blockdev_write(&flush_failure_device,3u,1u,write_buffer));
+    assert(flush_failure_mock.write_data_ok);
+    flush_failure_mock.hold_ci=1;
+    assert(!blockdev_flush(&flush_failure_device));
+    assert(flush_failure_context.failed);
+    assert(flush_failure_resources.command_active);
+    assert(flush_failure_mock.registers[EDI_AHCI_PORT_REG_CI/4u]&1u);
+    unsigned failed_flush_submissions=flush_failure_mock.ci_write_count;
+    assert(failed_flush_submissions==2u);
+    assert(!blockdev_read(&flush_failure_device,3u,1u,read_buffer));
+    assert(!blockdev_write(&flush_failure_device,4u,1u,write_buffer));
+    assert(!blockdev_flush(&flush_failure_device));
+    assert(flush_failure_mock.ci_write_count==failed_flush_submissions);
+
     /* Exercise the real partition scanner and bounded view over AHCI I/O. */
     static uint8_t integration_disk[4096u*BLOCKDEV_SECTOR_SIZE];
     memset(integration_disk,0,sizeof(integration_disk));
