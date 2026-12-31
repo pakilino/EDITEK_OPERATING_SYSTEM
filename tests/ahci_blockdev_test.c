@@ -1,7 +1,9 @@
 #include "ahci_blockdev.h"
+#include "partition.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 typedef struct {
     uint32_t registers[15];
@@ -12,6 +14,8 @@ typedef struct {
     const uint8_t *expected_write;
     uint32_t expected_write_offset;
     int write_data_ok;
+    uint8_t *disk;
+    uint64_t disk_sector_count;
 } blockdev_mock_t;
 
 static uint32_t mock_read(void *context,unsigned port,uint32_t offset) {
@@ -43,7 +47,26 @@ static int mock_write(void *context,unsigned port,uint32_t offset,uint32_t value
             uint32_t bytes=table->prdt[0].byte_count_and_interrupt+1u;
             headers[0].transferred_bytes=bytes;
             uint8_t *dma=m->resources->data_buffer;
-            if(table->command_fis[2]==EDI_AHCI_CMD_READ_DMA_EXT) {
+            if(m->disk &&
+               (table->command_fis[2]==EDI_AHCI_CMD_READ_DMA_EXT ||
+                table->command_fis[2]==EDI_AHCI_CMD_WRITE_DMA_EXT)) {
+                uint64_t lba=(uint64_t)table->command_fis[4] |
+                    ((uint64_t)table->command_fis[5]<<8) |
+                    ((uint64_t)table->command_fis[6]<<16) |
+                    ((uint64_t)table->command_fis[8]<<24) |
+                    ((uint64_t)table->command_fis[9]<<32) |
+                    ((uint64_t)table->command_fis[10]<<40);
+                uint32_t sectors=(uint32_t)table->command_fis[12] |
+                    ((uint32_t)table->command_fis[13]<<8);
+                if(!sectors || bytes!=sectors*BLOCKDEV_SECTOR_SIZE ||
+                   lba>=m->disk_sector_count ||
+                   sectors>m->disk_sector_count-lba) return 0;
+                uint8_t *disk_bytes=m->disk+lba*BLOCKDEV_SECTOR_SIZE;
+                if(table->command_fis[2]==EDI_AHCI_CMD_READ_DMA_EXT)
+                    for(uint32_t i=0;i<bytes;i++)dma[i]=disk_bytes[i];
+                else
+                    for(uint32_t i=0;i<bytes;i++)disk_bytes[i]=dma[i];
+            } else if(table->command_fis[2]==EDI_AHCI_CMD_READ_DMA_EXT) {
                 uint8_t pattern=(uint8_t)(0x40u+m->command_count);
                 for(uint32_t i=0;i<bytes;i++)dma[i]=pattern;
             } else if(table->command_fis[2]==EDI_AHCI_CMD_WRITE_DMA_EXT) {
@@ -123,6 +146,51 @@ int main(void) {
     assert(failed_context.failed);
     mock.fail_offset=UINT32_MAX;
     assert(!blockdev_read(&failed_device,0u,1u,read_buffer));
+
+    /* Exercise the real partition scanner and bounded view over AHCI I/O. */
+    static uint8_t integration_disk[4096u*BLOCKDEV_SECTOR_SIZE];
+    memset(integration_disk,0,sizeof(integration_disk));
+    integration_disk[510]=0x55u;
+    integration_disk[511]=0xaau;
+    integration_disk[446u+4u]=0x0cu;
+    integration_disk[446u+8u]=0x00u;
+    integration_disk[446u+9u]=0x08u; /* Partition starts at LBA 2048. */
+    integration_disk[446u+12u]=0x00u;
+    integration_disk[446u+13u]=0x08u; /* 2048 sectors. */
+    blockdev_mock_t partition_mock={0};
+    partition_mock.resources=&resources;
+    partition_mock.fail_offset=UINT32_MAX;
+    partition_mock.disk=integration_disk;
+    partition_mock.disk_sector_count=4096u;
+    editek_ahci_port_mmio_ops_t partition_ops={
+        &partition_mock,mock_read,mock_write,0
+    };
+    editek_ahci_blockdev_context_t partition_context;
+    block_device_t ahci_disk;
+    assert(editek_ahci_blockdev_init(&ahci_disk,&partition_context,
+             "AHCI-PART",&partition_ops,1u,&resources,4096u,
+             EDI_AHCI_CMD_FLUSH_CACHE_EXT,1));
+    partition_mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR;
+    mbr_partition_t partitions[4];
+    assert(partition_scan_mbr(&ahci_disk,partitions,4u)==1u);
+    assert(partitions[0].start_lba==2048u);
+    assert(partitions[0].sector_count==2048u);
+    partition_blockdev_t partition_view;
+    assert(partition_view_init(&partition_view,&ahci_disk,
+             partitions[0].start_lba,partitions[0].sector_count));
+    uint8_t partition_payload[BLOCKDEV_SECTOR_SIZE];
+    uint8_t partition_recovered[BLOCKDEV_SECTOR_SIZE];
+    memset(partition_payload,0x6du,sizeof(partition_payload));
+    assert(blockdev_write(&partition_view.device,7u,1u,partition_payload));
+    assert(memcmp(integration_disk+(2048u+7u)*BLOCKDEV_SECTOR_SIZE,
+                  partition_payload,sizeof(partition_payload))==0);
+    memset(partition_recovered,0,sizeof(partition_recovered));
+    assert(blockdev_read(&partition_view.device,7u,1u,partition_recovered));
+    assert(memcmp(partition_payload,partition_recovered,
+                  sizeof(partition_payload))==0);
+    assert(blockdev_flush(&partition_view.device));
+    assert(integration_disk[510]==0x55u&&integration_disk[511]==0xaau);
 
     puts("AHCI block-device integration tests passed");
     return 0;

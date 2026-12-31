@@ -324,6 +324,6 @@ test-ahci-dma:
 	rm -f /tmp/editek-ahci-dma-test
 
 test-ahci-blockdev:
-	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/ahci_dma.c src/ahci_blockdev.c tests/ahci_blockdev_test.c -o /tmp/editek-ahci-blockdev-test
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/partition.c src/ahci_dma.c src/ahci_blockdev.c tests/ahci_blockdev_test.c -o /tmp/editek-ahci-blockdev-test
 	/tmp/editek-ahci-blockdev-test
 	rm -f /tmp/editek-ahci-blockdev-test
