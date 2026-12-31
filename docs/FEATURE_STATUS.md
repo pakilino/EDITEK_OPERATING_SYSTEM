@@ -33,9 +33,10 @@ The #1781 source commit remains preserved on [`rebuild/from-1781`](https://githu
 - Framebuffer desktop prototype, basic keyboard/mouse input, and native window-manager state handling.
 - Process-owned native windows with drawing and input-event interfaces.
 - Native EDITEKX1 executable format and EDITEKP1 package format, package validation, and basic install/launch flows.
-- VFS and EDITEKFS v2 persistent-storage foundations; ATA PIO path for the documented legacy IDE development target.
-- FAT32 read-only package discovery/import path.
-- Prototype Files, Settings, Diagnostics, Installer, Task Manager, and Notepad functionality.
+- VFS and EDITEKFS v2 persistent storage; legacy ATA PIO plus an initial AHCI SATA DMA block-device path integrated with partition scanning and FAT32.
+- Writable FAT32 File Manager operations, including printable-ASCII long-filename creation/rename, file and empty-folder deletion, 32 KiB text editing, and bounded file/folder copy/move operations.
+- UEFI installer copy to an existing FAT32 ESP with free-space preflight, read-back verification, fallback-loader preservation, and rollback tests; firmware NVRAM entry creation remains manual.
+- Prototype Files, Settings, Diagnostics, Installer, Task Manager, Notepad, ACPI S5 shutdown attempt, and restart functionality.
 - Process/thread, syscall, user-heap, and per-application private-data foundations.
 
 These are limited prototype implementations. The README and roadmap describe their current constraints; none should be interpreted as a complete production feature.
@@ -50,6 +51,8 @@ The existing `EDITEK OS build` workflow includes host-side checks for:
 - GDT/TSS validation and interrupt-frame ABI layout (`make test-gdt`, `make test-interrupt-frame`).
 - Syscall dispatch, pointer validation, and syscall-entry frame ABI (`make test-syscall`, `make test-syscall-frame`).
 - Process/address-space, thread, synchronization, PCI, ACPI, heap, VFS, block-device, EDITEKFS, partition, FAT32, ELF-loader, package, SDK, and window-manager state paths.
+- AHCI port discovery, DMA resource allocation/programming/quiesce, PCI bus-master control, command timeout/fail-closed behavior, AHCI block-device I/O, and AHCI-to-partition-to-FAT32 persistence (`make test-ahci`, `make test-ahci-dma`, and `make test-ahci-blockdev`).
+- ACPI FADT/DSDT discovery, bounded static AML `_S5_` extraction, and mockable PM1 soft-off request/fallback paths (`make test-acpi`).
 
 The workflow also builds and validates the kernel and packages a BIOS/UEFI ISO. The interrupt-frame test is an ABI/layout check; it is not an end-to-end hardware interrupt or spurious-interrupt test. The memory and paging tests cover selected host-side paths, not all hardware memory configurations.
 
