@@ -1396,7 +1396,6 @@ rename_scan_complete:
         1u, 3u, 5u, 7u, 9u, 14u, 16u,
         18u, 20u, 22u, 24u, 28u, 30u
     };
-    size_t written = 0u;
     for (size_t slot = 0u; slot < new_lfn_count; ++slot) {
         uint8_t sequence = (uint8_t)(new_lfn_count - slot);
         uint8_t lfn[32];
@@ -1418,7 +1417,6 @@ rename_scan_complete:
         if (!fat32_write_directory_slot(fs, lfn_lba[slot],
                                         lfn_offset[slot], lfn))
             goto rename_lfn_rollback;
-        ++written;
     }
     for (size_t i = new_lfn_count; i < target_lfn_count; ++i) {
         uint8_t deleted[32];
@@ -1427,7 +1425,6 @@ rename_scan_complete:
         if (!fat32_write_directory_slot(fs, lfn_lba[i], lfn_offset[i],
                                         deleted))
             goto rename_lfn_rollback;
-        ++written;
     }
     return 1;
 
