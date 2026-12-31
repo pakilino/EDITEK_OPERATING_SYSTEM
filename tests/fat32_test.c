@@ -1058,21 +1058,26 @@ static void test_uefi_installer(block_device_t *device) {
         assert(fat32_mount(&fs, device));
         assert(fat32_list_root(&fs, root, 8u, &count));
         assert(!find_named_entry(root, count, "limine.conf", 0));
-        if (find_named_entry(root, count, "EFI", &efi)) {
+        int have_efi = find_named_entry(root, count, "EFI", &efi);
+        int have_boot = find_named_entry(root, count, "BOOT", &boot);
+        if (have_efi) {
             assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u,
                                         &count));
-            if (find_named_entry(files, count, "EDITEK", &editek)) {
+            int have_editek = find_named_entry(files, count, "EDITEK", &editek);
+            int have_efi_boot = find_named_entry(files, count, "BOOT",
+                                                  &efi_boot);
+            if (have_editek) {
                 assert(fat32_list_directory(&fs, editek.first_cluster, files,
                                             8u, &count));
                 assert(!find_named_entry(files, count, "BOOTX64.EFI", 0));
             }
-            if (find_named_entry(files, count, "BOOT", &efi_boot)) {
+            if (have_efi_boot) {
                 assert(fat32_list_directory(&fs, efi_boot.first_cluster, files,
                                             8u, &count));
                 assert(!find_named_entry(files, count, "BOOTX64.EFI", 0));
             }
         }
-        if (find_named_entry(root, count, "BOOT", &boot)) {
+        if (have_boot) {
             assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u,
                                         &count));
             assert(!find_named_entry(files, count, "EDITEK-K.ELF", 0));
