@@ -227,3 +227,58 @@ editek_ahci_port_dma_program_status_t editek_ahci_port_dma_program(
 
     return EDI_AHCI_PORT_DMA_PROGRAM_OK;
 }
+
+
+editek_ahci_fis_engine_status_t editek_ahci_port_fis_start(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    uint32_t poll_limit) {
+    if (!ops || !ops->read32 || !ops->write32 || port >= 32u ||
+        !poll_limit)
+        return EDI_AHCI_FIS_ENGINE_INVALID;
+    uint32_t command = ops->read32(ops->context, port,
+                                   EDI_AHCI_PORT_REG_CMD);
+    if (command == UINT32_MAX ||
+        (command & (EDI_AHCI_PXCMD_ST | EDI_AHCI_PXCMD_CR)))
+        return EDI_AHCI_FIS_ENGINE_INVALID;
+    if (!(command & EDI_AHCI_PXCMD_FRE) &&
+        !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CMD,
+                      command | EDI_AHCI_PXCMD_FRE))
+        return EDI_AHCI_FIS_ENGINE_WRITE_FAILED;
+
+    for (uint32_t i = 0; i < poll_limit; ++i) {
+        command = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_CMD);
+        if (command == UINT32_MAX)
+            return EDI_AHCI_FIS_ENGINE_INVALID;
+        if (command & EDI_AHCI_PXCMD_FR)
+            return EDI_AHCI_FIS_ENGINE_OK;
+        if (ops->relax) ops->relax(ops->context);
+    }
+    return EDI_AHCI_FIS_ENGINE_START_TIMEOUT;
+}
+
+editek_ahci_fis_engine_status_t editek_ahci_port_fis_stop(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    uint32_t poll_limit) {
+    if (!ops || !ops->read32 || !ops->write32 || port >= 32u ||
+        !poll_limit)
+        return EDI_AHCI_FIS_ENGINE_INVALID;
+    uint32_t command = ops->read32(ops->context, port,
+                                   EDI_AHCI_PORT_REG_CMD);
+    if (command == UINT32_MAX)
+        return EDI_AHCI_FIS_ENGINE_INVALID;
+    if (!(command & EDI_AHCI_PXCMD_FRE) &&
+        !(command & EDI_AHCI_PXCMD_FR))
+        return EDI_AHCI_FIS_ENGINE_OK;
+    if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CMD,
+                      command & ~EDI_AHCI_PXCMD_FRE))
+        return EDI_AHCI_FIS_ENGINE_WRITE_FAILED;
+    for (uint32_t i = 0; i < poll_limit; ++i) {
+        command = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_CMD);
+        if (command == UINT32_MAX)
+            return EDI_AHCI_FIS_ENGINE_INVALID;
+        if (!(command & EDI_AHCI_PXCMD_FR))
+            return EDI_AHCI_FIS_ENGINE_OK;
+        if (ops->relax) ops->relax(ops->context);
+    }
+    return EDI_AHCI_FIS_ENGINE_STOP_TIMEOUT;
+}
