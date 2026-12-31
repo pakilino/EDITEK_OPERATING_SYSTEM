@@ -120,23 +120,6 @@ static inline editek_ahci_device_type_t editek_ahci_port_device_type(
     }
 }
 
-/* PI may contain bits above CAP.NP on malformed/quirky controllers. */
-static inline int editek_ahci_port_index_valid(uint32_t capabilities,
-                                               uint32_t implemented,
-                                               unsigned port) {
-    return port < editek_ahci_cap_port_count(capabilities) &&
-           editek_ahci_port_implemented(implemented, port);
-}
-
-static inline unsigned editek_ahci_implemented_port_count(
-    uint32_t capabilities, uint32_t implemented) {
-    unsigned limit = editek_ahci_cap_port_count(capabilities);
-    unsigned count = 0;
-    for (unsigned port = 0; port < limit; ++port)
-        if (editek_ahci_port_implemented(implemented, port)) ++count;
-    return count;
-}
-
 /* CAP.NP and CAP.NCS are zero-based maximum indices. */
 static inline unsigned editek_ahci_cap_port_count(uint32_t cap) {
     return (unsigned)(cap & 0x1fu) + 1u;
@@ -153,6 +136,23 @@ static inline int editek_ahci_has_ncq(uint32_t cap) {
 static inline int editek_ahci_port_implemented(uint32_t implemented,
                                                 unsigned port) {
     return port < 32u && (implemented & (1u << port)) != 0;
+}
+
+/* PI may contain bits above CAP.NP on malformed/quirky controllers. */
+static inline int editek_ahci_port_index_valid(uint32_t capabilities,
+                                               uint32_t implemented,
+                                               unsigned port) {
+    return port < editek_ahci_cap_port_count(capabilities) &&
+           editek_ahci_port_implemented(implemented, port);
+}
+
+static inline unsigned editek_ahci_implemented_port_count(
+    uint32_t capabilities, uint32_t implemented) {
+    unsigned limit = editek_ahci_cap_port_count(capabilities);
+    unsigned count = 0;
+    for (unsigned port = 0; port < limit; ++port)
+        if (editek_ahci_port_implemented(implemented, port)) ++count;
+    return count;
 }
 
 #endif
