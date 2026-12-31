@@ -133,7 +133,8 @@ static int identify(ata_device_t *d) {
                                                        supports_lba48);
     d->write_cache_may_be_enabled =
         (uint8_t)ata_pio_identify_write_cache_may_be_enabled(
-            identify_data[82], identify_data[85], identify_data[87]);
+            identify_data[83], identify_data[82], identify_data[85],
+            identify_data[87]);
     uint64_t sectors48 = ata_pio_identify_lba48_sector_count(
         identify_data[100], identify_data[101],
         identify_data[102], identify_data[103]);
