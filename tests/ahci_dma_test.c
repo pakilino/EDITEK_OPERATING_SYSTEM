@@ -5,7 +5,7 @@
 
 #define MOCK_PAGES 64u
 typedef struct {
-    uint8_t arena[MOCK_PAGES * EDI_AHCI_DMA_PAGE_SIZE];
+    uint8_t arena[MOCK_PAGES * EDI_AHCI_DMA_PAGE_SIZE] __attribute__((aligned(4096)));
     uint8_t used[MOCK_PAGES];
     uint64_t base;
     unsigned allocation_calls;
