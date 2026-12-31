@@ -139,6 +139,7 @@ int main(void) {
     assert(bytes_read == sizeof(app_replacement));
     assert(memcmp(app_output, app_replacement, sizeof(app_replacement)) == 0);
     assert(vfs_copy_file(app, docs, "APP-COPY.ELF") == -1);
-    assert(start == created && vfs_get(start)); /* freed VFS slot was reused by RENAMED.TXT */
+    assert(start == app && vfs_get(start) &&
+           strcmp(vfs_get(start)->name, "APP2.ELF") == 0); /* freed slot was reused by APP.ELF */
     return 0;
 }
