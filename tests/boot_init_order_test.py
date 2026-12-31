@@ -119,8 +119,8 @@ if "!storage_partition_is_esp[installer_selected]" not in source:
     fail("installer must refuse non-ESP partitions")
 if "CONFIRM UEFI FILE COPY - NO FORMAT" not in source:
     fail("normal installer confirmation must be non-destructive")
-if 'installer_status="FILES VERIFIED - FIRMWARE: EFI/EDITEK/BOOTX64.EFI";' not in source:
-    fail("successful UEFI copy must show the exact firmware boot file path")
+if 'installer_status="FILES VERIFIED - TRY EFI/BOOT FALLBACK OR ADD EFI/EDITEK ENTRY";' not in source:
+    fail("successful UEFI copy must explain the fallback and manual boot-entry paths")
 if "SECURE BOOT IS NOT SUPPORTED" not in source:
     fail("installer must disclose that Secure Boot is unsupported")
 if "CONFIRM TO FORMAT SELECTED PARTITION" in source:
