@@ -312,6 +312,15 @@ int main(void) {
     assert(edi_acpi_discover(r, map, 0, &z));
     assert(!z.power.has_s5);
 
+    /* A valid FADT still exposes S5 even when the optional MADT is absent. */
+    make_tables();
+    hdr(x, "XSDT", 44u);
+    p64(x + 36u, 0x3000u);
+    fix(x, 44u);
+    assert(edi_acpi_discover(r, map, 0, &z));
+    assert(z.has_fadt && !z.has_madt && z.power.has_s5);
+    make_tables();
+
     r[8u]++;
     assert(!edi_acpi_discover(r, map, 0, &z));
     test_soft_off_request();
