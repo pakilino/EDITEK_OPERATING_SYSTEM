@@ -366,6 +366,7 @@ static void test_identify_sector_count(void) {
     assert(editek_ahci_identify_sector_count(words,&sectors));
     assert(sectors==0x12345678ull);
     words[83]=0;
+    words[49]=(1u<<9);
     words[60]=0x3456u;
     words[61]=0x0012u;
     assert(editek_ahci_identify_sector_count(words,&sectors));
