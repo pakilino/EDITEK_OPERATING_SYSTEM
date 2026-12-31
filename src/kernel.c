@@ -3313,6 +3313,30 @@ static void draw_power_dialog(struct limine_framebuffer *fb) {
               power_confirm_action ? "ENTER CONFIRM  ESC CANCEL" : "ESC CLOSE", muted, 1);
 }
 
+static int desktop_context_menu_open;
+static int desktop_context_menu_x;
+static int desktop_context_menu_y;
+
+static void draw_desktop_context_menu(struct limine_framebuffer *fb) {
+    if (!desktop_context_menu_open) return;
+    volatile uint32_t *p = (volatile uint32_t *)fb->address;
+    uint64_t pitch = fb->pitch / 4, w = fb->width, h = fb->height;
+    const int mw = 184, mh = 132, row_h = 30;
+    int x = desktop_context_menu_x, y = desktop_context_menu_y;
+    uint32_t edge = rgb(fb, 83, 112, 150);
+    uint32_t panel = rgb(fb, 24, 39, 62);
+    uint32_t white = rgb(fb, 245, 248, 252);
+    uint32_t muted = rgb(fb, 155, 177, 204);
+    rect(p, pitch, w, h, x, y, mw, mh, edge);
+    rect(p, pitch, w, h, x + 1, y + 1, mw - 2, mh - 2, panel);
+    draw_text(fb, x + 12, y + 10, "DESKTOP", muted, 1);
+    draw_text(fb, x + 12, y + 34, "Refresh", white, 1);
+    draw_text(fb, x + 12, y + 64, "Open Files", white, 1);
+    draw_text(fb, x + 12, y + 94, "Settings", white, 1);
+    draw_text(fb, x + 12, y + 114, "About", muted, 1);
+    (void)row_h;
+}
+
 static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
     desktop(fb, app);
     uint32_t last_z = 0;
@@ -3332,6 +3356,7 @@ static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,in
     draw_user_windows(fb);
     (void)app;
     if(menu_open) draw_start_menu(fb);
+    draw_desktop_context_menu(fb);
     draw_power_dialog(fb);
     draw_cursor(fb,mx,my);
 }
@@ -4109,7 +4134,49 @@ static void desktop_task(void *argument) {
                         }
                     }
                     if (!(buttons&1u)) window_dragging=0;
-                    if((buttons&1u) && !(previous_buttons&1u)) {
+                    if ((buttons & 2u) && !(previous_buttons & 2u)) {
+                        int over_user_window = editek_window_focus_at(mouse_x, mouse_y);
+                        int32_t over_builtin_window = edi_wm_hit_test(
+                            &desktop_window_manager, (uint32_t)mouse_x,
+                            (uint32_t)mouse_y);
+                        if (!menu_open && !over_user_window &&
+                            over_builtin_window < 0) {
+                            const int mw = 184, mh = 132;
+                            desktop_context_menu_x = mouse_x;
+                            desktop_context_menu_y = mouse_y;
+                            if (desktop_context_menu_x + mw > (int)fb->width)
+                                desktop_context_menu_x = (int)fb->width - mw;
+                            if (desktop_context_menu_y + mh > (int)fb->height)
+                                desktop_context_menu_y = (int)fb->height - mh;
+                            if (desktop_context_menu_x < 0) desktop_context_menu_x = 0;
+                            if (desktop_context_menu_y < 0) desktop_context_menu_y = 0;
+                            desktop_context_menu_open = 1;
+                        } else {
+                            desktop_context_menu_open = 0;
+                        }
+                    }
+                    if ((buttons & 1u) && !(previous_buttons & 1u) &&
+                        desktop_context_menu_open) {
+                        int rx = mouse_x - desktop_context_menu_x;
+                        int ry = mouse_y - desktop_context_menu_y;
+                        desktop_context_menu_open = 0;
+                        if (rx >= 0 && rx < 184 && ry >= 28 && ry < 58) {
+                            /* Refresh redraws the desktop without changing files. */
+                        } else if (rx >= 0 && rx < 184 && ry >= 58 && ry < 88) {
+                            (void)open_app_window(fb, 1);
+                            active_app = 1;
+                            menu_open = 0;
+                        } else if (rx >= 0 && rx < 184 && ry >= 88 && ry < 112) {
+                            (void)open_app_window(fb, 2);
+                            active_app = 2;
+                            menu_open = 0;
+                        } else if (rx >= 0 && rx < 184 && ry >= 112 && ry < 132) {
+                            (void)open_app_window(fb, 3);
+                            active_app = 3;
+                            menu_open = 0;
+                        }
+                    } else if ((buttons & 1u) && !(previous_buttons & 1u)) {
+                        desktop_context_menu_open = 0;
                         int user_window_hit = menu_open ? 0 :
                             editek_window_focus_at(mouse_x, mouse_y);
                         if (user_window_hit) {
@@ -4657,6 +4724,7 @@ static void desktop_task(void *argument) {
                     files_begin_edit(files_preview);
             }
         }
+        if (key == 0x01) desktop_context_menu_open = 0; /* Escape closes desktop context menu. */
         if(key==0x3B) { open_app_window(fb,1); active_app=1; menu_open=0; } /* F1 opens Files */
         if(key==0x3C) { open_app_window(fb,2); active_app=2; menu_open=0; } /* F2 opens Settings */
         if(key==0x3D) { open_app_window(fb,3); active_app=3; menu_open=0; } /* F3 opens About */
