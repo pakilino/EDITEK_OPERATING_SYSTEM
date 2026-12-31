@@ -2072,7 +2072,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                           "FILE NAME LIMIT: 13 ASCII CHARACTERS",muted,1);
             else
                 draw_text(fb,x+20,y+(int)wh-30,
-                          "FOLDER NAME USES FAT 8.3 FORMAT",muted,1);
+                          "FOLDER NAME USES 1-13 ASCII CHARACTERS",muted,1);
         } else if (files_view_mode == 2 && files_mode == 7) {
             draw_text(fb,x+20,y+82,"FAT32 TEXT EDITOR - 1024 BYTE LIMIT",white,1);
             files_build_editor_display();
