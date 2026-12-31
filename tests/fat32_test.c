@@ -1456,13 +1456,14 @@ static void test_create_long_lfn_file(block_device_t *device) {
     assert(entries[1].directory_sector == 5u);
     assert(entries[1].directory_offset == 5u * 32u);
 
-    /* Alias collisions and invalid trailing characters must not modify disk. */
-    uint8_t before[BLOCKDEV_SECTOR_SIZE];
-    memcpy(before, disk[5], sizeof(before));
-    assert(!fat32_create_file_lfn13(&fs, 0,
+    /* Distinct long names with the same readable prefix receive distinct
+       deterministic 8.3 aliases instead of being rejected as collisions. */
+    assert(fat32_create_file_lfn13(&fs, 0,
         "ABCDEFANOTHERLONGNAME", &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 3u);
+    assert(strcmp(entries[2].name, "ABCDEFANOTHERLONGNAME") == 0);
     assert(!fat32_create_file_lfn13(&fs, 0, "INVALID NAME. ", &created));
-    assert(memcmp(before, disk[5], sizeof(before)) == 0);
 
     fs.mounted = 0;
     assert(fat32_mount(&fs, device));
