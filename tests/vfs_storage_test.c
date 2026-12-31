@@ -111,7 +111,7 @@ int main(void) {
     assert(vfs_parent(app_copy) == docs);
     assert(vfs_child_at(docs, 1) == app_copy);
     assert(vfs_create_file(docs, "APP-COPY.ELF", "duplicate") == -1);
-    int loaded_folder = vfs_find_path("/FOLDER");
+    int loaded_folder = vfs_find_path("/DOCUMENTS/FOLDER");
     int loaded_folder_copy = vfs_find_path("/FOLDER-COPY");
     int loaded_inner = vfs_find_path("/FOLDER-COPY/INNER.TXT");
     assert(loaded_folder >= 0 && loaded_folder_copy >= 0 && loaded_inner >= 0);
