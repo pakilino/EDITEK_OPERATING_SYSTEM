@@ -1088,7 +1088,43 @@ static void test_full_directory_extension(block_device_t *device) {
     assert(strcmp(entries[15].name, "limine.conf") == 0);
 }
 
-static void test_create_lfn_file(block_device_t *device) {
+
+static void test_create_lfn_directory(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t directory, entries[8];
+    size_t count = 0u;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_directory_lfn13(&fs, 0, "MYDOCUMENTS", &directory));
+    assert(directory.attributes == 0x10u);
+    assert(directory.first_cluster >= 2u);
+    assert(fat32_list_root(&fs, entries, 8u, &count));
+    fat32_dirent_t found;
+    assert(find_named_entry(entries, count, "MYDOCUMENTS", &found));
+    assert(found.attributes & 0x10u);
+    assert(found.first_cluster == directory.first_cluster);
+    assert(fat32_list_directory(&fs, directory.first_cluster,
+                                entries, 8u, &count));
+    assert(count == 0u);
+    uint64_t lba = 0u;
+    /* The directory cluster's first sector contains . and .. entries. */
+    lba = fs.first_data_sector +
+          (uint64_t)(directory.first_cluster - 2u) * fs.sectors_per_cluster;
+    assert(disk[lba][0] == '.');
+    assert(disk[lba][11] == 0x10u);
+    assert(disk[lba][32] == '.');
+    assert(disk[lba][33] == '.');
+    assert(disk[lba][32u + 11u] == 0x10u);
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 8u, &count));
+    assert(find_named_entry(entries, count, "MYDOCUMENTS", &found));
+    assert(found.attributes & 0x10u);
+    assert(fat32_list_directory(&fs, found.first_cluster,
+                                entries, 8u, &count));
+    assert(count == 0u);
+}
+\nstatic void test_create_lfn_file(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
     fat32_dirent_t created, entries[4];
@@ -1570,7 +1606,7 @@ int main(void) {
     test_fat32_free_cluster_count(&device);
     test_uefi_installer(&device);
     test_full_directory_extension(&device);
-    test_create_lfn_file(&device);
+    test_create_lfn_file(&device);\n    test_create_lfn_directory(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
     test_active_fat_cluster_allocation(&device);
