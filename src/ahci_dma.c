@@ -541,14 +541,13 @@ static editek_ahci_dma_command_status_t ahci_submit_dma_command(
     } else {
         if (!buffer || !sectors ||
             sectors > EDI_AHCI_DMA_MAX_SECTORS_PER_COMMAND ||
-            lba >= EDI_AHCI_DMA_ADDRESS_LIMIT_64 / 512u ||
-            (uint64_t)sectors >
-                (EDI_AHCI_DMA_ADDRESS_LIMIT_64 / 512u) - lba ||
+            lba >= 0x0001000000000000ull ||
+            (uint64_t)sectors > 0x0001000000000000ull - lba ||
             (command_code != EDI_AHCI_CMD_READ_DMA_EXT &&
              command_code != EDI_AHCI_CMD_WRITE_DMA_EXT) ||
             write != (command_code == EDI_AHCI_CMD_WRITE_DMA_EXT))
             return EDI_AHCI_DMA_COMMAND_INVALID;
-        bytes = (uint32_t)sectors * BLOCKDEV_SECTOR_SIZE;
+        bytes = (uint32_t)sectors * 512u;
         if (!dma_region_valid(resources->data_buffer_physical, bytes,
                               resources->dma_address_limit))
             return EDI_AHCI_DMA_COMMAND_INVALID;
