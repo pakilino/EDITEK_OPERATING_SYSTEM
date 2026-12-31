@@ -154,6 +154,10 @@ for diagnostic in (
 ):
     if diagnostic not in source:
         fail(f"Diagnostics panel is missing live status: {diagnostic}")
+if "ACPI S5 TABLE / PM1" not in source or "acpi_power_info.has_s5" not in source:
+    fail("Diagnostics panel must report whether ACPI S5 metadata is available")
+if "FIRMWARE POWER-OFF IS NOT GUARANTEED" not in source:
+    fail("Diagnostics must not promise firmware power-off from ACPI table discovery alone")
 
 print("PASS: Limine exposes explicit live and storage setup startup choices")
 print("PASS: kernel requests and parses the selected boot mode")
