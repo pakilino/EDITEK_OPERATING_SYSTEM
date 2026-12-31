@@ -763,15 +763,27 @@ static int fat32_encode_lfn_alias(const char *name, size_t length,
     for (size_t i = 0u; i < 11u; ++i) alias[i] = ' ';
 
     size_t base_length = extension_start;
-    size_t copied = base_length < 6u ? base_length : 6u;
+    size_t copied = base_length < 5u ? base_length : 5u;
     for (size_t i = 0u; i < copied; ++i) {
         unsigned char ch = (unsigned char)name[i];
         if (ch >= 'a' && ch <= 'z') ch = (unsigned char)(ch - 'a' + 'A');
         alias[i] = ((ch >= 'A' && ch <= 'Z') ||
                     (ch >= '0' && ch <= '9')) ? ch : '_';
     }
-    alias[6] = '~';
-    alias[7] = '1';
+    /* A stable two-character base-36 fingerprint avoids the old universal
+       ~1 alias, which rejected otherwise distinct long names sharing a prefix. */
+    uint32_t fingerprint = 2166136261u;
+    for (size_t i = 0u; i < length; ++i) {
+        unsigned char ch = (unsigned char)name[i];
+        if (ch >= 'a' && ch <= 'z') ch = (unsigned char)(ch - 'a' + 'A');
+        fingerprint = (fingerprint ^ ch) * 16777619u;
+    }
+    fingerprint %= 1296u;
+    alias[5] = '~';
+    alias[6] = (uint8_t)('0' + (fingerprint / 36u));
+    alias[7] = (uint8_t)('0' + (fingerprint % 36u));
+    if (alias[6] > '9') alias[6] = (uint8_t)('A' + alias[6] - '0' - 10u);
+    if (alias[7] > '9') alias[7] = (uint8_t)('A' + alias[7] - '0' - 10u);
     if (extension_start < length) {
         size_t extension_length = length - extension_start - 1u;
         if (!extension_length) return 0;
