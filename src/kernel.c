@@ -682,7 +682,7 @@ static void files_finish_input(int save) {
             volume->device && volume->device->write &&
             volume->device->flush) {
             result = files_mode == 5
-                ? fat32_create_directory(volume, &parent, files_input, &created)
+                ? fat32_create_directory_lfn13(volume, &parent, files_input, &created)
                 : fat32_create_file_lfn13(volume, &parent, files_input, &created);
         } else {
             fat32_read_only = 1;
