@@ -367,6 +367,11 @@ int main(void) {
     put32(header + 16u, 0u);
     put32(header + 16u, crc32_test(header, 92u));
     assert(partition_scan(&diskdev, entries, 4u) == 0u);
+    /* The backup entry array is also reserved, not just its header sector. */
+    put64(header + 48u, SECTORS - 2u);
+    put32(header + 16u, 0u);
+    put32(header + 16u, crc32_test(header, 92u));
+    assert(partition_scan(&diskdev, entries, 4u) == 0u);
     put64(header + 48u, 100u);
     put32(header + 16u, 0u);
     put32(header + 16u, crc32_test(header, 92u));
@@ -402,12 +407,12 @@ int main(void) {
     disk[2][0] ^= 0x01u;
 
     /* A valid backup GPT must recover partitions if the primary is damaged. */
-    memcpy(&disk[101][0], &disk[2][0], BLOCKDEV_SECTOR_SIZE);
+    memcpy(&disk[SECTORS - 2u][0], &disk[2][0], BLOCKDEV_SECTOR_SIZE);
     uint8_t *backup = disk[SECTORS - 1u];
     memcpy(backup, header, BLOCKDEV_SECTOR_SIZE);
     put64(backup + 24, SECTORS - 1u);
     put64(backup + 32, 1u);
-    put64(backup + 72, 101u);
+    put64(backup + 72, SECTORS - 2u);
     put32(backup + 16, 0u);
     put32(backup + 16, crc32_test(backup, 92u));
 
@@ -423,15 +428,15 @@ int main(void) {
     header[16] ^= 0x01u;
     assert(partition_scan(&diskdev, entries, 4) == 0);
 
-    /* Backup GPT arrays must sit after usable space and before the header. */
+    /* Backup GPT arrays must immediately precede the backup header. */
     backup[16] ^= 0x01u; /* Restore its valid header checksum. */
-    put64(backup + 72, 99u);
+    put64(backup + 72, SECTORS - 3u);
     put32(backup + 16, 0u);
     put32(backup + 16, crc32_test(backup, 92u));
     assert(partition_scan(&diskdev, entries, 4) == 0);
 
     /* The backup header must point back to the primary header at LBA 1. */
-    put64(backup + 72, 101u);
+    put64(backup + 72, SECTORS - 2u);
     put64(backup + 32, 2u);
     put32(backup + 16, 0u);
     put32(backup + 16, crc32_test(backup, 92u));
