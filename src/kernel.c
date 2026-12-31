@@ -96,7 +96,7 @@ static int storage_ahci_mmio_write32(void *context, uint32_t offset,
 static uint32_t storage_ahci_port_read32(void *context, unsigned port,
                                           uint32_t offset) {
     if (!context || port >= 32u || (offset & 3u) ||
-        offset > EDI_AHCI_PORT_REG_SERR)
+        offset > EDI_AHCI_PORT_REG_CI)
         return UINT32_MAX;
     volatile uint8_t *base = (volatile uint8_t *)context;
     volatile uint32_t *reg = (volatile uint32_t *)(base +
@@ -4849,6 +4849,30 @@ void kmain(void) {
                                     boot_diag("EDITEK AHCI: FIS RECEIVE DMA ACTIVE - COMMAND ENGINE STOPPED\\r\\n");
                                 } else {
                                     boot_diag("EDITEK AHCI: DMA/FIS START FAILED - ATA FALLBACK\\r\\n");
+                                }
+                                if (fis_dma_active) {
+                                    for (unsigned port = 0; port < 32u; ++port) {
+                                        if (!(sata_mask & (1u << port))) continue;
+                                        editek_ahci_identify_status_t identify_status =
+                                            editek_ahci_identify_device(
+                                                &port_ops, port,
+                                                &ahci_port_dma_resources[port],
+                                                1000000u);
+                                        if (identify_status == EDI_AHCI_IDENTIFY_OK) {
+                                            uint64_t sectors = 0;
+                                            if (editek_ahci_identify_sector_count(
+                                                    (const uint16_t *)
+                                                        ahci_port_dma_resources[port].data_buffer,
+                                                    &sectors)) {
+                                                (void)sectors;
+                                                boot_diag("EDITEK AHCI: IDENTIFY DEVICE PASSED - CAPACITY AVAILABLE\\r\\n");
+                                            } else {
+                                                boot_diag("EDITEK AHCI: IDENTIFY PASSED - CAPACITY UNAVAILABLE\\r\\n");
+                                            }
+                                        } else {
+                                            boot_diag("EDITEK AHCI: IDENTIFY COMMAND FAILED - DMA BUFFERS RETAINED\\r\\n");
+                                        }
+                                    }
                                 }
                             }
                         }
