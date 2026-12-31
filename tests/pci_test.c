@@ -3,16 +3,17 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-typedef struct { uint32_t cfg[256][32][8][16]; int reject_write; unsigned writes; } mock_t;
+typedef struct { uint32_t cfg[256][32][8][16]; int reject_write; int apply_reject_write; unsigned writes; } mock_t;
 static uint16_t rd16(void *ctx,uint8_t b,uint8_t d,uint8_t f,uint8_t o) {
     mock_t *m=ctx; return (uint16_t)(m->cfg[b][d][f][o/4] >> ((o&2u)*8u));
 }
 static int wr16(void *ctx,uint8_t b,uint8_t d,uint8_t f,uint8_t o,uint16_t v) {
-    mock_t *m=ctx; if(m->reject_write) return 0;
+    mock_t *m=ctx; int reject=m->reject_write;
+    if(reject && !m->apply_reject_write) return 0;
     uint32_t *reg=&m->cfg[b][d][f][o/4];
     uint32_t shift=(uint32_t)(o&2u)*8u;
     *reg=(*reg & ~(0xffffu<<shift)) | ((uint32_t)v<<shift);
-    ++m->writes; return 1;
+    ++m->writes; return reject ? 0 : 1;
 }
 static uint32_t rd(void *ctx,uint8_t b,uint8_t d,uint8_t f,uint8_t o) {
     mock_t *m=ctx; return m->cfg[b][d][f][o/4];
@@ -90,6 +91,19 @@ int main(void) {
     assert(editek_pci_disable_bus_master(rd16,wr16,&cfgmock,0,8,0));
     assert(rd16(&cfgmock,0,8,0,0x04)==0x0001u);
     assert((cfgmock.cfg[0][8][0][1]>>16)==0xCAFEu);
+    /* Simulate an accessor that applies the enable write but reports failure.
+       The caller must treat bus-master state as uncertain and verify disable
+       before releasing any DMA memory. */
+    cfgmock.cfg[0][9][0][1]=0xFACE0001u;
+    cfgmock.reject_write=1;
+    cfgmock.apply_reject_write=1;
+    assert(!editek_pci_enable_bus_master(rd16,wr16,&cfgmock,0,9,0));
+    assert(rd16(&cfgmock,0,9,0,0x04)==0x0005u);
+    cfgmock.reject_write=0;
+    cfgmock.apply_reject_write=0;
+    assert(editek_pci_disable_bus_master(rd16,wr16,&cfgmock,0,9,0));
+    assert(rd16(&cfgmock,0,9,0,0x04)==0x0001u);
+    assert((cfgmock.cfg[0][9][0][1]>>16)==0xFACEu);
     assert(!editek_pci_disable_bus_master(0,wr16,&cfgmock,0,7,0));
     assert(!editek_pci_is_ahci_controller(1,1));
     assert(editek_pci_is_nvme_controller(1,8));
