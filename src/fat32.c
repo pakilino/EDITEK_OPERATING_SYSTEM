@@ -1251,6 +1251,146 @@ static int fat32_release_cluster_chain(fat32_fs_t *fs, uint32_t first) {
     return 0;
 }
 
+int fat32_copy_file(fat32_fs_t *source_fs,
+                    const fat32_dirent_t *source,
+                    fat32_fs_t *destination_fs,
+                    const fat32_dirent_t *destination_directory,
+                    const char *destination_name,
+                    fat32_dirent_t *created) {
+    if (!source_fs || !source_fs->mounted || !source_fs->device ||
+        !destination_fs || !destination_fs->mounted ||
+        !destination_fs->device || !destination_fs->device->write ||
+        !destination_fs->device->flush || !source || !destination_name ||
+        !created || (source->attributes & (0x01u | 0x08u | 0x10u)) ||
+        source->directory_offset > FAT32_SECTOR_SIZE - 32u ||
+        (source->directory_offset % 32u) != 0u ||
+        source->directory_sector < source_fs->first_data_sector ||
+        source->directory_sector >= source_fs->total_sectors ||
+        (source->size && (source->first_cluster < 2u ||
+                          source->first_cluster > source_fs->max_cluster)))
+        return 0;
+
+    uint8_t source_directory_sector[FAT32_SECTOR_SIZE]
+        __attribute__((aligned(2)));
+    if (!blockdev_read(source_fs->device, source->directory_sector, 1u,
+                       source_directory_sector) ||
+        !fat32_directory_entry_matches(source_directory_sector, source))
+        return 0;
+
+    uint8_t short_name[11];
+    int is_short_name = fat32_encode_short_name(destination_name, short_name);
+    int create_ok = is_short_name
+        ? fat32_create_file(destination_fs, destination_directory,
+                            destination_name, created)
+        : fat32_create_file_lfn13(destination_fs, destination_directory,
+                                  destination_name, created);
+    if (!create_ok) return 0;
+
+    uint32_t first_destination_cluster = 0u;
+    uint32_t previous_destination_cluster = 0u;
+    uint32_t source_cluster = source->first_cluster;
+    uint32_t source_sector_in_cluster = 0u;
+    uint32_t destination_sector_in_cluster = 0u;
+    uint32_t source_hops = 0u;
+    uint64_t remaining = source->size;
+    uint8_t sector_buffer[FAT32_SECTOR_SIZE] __attribute__((aligned(2)));
+
+    while (remaining) {
+        if (!source_cluster || source_cluster < 2u ||
+            source_cluster > source_fs->max_cluster ||
+            source_hops >= source_fs->cluster_count)
+            goto copy_failed;
+
+        if (!first_destination_cluster ||
+            destination_sector_in_cluster >=
+                destination_fs->sectors_per_cluster) {
+            uint32_t new_cluster = 0u;
+            if (!fat32_allocate_cluster(destination_fs, &new_cluster))
+                goto copy_failed;
+            if (!first_destination_cluster) {
+                first_destination_cluster = new_cluster;
+            } else if (!fat32_write_fat_entry(destination_fs,
+                                               previous_destination_cluster,
+                                               new_cluster)) {
+                (void)fat32_write_fat_entry(destination_fs, new_cluster, 0u);
+                goto copy_failed;
+            }
+            previous_destination_cluster = new_cluster;
+            destination_sector_in_cluster = 0u;
+        }
+
+        if (source_sector_in_cluster >= source_fs->sectors_per_cluster) {
+            uint32_t next_source = 0u;
+            if (!fat32_read_fat_entry(source_fs, source_cluster,
+                                      &next_source) ||
+                next_source < 2u || next_source > source_fs->max_cluster)
+                goto copy_failed;
+            source_cluster = next_source;
+            source_sector_in_cluster = 0u;
+            ++source_hops;
+        }
+
+        uint64_t source_lba = 0u, destination_lba = 0u;
+        if (!cluster_lba(source_fs, source_cluster, &source_lba) ||
+            !cluster_lba(destination_fs, previous_destination_cluster,
+                         &destination_lba) ||
+            !blockdev_read(source_fs->device,
+                           source_lba + source_sector_in_cluster, 1u,
+                           sector_buffer) ||
+            !blockdev_write(destination_fs->device,
+                            destination_lba + destination_sector_in_cluster,
+                            1u, sector_buffer))
+            goto copy_failed;
+
+        uint64_t copied = remaining < FAT32_SECTOR_SIZE
+            ? remaining : FAT32_SECTOR_SIZE;
+        remaining -= copied;
+        ++source_sector_in_cluster;
+        ++destination_sector_in_cluster;
+    }
+
+    if (!blockdev_flush(destination_fs->device)) goto copy_failed;
+
+    {
+        uint8_t destination_sector[FAT32_SECTOR_SIZE]
+            __attribute__((aligned(2)));
+        uint8_t original_destination_sector[FAT32_SECTOR_SIZE]
+            __attribute__((aligned(2)));
+        if (!blockdev_read(destination_fs->device, created->directory_sector,
+                           1u, destination_sector) ||
+            !fat32_directory_entry_matches(destination_sector, created))
+            goto copy_failed;
+        copy_bytes(original_destination_sector, destination_sector,
+                   sizeof(original_destination_sector));
+        uint8_t *raw = destination_sector + created->directory_offset;
+        fat32_set_entry_cluster(raw, first_destination_cluster);
+        raw[28] = (uint8_t)source->size;
+        raw[29] = (uint8_t)(source->size >> 8);
+        raw[30] = (uint8_t)(source->size >> 16);
+        raw[31] = (uint8_t)(source->size >> 24);
+        if (!blockdev_write(destination_fs->device, created->directory_sector,
+                            1u, destination_sector) ||
+            !blockdev_flush(destination_fs->device)) {
+            (void)blockdev_write(destination_fs->device,
+                                 created->directory_sector, 1u,
+                                 original_destination_sector);
+            (void)blockdev_flush(destination_fs->device);
+            goto copy_failed;
+        }
+    }
+
+    created->first_cluster = first_destination_cluster;
+    created->size = source->size;
+    return 1;
+
+copy_failed:
+    if (first_destination_cluster)
+        (void)fat32_release_cluster_chain(destination_fs,
+                                           first_destination_cluster);
+    (void)fat32_mark_entry_deleted(destination_fs, created);
+    return 0;
+}
+
 int fat32_delete_file(fat32_fs_t *fs, const fat32_dirent_t *file) {
     if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
         !file || (file->attributes & (0x01u | 0x08u | 0x10u)) ||
