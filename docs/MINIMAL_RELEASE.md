@@ -184,3 +184,10 @@ The desktop now exposes confirmed **F8 Shutdown** and **F9 Restart** actions. Bo
 - Restart requests a reset through the legacy 8042 keyboard controller after successful storage flushing. If that reset path is unavailable, the system reports that it could not restart and remains safely halted/available for manual power-off.
 - Both actions require Enter confirmation and can be cancelled with Escape. The confirmation overlay captures keyboard input so other applications do not receive the confirmation keystrokes.
 - Host/static regression coverage is added in `tests/power_test.c` and `tests/boot_init_order_test.py`. CI/build success is not a substitute for owner testing of keyboard shortcuts, the controller reset path, or physical power behavior.
+
+ 
+## ACPI shutdown groundwork update (2026-12-31)
+
+ACPI discovery now validates the FADT and referenced DSDT checksums, extracts static AML `_S5_` sleep-type values, and records bounded legacy PM1a/PM1b control ports plus the SMI command/ACPI-enable fields when present. Host tests cover malformed AML package lengths, supported integer encodings, missing DSDT, short FADT tables, and out-of-range I/O ports.
+
+This is discovery/parsing only. The kernel does not yet enable SCI or write PM1 sleep registers; extended Generic Address Structure (GAS) control registers are not supported. Automatic ACPI soft-off remains unavailable, and shutdown still uses the documented safe-halt/manual-power-off behavior.
