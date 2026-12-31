@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#define EDI_AHCI_PORT_BASE 0x100u
+#define EDI_AHCI_PORT_STRIDE 0x80u
+#define EDI_AHCI_MMIO_MIN_SIZE (EDI_AHCI_PORT_BASE + 32u * EDI_AHCI_PORT_STRIDE)
+
 /* AHCI ABAR must be a non-zero, 32-bit memory BAR. BAR5 cannot be the
    lower half of a 64-bit BAR because PCI has no BAR6. */
 static inline int editek_ahci_decode_abar(uint32_t bar5, uint64_t *physical_base) {
@@ -16,6 +20,39 @@ static inline int editek_ahci_decode_abar(uint32_t bar5, uint64_t *physical_base
     return 1;
 }
 
+
+/* Validate the complete AHCI MMIO mapping before changing page tables.
+   The caller supplies an unused, page-aligned virtual range and then passes
+   the returned physical base/rounded length to vmm_map_mmio_range(). */
+static inline int editek_ahci_abar_mapping_preflight(
+    uint32_t bar5, uint64_t virtual_base, uint64_t requested_length,
+    uint64_t *physical_base, uint64_t *mapped_length) {
+    if (!physical_base || !mapped_length || !virtual_base ||
+        (virtual_base & 0xfffu) || requested_length < EDI_AHCI_MMIO_MIN_SIZE ||
+        requested_length > UINT64_MAX - 0xfffu)
+        return 0;
+    uint64_t physical = 0;
+    if (!editek_ahci_decode_abar(bar5, &physical))
+        return 0;
+    uint64_t rounded = (requested_length + 0xfffu) & ~0xfffull;
+    if (!rounded || rounded > 0x100000000ull - physical ||
+        rounded > UINT64_MAX - virtual_base)
+        return 0;
+    uint64_t last = virtual_base + rounded - 1u;
+    uint64_t first_upper = virtual_base >> 48;
+    uint64_t last_upper = last >> 48;
+    int first_canonical = ((virtual_base & (1ull << 47)) == 0)
+        ? first_upper == 0 : first_upper == 0xffffu;
+    int last_canonical = ((last & (1ull << 47)) == 0)
+        ? last_upper == 0 : last_upper == 0xffffu;
+    if (!first_canonical || !last_canonical ||
+        first_upper != last_upper)
+        return 0;
+    *physical_base = physical;
+    *mapped_length = rounded;
+    return 1;
+}
+
 #define EDI_AHCI_REG_CAP 0x00u
 #define EDI_AHCI_REG_GHC 0x04u
 #define EDI_AHCI_REG_IS  0x08u
@@ -23,7 +60,6 @@ static inline int editek_ahci_decode_abar(uint32_t bar5, uint64_t *physical_base
 #define EDI_AHCI_REG_VS  0x10u
 #define EDI_AHCI_PORT_BASE 0x100u
 #define EDI_AHCI_PORT_STRIDE 0x80u
-#define EDI_AHCI_MMIO_MIN_SIZE (EDI_AHCI_PORT_BASE + 32u * EDI_AHCI_PORT_STRIDE)
 
 /* AHCI HBA register window. All fields are volatile MMIO registers;
    reserved/vendor areas preserve the hardware-defined register offsets. */

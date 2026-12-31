@@ -17,6 +17,34 @@ int main(void) {
     assert(!editek_ahci_decode_abar(0x00001000u, 0));
 
     assert(EDI_AHCI_MMIO_MIN_SIZE == 0x1100u);
+
+    uint64_t mapped_base = 0, mapped_length = 0;
+    assert(editek_ahci_abar_mapping_preflight(
+        0xFEBF0000u, 0xffff800000100000ull, EDI_AHCI_MMIO_MIN_SIZE,
+        &mapped_base, &mapped_length));
+    assert(mapped_base == 0xFEBF0000u);
+    assert(mapped_length == 0x2000u);
+    assert(editek_ahci_abar_mapping_preflight(
+        0xFEBF0000u, 0xffff800000100000ull, 0x2000u,
+        &mapped_base, &mapped_length));
+    assert(!editek_ahci_abar_mapping_preflight(
+        0xFEBF0000u, 0xffff800000100001ull, EDI_AHCI_MMIO_MIN_SIZE,
+        &mapped_base, &mapped_length)); /* unaligned virtual address */
+    assert(!editek_ahci_abar_mapping_preflight(
+        0xFEBF0000u, 0xffff800000100000ull, 0x1000u,
+        &mapped_base, &mapped_length)); /* undersized HBA window */
+    assert(!editek_ahci_abar_mapping_preflight(
+        0xFEBF0000u, 0x0000800000000000ull, EDI_AHCI_MMIO_MIN_SIZE,
+        &mapped_base, &mapped_length)); /* non-canonical address */
+    assert(!editek_ahci_abar_mapping_preflight(
+        0xFFFFF000u, 0xffff800000100000ull, 0x2000u,
+        &mapped_base, &mapped_length)); /* range crosses 4 GiB */
+    uint64_t unchanged_base = 0x1234u, unchanged_length = 0x5678u;
+    assert(!editek_ahci_abar_mapping_preflight(
+        0u, 0xffff800000100000ull, EDI_AHCI_MMIO_MIN_SIZE,
+        &unchanged_base, &unchanged_length));
+    assert(unchanged_base == 0x1234u && unchanged_length == 0x5678u);
+
     assert(editek_ahci_cap_port_count(0u) == 1u);
     assert(editek_ahci_cap_port_count(31u) == 32u);
     assert(editek_ahci_cap_command_slots(0u) == 1u);
