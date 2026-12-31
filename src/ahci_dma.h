@@ -136,6 +136,36 @@ editek_ahci_port_dma_program_status_t editek_ahci_port_dma_program(
     const editek_ahci_port_dma_resources_t *resources,
     uint32_t poll_limit);
 
+#define EDI_AHCI_CMD_READ_DMA_EXT 0x25u
+#define EDI_AHCI_CMD_WRITE_DMA_EXT 0x35u
+#define EDI_AHCI_CMD_FLUSH_CACHE 0xe7u
+#define EDI_AHCI_CMD_FLUSH_CACHE_EXT 0xeau
+#define EDI_AHCI_DMA_MAX_SECTORS_PER_COMMAND 8u
+
+typedef enum {
+    EDI_AHCI_DMA_COMMAND_OK = 0,
+    EDI_AHCI_DMA_COMMAND_INVALID,
+    EDI_AHCI_DMA_COMMAND_ENGINE_START_TIMEOUT,
+    EDI_AHCI_DMA_COMMAND_DEVICE_BUSY_TIMEOUT,
+    EDI_AHCI_DMA_COMMAND_SLOT_BUSY,
+    EDI_AHCI_DMA_COMMAND_WRITE_FAILED,
+    EDI_AHCI_DMA_COMMAND_TIMEOUT,
+    EDI_AHCI_DMA_COMMAND_DEVICE_ERROR,
+    EDI_AHCI_DMA_COMMAND_SHORT_TRANSFER
+} editek_ahci_dma_command_status_t;
+
+/* Serialized LBA48 transfers use one 4 KiB bounce buffer (up to 8 sectors). */
+editek_ahci_dma_command_status_t editek_ahci_dma_read_write(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    editek_ahci_port_dma_resources_t *resources, uint64_t lba,
+    uint32_t sector_count, void *buffer, int write, uint32_t poll_limit);
+
+/* Flush the device's write cache using FLUSH CACHE or FLUSH CACHE EXT. */
+editek_ahci_dma_command_status_t editek_ahci_dma_flush(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    editek_ahci_port_dma_resources_t *resources, uint8_t flush_command,
+    uint32_t poll_limit);
+
 typedef enum {
     EDI_AHCI_IDENTIFY_OK = 0,
     EDI_AHCI_IDENTIFY_INVALID,
