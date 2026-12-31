@@ -15,7 +15,7 @@ This checklist separates implementation evidence, automated CI evidence, and own
 |---|---|---|
 | Boot media | #2618 is the known-good build; CI packages BIOS and UEFI media. | Owner records exact firmware mode and hardware; verify both modes separately before advertising both. |
 | Storage | Legacy ATA PIO inventory and read/write path; bounded MBR/EBR/GPT discovery; EDITEKFS persistence and flush/error regression tests. | AHCI/NVMe are diagnostic-only. Record exact working controller and disk model. Test persistence and read-only handling on a disposable disk. |
-| File Manager | EDITEKFS create/read/write/rename/move/copy/delete; FAT32 browse/import; ASCII LFN file/folder creation up to 255 characters; bounded in-place LFN rename; LFN slot reclamation on deletion; regular-file copy/move between FAT32 volumes and EDITEKFS (16 MiB limit when EDITEKFS participates). | EDITEKFS ↔ FAT32 directory transfers, LFN renames that need additional slots, editor support beyond 8,192 printable-ASCII bytes, and owner validation of graphical workflows/persistence. FAT32 recursive folder copy/move is limited to eight levels and works between FAT32 directories/volumes. |
+| File Manager | EDITEKFS create/read/write/rename/move/copy/delete; FAT32 browse/import; ASCII LFN file/folder creation up to 255 characters; bounded in-place LFN rename; LFN slot reclamation on deletion; regular-file copy/move between FAT32 volumes and EDITEKFS (16 MiB limit when EDITEKFS participates). | LFN renames that need additional slots, editor support beyond 8,192 printable-ASCII bytes, FAT32-to-EDITEKFS imports of nested names longer than 24 characters, and owner validation of graphical workflows/persistence. Recursive folder transfers in both directions are limited to eight levels and 16 MiB per file. |
 | UEFI installer | Selects writable FAT32 EFI System Partitions, explicit confirmation, non-formatting copy, payload validation, read-back verification. | Does not create firmware NVRAM entries. Owner must verify installation and boot from a disposable GPT disk. |
 | Desktop/input | Desktop shell, app windows, taskbar, keyboard routing, mouse detection, Settings and Diagnostics. | Owner must verify keyboard/mouse, focus, move/resize/minimize/restore/close, task switching, and responsiveness on target hardware. |
 | Power | Flushes writable disks before shutdown/restart; safe halt and legacy reset request. | ACPI soft-off is not implemented. Verify the reset path; shutdown currently requires physical power-off after safe halt. |
@@ -59,7 +59,7 @@ For each item record PASS, FAIL, or NOT TESTED, plus notes and logs.
 | Browse existing disks without modifying them | NOT TESTED | Confirm discovery is non-destructive. |
 | FAT32 browse and file import | NOT TESTED | Include nested directories and long names. |
 | FAT32 create/edit/rename/delete, including long ASCII names | NOT TESTED | Use only a disposable test partition; verify long-name slot reuse and record supported-name limits. |
-| FAT32 ↔ EDITEKFS file copy/move and FAT32 ↔ FAT32 file/folder copy/move | NOT TESTED | Test small and empty files, nested folders up to the eight-level limit, read-only contents, and persistence. EDITEKFS ↔ FAT32 folder transfer is not supported. |
+| FAT32 ↔ EDITEKFS file copy/move and FAT32 ↔ FAT32 file/folder copy/move | NOT TESTED | Test small and empty files, nested folders up to the eight-level limit, read-only contents, and persistence. FAT32-to-EDITEKFS child names are limited to 24 characters. |
 | 8 KiB printable-ASCII text editing on EDITEKFS and FAT32 | NOT TESTED | Verify open, edit, save, reopen, and persistence for files larger than 1 KiB on a disposable disk. |
 | EDITEKFS create/copy/move/rename/delete | NOT TESTED | Verify nested directories and persistence. |
 | Reboot and confirm written data persists | NOT TESTED | Confirm content, not only filenames. |
@@ -80,7 +80,7 @@ Do not claim universal x86-64 compatibility, AHCI/NVMe support, Secure Boot supp
 
 ## Immediate engineering follow-ups
 
-1. Add EDITEKFS ↔ FAT32 directory transfer and improve the built-in editor beyond 8,192 printable-ASCII bytes.
+1. Improve the built-in editor beyond 8,192 printable-ASCII bytes and consider broader Unicode/long-name handling.
 2. Finish desktop interaction and power-management engineering where feasible; ACPI soft-off requires validated firmware table/AML handling and must fail safely when unsupported.
 3. Keep the UEFI installer non-destructive and document manual firmware boot-entry creation.
 4. Generate the final release ISO only from the reviewed, known-good MVP branch; the owner performs all ISO boot and hardware validation.
