@@ -30,11 +30,19 @@ int edi_acpi_discover(const void*vp,edi_acpi_map_fn map,void*ctx,edi_acpi_info_t
   if(n>=90u) {
    uint32_t pm1a=u32(p+64u), pm1b=u32(p+68u);
    uint8_t control_length=p[89u];
-   if(control_length>=2u&&pm1a>0u&&pm1a<=0xFFFFu)
-    out->power.pm1a_control_port=(uint16_t)pm1a;
-   if(control_length>=2u&&pm1b>0u&&pm1b<=0xFFFFu)
-    out->power.pm1b_control_port=(uint16_t)pm1b;
-   out->power.pm1_control_length=control_length;
+   /* Extended PM1 GAS registers take precedence over the legacy blocks.
+      This driver only implements legacy System-I/O ports, so do not fall
+      back to possibly stale legacy addresses when an extended block exists. */
+   int extended_pm1_present =
+       (n>=184u && u64(p+176u)!=0u) ||
+       (n>=196u && u64(p+188u)!=0u);
+   if(!extended_pm1_present) {
+    if(control_length>=2u&&pm1a>0u&&pm1a<=0xFFFFu)
+     out->power.pm1a_control_port=(uint16_t)pm1a;
+    if(control_length>=2u&&pm1b>0u&&pm1b<=0xFFFFu)
+     out->power.pm1b_control_port=(uint16_t)pm1b;
+    out->power.pm1_control_length=control_length;
+   }
   }
   if(n>=53u) {
    uint32_t smi=u32(p+48u);
