@@ -979,6 +979,7 @@ static void test_uefi_installer(block_device_t *device) {
     assert(memcmp(recovered_fallback, existing_fallback_data,
                   sizeof(existing_fallback_data)) == 0);
 
+    uint32_t free_before = 0u, free_after = 0u;
     /* On failure, retain pre-existing EFI and BOOT directories while
        removing only the EDITEK subdirectories created by this transaction. */
     make_volume();
@@ -1006,7 +1007,6 @@ static void test_uefi_installer(block_device_t *device) {
        directories without retaining installer-owned clusters. */
     make_volume();
     assert(fat32_mount(&fs, device));
-    uint32_t free_before = 0u, free_after = 0u;
     assert(fat32_count_free_clusters(&fs, &free_before));
     fail_write_lba = 8u;
     payload.bootloader_data = bootloader;
