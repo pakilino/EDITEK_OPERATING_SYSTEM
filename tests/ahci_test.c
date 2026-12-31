@@ -28,7 +28,28 @@ int main(void) {
     assert(editek_ahci_port_implemented(0x80000001u, 0));
     assert(editek_ahci_port_implemented(0x80000001u, 31));
     assert(!editek_ahci_port_implemented(0x80000001u, 1));
+
     assert(!editek_ahci_port_implemented(0xFFFFFFFFu, 32));
-    puts("AHCI capability parsing tests passed");
+    assert(editek_ahci_port_link_active(0x00000103u));
+    assert(!editek_ahci_port_link_active(0x00000003u)); /* interface not active */
+    assert(!editek_ahci_port_link_active(0x00000101u)); /* no device */
+    assert(editek_ahci_port_device_type(0x00000103u, EDI_AHCI_SIG_SATA) ==
+           EDI_AHCI_DEVICE_SATA);
+    assert(editek_ahci_port_device_type(0x00000103u, EDI_AHCI_SIG_ATAPI) ==
+           EDI_AHCI_DEVICE_ATAPI);
+    assert(editek_ahci_port_device_type(0x00000103u, EDI_AHCI_SIG_SEMB) ==
+           EDI_AHCI_DEVICE_SEMB);
+    assert(editek_ahci_port_device_type(0x00000103u, EDI_AHCI_SIG_PM) ==
+           EDI_AHCI_DEVICE_PORT_MULTIPLIER);
+    assert(editek_ahci_port_device_type(0x00000103u, 0xdeadbeefu) ==
+           EDI_AHCI_DEVICE_UNKNOWN);
+    assert(editek_ahci_port_device_type(0x00000003u, EDI_AHCI_SIG_SATA) ==
+           EDI_AHCI_DEVICE_NONE);
+    assert(editek_ahci_port_index_valid(3u, 0x05u, 0u));
+    assert(!editek_ahci_port_index_valid(3u, 0x05u, 1u));
+    assert(editek_ahci_port_index_valid(3u, 0x05u, 2u));
+    assert(!editek_ahci_port_index_valid(3u, 0x05u, 3u));
+    assert(editek_ahci_implemented_port_count(3u, 0x0fu) == 4u);
+    puts("AHCI capability and port-discovery tests passed");
     return 0;
 }
