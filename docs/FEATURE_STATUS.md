@@ -2,6 +2,16 @@
 
 This matrix distinguishes source implementation, automated test coverage, and owner-reported manual validation. "Implemented prototype" does not mean production-ready.
 
+## Current MVP development snapshot — 2026-12-31
+
+- The owner-confirmed working desktop recovery point is build [#2618](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52839731117), source commit `e598fac5b4979ff5959c9b39d884ac3c4adb0573`. The owner confirmed that this build fixed the black-screen regression. Preserve it as the known-good recovery baseline; do not infer that later ISOs have also been boot-tested.
+- Active development is on `feat/fat32-file-manager-create-2572`, currently at `a7a8f5cc00309abd76f09e5ee0a17c56648db018`. Workflows [#2997](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031011641), [#2998](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031013825), [#2999](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031045110), and [#3000](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031054713) passed on the latest changes. These runs include host tests, kernel compilation, ISO packaging, checksums, and artifact steps.
+- The latest engineering changes strengthen AHCI DMA ownership ordering and failure retention, and improve package-uninstall recovery for empty orphan application directories. Host regression tests cover the added cases.
+- PR [#116](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/116) remains open and unmerged. It targets `feat/black-screen-recovery-2163`; its head is the active development branch. Do not describe the active branch changes as merged into `main`.
+- The current branch includes an initial AHCI SATA DMA block-device path and ACPI S5 shutdown support, but both remain subject to owner validation on the target hardware. CI does not boot generated ISOs.
+- The owner has requested that generated ISOs not be boot-tested during this engineering workflow; manual ISO and hardware validation remain owner-run release gates.
+
+
 ## Repository and build evidence
 
 | Item | Evidence | What it establishes |
@@ -46,6 +56,7 @@ The workflow also builds and validates the kernel and packages a BIOS/UEFI ISO. 
 ## Manually tested by the owner
 
 - The owner reported that the ISO from #1931, built from the #1781 source commit on `rebuild/from-1781`, booted and displayed a good desktop.
+- The owner subsequently confirmed build #2618 as the working black-screen recovery baseline; commit `e598fac5b4979ff5959c9b39d884ac3c4adb0573` is the recovery point. Later CI success does not imply later ISOs were manually boot-tested.
 - The owner subsequently confirmed #1933, #1994, #1996, and #2003 as good desktop builds in the development conversation. These are owner-reported results, not CI boot-test evidence.
 - #2005 was reported as the last successful build workflow at the time, but no separate owner confirmation that its ISO booted to a good desktop is recorded here.
 
@@ -211,9 +222,9 @@ Do not infer manual boot success for any other build from a successful workflow 
 - The desktop exposes F8 Shutdown and F9 Restart with an Enter confirmation and Escape cancellation overlay. Confirmation keystrokes are captured by the power dialog and not delivered to open applications.
 - Before either transition, the kernel flushes every writable physical ATA device through its block-device flush callback. Read-only disks are skipped; missing or failed flush callbacks block the transition.
 - Host regression cases cover no devices, invalid null device lists, read-only media, missing flush support, successful flush, failed flush, and attempting all writable devices.
-- Shutdown safely halts the CPU after successful flush and instructs the user to use the physical power button. ACPI soft-off is not implemented, so this is not automatic electrical power-off.
-- Restart sends the legacy 8042 controller reset request after successful flush. This path and actual power behavior still require owner validation on supported hardware.
-- Source and tests: `src/power.c`, `src/power.h`, `tests/power_test.c`, and `tests/boot_init_order_test.py`. CI does not boot-test an ISO.
+- Shutdown flushes writable disks and attempts a bounded ACPI S5 soft-off using discovered static AML `_S5_` metadata and validated legacy PM1 control ports; unsupported or failed cases fall back to a safe CPU halt and manual power-off instruction. Restart retains the legacy 8042 controller reset request after successful flush.
+- ACPI discovery, `_S5_` extraction, bounded SCI enable, PM1 programming, and safe fallback have host-side regression coverage. Actual electrical power-off and restart behavior still require owner validation on the target firmware; extended GAS PM1 blocks are unsupported.
+- Source and tests: `src/power.c`, `src/acpi.c`, `src/power.h`, `src/acpi.h`, `tests/power_test.c`, `tests/acpi_test.c`, and `tests/boot_init_order_test.py`. CI does not boot-test an ISO.
 
 
 ## MVP-2 FAT32 File Manager write-operation follow-up (2026-12-30)
