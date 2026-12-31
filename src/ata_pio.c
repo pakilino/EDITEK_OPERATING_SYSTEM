@@ -70,7 +70,7 @@ static void io_delay(uint16_t control) {
 static int wait_not_busy(uint16_t io) {
     for (uint32_t i = 0; i < 1000000; ++i) {
         uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
-        if (status == 0xFF) return 0;
+        if (!ata_pio_status_valid(status)) return 0;
         if (!(status & ATA_SR_BSY)) return !(status & (ATA_SR_ERR | ATA_SR_DF));
     }
     return 0;
@@ -78,7 +78,8 @@ static int wait_not_busy(uint16_t io) {
 static int wait_data(uint16_t io) {
     for (uint32_t i = 0; i < 1000000; ++i) {
         uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
-        if (status == 0xFF || (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
+        if (!ata_pio_status_valid(status) ||
+            (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
         if (!(status & ATA_SR_BSY) && (status & ATA_SR_DRQ)) return 1;
     }
     return 0;
@@ -88,7 +89,8 @@ static int wait_data(uint16_t io) {
 static int wait_idle(uint16_t io) {
     for (uint32_t i = 0; i < 1000000; ++i) {
         uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
-        if (status == 0xFF || (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
+        if (!ata_pio_status_valid(status) ||
+            (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
         if (!(status & (ATA_SR_BSY | ATA_SR_DRQ))) return 1;
     }
     return 0;
@@ -280,8 +282,9 @@ static int wait_flush_complete(uint16_t io) {
        Use a longer deadline because rotating/virtual devices may flush slowly. */
     for (uint32_t i = 0; i < 10000000u; ++i) {
         uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
-        if (status == 0xFF || (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
-        if (!(status & ATA_SR_BSY)) return 1;
+        if (ata_pio_status_idle(status)) return 1;
+        if (!ata_pio_status_valid(status) ||
+            (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
         __asm__ volatile ("pause");
     }
     return 0;
