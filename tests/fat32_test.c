@@ -15,6 +15,8 @@ static uint8_t second_disk[TEST_DISK_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint8_t large_text_payload[32768];
 static uint8_t large_text_output[32768];
 static uint64_t fail_write_lba = UINT64_MAX;
+static long fail_write_after = -1;
+static long write_attempt_count = 0;
 
 #define EDITEK_TEST_SECTORS 128u
 static uint8_t editek_disk[EDITEK_TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
@@ -61,8 +63,14 @@ static int disk_read(block_device_t *device, uint64_t lba,
 static int disk_write(block_device_t *device, uint64_t lba,
                       uint32_t count, const void *buffer) {
     (void)device;
+    ++write_attempt_count;
     if (!buffer || !count || lba >= TEST_DISK_SECTORS ||
-        count > TEST_DISK_SECTORS - lba || lba == fail_write_lba) return 0;
+        count > TEST_DISK_SECTORS - lba || lba == fail_write_lba)
+        return 0;
+    if (fail_write_after > 0 && write_attempt_count == fail_write_after) {
+        fail_write_after = -1; /* Fail exactly once so rollback can proceed. */
+        return 0;
+    }
     memcpy(&disk[lba][0], buffer, (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
 }
@@ -1034,6 +1042,47 @@ static void test_uefi_installer(block_device_t *device) {
     assert(count == 0u);
     assert(fat32_count_free_clusters(&fs, &free_after));
     assert(free_after + 4u == free_before);
+
+    /* Sweep write-failure positions across the installer transaction. The
+       injected failure is one-shot so rollback itself can complete. */
+    for (long failure = 1; failure <= 48; ++failure) {
+        make_volume();
+        assert(fat32_mount(&fs, device));
+        write_attempt_count = 0;
+        fail_write_after = failure;
+        int installed = editek_uefi_install(&fs, 1, &payload);
+        fail_write_after = -1;
+        if (installed) continue; /* Failure point was beyond this install. */
+
+        fs.mounted = 0;
+        assert(fat32_mount(&fs, device));
+        assert(fat32_list_root(&fs, root, 8u, &count));
+        assert(!find_named_entry(root, count, "limine.conf", 0));
+        int have_efi = find_named_entry(root, count, "EFI", &efi);
+        int have_boot = find_named_entry(root, count, "BOOT", &boot);
+        if (have_efi) {
+            assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u,
+                                        &count));
+            int have_editek = find_named_entry(files, count, "EDITEK", &editek);
+            int have_efi_boot = find_named_entry(files, count, "BOOT",
+                                                  &efi_boot);
+            if (have_editek) {
+                assert(fat32_list_directory(&fs, editek.first_cluster, files,
+                                            8u, &count));
+                assert(!find_named_entry(files, count, "BOOTX64.EFI", 0));
+            }
+            if (have_efi_boot) {
+                assert(fat32_list_directory(&fs, efi_boot.first_cluster, files,
+                                            8u, &count));
+                assert(!find_named_entry(files, count, "BOOTX64.EFI", 0));
+            }
+        }
+        if (have_boot) {
+            assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u,
+                                        &count));
+            assert(!find_named_entry(files, count, "EDITEK-K.ELF", 0));
+        }
+    }
 }
 
 static void test_cross_volume_file_copy(block_device_t *source_device) {
