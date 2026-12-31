@@ -12,7 +12,7 @@ The path currently performs:
 4. Bounded BIOS/OS ownership handoff when CAP2 advertises BOH, then AHCI enablement with interrupts disabled. The kernel intentionally does not reset the HBA in this stage.
 5. Read-only scan of implemented ports; only active SATA signatures are registered for the AHCI path.
 6. Physically contiguous DMA allocation for command list, received FIS, command tables, and a 4 KiB data buffer. When CAP.S64A is absent, allocations are constrained below 4 GiB; otherwise they remain within the physical allocator's 64 GiB range.
-7. Quiescing all implemented ports before enabling controller-wide bus mastering, then programming CLB/FB addresses for supported SATA ports.
+7. Quiescing every implemented port (including unsupported device types), then clearing and verifying PCI Bus Master Enable before allocating OS DMA buffers. The kernel programs CLB/FB addresses while bus mastering is disabled and only re-enables it after all supported SATA-port DMA structures are ready. If enable/read-back is uncertain, it attempts a verified disable and retains DMA memory whenever ownership cannot be proven safe.
 8. Starting FIS reception with bounded polling, issuing IDENTIFY DEVICE, and validating capacity and logical-sector information.
 9. Registering identified devices with the common block-device API so the existing partition, FAT32, VFS, and power-off flush paths can use the AHCI backend.
 
