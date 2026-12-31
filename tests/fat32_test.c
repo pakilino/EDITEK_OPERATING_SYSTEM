@@ -671,7 +671,7 @@ static void test_in_place_file_write(block_device_t *device) {
     fat32_dirent_t pending = {0};
     uint8_t pending_payload[32];
     memset(pending_payload, 0x6Du, sizeof(pending_payload));
-    assert(fat32_create_file(&fs, 0, "FLUSHFAIL.TXT", &pending));
+    assert(fat32_create_file(&fs, 0, "FLUSH.TXT", &pending));
     uint32_t free_clusters_before = 0u, free_clusters_after = 0u;
     assert(fat32_count_free_clusters(&fs, &free_clusters_before));
     fail_flush_after = flush_attempt_count + 3; /* zero, FAT, then file data */
@@ -683,7 +683,7 @@ static void test_in_place_file_write(block_device_t *device) {
     assert(fat32_list_root(&fs, entries, 4u, &count));
     size_t pending_index = count;
     for (size_t i = 0; i < count; ++i)
-        if (strcmp(entries[i].name, "FLUSHFAIL.TXT") == 0)
+        if (strcmp(entries[i].name, "FLUSH.TXT") == 0)
             pending_index = i;
     assert(pending_index < count);
     assert(entries[pending_index].size == 0u);
@@ -693,7 +693,7 @@ static void test_in_place_file_write(block_device_t *device) {
     assert(fat32_list_root(&fs, entries, 4u, &count));
     pending_index = count;
     for (size_t i = 0; i < count; ++i)
-        if (strcmp(entries[i].name, "FLUSHFAIL.TXT") == 0)
+        if (strcmp(entries[i].name, "FLUSH.TXT") == 0)
             pending_index = i;
     assert(pending_index < count);
     assert(entries[pending_index].size == 0u);
