@@ -1093,6 +1093,21 @@ static void test_recursive_directory_copy_and_move(block_device_t *source_device
                            nested_data, sizeof(nested_data)));
     assert(memcmp(nested_data, nested_payload, sizeof(nested_payload)) == 0);
 
+    /* A read-only child blocks the move preflight without partial deletion. */
+    fat32_dirent_t source_nested_entries[4], source_nested_file;
+    assert(fat32_list_directory(&source_fs, nested_directory.first_cluster,
+                                source_nested_entries, 4u, &count));
+    assert(find_named_entry(source_nested_entries, count, "HELLO.TXT",
+                            &source_nested_file));
+    disk[source_nested_file.directory_sector]
+        [source_nested_file.directory_offset + 11u] |= 0x01u;
+    assert(!fat32_delete_directory_recursive(&source_fs, &source_directory));
+    assert(fat32_list_directory(&source_fs, source_directory.first_cluster,
+                                entries, 8u, &count));
+    assert(count == 2u);
+    disk[source_nested_file.directory_sector]
+        [source_nested_file.directory_offset + 11u] &= (uint8_t)~0x01u;
+
     /* Move semantics recursively remove the source only after the copy exists. */
     assert(fat32_delete_directory_recursive(&source_fs, &source_directory));
     assert(fat32_list_root(&source_fs, entries, 8u, &count));
