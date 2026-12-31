@@ -9,6 +9,7 @@ static void copy_entry(fat32_dirent_t *destination,
     destination->size = source->size;
     destination->directory_sector = source->directory_sector;
     destination->directory_offset = source->directory_offset;
+    destination->parent_cluster = source->parent_cluster;
 }
 
 static int ascii_name_equal(const char *left, const char *right) {
@@ -50,7 +51,9 @@ static int ensure_directory(fat32_fs_t *fs,
                             const fat32_dirent_t *parent,
                             uint32_t parent_cluster,
                             const char *name,
-                            fat32_dirent_t *directory) {
+                            fat32_dirent_t *directory,
+                            int *created) {
+    if (created) *created = 0;
     fat32_dirent_t existing;
     int found = find_entry(fs, parent_cluster, name, &existing);
     if (found < 0) return 0;
@@ -60,7 +63,27 @@ static int ensure_directory(fat32_fs_t *fs,
         copy_entry(directory, &existing);
         return 1;
     }
-    return fat32_create_directory(fs, parent, name, directory);
+    if (!fat32_create_directory(fs, parent, name, directory)) return 0;
+    if (created) *created = 1;
+    return 1;
+}
+
+static void rollback_created_directories(
+    fat32_fs_t *fs,
+    const fat32_dirent_t *efi_directory, int efi_created,
+    const fat32_dirent_t *editek_directory, int editek_created,
+    const fat32_dirent_t *efi_boot_directory, int efi_boot_created,
+    const fat32_dirent_t *boot_directory, int boot_created) {
+    /* Remove only directories this transaction created, deepest first.
+       FAT32 refuses removal unless the directory is still empty. */
+    if (boot_created)
+        (void)fat32_delete_empty_directory(fs, boot_directory);
+    if (efi_boot_created)
+        (void)fat32_delete_empty_directory(fs, efi_boot_directory);
+    if (editek_created)
+        (void)fat32_delete_empty_directory(fs, editek_directory);
+    if (efi_created)
+        (void)fat32_delete_empty_directory(fs, efi_directory);
 }
 
 static int verify_file(fat32_fs_t *fs, uint32_t directory_cluster,
@@ -190,8 +213,11 @@ int editek_uefi_install(fat32_fs_t *fs, int is_efi_system_partition,
                                  "cmdline: editek.mode=live"))
         return 0;
 
-    fat32_dirent_t efi_directory, editek_directory, boot_directory;
-    fat32_dirent_t root_efi, root_boot;
+    fat32_dirent_t efi_directory = {0}, editek_directory = {0};
+    fat32_dirent_t boot_directory = {0}, efi_boot_directory = {0};
+    fat32_dirent_t root_efi = {0}, root_boot = {0}, efi_boot_file = {0};
+    int efi_created = 0, editek_created = 0;
+    int efi_boot_created = 0, boot_created = 0;
     int efi_found = find_entry(fs, fs->root_cluster, "EFI", &root_efi);
     int boot_found = find_entry(fs, fs->root_cluster, "BOOT", &root_boot);
     if (efi_found < 0 || boot_found < 0) return 0;
@@ -211,6 +237,24 @@ int editek_uefi_install(fat32_fs_t *fs, int is_efi_system_partition,
                        "BOOTX64.EFI", NULL) != 0)
             return 0;
     }
+    int efi_boot_found = 0;
+    int fallback_found = 0;
+    if (efi_found == 1) {
+        efi_boot_found = find_entry(fs, root_efi.first_cluster,
+                                    "BOOT", &efi_boot_directory);
+        if (efi_boot_found < 0 ||
+            (efi_boot_found == 1 &&
+             !(efi_boot_directory.attributes & 0x10u)))
+            return 0;
+        if (efi_boot_found == 1) {
+            fallback_found = find_entry(fs, efi_boot_directory.first_cluster,
+                                        "BOOTX64.EFI", &efi_boot_file);
+            if (fallback_found < 0 ||
+                (fallback_found == 1 &&
+                 (efi_boot_file.attributes & (0x08u | 0x10u))))
+                return 0;
+        }
+    }
     if (boot_found == 1 &&
         find_entry(fs, root_boot.first_cluster, "EDITEK-K.ELF", NULL) != 0)
         return 0;
@@ -220,40 +264,91 @@ int editek_uefi_install(fat32_fs_t *fs, int is_efi_system_partition,
     uint64_t cluster_bytes =
         (uint64_t)fs->sectors_per_cluster * 512u;
     if (!cluster_bytes) return 0;
+    uint64_t bootloader_clusters =
+        ((uint64_t)payload->bootloader_size + cluster_bytes - 1u) / cluster_bytes;
     uint64_t required_clusters =
         ((uint64_t)payload->kernel_size + cluster_bytes - 1u) / cluster_bytes +
-        ((uint64_t)payload->bootloader_size + cluster_bytes - 1u) / cluster_bytes +
+        bootloader_clusters +
         ((uint64_t)payload->config_size + cluster_bytes - 1u) / cluster_bytes;
+    if (fallback_found == 0) required_clusters += bootloader_clusters;
     required_clusters += (efi_found == 0) + (editek_found == 0) +
-                         (boot_found == 0) + 3u;
+                         (efi_boot_found == 0) + (boot_found == 0) + 3u;
     uint32_t free_clusters = 0u;
     if (!fat32_count_free_clusters(fs, &free_clusters) ||
         free_clusters < required_clusters)
         return 0;
 
-    if (!ensure_directory(fs, NULL, fs->root_cluster, "EFI", &efi_directory))
+    if (!ensure_directory(fs, NULL, fs->root_cluster, "EFI", &efi_directory,
+                          &efi_created)) {
+        rollback_created_directories(fs, &efi_directory, efi_created,
+            &editek_directory, editek_created, &efi_boot_directory,
+            efi_boot_created, &boot_directory, boot_created);
         return 0;
+    }
     if (!ensure_directory(fs, &efi_directory, efi_directory.first_cluster,
-                          "EDITEK", &editek_directory))
+                          "EDITEK", &editek_directory, &editek_created)) {
+        rollback_created_directories(fs, &efi_directory, efi_created,
+            &editek_directory, editek_created, &efi_boot_directory,
+            efi_boot_created, &boot_directory, boot_created);
         return 0;
-    if (!ensure_directory(fs, NULL, fs->root_cluster, "BOOT", &boot_directory))
+    }
+    if (!ensure_directory(fs, &efi_directory, efi_directory.first_cluster,
+                          "BOOT", &efi_boot_directory, &efi_boot_created)) {
+        rollback_created_directories(fs, &efi_directory, efi_created,
+            &editek_directory, editek_created, &efi_boot_directory,
+            efi_boot_created, &boot_directory, boot_created);
         return 0;
+    }
+    if (!ensure_directory(fs, NULL, fs->root_cluster, "BOOT", &boot_directory,
+                          &boot_created)) {
+        rollback_created_directories(fs, &efi_directory, efi_created,
+            &editek_directory, editek_created, &efi_boot_directory,
+            efi_boot_created, &boot_directory, boot_created);
+        return 0;
+    }
 
     int bootloader_written = 0;
+    int fallback_written = 0;
     int kernel_written = 0;
     if (!create_write_verify(fs, &editek_directory,
                              editek_directory.first_cluster,
                              "BOOTX64.EFI", 0,
                              payload->bootloader_data,
-                             payload->bootloader_size))
+                             payload->bootloader_size)) {
+        rollback_created_directories(fs, &efi_directory, efi_created,
+            &editek_directory, editek_created, &efi_boot_directory,
+            efi_boot_created, &boot_directory, boot_created);
         return 0;
+    }
     bootloader_written = 1;
+
+    /* Install the standard UEFI fallback path when it is unused. Never
+       replace an existing EFI/BOOT/BOOTX64.EFI supplied by another OS. */
+    if (!fallback_found) {
+        if (!create_write_verify(fs, &efi_boot_directory,
+                                 efi_boot_directory.first_cluster,
+                                 "BOOTX64.EFI", 0,
+                                 payload->bootloader_data,
+                                 payload->bootloader_size)) {
+            rollback_file(fs, editek_directory.first_cluster, "BOOTX64.EFI");
+            rollback_created_directories(fs, &efi_directory, efi_created,
+                &editek_directory, editek_created, &efi_boot_directory,
+                efi_boot_created, &boot_directory, boot_created);
+            return 0;
+        }
+        fallback_written = 1;
+    }
 
     if (!create_write_verify(fs, &boot_directory,
                              boot_directory.first_cluster,
                              "EDITEK-K.ELF", 0,
                              payload->kernel_data, payload->kernel_size)) {
+        if (fallback_written)
+            rollback_file(fs, efi_boot_directory.first_cluster, "BOOTX64.EFI");
         rollback_file(fs, editek_directory.first_cluster, "BOOTX64.EFI");
+        rollback_created_directories(fs, &efi_directory, efi_created,
+            &editek_directory, editek_created, &efi_boot_directory,
+            efi_boot_created, &boot_directory, boot_created);
         return 0;
     }
     kernel_written = 1;
@@ -262,8 +357,13 @@ int editek_uefi_install(fat32_fs_t *fs, int is_efi_system_partition,
                              payload->config_data, payload->config_size)) {
         if (kernel_written)
             rollback_file(fs, boot_directory.first_cluster, "EDITEK-K.ELF");
+        if (fallback_written)
+            rollback_file(fs, efi_boot_directory.first_cluster, "BOOTX64.EFI");
         if (bootloader_written)
             rollback_file(fs, editek_directory.first_cluster, "BOOTX64.EFI");
+        rollback_created_directories(fs, &efi_directory, efi_created,
+            &editek_directory, editek_created, &efi_boot_directory,
+            efi_boot_created, &boot_directory, boot_created);
         return 0;
     }
 
@@ -274,6 +374,10 @@ int editek_uefi_install(fat32_fs_t *fs, int is_efi_system_partition,
         !verify_file(&verification_fs, editek_directory.first_cluster,
                      "BOOTX64.EFI", payload->bootloader_data,
                      payload->bootloader_size) ||
+        (fallback_written &&
+         !verify_file(&verification_fs, efi_boot_directory.first_cluster,
+                      "BOOTX64.EFI", payload->bootloader_data,
+                      payload->bootloader_size)) ||
         !verify_file(&verification_fs, boot_directory.first_cluster,
                      "EDITEK-K.ELF", payload->kernel_data,
                      payload->kernel_size) ||
@@ -282,7 +386,12 @@ int editek_uefi_install(fat32_fs_t *fs, int is_efi_system_partition,
                      payload->config_size)) {
         rollback_file(fs, fs->root_cluster, "limine.conf");
         rollback_file(fs, boot_directory.first_cluster, "EDITEK-K.ELF");
+        if (fallback_written)
+            rollback_file(fs, efi_boot_directory.first_cluster, "BOOTX64.EFI");
         rollback_file(fs, editek_directory.first_cluster, "BOOTX64.EFI");
+        rollback_created_directories(fs, &efi_directory, efi_created,
+            &editek_directory, editek_created, &efi_boot_directory,
+            efi_boot_created, &boot_directory, boot_created);
         return 0;
     }
     return 1;

@@ -14,6 +14,7 @@ typedef struct {
     uint32_t size;
     uint64_t directory_sector;
     uint16_t directory_offset;
+    uint32_t parent_cluster;
 } fat32_dirent_t;
 
 typedef struct {
@@ -50,12 +51,31 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
                      const void *buffer, size_t length);
 /* Deletes only a regular writable file and releases its cluster chain. */
 int fat32_delete_file(fat32_fs_t *fs, const fat32_dirent_t *file);
+/* Copies a regular file between FAT32 volumes, allocating a fresh destination chain. */
+int fat32_copy_file(fat32_fs_t *source_fs, const fat32_dirent_t *source,
+                    fat32_fs_t *destination_fs,
+                    const fat32_dirent_t *destination_directory,
+                    const char *destination_name, fat32_dirent_t *created);
+/* Recursive directory copy and delete are depth-limited to eight levels. */
+int fat32_copy_directory(fat32_fs_t *source_fs,
+                         const fat32_dirent_t *source_directory,
+                         fat32_fs_t *destination_fs,
+                         const fat32_dirent_t *destination_parent,
+                         const char *destination_name, fat32_dirent_t *created);
+int fat32_delete_directory_recursive(fat32_fs_t *fs,
+                                     const fat32_dirent_t *directory);
+/* Deletes an empty writable directory; non-empty and root directories are refused. */
+int fat32_delete_empty_directory(fat32_fs_t *fs,
+                                 const fat32_dirent_t *directory);
+/* Renames 8.3 entries or updates an existing LFN in place when the new name fits its current slots. */
+int fat32_rename_entry(fat32_fs_t *fs, uint32_t parent_cluster,
+                       const fat32_dirent_t *entry, const char *new_name);
 /* Creates an empty regular 8.3 file; full directories grow by one cluster.
  * Existing names are never replaced.
  */
 int fat32_create_file(fat32_fs_t *fs, const fat32_dirent_t *directory,
                       const char *name, fat32_dirent_t *created);
-/* Creates a file with one ASCII long-filename slot (1-13 chars). */
+/* Creates an ASCII long-filename file (1-255 chars; up to 20 LFN slots). */
 int fat32_create_file_lfn13(fat32_fs_t *fs,
                             const fat32_dirent_t *directory,
                             const char *name, fat32_dirent_t *created);

@@ -2,15 +2,14 @@
 
 This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) into reviewable engineering work. It is an engineering plan, not a claim that the listed features are already implemented.
 
-## Current verified snapshot
+## Current verified snapshot — 2026-12-31
 
-The default branch `main` has advanced to `04fc5881428ebd2f815ab4eaeda8242cd1907515` (two commits beyond PR #115's base `68383a5d8f2cfe852c610003b6ae87d3d781cea7`). The owner-confirmed bootable desktop baseline is #1781 at `a28b4404cf5e9f1bca8a1bed9f4a51c0974662a2`, preserved on `rebuild/from-1781`; the owner reported that its ISO booted with a good desktop.
-
-A separate capability correction at `e8350ee80d265addcb94c5d4ae003ac1b626e3a7` passed build workflow #1933, but it is still an isolated candidate branch and has not been reported as manually boot-tested. Do not equate its successful build with a verified boot fix.
-
-The current P0 work remains isolated in draft PR [#115](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/115) on `feat/p0-baseline-reconciliation`; it is not merged. The branch head at this snapshot is `1ffcbf2ddf86afe629b65b800d3bc8862f6f6710`. The branch is 85 commits ahead and 2 commits behind current `main`; inspection of those two mainline commits shows one APIC route test added and then reverted, leaving no net file changes. This is history divergence, not a missing lasting source change; PR #115 remains unmerged and unrebased pending review. Workflows #2079–#2088 completed successfully with all 48 steps each. Runs #2089 and #2090 were triggered by the latest documentation update and were queued at the time of this snapshot. #2077 was the first run containing the boot-initialization-order source-contract test. These runs include host checks, kernel build, BIOS/UEFI ISO creation, checksum, and artifact uploads. No ISO is boot-tested by CI; successful packaging is not manual boot validation.
-
-The default branch includes the framebuffer desktop and native window manager, process-owned windows, native EDITEKX1 executables and EDITEKP1 packages, VFS/EDITEKFS v2 storage, FAT32 package import, Notepad, Task Manager, process/thread/syscall foundations, and host-side tests across memory, paging, CPU discovery, GDT/TSS, interrupt-frame ABI, syscalls, storage, and desktop state. The exact implemented, automated-tested, manually-tested, incomplete, and unsupported status is maintained in [FEATURE_STATUS.md](FEATURE_STATUS.md).
+- The owner-confirmed working desktop recovery point is build [#2618](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52839731117), commit `e598fac5b4979ff5959c9b39d884ac3c4adb0573`. The owner confirmed that it fixed the black-screen regression. Preserve it as the known-good fallback.
+- Active engineering branch: `feat/fat32-file-manager-create-2572`, head `a7a8f5cc00309abd76f09e5ee0a17c56648db018`. Workflows [#2997](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031011641), [#2998](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031013825), [#2999](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031045110), and [#3000](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031054713) passed on the latest package/AHCI changes.
+- PR [#116](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/116) remains open and unmerged; it targets `feat/black-screen-recovery-2163`. The active branch is 117 commits ahead of that base with no base commits missing. The active branch is not merged into `main`.
+- Recent work includes AHCI SATA DMA storage integration, conservative controller/DMA ownership handling, ACPI S5 discovery and shutdown fallback, UEFI installer fallback handling, writable FAT32 File Manager operations, 32 KiB text editing, and native package install/uninstall.
+- Engineering evidence is host tests, static checks, kernel compilation, and ISO packaging. It is not a substitute for owner-run ISO boot, physical storage, installer, input, and power validation.
+- PR #117 remains divergent from the confirmed recovery line and must not be merged without a deliberate, reviewed port of individual changes.
 
 **ISO policy:** GitHub Actions runs host-side tests, builds the freestanding kernel, creates a BIOS/UEFI ISO, and uploads artifacts with a SHA-256 sidecar. CI must not boot or test generated ISO files. ISO testing, installation, and interactive validation are reserved for the owner’s later manual testing.
 

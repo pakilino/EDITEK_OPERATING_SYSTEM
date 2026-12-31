@@ -2,6 +2,20 @@
 
 This matrix distinguishes source implementation, automated test coverage, and owner-reported manual validation. "Implemented prototype" does not mean production-ready.
 
+## Current MVP development snapshot — 2027-01-01
+
+- The owner-confirmed working desktop recovery point remains build [#2618](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52839731117), source commit `e598fac5b4979ff5959c9b39d884ac3c4adb0573`. The owner confirmed that this build fixed the black-screen regression. Preserve it as the known-good recovery baseline; do not infer that later ISOs have also been boot-tested.
+- Active development is on `feat/fat32-file-manager-create-2572`, currently at `3fbdc4ec8f7f17ed0e5c29473c3924f19a41e634`. Post-merge workflows [#3134](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040878544) and [#3135](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040883374) passed, including host regression tests, kernel compilation, BIOS/UEFI ISO packaging, checksums, and artifact uploads.
+- PR [#184](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/184) merged as `e574dc6a2c4740aa4625a4e08b872adabc900d1f`. It adds injected FAT32 data-flush failure coverage and verifies that a failed new-file write does not publish its cluster/size and does not leak the allocated cluster. Workflow [#3117](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040101041) passed.
+- PR [#185](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/185) merged as `f9f2f3bba6c9a1bb458440237e863ed57632a384`. AHCI now rejects PxTFD.DF as well as PxTFD.ERR after IDENTIFY and DMA/flush commands, independently of PxIS.TFES. Workflows [#3122](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040273373) and [#3123](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040285359) passed.
+- PR [#187](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/187) added direct FLUSH CACHE EXT coverage for PxTFD.DF without PxIS.TFES. Workflow [#3131](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040728493) passed; post-merge workflows [#3134](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040878544) and [#3135](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040883374) also passed.
+- PR [#183](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/183) corrected the FAT32 File Manager's stale read-only label; PR [#182](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/182) hardened GPT backup-array boundaries. Both are merged.
+- PR [#116](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/116) remains open, draft, and unmerged. It targets `feat/black-screen-recovery-2163`; its head is the active development branch. Do not describe active-branch changes as merged into `main`.
+- PR [#117](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/117) remains a separate, divergent proposal and must not be merged blindly. The active branch already contains File Manager copy/cut/paste code; review individual differences before considering any port.
+- The current branch includes an initial AHCI SATA DMA block-device path and ACPI S5 shutdown support, but both remain subject to owner validation on target hardware. CI does not boot generated ISOs.
+- The owner has requested that generated ISOs not be boot-tested during this engineering workflow; manual ISO and hardware validation remain owner-run release gates.
+
+
 ## Repository and build evidence
 
 | Item | Evidence | What it establishes |
@@ -23,9 +37,10 @@ The #1781 source commit remains preserved on [`rebuild/from-1781`](https://githu
 - Framebuffer desktop prototype, basic keyboard/mouse input, and native window-manager state handling.
 - Process-owned native windows with drawing and input-event interfaces.
 - Native EDITEKX1 executable format and EDITEKP1 package format, package validation, and basic install/launch flows.
-- VFS and EDITEKFS v2 persistent-storage foundations; ATA PIO path for the documented legacy IDE development target.
-- FAT32 read-only package discovery/import path.
-- Prototype Files, Settings, Diagnostics, Installer, Task Manager, and Notepad functionality.
+- VFS and EDITEKFS v2 persistent storage; legacy ATA PIO plus an initial AHCI SATA DMA block-device path integrated with partition scanning and FAT32.
+- Writable FAT32 File Manager operations, including printable-ASCII long-filename creation/rename, file and empty-folder deletion, 32 KiB text editing, and bounded file/folder copy/move operations.
+- UEFI installer copy to an existing FAT32 ESP with free-space preflight, read-back verification, fallback-loader preservation, and rollback tests; firmware NVRAM entry creation remains manual.
+- Prototype Files, Settings, Diagnostics, Installer, Task Manager, Notepad, ACPI S5 shutdown attempt, and restart functionality.
 - Process/thread, syscall, user-heap, and per-application private-data foundations.
 
 These are limited prototype implementations. The README and roadmap describe their current constraints; none should be interpreted as a complete production feature.
@@ -40,12 +55,16 @@ The existing `EDITEK OS build` workflow includes host-side checks for:
 - GDT/TSS validation and interrupt-frame ABI layout (`make test-gdt`, `make test-interrupt-frame`).
 - Syscall dispatch, pointer validation, and syscall-entry frame ABI (`make test-syscall`, `make test-syscall-frame`).
 - Process/address-space, thread, synchronization, PCI, ACPI, heap, VFS, block-device, EDITEKFS, partition, FAT32, ELF-loader, package, SDK, and window-manager state paths.
+- AHCI port discovery, DMA resource allocation/programming/quiesce, PCI bus-master control, command timeout/fail-closed behavior, independent PxTFD.ERR/PxTFD.DF rejection after IDENTIFY and DMA/flush commands, AHCI block-device I/O, and AHCI-to-partition-to-FAT32 persistence (`make test-ahci`, `make test-ahci-dma`, and `make test-ahci-blockdev`).
+- FAT32 data-flush failure injection verifies that a failed new-file data flush does not publish its directory-entry cluster/size and that the allocated cluster is reclaimed (`make test-fat32`).
+- ACPI FADT/DSDT discovery, bounded static AML `_S5_` extraction, and mockable PM1 soft-off request/fallback paths (`make test-acpi`).
 
 The workflow also builds and validates the kernel and packages a BIOS/UEFI ISO. The interrupt-frame test is an ABI/layout check; it is not an end-to-end hardware interrupt or spurious-interrupt test. The memory and paging tests cover selected host-side paths, not all hardware memory configurations.
 
 ## Manually tested by the owner
 
 - The owner reported that the ISO from #1931, built from the #1781 source commit on `rebuild/from-1781`, booted and displayed a good desktop.
+- The owner subsequently confirmed build #2618 as the working black-screen recovery baseline; commit `e598fac5b4979ff5959c9b39d884ac3c4adb0573` is the recovery point. Later CI success does not imply later ISOs were manually boot-tested.
 - The owner subsequently confirmed #1933, #1994, #1996, and #2003 as good desktop builds in the development conversation. These are owner-reported results, not CI boot-test evidence.
 - #2005 was reported as the last successful build workflow at the time, but no separate owner confirmation that its ISO booted to a good desktop is recorded here.
 
@@ -211,6 +230,20 @@ Do not infer manual boot success for any other build from a successful workflow 
 - The desktop exposes F8 Shutdown and F9 Restart with an Enter confirmation and Escape cancellation overlay. Confirmation keystrokes are captured by the power dialog and not delivered to open applications.
 - Before either transition, the kernel flushes every writable physical ATA device through its block-device flush callback. Read-only disks are skipped; missing or failed flush callbacks block the transition.
 - Host regression cases cover no devices, invalid null device lists, read-only media, missing flush support, successful flush, failed flush, and attempting all writable devices.
-- Shutdown safely halts the CPU after successful flush and instructs the user to use the physical power button. ACPI soft-off is not implemented, so this is not automatic electrical power-off.
-- Restart sends the legacy 8042 controller reset request after successful flush. This path and actual power behavior still require owner validation on supported hardware.
-- Source and tests: `src/power.c`, `src/power.h`, `tests/power_test.c`, and `tests/boot_init_order_test.py`. CI does not boot-test an ISO.
+- Shutdown flushes writable disks and attempts a bounded ACPI S5 soft-off using discovered static AML `_S5_` metadata and validated legacy PM1 control ports; unsupported or failed cases fall back to a safe CPU halt and manual power-off instruction. Restart retains the legacy 8042 controller reset request after successful flush.
+- ACPI discovery, `_S5_` extraction, bounded SCI enable, PM1 programming, and safe fallback have host-side regression coverage. When an extended PM1 GAS address is advertised, the current driver disables the legacy-port shutdown path rather than using potentially stale legacy addresses; extended GAS access is not implemented. Actual electrical power-off and restart behavior still require owner validation on the target firmware.
+- Source and tests: `src/power.c`, `src/acpi.c`, `src/power.h`, `src/acpi.h`, `tests/power_test.c`, `tests/acpi_test.c`, and `tests/boot_init_order_test.py`. CI does not boot-test an ISO.
+
+
+## MVP-2 FAT32 File Manager write-operation follow-up (2026-12-30)
+- FAT32 short-name (8.3) rename is now implemented for entries without LFN records; collision checks, stale-entry checks, protected-entry checks, and read-only checks are included. LFN rename is deliberately refused.
+- Workflows [#2602](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52838016511) and [#2603](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52838143053) passed with rename collision tests, long-filename refusal tests, parent-directory allocation validation, kernel build, BIOS/UEFI ISO packaging, checksums, and artifact upload. The File Manager exposes M rename and D delete directly from the selected FAT32 directory-list entry; the rename input screen is separate from preview, and delete confirmation is available for files and empty folders.
+- Workflow [#2615](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52839021214) passed after adding regular-file and directory rename coverage. The complete host test suite, kernel build, BIOS/UEFI ISO packaging, checksum generation, and artifact uploads all succeeded. The ISO was not boot-tested.
+ Earlier test runs #2599–#2601 exposed an invalid LFN test fixture; it was isolated on a fresh test volume and the corrected tests passed.
+
+- Empty FAT32 directory deletion is now implemented with explicit confirmation. The operation rejects non-empty, root, read-only, protected, stale, and invalid directory entries; host tests verify non-empty refusal and cluster release. Workflow [#2589](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52836816149) passed, including host regression tests, kernel compilation, BIOS/UEFI ISO packaging, checksums, and artifact upload. The ISO was not boot-tested.
+
+
+- File Manager now exposes writable FAT32 folder/file creation, bounded ASCII text editing, and explicit-confirmation deletion of regular files. Read-only volumes remain protected from these operations.
+- The UI uses existing FAT32 create/write/delete primitives; the underlying filesystem tests remain the host-side evidence for those operations. The UI integration itself is compile/build-verified only, not interactively ISO-tested.
+- [Workflow #2578](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52835283691) passed with kernel compilation and BIOS/UEFI ISO packaging. The generated ISO was not boot-tested.

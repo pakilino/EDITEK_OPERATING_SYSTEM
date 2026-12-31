@@ -206,6 +206,24 @@ static void test_install_get_manifest_and_uninstall(void) {
 
     int applications = find_named_child(vfs_root(), "APPLICATIONS");
     assert(applications >= 0 && vfs_child_count(applications) == 0);
+
+    /* A failed install rollback may leave an empty app directory without a
+       manifest. Uninstall should safely remove that empty orphan, but not a
+       directory containing unrelated files. */
+    int orphan = vfs_create_directory(applications, "orphan");
+    assert(orphan >= 0);
+    assert(editek_package_uninstall("orphan"));
+    assert(vfs_child_count(applications) == 0);
+
+    int blocked = vfs_create_directory(applications, "blocked");
+    assert(blocked >= 0);
+    int unrelated = vfs_create_file_data(blocked, "KEEP.TXT", "keep", 4u);
+    assert(unrelated >= 0);
+    assert(!editek_package_uninstall("blocked"));
+    assert(vfs_get(unrelated) != NULL);
+    assert(vfs_delete(unrelated));
+    assert(editek_package_uninstall("blocked"));
+    assert(vfs_child_count(applications) == 0);
 }
 
 

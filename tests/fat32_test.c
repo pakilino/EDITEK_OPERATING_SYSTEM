@@ -11,7 +11,14 @@
 #define TEST_SECTORS 128u
 #define TEST_DISK_SECTORS 256u
 static uint8_t disk[TEST_DISK_SECTORS][BLOCKDEV_SECTOR_SIZE];
+static uint8_t second_disk[TEST_DISK_SECTORS][BLOCKDEV_SECTOR_SIZE];
+static uint8_t large_text_payload[32768];
+static uint8_t large_text_output[32768];
 static uint64_t fail_write_lba = UINT64_MAX;
+static long fail_write_after = -1;
+static long write_attempt_count = 0;
+static long fail_flush_after = -1;
+static long flush_attempt_count = 0;
 
 #define EDITEK_TEST_SECTORS 128u
 static uint8_t editek_disk[EDITEK_TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
@@ -58,12 +65,49 @@ static int disk_read(block_device_t *device, uint64_t lba,
 static int disk_write(block_device_t *device, uint64_t lba,
                       uint32_t count, const void *buffer) {
     (void)device;
+    ++write_attempt_count;
     if (!buffer || !count || lba >= TEST_DISK_SECTORS ||
-        count > TEST_DISK_SECTORS - lba || lba == fail_write_lba) return 0;
+        count > TEST_DISK_SECTORS - lba || lba == fail_write_lba)
+        return 0;
+    if (fail_write_after > 0 && write_attempt_count == fail_write_after) {
+        fail_write_after = -1; /* Fail exactly once so rollback can proceed. */
+        return 0;
+    }
     memcpy(&disk[lba][0], buffer, (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
 }
-static int disk_flush(block_device_t *device) { (void)device; return 1; }
+static int disk_flush(block_device_t *device) {
+    (void)device;
+    ++flush_attempt_count;
+    if (fail_flush_after > 0 && flush_attempt_count == fail_flush_after) {
+        fail_flush_after = -1; /* Fail exactly once so cleanup can proceed. */
+        return 0;
+    }
+    return 1;
+}
+
+static int second_disk_read(block_device_t *device, uint64_t lba,
+                            uint32_t count, void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= TEST_DISK_SECTORS ||
+        count > TEST_DISK_SECTORS - lba) return 0;
+    memcpy(buffer, &second_disk[lba][0],
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int second_disk_write(block_device_t *device, uint64_t lba,
+                             uint32_t count, const void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= TEST_DISK_SECTORS ||
+        count > TEST_DISK_SECTORS - lba) return 0;
+    memcpy(&second_disk[lba][0], buffer,
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int second_disk_flush(block_device_t *device) {
+    (void)device;
+    return 1;
+}
 
 static void make_volume(void);
 
@@ -103,6 +147,7 @@ static int find_named_entry(const fat32_dirent_t *entries,
                 found->size = entries[i].size;
                 found->directory_sector = entries[i].directory_sector;
                 found->directory_offset = entries[i].directory_offset;
+                found->parent_cluster = entries[i].parent_cluster;
             }
             return 1;
         }
@@ -621,6 +666,38 @@ static void test_in_place_file_write(block_device_t *device) {
     assert(fat32_read_file(&fs, &entries[0], 0u, recovered,
                            sizeof(recovered)));
     assert(memcmp(replacement, recovered, replacement_size) == 0);
+
+    /* A failed data flush must not publish the new file's cluster or size. */
+    fat32_dirent_t pending = {0};
+    uint8_t pending_payload[32];
+    memset(pending_payload, 0x6Du, sizeof(pending_payload));
+    assert(fat32_create_file(&fs, 0, "FLUSH.TXT", &pending));
+    uint32_t free_clusters_before = 0u, free_clusters_after = 0u;
+    assert(fat32_count_free_clusters(&fs, &free_clusters_before));
+    fail_flush_after = flush_attempt_count + 3; /* zero, FAT, then file data */
+    assert(!fat32_write_file(&fs, &pending, pending_payload,
+                             sizeof(pending_payload)));
+    assert(fail_flush_after == -1);
+    assert(fat32_count_free_clusters(&fs, &free_clusters_after));
+    assert(free_clusters_after == free_clusters_before);
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    size_t pending_index = count;
+    for (size_t i = 0; i < count; ++i)
+        if (strcmp(entries[i].name, "FLUSH.TXT") == 0)
+            pending_index = i;
+    assert(pending_index < count);
+    assert(entries[pending_index].size == 0u);
+    assert(entries[pending_index].first_cluster == 0u);
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    pending_index = count;
+    for (size_t i = 0; i < count; ++i)
+        if (strcmp(entries[i].name, "FLUSH.TXT") == 0)
+            pending_index = i;
+    assert(pending_index < count);
+    assert(entries[pending_index].size == 0u);
+    assert(entries[pending_index].first_cluster == 0u);
 }
 
 static void test_empty_file_cluster_validation(block_device_t *device) {
@@ -873,7 +950,7 @@ static void test_uefi_installer(block_device_t *device) {
     assert(editek_uefi_install(&fs, 1, &payload));
     fs.mounted = 0;
     assert(fat32_mount(&fs, device));
-    fat32_dirent_t root[8], efi, editek, boot, files[8];
+    fat32_dirent_t root[8], efi, editek, boot, efi_boot, files[8];
     size_t count = 0u;
     assert(fat32_list_root(&fs, root, 8u, &count));
     assert(find_named_entry(root, count, "EFI", &efi));
@@ -881,6 +958,14 @@ static void test_uefi_installer(block_device_t *device) {
     assert(find_named_entry(root, count, "limine.conf", 0));
     assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
     assert(find_named_entry(files, count, "EDITEK", &editek));
+    assert(find_named_entry(files, count, "BOOT", &efi_boot));
+    assert(fat32_list_directory(&fs, efi_boot.first_cluster, files, 8u, &count));
+    fat32_dirent_t fallback_file;
+    assert(find_named_entry(files, count, "BOOTX64.EFI", &fallback_file));
+    uint8_t recovered_fallback[sizeof(bootloader)];
+    assert(fat32_read_file(&fs, &fallback_file, 0u, recovered_fallback,
+                           sizeof(recovered_fallback)));
+    assert(memcmp(recovered_fallback, bootloader, sizeof(bootloader)) == 0);
     assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
     fat32_dirent_t boot_file;
     assert(find_named_entry(files, count, "BOOTX64.EFI", &boot_file));
@@ -906,57 +991,287 @@ static void test_uefi_installer(block_device_t *device) {
                            sizeof(recovered_boot)));
     assert(memcmp(recovered_boot, bootloader, sizeof(bootloader)) == 0);
 
-    /* A failed first data-cluster write removes the newly-created file. */
+    /* Preserve an existing standard fallback loader rather than overwrite it. */
+    payload.bootloader_data = bootloader;
     make_volume();
     assert(fat32_mount(&fs, device));
+    fat32_dirent_t preexisting_efi, preexisting_boot, preexisting_fallback;
+    uint8_t existing_fallback_data[700];
+    for (size_t i = 0u; i < sizeof(existing_fallback_data); ++i)
+        existing_fallback_data[i] = (uint8_t)(i ^ 0xA5u);
+    assert(fat32_create_directory(&fs, 0, "EFI", &preexisting_efi));
+    assert(fat32_create_directory(&fs, &preexisting_efi, "BOOT",
+                                  &preexisting_boot));
+    assert(fat32_create_file(&fs, &preexisting_boot, "BOOTX64.EFI",
+                             &preexisting_fallback));
+    assert(fat32_write_file(&fs, &preexisting_fallback,
+                            existing_fallback_data,
+                            sizeof(existing_fallback_data)));
+    assert(editek_uefi_install(&fs, 1, &payload));
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, root, 8u, &count));
+    assert(find_named_entry(root, count, "EFI", &efi));
+    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
+    assert(find_named_entry(files, count, "BOOT", &efi_boot));
+    assert(fat32_list_directory(&fs, efi_boot.first_cluster, files, 8u, &count));
+    assert(find_named_entry(files, count, "BOOTX64.EFI", &fallback_file));
+    assert(fat32_read_file(&fs, &fallback_file, 0u, recovered_fallback,
+                           sizeof(existing_fallback_data)));
+    assert(memcmp(recovered_fallback, existing_fallback_data,
+                  sizeof(existing_fallback_data)) == 0);
+
+    uint32_t free_before = 0u, free_after = 0u;
+    /* On failure, retain pre-existing EFI and BOOT directories while
+       removing only the EDITEK subdirectories created by this transaction. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_directory(&fs, 0, "EFI", &preexisting_efi));
+    assert(fat32_create_directory(&fs, 0, "BOOT", &preexisting_boot));
+    assert(fat32_count_free_clusters(&fs, &free_before));
+    fail_write_lba = 12u; /* First bootloader data-cluster allocation. */
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    fail_write_lba = UINT64_MAX;
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, root, 8u, &count));
+    assert(find_named_entry(root, count, "EFI", &efi));
+    assert(find_named_entry(root, count, "BOOT", &boot));
+    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
+    assert(!find_named_entry(files, count, "EDITEK", 0));
+    assert(!find_named_entry(files, count, "BOOT", 0));
+    assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u, &count));
+    assert(count == 0u);
+    assert(fat32_count_free_clusters(&fs, &free_after));
+    assert(free_after == free_before);
+
+    /* A failed first data-cluster write removes files and newly-created
+       directories without retaining installer-owned clusters. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    assert(fat32_count_free_clusters(&fs, &free_before));
     fail_write_lba = 8u;
     payload.bootloader_data = bootloader;
     assert(!editek_uefi_install(&fs, 1, &payload));
     fail_write_lba = UINT64_MAX;
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
     assert(fat32_list_root(&fs, root, 8u, &count));
     assert(!find_named_entry(root, count, "limine.conf", 0));
-    assert(fat32_list_root(&fs, root, 8u, &count));
-    assert(find_named_entry(root, count, "EFI", &efi));
-    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
-    assert(find_named_entry(files, count, "EDITEK", &editek));
-    assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
-    assert(count == 0u);
+    assert(!find_named_entry(root, count, "EFI", 0));
+    assert(!find_named_entry(root, count, "BOOT", 0));
+    assert(fat32_count_free_clusters(&fs, &free_after));
+    assert(free_after == free_before);
 
-    /* If the kernel write fails, the already-copied loader is rolled back. */
+    /* A failed bootloader write also removes the four created directories. */
     make_volume();
     assert(fat32_mount(&fs, device));
+    assert(fat32_count_free_clusters(&fs, &free_before));
     fail_write_lba = 10u;
     assert(!editek_uefi_install(&fs, 1, &payload));
     fail_write_lba = UINT64_MAX;
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
     assert(fat32_list_root(&fs, root, 8u, &count));
-    assert(find_named_entry(root, count, "EFI", &efi));
-    assert(find_named_entry(root, count, "BOOT", &boot));
-    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
-    assert(find_named_entry(files, count, "EDITEK", &editek));
-    assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
-    assert(count == 0u);
-    assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u, &count));
-    assert(count == 0u);
-    assert(fat_entry_value(8u) == 0u && fat_entry_value(9u) == 0u);
+    assert(!find_named_entry(root, count, "EFI", 0));
+    assert(!find_named_entry(root, count, "BOOT", 0));
+    assert(fat32_count_free_clusters(&fs, &free_after));
+    assert(free_after == free_before);
 
-    /* If config writing fails, both prior files and their clusters are rolled back. */
+    /* If config writing fails, copied files and created directories roll back. */
     make_volume();
     assert(fat32_mount(&fs, device));
+    assert(fat32_count_free_clusters(&fs, &free_before));
     fail_write_lba = 13u;
     assert(!editek_uefi_install(&fs, 1, &payload));
     fail_write_lba = UINT64_MAX;
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
     assert(fat32_list_root(&fs, root, 8u, &count));
     assert(!find_named_entry(root, count, "limine.conf", 0));
-    assert(find_named_entry(root, count, "EFI", &efi));
-    assert(find_named_entry(root, count, "BOOT", &boot));
-    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
-    assert(find_named_entry(files, count, "EDITEK", &editek));
-    assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
-    assert(count == 0u);
-    assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u, &count));
-    assert(count == 0u);
-    for (uint32_t cluster = 8u; cluster <= 12u; ++cluster)
-        assert(fat_entry_value(cluster) == 0u);
+    assert(!find_named_entry(root, count, "EFI", 0));
+    assert(!find_named_entry(root, count, "BOOT", 0));
+    assert(fat32_count_free_clusters(&fs, &free_after));
+    assert(free_after == free_before);
+
+    /* Sweep write-failure positions across the installer transaction. The
+       injected failure is one-shot so rollback itself can complete. */
+    for (long failure = 1; failure <= 64; ++failure) {
+        make_volume();
+        assert(fat32_mount(&fs, device));
+        assert(fat32_count_free_clusters(&fs, &free_before));
+        write_attempt_count = 0;
+        fail_write_after = failure;
+        int installed = editek_uefi_install(&fs, 1, &payload);
+        fail_write_after = -1;
+        if (installed) continue; /* Failure point was beyond this install. */
+
+        fs.mounted = 0;
+        assert(fat32_mount(&fs, device));
+        assert(fat32_list_root(&fs, root, 8u, &count));
+        assert(!find_named_entry(root, count, "limine.conf", 0));
+        assert(!find_named_entry(root, count, "EFI", 0));
+        assert(!find_named_entry(root, count, "BOOT", 0));
+        uint32_t free_after_failure = 0u;
+        assert(fat32_count_free_clusters(&fs, &free_after_failure));
+        assert(free_after_failure == free_before);
+    }
+}
+
+static void test_cross_volume_file_copy(block_device_t *source_device) {
+    make_volume();
+    memcpy(second_disk, disk, sizeof(disk));
+    block_device_t destination_device = {
+        "fat32-copy-destination", TEST_DISK_SECTORS,
+        second_disk_read, second_disk_write, second_disk_flush, 0
+    };
+    fat32_fs_t source_fs = {0}, destination_fs = {0};
+    fat32_dirent_t source_entries[4], destination_entries[4], copied;
+    size_t source_count = 0u, destination_count = 0u;
+    assert(fat32_mount(&source_fs, source_device));
+    assert(fat32_mount(&destination_fs, &destination_device));
+    assert(fat32_list_root(&source_fs, source_entries, 4u, &source_count));
+    assert(source_count == 1u);
+    assert(strcmp(source_entries[0].name, "APP.EDP") == 0);
+    assert(fat32_copy_file(&source_fs, &source_entries[0],
+                           &destination_fs, 0, "COPIED APP.EDP", &copied));
+    assert(copied.size == source_entries[0].size);
+    assert(copied.first_cluster >= 5u);
+
+    assert(fat32_list_root(&destination_fs, destination_entries, 4u,
+                           &destination_count));
+    assert(destination_count == 2u);
+    assert(find_named_entry(destination_entries, destination_count,
+                            "COPIED APP.EDP", &copied));
+    assert(copied.size == 700u);
+    uint8_t original_data[700], copied_data[700];
+    assert(fat32_read_file(&source_fs, &source_entries[0], 0u,
+                           original_data, sizeof(original_data)));
+    assert(fat32_read_file(&destination_fs, &copied, 0u,
+                           copied_data, sizeof(copied_data)));
+    assert(memcmp(original_data, copied_data, sizeof(original_data)) == 0);
+
+    /* Copying leaves the source intact; the caller performs move/delete. */
+    assert(fat32_list_root(&source_fs, source_entries, 4u, &source_count));
+    assert(source_count == 1u);
+    assert(strcmp(source_entries[0].name, "APP.EDP") == 0);
+
+    /* Read-only destinations are rejected without changing the source. */
+    block_device_t read_only = destination_device;
+    read_only.write = 0;
+    read_only.flush = 0;
+    fat32_fs_t read_only_fs = {0};
+    assert(fat32_mount(&read_only_fs, &read_only));
+    assert(!fat32_copy_file(&source_fs, &source_entries[0],
+                            &read_only_fs, 0, "READONLY COPY.TXT", &copied));
+    assert(fat32_list_root(&source_fs, source_entries, 4u, &source_count));
+    assert(source_count == 1u);
+
+    /* Move semantics are copy-success followed by deletion of the source. */
+    assert(fat32_delete_file(&source_fs, &source_entries[0]));
+    assert(fat32_list_root(&source_fs, source_entries, 4u, &source_count));
+    assert(source_count == 0u);
+}
+
+static void test_recursive_directory_copy_and_move(block_device_t *source_device) {
+    make_volume();
+    fat32_fs_t source_fs = {0};
+    fat32_dirent_t source_directory, nested_directory;
+    fat32_dirent_t file, entries[8], copied_directory, copied_nested;
+    size_t count = 0u;
+    const uint8_t root_payload[] = "root file payload";
+    const uint8_t nested_payload[] = "nested file payload";
+
+    assert(fat32_mount(&source_fs, source_device));
+    assert(fat32_create_directory(&source_fs, 0, "SOURCE", &source_directory));
+    assert(fat32_create_directory(&source_fs, &source_directory,
+                                  "NESTED", &nested_directory));
+    assert(fat32_create_file(&source_fs, &source_directory,
+                             "ROOT.TXT", &file));
+    assert(fat32_write_file(&source_fs, &file, root_payload,
+                            sizeof(root_payload)));
+    assert(fat32_create_file(&source_fs, &nested_directory,
+                             "HELLO.TXT", &file));
+    assert(fat32_write_file(&source_fs, &file, nested_payload,
+                            sizeof(nested_payload)));
+    /* Never allow a directory to be copied into its own descendant. */
+    assert(!fat32_copy_directory(&source_fs, &source_directory,
+                                 &source_fs, &nested_directory,
+                                 "INVALID-COPY", &copied_directory));
+
+    memcpy(second_disk, disk, sizeof(disk));
+    block_device_t destination_device = {
+        "fat32-tree-copy-destination", TEST_DISK_SECTORS,
+        second_disk_read, second_disk_write, second_disk_flush, 0
+    };
+    fat32_fs_t destination_fs = {0};
+    assert(fat32_mount(&destination_fs, &destination_device));
+    assert(fat32_copy_directory(&source_fs, &source_directory,
+                                &destination_fs, 0, "COPY-SOURCE",
+                                &copied_directory));
+
+    assert(fat32_list_root(&destination_fs, entries, 8u, &count));
+    assert(find_named_entry(entries, count, "COPY-SOURCE",
+                            &copied_directory));
+    assert(fat32_list_directory(&destination_fs,
+        copied_directory.first_cluster, entries, 8u, &count));
+    assert(find_named_entry(entries, count, "NESTED", &copied_nested));
+    assert(find_named_entry(entries, count, "ROOT.TXT", &file));
+    uint8_t copied_data[sizeof(root_payload)];
+    assert(fat32_read_file(&destination_fs, &file, 0u,
+                           copied_data, sizeof(copied_data)));
+    assert(memcmp(copied_data, root_payload, sizeof(root_payload)) == 0);
+
+    fat32_dirent_t nested_entries[4], copied_file;
+    assert(fat32_list_directory(&destination_fs, copied_nested.first_cluster,
+                                nested_entries, 4u, &count));
+    assert(find_named_entry(nested_entries, count, "HELLO.TXT", &copied_file));
+    uint8_t nested_data[sizeof(nested_payload)];
+    assert(fat32_read_file(&destination_fs, &copied_file, 0u,
+                           nested_data, sizeof(nested_data)));
+    assert(memcmp(nested_data, nested_payload, sizeof(nested_payload)) == 0);
+
+    /* A read-only child blocks the move preflight without partial deletion. */
+    fat32_dirent_t source_nested_entries[4], source_nested_file;
+    assert(fat32_list_directory(&source_fs, nested_directory.first_cluster,
+                                source_nested_entries, 4u, &count));
+    assert(find_named_entry(source_nested_entries, count, "HELLO.TXT",
+                            &source_nested_file));
+    disk[source_nested_file.directory_sector]
+        [source_nested_file.directory_offset + 11u] |= 0x01u;
+    assert(!fat32_delete_directory_recursive(&source_fs, &source_directory));
+    assert(fat32_list_directory(&source_fs, source_directory.first_cluster,
+                                entries, 8u, &count));
+    assert(count == 2u);
+    disk[source_nested_file.directory_sector]
+        [source_nested_file.directory_offset + 11u] &= (uint8_t)~0x01u;
+
+    /* Move semantics recursively remove the source only after the copy exists. */
+    assert(fat32_delete_directory_recursive(&source_fs, &source_directory));
+    assert(fat32_list_root(&source_fs, entries, 8u, &count));
+    assert(count == 1u);
+    assert(strcmp(entries[0].name, "APP.EDP") == 0);
+}
+
+static void test_large_text_file(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t file, entries[4];
+    size_t count = 0u;
+    for (size_t i = 0u; i < sizeof(large_text_payload); ++i)
+        large_text_payload[i] = (i % 64u == 63u) ? (uint8_t)'\n' :
+            (uint8_t)('A' + (i % 26u));
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file(&fs, 0, "LARGE.TXT", &file));
+    assert(fat32_write_file(&fs, &file, large_text_payload,
+                            sizeof(large_text_payload)));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(entries[1].size == sizeof(large_text_payload));
+    assert(fat32_read_file(&fs, &entries[1], 0u, large_text_output,
+                           sizeof(large_text_output)));
+    assert(memcmp(large_text_output, large_text_payload,
+                  sizeof(large_text_payload)) == 0);
 }
 
 static void test_delete_file(block_device_t *device) {
@@ -990,11 +1305,125 @@ static void test_delete_file(block_device_t *device) {
     fat32_fs_t ro_fs = {0};
     assert(fat32_mount(&ro_fs, &read_only));
     assert(!fat32_delete_file(&ro_fs, &entries[0]));
-    fat32_dirent_t directory;
+    fat32_dirent_t directory, nested_file;
     assert(fat32_create_directory(&fs, 0, "KEEP", &directory));
     assert(!fat32_delete_file(&fs, &directory));
+    assert(fat32_create_file(&fs, &directory, "INSIDE.TXT", &nested_file));
+    assert(!fat32_delete_empty_directory(&fs, &directory));
+
+    fat32_dirent_t empty_directory;
+    assert(fat32_create_directory(&fs, 0, "REMOVE", &empty_directory));
+    uint32_t empty_cluster = empty_directory.first_cluster;
+    assert(fat32_delete_empty_directory(&fs, &empty_directory));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    for (size_t i = 0; i < count; ++i)
+        assert(strcmp(entries[i].name, "REMOVE") != 0);
+    assert(fat_entry_value(empty_cluster) == 0u);
+
+    assert(!fat32_delete_empty_directory(&ro_fs, &empty_directory));
 }
 
+
+static void test_delete_lfn_file(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t created, entries[4];
+    size_t count = 0u;
+    char name[FAT32_NAME_MAX + 1u];
+    for (size_t i = 0u; i < FAT32_NAME_MAX; ++i)
+        name[i] = (char)('A' + (i % 26u));
+    name[FAT32_NAME_MAX] = 0;
+
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file_lfn13(&fs, 0, name, &created));
+    assert(created.parent_cluster == fs.root_cluster);
+    assert(created.directory_sector == 5u);
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u && strcmp(entries[1].name, name) == 0);
+
+    /* The LFN record spans the original root cluster and its extension. */
+    assert(fat32_delete_file(&fs, &entries[1]));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 1u);
+    for (size_t slot = 1u; slot < 16u; ++slot)
+        assert(disk[2][slot * 32u] == 0xE5u);
+    for (size_t slot = 0u; slot < 6u; ++slot)
+        assert(disk[5][slot * 32u] == 0xE5u);
+
+    /* Deleted LFN slots are reusable for a new file with the same name. */
+    assert(fat32_create_file_lfn13(&fs, 0, name, &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u && strcmp(entries[1].name, name) == 0);
+}
+
+static void test_rename_entry(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t original, second, old_directory, entries[64];
+    size_t count = 0u;
+    const uint8_t payload[] = "rename must preserve file data";
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file(&fs, 0, "OLD.TXT", &original));
+    assert(fat32_write_file(&fs, &original, payload, sizeof(payload)));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
+    assert(find_named_entry(entries, count, "OLD.TXT", &original));
+    assert(fat32_create_file(&fs, 0, "OTHER.TXT", &second));
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &original, "NEW.TXT"));
+    assert(fat32_create_directory(&fs, 0, "OLDDIR", &old_directory));
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &old_directory, "NEWDIR"));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
+    fat32_dirent_t renamed, long_name;
+    assert(find_named_entry(entries, count, "NEW.TXT", &renamed));
+    assert(find_named_entry(entries, count, "NEWDIR", 0));
+    assert(!find_named_entry(entries, count, "OLDDIR", 0));
+    assert(!find_named_entry(entries, count, "OLD.TXT", 0));
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &renamed, "long-name.txt"));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
+    assert(find_named_entry(entries, count, "long-name.txt", &renamed));
+    uint8_t readback[sizeof(payload)];
+    assert(fat32_read_file(&fs, &renamed, 0u, readback, sizeof(readback)));
+    assert(memcmp(readback, payload, sizeof(payload)) == 0);
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "OTHER.TXT"));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "../BAD.TXT"));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "BAD."));
+
+    block_device_t read_only = *device;
+    read_only.write = 0;
+    read_only.flush = 0;
+    fat32_fs_t ro_fs = {0};
+    assert(fat32_mount(&ro_fs, &read_only));
+    assert(!fat32_rename_entry(&ro_fs, ro_fs.root_cluster, &renamed,
+                               "READONLY.TXT"));
+
+    /* Expand an existing LFN from two slots to the full 255-character name. */
+    make_volume();
+    fs = (fat32_fs_t){0};
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file_lfn13(&fs, 0, "limine.conf", &long_name));
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &long_name,
+                              "EDITEK-BOOT.TXT"));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
+    assert(find_named_entry(entries, count, "EDITEK-BOOT.TXT", &long_name));
+    char maximum_name[FAT32_NAME_MAX + 1u];
+    for (size_t i = 0u; i < 251u; ++i)
+        maximum_name[i] = (char)('A' + (i % 26u));
+    maximum_name[251] = '.';
+    maximum_name[252] = 'T';
+    maximum_name[253] = 'X';
+    maximum_name[254] = 'T';
+    maximum_name[255] = 0;
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &long_name, maximum_name));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
+    assert(find_named_entry(entries, count, maximum_name, &long_name));
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &long_name, "EDITEK.txt"));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
+    assert(find_named_entry(entries, count, "EDITEK.txt", &long_name));
+    assert(!find_named_entry(entries, count, "limine.conf", 0));
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &long_name, "SHORT.TXT"));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
+    assert(find_named_entry(entries, count, "SHORT.TXT", 0));
+    assert(!find_named_entry(entries, count, "EDITEK.txt", 0));
+}
 
 static void test_full_directory_extension(block_device_t *device) {
     make_volume();
@@ -1064,7 +1493,95 @@ static void test_create_lfn_file(block_device_t *device) {
                            sizeof(recovered)));
     assert(memcmp(payload, recovered, sizeof(payload)) == 0);
     assert(!fat32_create_file_lfn13(&fs, 0, "limine.conf", &created));
-    assert(!fat32_create_file_lfn13(&fs, 0, "this-name-is-too-long", &created));
+    assert(fat32_create_file_lfn13(&fs, 0, "this-name-is-too-long", &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 3u);
+    assert(strcmp(entries[2].name, "this-name-is-too-long") == 0);
+}
+
+static void test_create_long_lfn_file(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t created, entries[4];
+    size_t count = 0u;
+    char name[FAT32_NAME_MAX + 1u];
+    assert(fat32_mount(&fs, device));
+
+    /* A 14-character name needs two LFN slots plus its short alias. */
+    assert(fat32_create_file_lfn13(&fs, 0, "EDITEK-BOOT.TXT", &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "EDITEK-BOOT.TXT") == 0);
+
+    /* Spaces and punctuation remain in the LFN while the alias is sanitized. */
+    make_volume();
+    fs = (fat32_fs_t){0};
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file_lfn13(&fs, 0,
+                                   "EDITEK OS Installer.txt", &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "EDITEK OS Installer.txt") == 0);
+
+    /* A maximum-length name crosses the original directory cluster boundary. */
+    for (size_t i = 0u; i < FAT32_NAME_MAX; ++i)
+        name[i] = (char)('A' + (i % 26u));
+    name[FAT32_NAME_MAX] = 0;
+    make_volume();
+    fs = (fat32_fs_t){0};
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file_lfn13(&fs, 0, name, &created));
+    assert(fat_entry_value(fs.root_cluster) >= 5u);
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, name) == 0);
+    assert(entries[1].directory_sector == 5u);
+    assert(entries[1].directory_offset == 5u * 32u);
+
+    /* Distinct long names with the same readable prefix receive distinct
+       deterministic 8.3 aliases instead of being rejected as collisions. */
+    assert(fat32_create_file_lfn13(&fs, 0,
+        "ABCDEFANOTHERLONGNAME", &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 3u);
+    assert(strcmp(entries[2].name, "ABCDEFANOTHERLONGNAME") == 0);
+    assert(!fat32_create_file_lfn13(&fs, 0, "INVALID NAME. ", &created));
+
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 3u && strcmp(entries[1].name, name) == 0);
+    assert(strcmp(entries[2].name, "ABCDEFANOTHERLONGNAME") == 0);
+}
+
+static void test_create_long_directory(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t directory, entries[8], children[4];
+    size_t count = 0u;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_directory(&fs, 0, "EDITEK DATA FILES", &directory));
+    assert(directory.attributes == 0x10u);
+    assert(directory.parent_cluster == fs.root_cluster);
+    assert(fat32_list_root(&fs, entries, 8u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "EDITEK DATA FILES") == 0);
+    assert(fat32_list_directory(&fs, directory.first_cluster,
+                                children, 4u, &count));
+    assert(count == 0u);
+
+    uint32_t directory_cluster = directory.first_cluster;
+    assert(fat32_delete_empty_directory(&fs, &directory));
+    assert(fat_entry_value(directory_cluster) == 0u);
+    assert(fat32_list_root(&fs, entries, 8u, &count));
+    assert(count == 1u);
+    assert(!find_named_entry(entries, count, "EDITEK DATA FILES", 0));
+
+    /* The LFN slots are reclaimed and the same long folder can be recreated. */
+    assert(fat32_create_directory(&fs, 0, "EDITEK DATA FILES", &directory));
+    assert(fat32_list_root(&fs, entries, 8u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "EDITEK DATA FILES") == 0);
 }
 
 static void test_create_directories(block_device_t *device) {
@@ -1513,12 +2030,19 @@ int main(void) {
     test_create_file(&device);
     test_create_and_extend_file(&device);
     test_create_file_in_subdirectory(&device);
+    test_create_long_directory(&device);
     test_create_directories(&device);
+    test_cross_volume_file_copy(&device);
+    test_recursive_directory_copy_and_move(&device);
+    test_large_text_file(&device);
     test_delete_file(&device);
+    test_delete_lfn_file(&device);
+    test_rename_entry(&device);
     test_fat32_free_cluster_count(&device);
     test_uefi_installer(&device);
     test_full_directory_extension(&device);
     test_create_lfn_file(&device);
+    test_create_long_lfn_file(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
     test_active_fat_cluster_allocation(&device);

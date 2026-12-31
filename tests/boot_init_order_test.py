@@ -17,6 +17,12 @@ def fail(message: str) -> None:
 
 
 source = SOURCE.read_text(encoding="utf-8")
+
+if '"FAT32 DIRECTORY (READ ONLY)"' in source:
+    fail("writable FAT32 File Manager must not be labelled read-only")
+if '"FAT32 DIRECTORY"' not in source:
+    fail("FAT32 File Manager directory label is missing")
+
 start = source.find("void kmain(void) {")
 if start < 0:
     fail("missing kmain entry point")
@@ -119,8 +125,8 @@ if "!storage_partition_is_esp[installer_selected]" not in source:
     fail("installer must refuse non-ESP partitions")
 if "CONFIRM UEFI FILE COPY - NO FORMAT" not in source:
     fail("normal installer confirmation must be non-destructive")
-if 'installer_status="FILES VERIFIED - FIRMWARE: EFI/EDITEK/BOOTX64.EFI";' not in source:
-    fail("successful UEFI copy must show the exact firmware boot file path")
+if 'installer_status="FILES VERIFIED - TRY EFI/BOOT FALLBACK OR ADD EFI/EDITEK ENTRY";' not in source:
+    fail("successful UEFI copy must explain the fallback and manual boot-entry paths")
 if "SECURE BOOT IS NOT SUPPORTED" not in source:
     fail("installer must disclose that Secure Boot is unsupported")
 if "CONFIRM TO FORMAT SELECTED PARTITION" in source:
@@ -154,6 +160,49 @@ for diagnostic in (
 ):
     if diagnostic not in source:
         fail(f"Diagnostics panel is missing live status: {diagnostic}")
+if "ACPI S5 TABLE / PM1" not in source or "acpi_power_info.has_s5" not in source:
+    fail("Diagnostics panel must report whether ACPI S5 metadata is available")
+if "FIRMWARE POWER-OFF IS NOT GUARANTEED" not in source:
+    fail("Diagnostics must not promise firmware power-off from ACPI table discovery alone")
+
+# AHCI command submission must be able to ring PxCI through the real
+# kernel MMIO accessor. A mock-only test cannot catch an accessor range bug.
+port_writer_start = source.find("static int storage_ahci_port_write32(")
+port_writer_end = source.find("static void storage_ahci_relax(", port_writer_start)
+if port_writer_start < 0 or port_writer_end < 0:
+    fail("kernel is missing the AHCI port MMIO write accessor")
+port_writer = source[port_writer_start:port_writer_end]
+if "offset > EDI_AHCI_PORT_REG_CI" not in port_writer:
+    fail("AHCI port MMIO writer must permit the PxCI command-issue doorbell")
+if "offset > EDI_AHCI_PORT_REG_SERR" in port_writer:
+    fail("AHCI port MMIO writer must not reject PxCI above PxSERR")
+
+# AHCI DMA startup must establish controller-wide ownership before
+# allocating or programming OS DMA memory. Quiesce every implemented port,
+# clear/read back PCI bus mastering, then allocate/program, then enable it.
+ahci_start = source.find("/* First stop every implemented port")
+if ahci_start < 0:
+    fail("AHCI startup must quiesce implemented ports before DMA setup")
+ahci_setup = source[ahci_start:ahci_start + 6000]
+ahci_order = [
+    "editek_ahci_port_quiesce(",
+    "editek_pci_disable_bus_master(",
+    "editek_ahci_port_dma_prepare(",
+    "editek_ahci_port_dma_program(",
+    "editek_pci_enable_bus_master(",
+]
+ahci_positions = []
+for token in ahci_order:
+    position = ahci_setup.find(token)
+    if position < 0:
+        fail(f"AHCI startup is missing required ownership step: {token}")
+    ahci_positions.append(position)
+if ahci_positions != sorted(ahci_positions):
+    fail("AHCI startup must quiesce, disable bus mastering, allocate/program DMA, then enable bus mastering")
+if ("A failed enable/read-back does not prove" not in source or
+    "if (!editek_pci_disable_bus_master(" not in source or
+    "retain_dma_resources = 1;" not in source):
+    fail("AHCI startup must verify bus mastering is disabled before releasing DMA buffers after an enable failure")
 
 print("PASS: Limine exposes explicit live and storage setup startup choices")
 print("PASS: kernel requests and parses the selected boot mode")
@@ -173,8 +222,12 @@ if "SAVE OPEN FILES BEFORE CONTINUING" not in source:
     fail("power confirmation must warn about unsaved application data")
 if "DISK FLUSH FAILED - ACTION BLOCKED" not in source:
     fail("power transition must be blocked when a writable disk cannot flush")
-if "SAFE TO POWER OFF - USE POWER BUTTON" not in source:
-    fail("shutdown must accurately tell the user that manual power-off is required")
+if "ACPI POWER-OFF UNAVAILABLE - USE POWER BUTTON" not in source:
+    fail("unsupported ACPI shutdown must accurately require manual power-off")
+if "ACPI POWER-OFF REQUESTED - USE POWER BUTTON IF STILL ON" not in source:
+    fail("ACPI shutdown must explain the fallback if firmware does not power off")
+if "edi_acpi_request_soft_off(&acpi_power_info, &acpi_io" not in source:
+    fail("shutdown must use the validated ACPI S5 request helper")
 if "outb(0x64, 0xFE)" not in source:
     fail("restart must issue the supported 8042 reset request")
 power_source = (ROOT / "src/power.c").read_text(encoding="utf-8")
@@ -186,3 +239,40 @@ power_test = (ROOT / "tests/power_test.c").read_text(encoding="utf-8")
 for case in ("NULL, 0", "NULL, 1", "flush_result = 1", "flush_result = 0"):
     if case not in power_test:
         fail(f"power flush regression coverage is missing: {case}")
+
+# Legacy ATA PIO must wait for the selected device to become idle before
+# writing its task file, and after the LBA28 device/head update.
+ata_source = (ROOT / "src" / "ata_pio.c").read_text(encoding="utf-8")
+identify_start = ata_source.find("static int identify(")
+identify_end = ata_source.find("static int ata_read(", identify_start)
+if identify_start < 0 or identify_end < 0:
+    fail("ATA PIO IDENTIFY routine is missing")
+identify_body = ata_source[identify_start:identify_end]
+identify_command = identify_body.find("ATA_CMD_IDENTIFY")
+if (identify_body.find("if (!wait_idle(d->io)) return 0;") < 0 or
+        identify_body.find("if (!wait_idle(d->io)) return 0;") > identify_command or
+        identify_body.rfind("if (!wait_idle(d->io)) return 0;") <
+        identify_body.find("identify_data[i] = inw")):
+    fail("ATA IDENTIFY must wait for idle before issue and after its data phase")
+
+for function_name, next_name, command in (
+    ("static int ata_read(", "static int ata_write(", "ATA_CMD_READ_PIO);"),
+    ("static int ata_write(", "#ifdef EDITEK_QEMU_STORAGE_TEST", "ATA_CMD_WRITE_PIO);"),
+):
+    start = ata_source.find(function_name)
+    end = ata_source.find(next_name, start)
+    if start < 0 or end < 0:
+        fail(f"ATA PIO routine is missing: {function_name}")
+    body = ata_source[start:end]
+    select = body.find("select_device(d, d->lba48);")
+    after_select = body.find("if (!wait_idle(d->io)) return 0;", select)
+    issue = body.find(command, select)
+    if select < 0 or after_select < 0 or issue < 0 or after_select > issue:
+        fail(f"{function_name} must wait for the selected ATA device before issuing I/O")
+    head = body.find("ATA_REG_HDDEVSEL", select)
+    if head >= 0:
+        delay = body.find("io_delay(d->control);", head)
+        ready = body.find("if (!wait_idle(d->io)) return 0;", delay)
+        if delay < 0 or ready < 0 or ready > issue:
+            fail(f"{function_name} LBA28 head update must settle before command issue")
+

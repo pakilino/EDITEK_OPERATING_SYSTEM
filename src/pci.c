@@ -9,14 +9,43 @@ static uint32_t in32(uint16_t port) {
     __asm__ volatile("inl %1, %0" : "=a"(value) : "Nd"(port));
     return value;
 }
-uint32_t editek_pci_config_read32(uint8_t bus, uint8_t device,
-                                  uint8_t function, uint8_t offset) {
-    if (device >= 32 || function >= 8 || (offset & 3u)) return 0xffffffffu;
+static void out16(uint16_t port, uint16_t value) {
+    __asm__ volatile("outw %0, %1" :: "a"(value), "Nd"(port));
+}
+static uint16_t in16(uint16_t port) {
+    uint16_t value;
+    __asm__ volatile("inw %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+static int valid_config16(uint8_t device, uint8_t function, uint8_t offset) {
+    return device < 32u && function < 8u && offset <= 0xfeu &&
+           (offset & 1u) == 0u;
+}
+static void select_config(uint8_t bus, uint8_t device, uint8_t function,
+                          uint8_t offset) {
     uint32_t address = 0x80000000u | ((uint32_t)bus << 16) |
                        ((uint32_t)device << 11) | ((uint32_t)function << 8) |
-                       (offset & 0xfcu);
+                       ((uint32_t)offset & 0xfcu);
     out32(0xcf8, address);
+}
+uint32_t editek_pci_config_read32(uint8_t bus, uint8_t device,
+                                  uint8_t function, uint8_t offset) {
+    if (device >= 32u || function >= 8u || (offset & 3u)) return 0xffffffffu;
+    select_config(bus, device, function, offset);
     return in32(0xcfc);
+}
+uint16_t editek_pci_config_read16(uint8_t bus, uint8_t device,
+                                  uint8_t function, uint8_t offset) {
+    if (!valid_config16(device, function, offset)) return 0xffffu;
+    select_config(bus, device, function, offset);
+    return in16((uint16_t)(0xcfcu + (offset & 2u)));
+}
+int editek_pci_config_write16(uint8_t bus, uint8_t device, uint8_t function,
+                              uint8_t offset, uint16_t value) {
+    if (!valid_config16(device, function, offset)) return 0;
+    select_config(bus, device, function, offset);
+    out16((uint16_t)(0xcfcu + (offset & 2u)), value);
+    return 1;
 }
 #else
 uint32_t editek_pci_config_read32(uint8_t bus, uint8_t device,
@@ -24,7 +53,67 @@ uint32_t editek_pci_config_read32(uint8_t bus, uint8_t device,
     (void)bus; (void)device; (void)function; (void)offset;
     return 0xffffffffu;
 }
+uint16_t editek_pci_config_read16(uint8_t bus, uint8_t device,
+                                  uint8_t function, uint8_t offset) {
+    (void)bus; (void)device; (void)function; (void)offset;
+    return 0xffffu;
+}
+int editek_pci_config_write16(uint8_t bus, uint8_t device, uint8_t function,
+                              uint8_t offset, uint16_t value) {
+    (void)bus; (void)device; (void)function; (void)offset; (void)value;
+    return 0;
+}
 #endif
+int editek_pci_enable_memory_space(editek_pci_read16_fn read_config,
+                                   editek_pci_write16_fn write_config,
+                                   void *context, uint8_t bus, uint8_t device,
+                                   uint8_t function) {
+    if (!read_config || !write_config || device >= 32u || function >= 8u)
+        return 0;
+    uint16_t command = read_config(context, bus, device, function, 0x04u);
+    if (command == 0xffffu) return 0;
+    uint16_t updated = editek_pci_command_enable_memory_space(command);
+    if (updated != command &&
+        !write_config(context, bus, device, function, 0x04u, updated))
+        return 0;
+    return editek_pci_command_memory_space_enabled(
+        read_config(context, bus, device, function, 0x04u));
+}
+
+static int pci_update_bus_master(editek_pci_read16_fn read_config,
+                                 editek_pci_write16_fn write_config,
+                                 void *context, uint8_t bus, uint8_t device,
+                                 uint8_t function, int enable) {
+    if (!read_config || !write_config || device >= 32u || function >= 8u)
+        return 0;
+    uint16_t command = read_config(context, bus, device, function, 0x04u);
+    if (command == 0xffffu) return 0;
+    uint16_t updated = enable
+        ? editek_pci_command_enable_bus_master(command)
+        : editek_pci_command_disable_bus_master(command);
+    if (updated != command &&
+        !write_config(context, bus, device, function, 0x04u, updated))
+        return 0;
+    uint16_t verified = read_config(context, bus, device, function, 0x04u);
+    return verified != 0xffffu &&
+        editek_pci_command_bus_master_enabled(verified) == (enable != 0);
+}
+
+int editek_pci_enable_bus_master(editek_pci_read16_fn read_config,
+                                 editek_pci_write16_fn write_config,
+                                 void *context, uint8_t bus, uint8_t device,
+                                 uint8_t function) {
+    return pci_update_bus_master(read_config, write_config, context, bus,
+                                 device, function, 1);
+}
+
+int editek_pci_disable_bus_master(editek_pci_read16_fn read_config,
+                                  editek_pci_write16_fn write_config,
+                                  void *context, uint8_t bus, uint8_t device,
+                                  uint8_t function) {
+    return pci_update_bus_master(read_config, write_config, context, bus,
+                                 device, function, 0);
+}
 static uint32_t read32(editek_pci_read_fn read, void *ctx,
                        uint8_t bus, uint8_t dev, uint8_t fn, uint8_t off) {
     return read(ctx, bus, dev, fn, off);

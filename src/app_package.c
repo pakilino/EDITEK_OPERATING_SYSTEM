@@ -224,7 +224,6 @@ int editek_package_uninstall(const char *app_id) {
                                    EDI_PACKAGE_APP_ID_MAX, 1))
         return 0;
     editek_package_manifest_t manifest;
-    if (!editek_package_get_manifest(app_id, &manifest)) return 0;
     int applications = find_child(vfs_root(), "APPLICATIONS");
     const vfs_node_t *applications_entry = vfs_get(applications);
     if (applications < 0 || !applications_entry ||

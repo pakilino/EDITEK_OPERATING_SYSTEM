@@ -65,7 +65,9 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
         current_lba != header_lba || backup_lba >= disk->sector_count ||
         backup_lba == current_lba || first_usable > last_usable ||
         last_usable >= disk->sector_count ||
-        (header_lba == 1u && backup_lba != disk->sector_count - 1u) ||
+        (header_lba == 1u &&
+         (backup_lba != disk->sector_count - 1u ||
+          last_usable >= backup_lba)) ||
         (header_lba == disk->sector_count - 1u && backup_lba != 1u))
         return 0;
     for (unsigned i = 16; i < 20; ++i) header_copy[i] = 0;
@@ -84,10 +86,13 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
         return 0;
     if (header_lba == 1u) {
         if (sectors > disk->sector_count - entries_lba ||
-            entries_lba + sectors > first_usable) return 0;
+            entries_lba + sectors > first_usable ||
+            sectors > backup_lba ||
+            last_usable >= backup_lba - sectors) return 0;
     } else {
         if (entries_lba <= last_usable || entries_lba >= header_lba ||
-            sectors > header_lba - entries_lba) return 0;
+            sectors > header_lba - entries_lba ||
+            entries_lba + sectors != header_lba) return 0;
     }
     if (!blockdev_read(disk, entries_lba, sectors, gpt_entries)) return 0;
     if (crc32_bytes(gpt_entries, (size_t)bytes) != entries_crc) return 0;

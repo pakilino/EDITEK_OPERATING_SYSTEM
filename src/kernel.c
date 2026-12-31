@@ -4,6 +4,9 @@
 #include "vfs.h"
 #include "memory.h"
 #include "ata_pio.h"
+#include "ahci.h"
+#include "ahci_dma.h"
+#include "ahci_blockdev.h"
 #include "pci.h"
 #include "editekfs.h"
 #include "partition.h"
@@ -26,21 +29,102 @@
 #include "app_window_manager.h"
 static editek_process_manager_t kernel_process_manager;
 static uint32_t desktop_process_id;
-typedef struct { int pci_ide_found; uint8_t ide_compatibility_channels; int ahci_found; int nvme_found; } storage_controller_inventory_t;
+typedef struct {
+    int pci_ide_found;
+    uint8_t ide_compatibility_channels;
+    int ahci_found;
+    int ahci_device_valid;
+    editek_pci_device_t ahci_device;
+    int nvme_found;
+} storage_controller_inventory_t;
 static storage_controller_inventory_t diagnostics_controllers;
 static size_t diagnostics_storage_device_count;
 static editek_cpu_info_t diagnostics_cpu;
 static int diagnostics_mouse_available;
-static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
+static block_device_t storage_devices[ATA_PIO_MAX_DEVICES + 32];
 static size_t storage_count;
+static editek_ahci_port_dma_resources_t ahci_port_dma_resources[32];
+static editek_ahci_blockdev_context_t ahci_blockdev_contexts[32];
+static editek_ahci_port_mmio_ops_t ahci_blockdev_port_ops;
+static uint8_t ahci_port_identified[32];
+static uint64_t ahci_port_sector_counts[32];
+static uint8_t ahci_port_flush_commands[32];
+static uint8_t ahci_port_writable[32];
+static char ahci_device_names[32][8];
 static int power_confirm_action;
 static int power_message_visible;
 static const char *power_message;
+static edi_acpi_power_info_t acpi_power_info;
+static uint64_t storage_ahci_dma_alloc(void *context, size_t pages,
+                                           uint64_t max_address) {
+    (void)context;
+    return pmm_alloc_contiguous_pages(pages, max_address);
+}
+static int storage_ahci_dma_free(void *context, uint64_t physical,
+                                 size_t pages) {
+    (void)context;
+    return pmm_free_contiguous_pages(physical, pages);
+}
+static void *storage_ahci_dma_phys_to_virt(void *context, uint64_t physical) {
+    (void)context;
+    return pmm_phys_to_virt(physical);
+}
 static uint32_t storage_pci_config_read(void *context, uint8_t bus,
                                        uint8_t device, uint8_t function,
                                        uint8_t offset) {
     (void)context;
     return editek_pci_config_read32(bus, device, function, offset);
+}
+static uint16_t storage_pci_config_read16(void *context, uint8_t bus,
+                                            uint8_t device, uint8_t function,
+                                            uint8_t offset) {
+    (void)context;
+    return editek_pci_config_read16(bus, device, function, offset);
+}
+static int storage_pci_config_write16(void *context, uint8_t bus,
+                                      uint8_t device, uint8_t function,
+                                      uint8_t offset, uint16_t value) {
+    (void)context;
+    return editek_pci_config_write16(bus, device, function, offset, value);
+}
+static uint32_t storage_ahci_mmio_read32(void *context, uint32_t offset) {
+    if (!context || (offset & 3u) || offset > EDI_AHCI_REG_BOHC)
+        return UINT32_MAX;
+    volatile uint32_t *registers = (volatile uint32_t *)context;
+    return registers[offset / sizeof(uint32_t)];
+}
+static int storage_ahci_mmio_write32(void *context, uint32_t offset,
+                                     uint32_t value) {
+    if (!context || (offset & 3u) || offset > EDI_AHCI_REG_BOHC)
+        return 0;
+    volatile uint32_t *registers = (volatile uint32_t *)context;
+    registers[offset / sizeof(uint32_t)] = value;
+    return 1;
+}
+static uint32_t storage_ahci_port_read32(void *context, unsigned port,
+                                          uint32_t offset) {
+    if (!context || port >= 32u || (offset & 3u) ||
+        offset > EDI_AHCI_PORT_REG_CI)
+        return UINT32_MAX;
+    volatile uint8_t *base = (volatile uint8_t *)context;
+    volatile uint32_t *reg = (volatile uint32_t *)(base +
+        EDI_AHCI_PORT_BASE + port * EDI_AHCI_PORT_STRIDE + offset);
+    return *reg;
+}
+static int storage_ahci_port_write32(void *context, unsigned port,
+                                     uint32_t offset, uint32_t value) {
+    if (!context || port >= 32u || (offset & 3u) ||
+        offset > EDI_AHCI_PORT_REG_CI)
+        return 0;
+    volatile uint8_t *base = (volatile uint8_t *)context;
+    volatile uint32_t *reg = (volatile uint32_t *)(base +
+        EDI_AHCI_PORT_BASE + port * EDI_AHCI_PORT_STRIDE + offset);
+    *reg = value;
+    return 1;
+}
+static void storage_ahci_relax(void *context) {
+    (void)context;
+    __asm__ volatile ("pause");
 }
 static int storage_controller_visit(void *context, const editek_pci_device_t *device) {
     storage_controller_inventory_t *inventory = (storage_controller_inventory_t *)context;
@@ -49,7 +133,16 @@ static int storage_controller_visit(void *context, const editek_pci_device_t *de
         inventory->ide_compatibility_channels |= editek_pci_ide_compatibility_channels(
             device->class_code, device->subclass, device->programming_interface);
     }
-    if (editek_pci_is_ahci_controller(device->class_code, device->subclass)) inventory->ahci_found = 1;
+    if (editek_pci_is_ahci_controller(device->class_code, device->subclass)) {
+        inventory->ahci_found = 1;
+        if (!inventory->ahci_device_valid &&
+            editek_pci_is_ahci_1_0_controller(device->class_code,
+                                               device->subclass,
+                                               device->programming_interface)) {
+            inventory->ahci_device = *device;
+            inventory->ahci_device_valid = 1;
+        }
+    }
     if (editek_pci_is_nvme_controller(device->class_code, device->subclass)) inventory->nvme_found = 1;
     return 1;
 }
@@ -282,6 +375,34 @@ static inline uint8_t inb(uint16_t port) {
 static inline void outb(uint16_t port, uint8_t value) {
     __asm__ volatile ("outb %0, %1"::"a"(value),"Nd"(port));
 }
+static inline uint16_t inw(uint16_t port) {
+    uint16_t value;
+    __asm__ volatile ("inw %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+static inline void outw(uint16_t port, uint16_t value) {
+    __asm__ volatile ("outw %0, %1" :: "a"(value), "Nd"(port));
+}
+static int acpi_port_read16(void *context, uint16_t port, uint16_t *value) {
+    (void)context;
+    if (!value) return 0;
+    *value = inw(port);
+    return 1;
+}
+static int acpi_port_write16(void *context, uint16_t port, uint16_t value) {
+    (void)context;
+    outw(port, value);
+    return 1;
+}
+static int acpi_port_write8(void *context, uint16_t port, uint8_t value) {
+    (void)context;
+    outb(port, value);
+    return 1;
+}
+static void acpi_port_relax(void *context) {
+    (void)context;
+    __asm__ volatile ("pause");
+}
 static void serial_init(void) {
     outb(0x3F9, 0x00);
     outb(0x3FB, 0x80);
@@ -463,7 +584,7 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
 static void desktop(struct limine_framebuffer *fb, int active_app);
 
 /* Built-in application state is kept with its owning window slot. */
-#define FILES_EDITOR_MAX 1024u
+#define FILES_EDITOR_MAX 32768u
 typedef struct {
     int directory;
     int selected;
@@ -565,7 +686,7 @@ static void files_begin_edit(int node) {
         return;
     }
     if (entry->size > FILES_EDITOR_MAX) {
-        files_status = "TEXT EDIT LIMIT IS 1024 BYTES";
+        files_status = "TEXT EDIT LIMIT IS 32768 BYTES";
         return;
     }
     size_t length = 0;
@@ -586,6 +707,7 @@ static char files_uninstall_app_id[EDI_PACKAGE_APP_ID_MAX + 1u];
 static int files_clipboard_node = -1;
 static int files_clipboard_cut;
 static int files_delete_pending_node = -1;
+static int files_fat_delete_pending;
 #define installer_selected desktop_app_state[5].installer.flow.selected
 #define installer_confirm desktop_app_state[5].installer.confirm
 #define installer_migration_mode desktop_app_state[5].installer.flow.mode
@@ -618,6 +740,10 @@ static size_t files_fat_page_start;
 static int files_fat_has_more;
 static char files_fat_preview[64];
 static int files_fat_preview_valid;
+static fat32_dirent_t files_fat_clipboard_entry;
+static size_t files_fat_clipboard_volume;
+static int files_fat_clipboard_valid;
+static int files_fat_clipboard_cut;
 static int disk_vfs_ready;
 static size_t disk_vfs_partition_index = EDITEK_MAX_PARTITIONS;
 
@@ -659,11 +785,34 @@ static int files_is_executable_node(const vfs_node_t *entry);
 static int files_is_package_node(const vfs_node_t *entry);
 static int files_is_package_manifest_node(const vfs_node_t *entry);
 static void files_open_applications_directory(void);
+static void files_load_fat_directory(void);
+static void files_open_selected(void);
 static void files_finish_input(int save) {
+    int submitted_mode = files_mode;
     int selected = vfs_child_at(files_directory, (size_t)files_selected);
     int result = 0;
     int created_node = -1;
-    if (save && files_mode == 1) {
+    int fat32_read_only = 0;
+    if (save && files_view_mode == 2 &&
+        (files_mode == 5 || files_mode == 6)) {
+        fat32_fs_t *volume = files_fat_volume_index < storage_partition_count
+            ? &fat32_volumes[files_fat_volume_index] : 0;
+        fat32_dirent_t parent = {0};
+        fat32_dirent_t created = {0};
+        parent.attributes = 0x10u;
+        if (files_fat_depth && files_fat_depth <= 16u)
+            parent.first_cluster =
+                files_fat_cluster_stack[files_fat_depth - 1u];
+        if (volume && volume->mounted && parent.first_cluster >= 2u &&
+            volume->device && volume->device->write &&
+            volume->device->flush) {
+            result = files_mode == 5
+                ? fat32_create_directory(volume, &parent, files_input, &created)
+                : fat32_create_file_lfn13(volume, &parent, files_input, &created);
+        } else {
+            fat32_read_only = 1;
+        }
+    } else if (save && files_mode == 1) {
         created_node = vfs_create_directory(files_directory, files_input);
         result = created_node >= 0;
     } else if (save && files_mode == 2) {
@@ -673,6 +822,32 @@ static void files_finish_input(int save) {
         const vfs_node_t *target = vfs_get(selected);
         if (target && !files_is_package_manifest_node(target))
             result = vfs_rename(selected, files_input);
+    } else if (save && files_view_mode == 2 && files_mode == 8) {
+        fat32_fs_t *volume = files_fat_volume_index < storage_partition_count
+            ? &fat32_volumes[files_fat_volume_index] : 0;
+        if (volume && volume->mounted && volume->device &&
+            volume->device->write && volume->device->flush &&
+            files_preview >= 0 &&
+            (size_t)files_preview < files_fat_entry_count) {
+            result = fat32_rename_entry(volume,
+                files_fat_cluster_stack[files_fat_depth - 1u],
+                &files_fat_entries[files_preview], files_input);
+        } else {
+            fat32_read_only = 1;
+        }
+    } else if (save && files_view_mode == 2 && files_mode == 7) {
+        fat32_fs_t *volume = files_fat_volume_index < storage_partition_count
+            ? &fat32_volumes[files_fat_volume_index] : 0;
+        if (volume && volume->mounted && volume->device &&
+            volume->device->write && volume->device->flush &&
+            files_preview >= 0 &&
+            (size_t)files_preview < files_fat_entry_count) {
+            result = fat32_write_file(volume,
+                &files_fat_entries[files_preview], files_input,
+                files_input_length);
+        } else {
+            fat32_read_only = 1;
+        }
     } else if (save && files_mode == 4) {
         const vfs_node_t *target = vfs_get(files_preview);
         if (target && target->size <= FILES_EDITOR_MAX &&
@@ -682,11 +857,42 @@ static void files_finish_input(int save) {
             result = vfs_write_file_data(files_preview, files_input,
                                          files_input_length);
     }
-    files_status = !save ? "INPUT CANCELLED" :
-                   result ? "CHANGES SAVED" :
-                   (files_mode == 4 ? "SAVE FAILED - STORAGE OR FILESYSTEM ERROR" :
-                    "OPERATION FAILED - CHECK NAME OR CAPACITY");
+    if (!save) {
+        files_status = "INPUT CANCELLED";
+        if (submitted_mode == 8) files_preview = -1;
+    }
+    else if (result) files_status = "CHANGES SAVED";
+    else if (submitted_mode == 5 || submitted_mode == 6) {
+        files_status = fat32_read_only ? "FAT32 VOLUME IS READ ONLY" :
+                       "FAT32 CREATE FAILED - CHECK NAME OR SPACE";
+    } else {
+        files_status = submitted_mode == 4
+            ? "SAVE FAILED - STORAGE OR FILESYSTEM ERROR"
+            : (submitted_mode == 8
+                ? (fat32_read_only ? "FAT32 VOLUME IS READ ONLY"
+                                   : "RENAME FAILED - USE UNIQUE 8.3 NAME")
+                : "OPERATION FAILED - CHECK NAME OR CAPACITY");
+    }
     files_mode = 0;
+    if (save && result && (submitted_mode == 5 || submitted_mode == 6)) {
+        files_load_fat_directory();
+        files_status = "FAT32 DIRECTORY UPDATED";
+    } else if (save && result && submitted_mode == 8) {
+        files_preview = -1;
+        files_fat_preview_valid = 0;
+        files_load_fat_directory();
+        files_status = "FAT32 ITEM RENAMED";
+    } else if (save && result && submitted_mode == 7) {
+        int preview_index = files_preview;
+        files_preview = -1;
+        files_load_fat_directory();
+        if (preview_index >= 0 &&
+            (size_t)preview_index < files_fat_entry_count) {
+            files_selected = preview_index;
+            files_open_selected();
+        }
+        files_status = "FAT32 FILE SAVED";
+    }
     if (result && files_preview >= 0)
         files_load_preview_text(files_preview);
     files_input_length = 0;
@@ -704,7 +910,8 @@ static void files_finish_input(int save) {
     files_clamp_selection();
 }
 static void files_insert_char(char ch) {
-    size_t limit = files_mode == 4 ? FILES_EDITOR_MAX : VFS_NAME_MAX;
+    size_t limit = (files_mode == 4 || files_mode == 7) ? FILES_EDITOR_MAX :
+                   (files_mode == 6 ? 13u : (files_mode == 8 ? 12u : VFS_NAME_MAX));
     if (!ch || files_input_length >= limit ||
         files_input_length + 1u >= sizeof(files_input) ||
         files_input_cursor > files_input_length) return;
@@ -737,12 +944,12 @@ static char files_editor_key_char(int key, int shifted, int caps_lock) {
     return ch;
 }
 static void files_append_key(int key, int shifted, int caps_lock) {
-    files_insert_char(files_mode == 4
+    files_insert_char((files_mode == 4 || files_mode == 7)
         ? files_editor_key_char(key, shifted, caps_lock)
         : files_key_char(key));
 }
 static void files_insert_newline(void) {
-    if (files_mode == 4) files_insert_char('\n');
+    if (files_mode == 4 || files_mode == 7) files_insert_char('\n');
 }
 static void files_backspace(void) {
     if (!files_input_cursor || files_input_cursor > files_input_length) return;
@@ -963,6 +1170,7 @@ static void files_copy_selected(void) {
         files_status = "SELECT A COPYABLE ITEM";
         return;
     }
+    files_fat_clipboard_valid = 0;
     files_clipboard_node = node;
     files_clipboard_cut = 0;
     files_status = "COPIED - OPEN DESTINATION AND PRESS V";
@@ -975,12 +1183,19 @@ static void files_cut_selected(void) {
         files_status = "SELECT A MOVABLE ITEM";
         return;
     }
+    files_fat_clipboard_valid = 0;
     files_clipboard_node = node;
     files_clipboard_cut = 1;
     files_status = "CUT - OPEN DESTINATION AND PRESS V";
 }
 
+static void files_paste_fat_to_vfs(void);
+
 static void files_paste_clipboard(void) {
+    if (files_fat_clipboard_valid) {
+        files_paste_fat_to_vfs();
+        return;
+    }
     const vfs_node_t *source = vfs_get(files_clipboard_node);
     if (!source || files_clipboard_node <= 0) {
         files_clipboard_node = -1;
@@ -1339,6 +1554,41 @@ static int files_import_fat32_selected(void) {
     boot_diag("EDITEK FILE MANAGER: FAT32 FILE IMPORTED\r\n");
     return 1;
 }
+static void files_confirm_fat_delete(void) {
+    int index = files_preview;
+    files_fat_delete_pending = 0;
+    if (files_view_mode != 2 || index < 0 ||
+        (size_t)index >= files_fat_entry_count ||
+        files_fat_volume_index >= storage_partition_count) {
+        files_status = "NO FAT32 FILE SELECTED";
+        return;
+    }
+    fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
+    const fat32_dirent_t *entry = &files_fat_entries[index];
+    if (!volume->mounted || !volume->device || !volume->device->write ||
+        !volume->device->flush) {
+        files_status = "FAT32 VOLUME IS READ ONLY";
+        return;
+    }
+    int deleted = (entry->attributes & 0x10u)
+        ? fat32_delete_empty_directory(volume, entry)
+        : fat32_delete_file(volume, entry);
+    if (!deleted) {
+        files_status = (entry->attributes & 0x10u)
+            ? "DELETE FAILED - DIRECTORY NOT EMPTY OR STORAGE ERROR"
+            : "DELETE FAILED - FILE PROTECTED OR STORAGE ERROR";
+        return;
+    }
+    if (files_fat_clipboard_valid &&
+        files_fat_clipboard_volume == files_fat_volume_index &&
+        files_fat_clipboard_entry.directory_sector == entry->directory_sector &&
+        files_fat_clipboard_entry.directory_offset == entry->directory_offset)
+        files_fat_clipboard_valid = 0;
+    files_preview = -1;
+    files_fat_preview_valid = 0;
+    files_load_fat_directory();
+    files_status = "FAT32 ITEM DELETED";
+}
 static void files_load_fat_directory(void) {
     if (!files_fat_depth || files_fat_depth > 16u) {
         files_fat_entry_count = 0;
@@ -1357,10 +1607,645 @@ static void files_load_fat_directory(void) {
     }
     files_selected = 0;
     files_scroll = 0;
+    int writable = volume->device && volume->device->write &&
+                   volume->device->flush;
     files_status = files_fat_has_more
-        ? "FAT32 READ ONLY  PGDN NEXT PAGE  ENTER OPEN"
-        : (files_fat_page_start ? "FAT32 READ ONLY  PGUP PREVIOUS PAGE" :
-           "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP");
+        ? (writable ? "FAT32 PGDN NEXT  C DIR N FILE M RENAME P COPY X CUT V PASTE"
+                    : "FAT32 READ ONLY  PGDN NEXT PAGE  ENTER OPEN")
+        : (files_fat_page_start
+            ? (writable ? "FAT32 PGUP PREVIOUS  P COPY X CUT V PASTE" :
+                          "FAT32 READ ONLY  PGUP PREVIOUS PAGE")
+            : (writable ? "FAT32 C DIR N FILE M RENAME D DELETE P COPY X CUT V PASTE"
+                        : "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP"));
+}
+static void files_copy_fat_dirent(fat32_dirent_t *destination,
+                                    const fat32_dirent_t *source) {
+    for (size_t i = 0u; i <= FAT32_NAME_MAX; ++i)
+        destination->name[i] = source->name[i];
+    destination->attributes = source->attributes;
+    destination->first_cluster = source->first_cluster;
+    destination->size = source->size;
+    destination->directory_sector = source->directory_sector;
+    destination->directory_offset = source->directory_offset;
+    destination->parent_cluster = source->parent_cluster;
+}
+
+static int files_fat_names_equal(const char *left, const char *right) {
+    if (!left || !right) return 0;
+    size_t i = 0u;
+    while (left[i] && right[i]) {
+        unsigned char a = (unsigned char)left[i];
+        unsigned char b = (unsigned char)right[i];
+        if (a >= 'a' && a <= 'z') a = (unsigned char)(a - 'a' + 'A');
+        if (b >= 'a' && b <= 'z') b = (unsigned char)(b - 'a' + 'A');
+        if (a != b) return 0;
+        ++i;
+    }
+    return left[i] == 0 && right[i] == 0;
+}
+
+static void files_copy_fat_selected(void) {
+    if (files_view_mode != 2 || files_selected < 0 ||
+        (size_t)files_selected >= files_fat_entry_count) {
+        files_status = "SELECT A FAT32 FILE TO COPY";
+        return;
+    }
+    const fat32_dirent_t *entry = &files_fat_entries[files_selected];
+    if (entry->attributes & 0x08u) {
+        files_status = "VOLUME LABEL CANNOT BE COPIED";
+        return;
+    }
+    files_clipboard_node = -1;
+    files_clipboard_cut = 0;
+    files_copy_fat_dirent(&files_fat_clipboard_entry, entry);
+    files_fat_clipboard_volume = files_fat_volume_index;
+    files_fat_clipboard_valid = 1;
+    files_fat_clipboard_cut = 0;
+    files_status = "FAT32 ITEM COPIED - OPEN DESTINATION AND PRESS V";
+}
+
+static void files_cut_fat_selected(void) {
+    if (files_view_mode != 2 || files_selected < 0 ||
+        (size_t)files_selected >= files_fat_entry_count) {
+        files_status = "SELECT A FAT32 FILE TO MOVE";
+        return;
+    }
+    const fat32_dirent_t *entry = &files_fat_entries[files_selected];
+    if (entry->attributes & (0x01u | 0x08u)) {
+        files_status = "ITEM IS PROTECTED OR NOT MOVABLE";
+        return;
+    }
+    fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
+    if (!volume->mounted || !volume->device || !volume->device->write ||
+        !volume->device->flush) {
+        files_status = "SOURCE FAT32 VOLUME IS READ ONLY";
+        return;
+    }
+    files_clipboard_node = -1;
+    files_clipboard_cut = 0;
+    files_copy_fat_dirent(&files_fat_clipboard_entry, entry);
+    files_fat_clipboard_volume = files_fat_volume_index;
+    files_fat_clipboard_valid = 1;
+    files_fat_clipboard_cut = 1;
+    files_status = "FAT32 ITEM CUT - OPEN DESTINATION AND PRESS V";
+}
+
+static int files_fat_current_parent(fat32_fs_t *volume,
+                                    fat32_dirent_t *parent,
+                                    const fat32_dirent_t **parent_pointer) {
+    if (!volume || !parent || !parent_pointer ||
+        !files_fat_depth || files_fat_depth > 16u)
+        return 0;
+    *parent_pointer = 0;
+    if (files_fat_depth == 1u) return 1;
+    uint32_t wanted_cluster = files_fat_cluster_stack[files_fat_depth - 1u];
+    uint32_t parent_cluster = files_fat_cluster_stack[files_fat_depth - 2u];
+    size_t start = 0u;
+    for (size_t page = 0u; page < 4096u; ++page) {
+        fat32_dirent_t entries[32];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(volume, parent_cluster, start,
+                                       entries, 32u, &count, &has_more))
+            return 0;
+        for (size_t i = 0u; i < count; ++i) {
+            if ((entries[i].attributes & 0x10u) &&
+                entries[i].first_cluster == wanted_cluster) {
+                files_copy_fat_dirent(parent, &entries[i]);
+                *parent_pointer = parent;
+                return 1;
+            }
+        }
+        if (!has_more) return 0;
+        if (!count) return 0;
+        start += count;
+    }
+    return 0;
+}
+
+static int files_fat_name_exists(fat32_fs_t *volume, uint32_t directory_cluster,
+                                 const char *name) {
+    size_t start = 0u;
+    for (size_t page = 0u; page < 4096u; ++page) {
+        fat32_dirent_t entries[32];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(volume, directory_cluster, start,
+                                       entries, 32u, &count, &has_more))
+            return -1;
+        for (size_t i = 0u; i < count; ++i)
+            if (files_fat_names_equal(entries[i].name, name)) return 1;
+        if (!has_more) return 0;
+        if (!count) return -1;
+        start += count;
+    }
+    return -1;
+}
+
+static int files_fat_build_copy_name(const char *source_name,
+                                     unsigned attempt,
+                                     char output[FAT32_NAME_MAX + 1u]) {
+    if (!source_name || !output || !attempt || attempt > 9999u) return 0;
+    output[0] = 'C';
+    output[1] = (char)('0' + (attempt / 1000u) % 10u);
+    output[2] = (char)('0' + (attempt / 100u) % 10u);
+    output[3] = (char)('0' + (attempt / 10u) % 10u);
+    output[4] = (char)('0' + attempt % 10u);
+    output[5] = '-';
+    size_t length = 0u;
+    while (length < FAT32_NAME_MAX && source_name[length]) ++length;
+    if (length > FAT32_NAME_MAX - 6u) length = FAT32_NAME_MAX - 6u;
+    for (size_t i = 0u; i < length; ++i) output[6u + i] = source_name[i];
+    output[6u + length] = 0;
+    return 1;
+}
+
+static int files_vfs_name_exists(const char *name) {
+    size_t count = vfs_child_count(files_directory);
+    for (size_t i = 0u; i < count; ++i) {
+        int child = vfs_child_at(files_directory, i);
+        const vfs_node_t *entry = vfs_get(child);
+        if (entry && files_fat_names_equal(entry->name, name)) return 1;
+    }
+    return 0;
+}
+
+static int files_vfs_build_copy_name(const char *source_name,
+                                     unsigned attempt,
+                                     char output[VFS_NAME_MAX + 1]) {
+    if (!source_name || !output || !attempt || attempt > 9999u) return 0;
+    output[0] = 'C';
+    output[1] = (char)('0' + (attempt / 1000u) % 10u);
+    output[2] = (char)('0' + (attempt / 100u) % 10u);
+    output[3] = (char)('0' + (attempt / 10u) % 10u);
+    output[4] = (char)('0' + attempt % 10u);
+    output[5] = '-';
+    size_t length = 0u;
+    while (length < VFS_NAME_MAX && source_name[length]) ++length;
+    if (length > VFS_NAME_MAX - 6u) length = VFS_NAME_MAX - 6u;
+    for (size_t i = 0u; i < length; ++i) output[6u + i] = source_name[i];
+    output[6u + length] = 0;
+    return 1;
+}
+
+static int files_vfs_tree_can_transfer(int node, uint32_t depth) {
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || files_is_package_manifest_node(entry)) return 0;
+    if (entry->type == VFS_FILE)
+        return entry->size <= 16u * 1024u * 1024u;
+    if (entry->type != VFS_DIRECTORY || depth >= 8u) return 0;
+    size_t count = vfs_child_count(node);
+    for (size_t i = 0u; i < count; ++i) {
+        int child = vfs_child_at(node, i);
+        if (!files_vfs_tree_can_transfer(child, depth + 1u)) return 0;
+    }
+    return 1;
+}
+
+static int files_fat_tree_can_import(fat32_fs_t *volume,
+                                     const fat32_dirent_t *entry,
+                                     uint32_t depth, int root_entry) {
+    if (!volume || !entry || (entry->attributes & 0x08u))
+        return 0;
+    size_t name_length = 0u;
+    while (name_length <= VFS_NAME_MAX && entry->name[name_length])
+        ++name_length;
+    if ((!root_entry && name_length > VFS_NAME_MAX) ||
+        entry->size > 16u * 1024u * 1024u)
+        return 0;
+    if (!(entry->attributes & 0x10u)) return 1;
+    if (depth >= 8u) return 0;
+
+    size_t start = 0u;
+    for (;;) {
+        fat32_dirent_t children[4];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(volume, entry->first_cluster, start,
+                                       children, 4u, &count, &has_more))
+            return 0;
+        for (size_t i = 0u; i < count; ++i)
+            if (!files_fat_tree_can_import(volume, &children[i], depth + 1u, 0))
+                return 0;
+        if (!has_more) return 1;
+        if (!count) return 0;
+        start += count;
+    }
+}
+
+static void files_fat_remove_named(fat32_fs_t *volume,
+                                   uint32_t directory_cluster,
+                                   const char *name) {
+    size_t start = 0u;
+    for (size_t page = 0u; page < 4096u; ++page) {
+        fat32_dirent_t entries[4];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(volume, directory_cluster, start,
+                                       entries, 4u, &count, &has_more))
+            return;
+        for (size_t i = 0u; i < count; ++i) {
+            if (files_fat_names_equal(entries[i].name, name)) {
+                (void)fat32_delete_file(volume, &entries[i]);
+                return;
+            }
+        }
+        if (!has_more || !count) return;
+        start += count;
+    }
+}
+
+static int files_vfs_file_to_fat32(int source_node, fat32_fs_t *destination,
+                                   const fat32_dirent_t *parent,
+                                   const char *name) {
+    const vfs_node_t *source = vfs_get(source_node);
+    if (!source || source->type != VFS_FILE ||
+        files_is_package_manifest_node(source) ||
+        source->size > 16u * 1024u * 1024u)
+        return 0;
+    size_t source_size = source->size;
+    uint8_t *data = (uint8_t *)kmalloc(source_size ? source_size : 1u);
+    if (!data) return 0;
+    size_t bytes_read = 0u;
+    if (!vfs_read_file_data(source_node, 0u, data, source_size,
+                            &bytes_read) || bytes_read != source_size) {
+        kfree(data);
+        return 0;
+    }
+    fat32_dirent_t created;
+    int create_ok = fat32_create_file(destination, parent, name, &created);
+    if (!create_ok)
+        create_ok = fat32_create_file_lfn13(destination, parent, name,
+                                            &created);
+    if (!create_ok) {
+        kfree(data);
+        return 0;
+    }
+    if (!fat32_write_file(destination, &created, data, source_size)) {
+        files_fat_remove_named(destination, created.parent_cluster, name);
+        kfree(data);
+        return 0;
+    }
+    kfree(data);
+    return 1;
+}
+
+static int files_vfs_to_fat32_tree(int source_node, fat32_fs_t *destination,
+                                  const fat32_dirent_t *destination_parent,
+                                  const char *destination_name,
+                                  fat32_dirent_t *created,
+                                  uint32_t depth) {
+    const vfs_node_t *source = vfs_get(source_node);
+    if (!source || !created) return 0;
+    if (source->type == VFS_FILE)
+        return depth <= 8u && files_vfs_file_to_fat32(
+            source_node, destination, destination_parent, destination_name);
+    if (source->type != VFS_DIRECTORY || depth >= 8u ||
+        !fat32_create_directory(destination, destination_parent,
+                                destination_name, created))
+        return 0;
+
+    size_t child_count = vfs_child_count(source_node);
+    for (size_t i = 0u; i < child_count; ++i) {
+        int child_node = vfs_child_at(source_node, i);
+        const vfs_node_t *child = vfs_get(child_node);
+        if (!child) goto vfs_to_fat_failed;
+        char child_name[VFS_NAME_MAX + 1u];
+        size_t length = 0u;
+        while (length < VFS_NAME_MAX && child->name[length]) {
+            child_name[length] = child->name[length];
+            ++length;
+        }
+        child_name[length] = 0;
+        if (child->type == VFS_DIRECTORY) {
+            fat32_dirent_t copied_directory;
+            if (!files_vfs_to_fat32_tree(child_node, destination, created,
+                                         child_name, &copied_directory,
+                                         depth + 1u))
+                goto vfs_to_fat_failed;
+        } else if (!files_vfs_file_to_fat32(child_node, destination,
+                                             created, child_name)) {
+            goto vfs_to_fat_failed;
+        }
+    }
+    return 1;
+
+vfs_to_fat_failed:
+    (void)fat32_delete_directory_recursive(destination, created);
+    return 0;
+}
+
+static int files_fat_file_to_vfs(fat32_fs_t *source_volume,
+                                 const fat32_dirent_t *source,
+                                 int destination_parent,
+                                 const char *name) {
+    if (source->size > 16u * 1024u * 1024u) return -1;
+    uint8_t *data = (uint8_t *)kmalloc(source->size ? source->size : 1u);
+    if (!data) return -1;
+    if (!fat32_read_file(source_volume, source, 0u, data, source->size)) {
+        kfree(data);
+        return -1;
+    }
+    int created = vfs_create_file_data(destination_parent, name, data,
+                                       source->size);
+    kfree(data);
+    return created;
+}
+
+static int files_fat_to_vfs_tree(fat32_fs_t *source_volume,
+                                 const fat32_dirent_t *source,
+                                 int destination_parent,
+                                 const char *destination_name,
+                                 uint32_t depth) {
+    if (!source_volume || !source || (source->attributes & 0x08u))
+        return -1;
+    if (!(source->attributes & 0x10u))
+        return depth <= 8u ? files_fat_file_to_vfs(
+            source_volume, source, destination_parent, destination_name) : -1;
+    if (depth >= 8u) return -1;
+
+    int destination_directory =
+        vfs_create_directory(destination_parent, destination_name);
+    if (destination_directory < 0) return -1;
+    size_t start = 0u;
+    for (;;) {
+        fat32_dirent_t children[4];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(source_volume, source->first_cluster,
+                                       start, children, 4u, &count, &has_more))
+            goto fat_to_vfs_failed;
+        for (size_t i = 0u; i < count; ++i) {
+            int copied = files_fat_to_vfs_tree(source_volume, &children[i],
+                destination_directory, children[i].name, depth + 1u);
+            if (copied < 0) goto fat_to_vfs_failed;
+        }
+        start += count;
+        if (!has_more) return destination_directory;
+        if (!count) goto fat_to_vfs_failed;
+    }
+
+fat_to_vfs_failed:
+    (void)vfs_delete_tree(destination_directory);
+    return -1;
+}
+
+static void files_paste_vfs_to_fat32(void) {
+    int source_node = files_clipboard_node;
+    const vfs_node_t *source = vfs_get(source_node);
+    if (source_node <= 0 || !source ||
+        !files_vfs_tree_can_transfer(source_node, 0u)) {
+        files_status = "SOURCE TREE TOO LARGE, TOO DEEP, OR PROTECTED";
+        return;
+    }
+    char source_name[VFS_NAME_MAX + 1u];
+    size_t source_name_length = 0u;
+    while (source_name_length < VFS_NAME_MAX &&
+           source->name[source_name_length]) {
+        source_name[source_name_length] = source->name[source_name_length];
+        ++source_name_length;
+    }
+    source_name[source_name_length] = 0;
+
+    fat32_fs_t *destination_volume = &fat32_volumes[files_fat_volume_index];
+    if (!destination_volume->mounted || !destination_volume->device ||
+        !destination_volume->device->write ||
+        !destination_volume->device->flush) {
+        files_status = "DESTINATION FAT32 VOLUME IS READ ONLY";
+        return;
+    }
+    fat32_dirent_t parent = {0};
+    const fat32_dirent_t *parent_pointer = 0;
+    if (!files_fat_current_parent(destination_volume, &parent,
+                                  &parent_pointer)) {
+        files_status = "DESTINATION DIRECTORY HANDLE NOT FOUND";
+        return;
+    }
+
+    char copy_name[FAT32_NAME_MAX + 1u];
+    int copied = 0;
+    for (unsigned attempt = 1u; attempt <= 16u; ++attempt) {
+        if (!files_fat_build_copy_name(source_name, attempt, copy_name))
+            break;
+        int exists = files_fat_name_exists(destination_volume,
+            files_fat_cluster_stack[files_fat_depth - 1u], copy_name);
+        if (exists < 0) break;
+        if (exists) continue;
+        fat32_dirent_t created;
+        if (files_vfs_to_fat32_tree(source_node, destination_volume,
+                parent_pointer, copy_name, &created, 0u)) {
+            copied = 1;
+            break;
+        }
+    }
+    if (!copied) {
+        files_status = "COPY FAILED - CHECK DESTINATION SPACE OR NAME";
+        return;
+    }
+    if (files_clipboard_cut && !vfs_delete_tree(source_node)) {
+        files_clipboard_node = -1;
+        files_clipboard_cut = 0;
+        files_load_fat_directory();
+        files_status = "COPIED BUT SOURCE DELETE FAILED";
+        return;
+    }
+    files_clipboard_node = -1;
+    files_clipboard_cut = 0;
+    files_load_fat_directory();
+    for (size_t i = 0u; i < files_fat_entry_count; ++i)
+        if (files_fat_names_equal(files_fat_entries[i].name, copy_name)) {
+            files_selected = (int)i;
+            break;
+        }
+    files_status = "EDITEK FILE OR FOLDER COPIED TO FAT32";
+}
+
+static void files_paste_fat_to_vfs(void) {
+    if (!files_fat_clipboard_valid ||
+        files_fat_clipboard_volume >= storage_partition_count) {
+        files_status = "NO FAT32 CLIPBOARD ITEM";
+        return;
+    }
+    fat32_fs_t *source_volume =
+        &fat32_volumes[files_fat_clipboard_volume];
+    const fat32_dirent_t *source = &files_fat_clipboard_entry;
+    if (!source_volume->mounted ||
+        !files_fat_tree_can_import(source_volume, source, 0u, 1)) {
+        files_status = "FAT32 TREE HAS UNSUPPORTED NAME, SIZE, OR DEPTH";
+        return;
+    }
+    char copy_name[VFS_NAME_MAX + 1u];
+    int created = -1;
+    for (unsigned attempt = 1u; attempt <= 99u; ++attempt) {
+        if (!files_vfs_build_copy_name(source->name, attempt, copy_name))
+            break;
+        if (files_vfs_name_exists(copy_name)) continue;
+        created = files_fat_to_vfs_tree(source_volume, source,
+                                        files_directory, copy_name, 0u);
+        if (created >= 0) break;
+    }
+    if (created < 0) {
+        files_status = "IMPORT FAILED - CHECK VFS SPACE OR NAME";
+        return;
+    }
+    if (files_fat_clipboard_cut) {
+        int removed = (source->attributes & 0x10u)
+            ? fat32_delete_directory_recursive(source_volume, source)
+            : fat32_delete_file(source_volume, source);
+        if (!removed) {
+            files_fat_clipboard_valid = 0;
+            files_status = "COPIED BUT SOURCE DELETE FAILED";
+            return;
+        }
+    }
+    files_fat_clipboard_valid = 0;
+    files_clamp_selection();
+    files_status = "FAT32 FILE OR FOLDER COPIED INTO EDITEKFS";
+}
+
+static void files_paste_fat_clipboard(void) {
+    if (!files_fat_clipboard_valid) {
+        if (files_clipboard_node > 0) {
+            files_paste_vfs_to_fat32();
+            return;
+        }
+        files_status = "NO CLIPBOARD FILE";
+        return;
+    }
+    if (files_fat_clipboard_volume >= storage_partition_count ||
+        files_fat_volume_index >= storage_partition_count ||
+        files_view_mode != 2 || !files_fat_depth) {
+        files_status = "NO FAT32 CLIPBOARD FILE";
+        return;
+    }
+    fat32_fs_t *source_volume =
+        &fat32_volumes[files_fat_clipboard_volume];
+    fat32_fs_t *destination_volume =
+        &fat32_volumes[files_fat_volume_index];
+    if (!source_volume->mounted || !destination_volume->mounted ||
+        !destination_volume->device || !destination_volume->device->write ||
+        !destination_volume->device->flush) {
+        files_status = "SOURCE OR DESTINATION VOLUME UNAVAILABLE";
+        return;
+    }
+    if (files_fat_clipboard_entry.attributes & 0x08u) {
+        files_status = "VOLUME LABEL CANNOT BE COPIED";
+        return;
+    }
+    if (files_fat_clipboard_cut &&
+        (files_fat_clipboard_entry.attributes & 0x01u)) {
+        files_status = "READ ONLY FILE CANNOT BE MOVED";
+        return;
+    }
+    uint32_t destination_cluster =
+        files_fat_cluster_stack[files_fat_depth - 1u];
+    if (files_fat_clipboard_cut &&
+        files_fat_clipboard_volume == files_fat_volume_index &&
+        files_fat_clipboard_entry.parent_cluster == destination_cluster) {
+        files_status = "FILE IS ALREADY IN THIS FOLDER";
+        return;
+    }
+
+    fat32_dirent_t parent = {0};
+    const fat32_dirent_t *parent_pointer = 0;
+    if (!files_fat_current_parent(destination_volume, &parent,
+                                  &parent_pointer)) {
+        files_status = "DESTINATION DIRECTORY HANDLE NOT FOUND";
+        return;
+    }
+
+    fat32_dirent_t copied;
+    char copy_name[FAT32_NAME_MAX + 1u];
+    int copied_ok = 0;
+    for (unsigned attempt = 1u; attempt <= 16u; ++attempt) {
+        if (!files_fat_build_copy_name(files_fat_clipboard_entry.name,
+                                       attempt, copy_name))
+            break;
+        int exists = files_fat_name_exists(destination_volume,
+                                           destination_cluster, copy_name);
+        if (exists < 0) {
+            files_status = "DESTINATION DIRECTORY READ FAILED";
+            return;
+        }
+        if (exists) continue;
+        int copy_result = (files_fat_clipboard_entry.attributes & 0x10u)
+            ? fat32_copy_directory(source_volume,
+                &files_fat_clipboard_entry, destination_volume,
+                parent_pointer, copy_name, &copied)
+            : fat32_copy_file(source_volume, &files_fat_clipboard_entry,
+                destination_volume, parent_pointer, copy_name, &copied);
+        if (copy_result) {
+            copied_ok = 1;
+            break;
+        }
+    }
+    if (!copied_ok) {
+        files_status = "COPY FAILED - CHECK DESTINATION SPACE OR NAME";
+        return;
+    }
+
+    if (files_fat_clipboard_cut) {
+        int removed = (files_fat_clipboard_entry.attributes & 0x10u)
+            ? fat32_delete_directory_recursive(source_volume,
+                &files_fat_clipboard_entry)
+            : fat32_delete_file(source_volume, &files_fat_clipboard_entry);
+        if (!removed) {
+            files_fat_clipboard_valid = 0;
+            files_status = "COPIED BUT SOURCE DELETE FAILED";
+            files_load_fat_directory();
+            return;
+        }
+        files_status = "FAT32 ITEM MOVED";
+    } else {
+        files_status = "FAT32 ITEM COPIED";
+    }
+    files_fat_clipboard_valid = 0;
+    files_load_fat_directory();
+    for (size_t i = 0u; i < files_fat_entry_count; ++i) {
+        if (files_fat_names_equal(files_fat_entries[i].name, copy_name)) {
+            files_selected = (int)i;
+            break;
+        }
+    }
+}
+
+static void files_begin_fat_edit(void) {
+    if (files_view_mode != 2 || files_preview < 0 ||
+        (size_t)files_preview >= files_fat_entry_count) {
+        files_status = "SELECT A FAT32 FILE FIRST";
+        return;
+    }
+    const fat32_dirent_t *entry = &files_fat_entries[files_preview];
+    fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
+    if ((entry->attributes & (0x01u | 0x08u | 0x10u)) ||
+        entry->size > FILES_EDITOR_MAX) {
+        files_status = "FAT32 FILE IS PROTECTED OR EXCEEDS 32768 BYTES";
+        return;
+    }
+    if (!volume->mounted || !volume->device || !volume->device->write ||
+        !volume->device->flush) {
+        files_status = "FAT32 VOLUME IS READ ONLY";
+        return;
+    }
+    if (entry->size && !fat32_read_file(volume, entry, 0u,
+                                        files_input, entry->size)) {
+        files_status = "FAT32 FILE READ FAILED";
+        return;
+    }
+    for (size_t i = 0; i < entry->size; ++i) {
+        uint8_t ch = (uint8_t)files_input[i];
+        if ((ch < 0x20u && ch != '\n' && ch != '\r' && ch != '\t') ||
+            ch > 0x7Eu) {
+            files_status = "BINARY FILES CANNOT BE EDITED";
+            return;
+        }
+    }
+    files_input_length = entry->size;
+    files_input[files_input_length] = 0;
+    files_input_cursor = files_input_length;
+    files_editor_scroll_line = 0;
+    files_mode = 7;
+    files_status = "FAT32 TEXT EDITOR  CTRL+S SAVE  ESC CANCEL";
 }
 static void files_open_selected(void) {
     if (files_view_mode == 1) {
@@ -1448,7 +2333,7 @@ static void files_open_selected(void) {
     } else {
         files_preview = node;
         files_load_preview_text(node);
-        files_status = "FILE PREVIEW  E EDIT (MAX 1024 BYTES)";
+        files_status = "FILE PREVIEW  E EDIT (MAX 32768 BYTES)";
     }
 }
 static void files_refresh(void) {
@@ -1587,6 +2472,8 @@ static void reset_app_window_state(int app) {
         files_preview = -1;
         files_scroll = 0;
         files_mode = 0;
+        files_fat_delete_pending = 0;
+        files_fat_clipboard_valid = 0;
         files_input_length = 0;
         files_input[0] = 0;
         files_status = "C FOLDER  N FILE  M RENAME  D DELETE  P COPY  X CUT  V PASTE  E EDIT";
@@ -1825,13 +2712,14 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                   ww > 4 ? ww - 4 : 0, wh > 36 ? wh - 36 : 0);
     if(app==1) {
         draw_text(fb,x+20,y+52,"FILE MANAGER",white,1);
-        if (files_view_mode == 2 && files_preview >= 0) {
+        if (files_view_mode == 2 && files_preview >= 0 &&
+            files_mode != 7 && files_mode != 8) {
             const fat32_dirent_t *entry = (size_t)files_preview < files_fat_entry_count
                 ? &files_fat_entries[files_preview] : 0;
             draw_text(fb,x+20,y+82,entry ? entry->name : "FAT32 FILE",muted,1);
             if (entry) {
                 draw_text(fb,x+20,y+118,(entry->attributes & 0x01u)
-                    ? "READ ONLY FILE" : "FAT32 FILE - SOURCE READ ONLY",muted,1);
+                    ? "READ ONLY FILE" : "FAT32 FILE",muted,1);
                 draw_text(fb,x+20,y+148,"SIZE (BYTES):",muted,1);
                 char size_text[24];
                 size_t digits = 0;
@@ -1851,9 +2739,12 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     draw_text(fb,x+20,y+178,"BINARY OR NON-PRINTABLE FILE",muted,1);
                 }
             }
-            draw_text(fb,x+20,y+(int)wh-48,"I IMPORT TO EDITEKFS  R REFRESH  BACKSPACE RETURN",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,
+                      files_fat_delete_pending
+                        ? "DELETE THIS FAT32 ITEM? ENTER CONFIRM  ESC CANCEL"
+                        : "I IMPORT  E EDIT  D DELETE  R REFRESH",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
-        } else if (files_preview >= 0) {
+        } else if (files_preview >= 0 && files_view_mode != 2) {
             const vfs_node_t *entry = vfs_get(files_preview);
             draw_text(fb,x+20,y+82,entry ? entry->name : "FILE",muted,1);
             draw_text(fb,x+20,y+112,"BACKSPACE RETURNS  E EDIT  R REFRESH",muted,1);
@@ -1893,14 +2784,57 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                                   (int)ww-40,(int)wh-260,0);
                 if (entry->size > FILES_EDITOR_MAX)
                     draw_text(fb,x+20,y+(int)wh-52,
-                              "PREVIEW ONLY - EDIT LIMIT 1024 BYTES",muted,1);
+                              "PREVIEW ONLY - EDIT LIMIT 32768 BYTES",muted,1);
             } else {
                 draw_text(fb,x+20,y+188,"BINARY OR NON-PRINTABLE FILE",muted,1);
             }
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
+        } else if (files_mode == 5 || files_mode == 6) {
+            draw_text(fb,x+20,y+82,
+                      files_mode == 5 ? "CREATE FAT32 FOLDER" : "CREATE FAT32 FILE",
+                      white,1);
+            draw_text(fb,x+20,y+112,"CURRENT NAME:",muted,1);
+            draw_text(fb,x+20,y+136,files_input,white,1);
+            draw_text(fb,x+20,y+(int)wh-48,
+                      "ENTER CREATE  ESC CANCEL  BACKSPACE EDIT",muted,1);
+            if (files_mode == 6)
+                draw_text(fb,x+20,y+(int)wh-30,
+                          "FILE NAME: UP TO 255 PRINTABLE ASCII CHARACTERS",muted,1);
+            else
+                draw_text(fb,x+20,y+(int)wh-30,
+                          "FOLDER NAME: UP TO 255 PRINTABLE ASCII CHARACTERS",muted,1);
+        } else if (files_view_mode == 2 && files_mode == 7) {
+            draw_text(fb,x+20,y+82,"FAT32 TEXT EDITOR - 32 KB (32768 BYTE) LIMIT",white,1);
+            files_build_editor_display();
+            size_t cursor_line = files_editor_cursor_line((int)ww-40);
+            size_t visible_lines = wh > 170u ? (wh - 170u) / 9u : 1u;
+            if (visible_lines == 0u) visible_lines = 1u;
+            if (cursor_line < files_editor_scroll_line)
+                files_editor_scroll_line = cursor_line;
+            else if (cursor_line >= files_editor_scroll_line + visible_lines)
+                files_editor_scroll_line = cursor_line - visible_lines + 1u;
+            draw_text_wrapped(fb,x+20,y+108,files_editor_display,muted,1,
+                              (int)ww-40,(int)wh-170,
+                              files_editor_scroll_line);
+            draw_text(fb,x+20,y+(int)wh-48,
+                      "ARROWS MOVE  ENTER NEW LINE  CTRL+S SAVE  ESC CANCEL",muted,1);
+            draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
+        } else if (files_view_mode == 2 && files_mode == 8) {
+            const fat32_dirent_t *entry =
+                (files_preview >= 0 &&
+                 (size_t)files_preview < files_fat_entry_count)
+                    ? &files_fat_entries[files_preview] : 0;
+            draw_text(fb,x+20,y+82,"RENAME FAT32 FILE OR FOLDER",white,1);
+            draw_text(fb,x+20,y+112,entry ? entry->name : "SELECTED ITEM",muted,1);
+            draw_text(fb,x+20,y+148,"NEW NAME (UP TO 255 PRINTABLE ASCII):",muted,1);
+            draw_text(fb,x+20,y+172,files_input,white,1);
+            draw_text(fb,x+20,y+(int)wh-48,
+                      "ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
+            draw_text(fb,x+20,y+(int)wh-30,
+                      "PRINTABLE ASCII NAME; 255-CHARACTER MAXIMUM",muted,1);
         } else if (files_view_mode == 1 || files_view_mode == 2) {
             int in_partitions = files_view_mode == 1;
-            draw_text(fb,x+20,y+82,in_partitions ? "DETECTED PHYSICAL PARTITIONS" : "FAT32 DIRECTORY (READ ONLY)",muted,1);
+            draw_text(fb,x+20,y+82,in_partitions ? "DETECTED PHYSICAL PARTITIONS" : "FAT32 DIRECTORY",muted,1);
             size_t count = in_partitions ? storage_partition_count : files_fat_entry_count;
             if (!count) draw_text(fb,x+28,y+126,"NO ITEMS FOUND",muted,1);
             if ((size_t)files_selected < (size_t)files_scroll) files_scroll = files_selected;
@@ -1937,7 +2871,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 }
                 draw_text(fb,x+(int)ww-104,row_y,kind,muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B FILES  REBOOT TO RESCAN" : "ARROWS NAV  PGUP/PGDN  ENTER OPEN  R REFRESH  BACKSPACE UP",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B FILES  REBOOT TO RESCAN" : "ARROWS NAV  PGUP/PGDN  ENTER OPEN  C DIR  N FILE  M RENAME  D DELETE  BACKSPACE UP",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else {
             const vfs_node_t *directory = vfs_get(files_directory);
@@ -1967,7 +2901,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     draw_text(fb,x+(int)ww-92,row_y,"FILE",muted,1);
             }
             if (files_mode == 4) {
-                draw_text(fb,x+20,y+82,"TEXT EDITOR - 1024 BYTE LIMIT",white,1);
+                draw_text(fb,x+20,y+82,"TEXT EDITOR - 32 KB (32768 BYTE) LIMIT",white,1);
                 files_build_editor_display();
                 size_t cursor_line = files_editor_cursor_line((int)ww-40);
                 size_t visible_lines = wh > 170u ? (wh - 170u) / 9u : 1u;
@@ -1984,10 +2918,14 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
             } else if (files_mode) {
                 draw_text(fb,x+20,y+(int)wh-78,
-                    files_mode==1?"NEW FOLDER NAME":files_mode==2?"NEW FILE NAME":
+                    (files_mode==1 || files_mode==5)?"NEW FOLDER NAME":
+                    (files_mode==2 || files_mode==6)?"NEW FILE NAME":
                     "RENAME TO",white,1);
                 draw_text(fb,x+20,y+(int)wh-60,files_input,muted,1);
                 draw_text(fb,x+20,y+(int)wh-42,"ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
+                if (files_mode == 6)
+                    draw_text(fb,x+20,y+(int)wh-24,
+                              "FAT32 FILE NAME: UP TO 255 PRINTABLE ASCII CHARACTERS",muted,1);
             } else {
                 draw_text(fb,x+20,y+(int)wh-48,"ARROWS NAV  ENTER OPEN  B FAT32 VOLUMES  BACKSPACE UP  C DIR  N FILE  M RENAME  D DELETE  P COPY  X CUT  V PASTE  E EDIT",muted,1);
                 draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
@@ -2030,7 +2968,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+20,y+126,"NX MEMORY PROTECTION",muted,1);
         draw_text(fb,x+190,y+126,diagnostics_cpu.has_nx?"SUPPORTED":"UNAVAILABLE",
                   diagnostics_cpu.has_nx?white:muted,1);
-        draw_text(fb,x+20,y+152,"ATA PIO DISKS",muted,1);
+        draw_text(fb,x+20,y+152,"STORAGE DEVICES",muted,1);
         format_u64_decimal(diagnostics_storage_device_count,number);
         draw_text(fb,x+190,y+152,number,white,1);
         draw_text(fb,x+20,y+176,"PARTITIONS",muted,1);
@@ -2047,12 +2985,24 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                   !diagnostics_controllers.pci_ide_found?"NOT DETECTED":
                   (diagnostics_controllers.ide_compatibility_channels
                     ?"COMPATIBILITY MODE":"NATIVE MODE UNSUPPORTED"),white,1);
+        unsigned ahci_disk_count = 0;
+        for (unsigned port = 0; port < 32u; ++port)
+            if (ahci_port_identified[port]) ++ahci_disk_count;
         draw_text(fb,x+20,y+272,"AHCI / NVME",muted,1);
         draw_text(fb,x+190,y+272,
                   diagnostics_controllers.ahci_found
-                    ?"AHCI DETECTED - NO DRIVER":
-                  (diagnostics_controllers.nvme_found
-                    ?"NVME DETECTED - NO DRIVER":"NOT DETECTED"),white,1);
+                    ?(ahci_disk_count?"AHCI DRIVER ACTIVE":"AHCI FOUND - NO SATA DISK")
+                    :(diagnostics_controllers.nvme_found
+                      ?"NVME DETECTED - NO DRIVER":"NOT DETECTED"),white,1);
+        draw_text(fb,x+20,y+296,"ACPI S5 TABLE / PM1",muted,1);
+        int acpi_s5_metadata_ready = acpi_power_info.has_s5 &&
+            acpi_power_info.pm1a_control_port &&
+            acpi_power_info.pm1_control_length >= 2u;
+        draw_text(fb,x+190,y+296,
+                  acpi_s5_metadata_ready?"AVAILABLE":"NOT AVAILABLE",
+                  acpi_s5_metadata_ready?white:muted,1);
+        draw_text(fb,x+20,y+320,
+                  "FIRMWARE POWER-OFF IS NOT GUARANTEED",muted,1);
     } else if(app==5) {
         draw_text(fb,x+20,y+52,"EDITEK UEFI INSTALLER",white,1);
         if (!storage_partition_count) {
@@ -3300,7 +4250,22 @@ static void desktop_task(void *argument) {
                     power_message = "DISK FLUSH FAILED - ACTION BLOCKED";
                     power_message_visible = 1;
                 } else if (requested_action == 1) {
-                    power_message = "SAFE TO POWER OFF - USE POWER BUTTON";
+                    edi_acpi_io_t acpi_io = {
+                        .context = 0,
+                        .read16 = acpi_port_read16,
+                        .write16 = acpi_port_write16,
+                        .write8 = acpi_port_write8,
+                        .relax = acpi_port_relax
+                    };
+                    if (edi_acpi_request_soft_off(&acpi_power_info, &acpi_io,
+                                                  100000u)) {
+                        /* Give firmware a bounded opportunity to complete S5. */
+                        for (unsigned wait = 0; wait < 1000000u; ++wait)
+                            __asm__ volatile ("pause");
+                        power_message = "ACPI POWER-OFF REQUESTED - USE POWER BUTTON IF STILL ON";
+                    } else {
+                        power_message = "ACPI POWER-OFF UNAVAILABLE - USE POWER BUTTON";
+                    }
                     power_message_visible = 1;
                     redraw(fb, menu_open, active_app, mouse_x, mouse_y);
                     halt_forever();
@@ -3361,7 +4326,11 @@ static void desktop_task(void *argument) {
             if (menu_open) (void)editek_window_focus_at(-1, -1);
         }
         if (key==0x01) {
-            if (active_app==1 && files_uninstall_pending) {
+            if (active_app==1 && files_fat_delete_pending) {
+                files_fat_delete_pending = 0;
+                files_preview = -1;
+                files_status = "FAT32 DELETE CANCELLED";
+            } else if (active_app==1 && files_uninstall_pending) {
                 files_uninstall_pending = 0;
                 files_uninstall_app_id[0] = 0;
                 files_status = "UNINSTALL CANCELLED";
@@ -3481,7 +4450,7 @@ static void desktop_task(void *argument) {
                     installer_status="COPYING AND VERIFYING UEFI FILES";
                     if (kernel_install_uefi_partition(
                             (size_t)installer_selected)) {
-                        installer_status="FILES VERIFIED - FIRMWARE: EFI/EDITEK/BOOTX64.EFI";
+                        installer_status="FILES VERIFIED - TRY EFI/BOOT FALLBACK OR ADD EFI/EDITEK ENTRY";
                         boot_diag("EDITEK INSTALLER: UEFI FILES COPIED AND VERIFIED\r\n");
                     } else {
                         installer_status="UEFI INSTALL FAILED - EXISTING FILES PRESERVED";
@@ -3493,21 +4462,21 @@ static void desktop_task(void *argument) {
         }
         if(active_app==1) {
             if (files_mode) {
-                if (files_mode == 4 && key == 0x1F &&
+                if ((files_mode == 4 || files_mode == 7) && key == 0x1F &&
                     (keyboard_modifier_keys & (4u | 8u)))
                     files_finish_input(1);
-                else if (files_mode == 4 && key == 0x4B)
+                else if ((files_mode == 4 || files_mode == 7) && key == 0x4B)
                     files_move_cursor(-1);
-                else if (files_mode == 4 && key == 0x4D)
+                else if ((files_mode == 4 || files_mode == 7) && key == 0x4D)
                     files_move_cursor(1);
-                else if (files_mode == 4 && key == 0x48)
+                else if ((files_mode == 4 || files_mode == 7) && key == 0x48)
                     files_move_cursor_vertical(-1);
-                else if (files_mode == 4 && key == 0x50)
+                else if ((files_mode == 4 || files_mode == 7) && key == 0x50)
                     files_move_cursor_vertical(1);
-                else if (files_mode == 4 && key == 0x53)
+                else if ((files_mode == 4 || files_mode == 7) && key == 0x53)
                     files_delete_at_cursor();
                 else if (key == 0x1C) {
-                    if (files_mode == 4) files_insert_newline();
+                    if (files_mode == 4 || files_mode == 7) files_insert_newline();
                     else files_finish_input(1);
                 } else if (key == 0x0E) files_backspace();
                 else files_append_key(key,
@@ -3546,16 +4515,27 @@ static void desktop_task(void *argument) {
                 if(key==0x48 && files_preview<0) files_move_selection(-1);
                 if(key==0x50 && files_preview<0) files_move_selection(1);
                 if(key==0x1C) {
-                    if (files_delete_pending_node >= 0) files_confirm_delete();
+                    if (files_fat_delete_pending) files_confirm_fat_delete();
+                    else if (files_delete_pending_node >= 0) files_confirm_delete();
                     else if (files_uninstall_pending) files_confirm_uninstall();
                     else files_open_selected();
                 }
                 if(key==0x0E) files_go_parent();
                 if(files_view_mode == 0 && files_preview<0 && key==0x2E) files_begin_input(1,0); /* C */
+                if(files_view_mode == 2 && files_preview<0 && key==0x2E)
+                    files_begin_input(5,0); /* C: create FAT32 directory */
                 if(files_view_mode==0 && files_preview<0 && key==0x19) files_copy_selected(); /* P */
                 if(files_view_mode==0 && files_preview<0 && key==0x2D) files_cut_selected(); /* X */
                 if(files_view_mode==0 && files_preview<0 && key==0x2F) files_paste_clipboard(); /* V */
+                if(files_view_mode==2 && files_preview<0 && key==0x19)
+                    files_copy_fat_selected(); /* P: copy FAT32 file */
+                if(files_view_mode==2 && files_preview<0 && key==0x2D)
+                    files_cut_fat_selected(); /* X: move FAT32 file */
+                if(files_view_mode==2 && files_preview<0 && key==0x2F)
+                    files_paste_fat_clipboard(); /* V: paste to FAT32 directory */
                 if(files_view_mode==0 && files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
+                if(files_view_mode==2 && files_preview<0 && key==0x31)
+                    files_begin_input(6,0); /* N: create FAT32 file */
                 if(files_view_mode==0 && files_preview<0 && key==0x16) files_begin_uninstall_selected(); /* U */
                 if(files_view_mode==0 && files_preview<0 && key==0x41) files_import_fat32_packages(); /* F7 */
                 if(files_view_mode==0 && files_preview<0 && key==0x1E) files_open_applications_directory(); /* A */
@@ -3571,6 +4551,33 @@ static void desktop_task(void *argument) {
                     files_begin_delete_selected(); /* D: confirm before recursive delete */
                 if(files_view_mode==2 && files_preview>=0 && key==0x17)
                     files_import_fat32_selected(); /* I: import FAT32 file */
+                if(files_view_mode==2 && files_preview<0 && key==0x32 &&
+                   files_selected>=0 &&
+                   (size_t)files_selected<files_fat_entry_count) {
+                    const fat32_dirent_t *entry = &files_fat_entries[files_selected];
+                    if (entry->attributes & (0x01u | 0x08u))
+                        files_status = "FAT32 ITEM IS PROTECTED";
+                    else {
+                        files_preview = files_selected;
+                        files_begin_input(8, entry->name); /* M: rename short 8.3 entry */
+                    }
+                }
+                if(files_view_mode==2 && files_preview>=0 && key==0x12)
+                    files_begin_fat_edit(); /* E: edit writable FAT32 text */
+                if(files_view_mode==2 && files_preview<0 && key==0x20 &&
+                   files_selected>=0 &&
+                   (size_t)files_selected<files_fat_entry_count) {
+                    files_preview = files_selected;
+                    files_fat_delete_pending = 1;
+                    files_status = (files_fat_entries[files_preview].attributes & 0x10u)
+                        ? "DELETE EMPTY DIRECTORY? ENTER CONFIRM  ESC CANCEL"
+                        : "DELETE FAT32 FILE? ENTER CONFIRM  ESC CANCEL";
+                } else if(files_view_mode==2 && files_preview>=0 && key==0x20) {
+                    files_fat_delete_pending = 1;
+                    files_status = (files_fat_entries[files_preview].attributes & 0x10u)
+                        ? "DELETE EMPTY DIRECTORY? ENTER CONFIRM  ESC CANCEL"
+                        : "DELETE FAT32 FILE? ENTER CONFIRM  ESC CANCEL";
+                }
                 if(files_view_mode==0 && files_preview>=0 && key==0x12)
                     files_begin_edit(files_preview);
             }
@@ -3656,12 +4663,16 @@ void kmain(void) {
         const void *rsdp = rsdp_request.response->address;
         if (rsdp && edi_acpi_discover(rsdp, acpi_phys_map,
                                       (void *)(uintptr_t)hhdm->offset, &acpi)) {
+            acpi_power_info = acpi.power;
             boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\r\n" : "EDITEK ACPI: RSDT VALIDATED\r\n");
-            boot_diag("EDITEK ACPI: MADT DISCOVERED\r\n");
+            boot_diag(acpi.has_madt
+                ? "EDITEK ACPI: MADT DISCOVERED\r\n"
+                : "EDITEK ACPI: MADT NOT PRESENT\r\n");
             boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\r\n" : "EDITEK ACPI: FADT NOT PRESENT\r\n");
             uint64_t tsc_hz = tsc_frequency_request.response
                 ? tsc_frequency_request.response->frequency : 0;
-            if (cpu_info.has_apic && edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
+            if (cpu_info.has_apic && acpi.has_madt &&
+                edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
                 boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\r\n");
                 boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\r\n");
             } else {
@@ -3691,6 +4702,251 @@ void kmain(void) {
     (void)editek_pci_enumerate(storage_pci_config_read, NULL,
                                storage_controller_visit, &controller_inventory);
     diagnostics_controllers = controller_inventory;
+    int ahci_mmio_mapped = 0;
+    int ahci_hba_enabled = 0;
+    if (controller_inventory.ahci_device_valid) {
+        uint64_t checked_physical = 0, checked_length = 0;
+        uint32_t bar5 = controller_inventory.ahci_device.bars[5];
+        if (editek_ahci_abar_mapping_preflight(
+                bar5, EDI_AHCI_MMIO_VIRTUAL_BASE, EDI_AHCI_MMIO_MIN_SIZE,
+                &checked_physical, &checked_length) &&
+            editek_pci_enable_memory_space(
+                storage_pci_config_read16, storage_pci_config_write16, NULL,
+                controller_inventory.ahci_device.bus,
+                controller_inventory.ahci_device.device,
+                controller_inventory.ahci_device.function)) {
+            editek_ahci_hba_regs_t *hba = NULL;
+            uint64_t mapped_length = 0;
+            if (editek_ahci_map_abar(&kernel_address_space, bar5,
+                    EDI_AHCI_MMIO_VIRTUAL_BASE, &hba, &mapped_length)) {
+                /* Read identification registers only. No HBA reset, port start,
+                   bus mastering, or DMA is enabled in this mapping stage. */
+                volatile uint32_t version = hba->version;
+                (void)mapped_length;
+                (void)checked_physical;
+                (void)checked_length;
+                ahci_mmio_mapped = 1;
+                if (version != 0u && version != UINT32_MAX) {
+                    editek_ahci_mmio_ops_t mmio_ops = {
+                        .context = hba,
+                        .read32 = storage_ahci_mmio_read32,
+                        .write32 = storage_ahci_mmio_write32,
+                        .relax = storage_ahci_relax
+                    };
+                    ahci_hba_enabled =
+                        editek_ahci_hba_prepare(&mmio_ops, 100000u) ==
+                        EDI_AHCI_HBA_PREPARE_OK;
+                    if (ahci_hba_enabled) {
+                        unsigned sata_count = 0;
+                        uint32_t sata_mask = 0;
+                        if (editek_ahci_scan_sata_ports(
+                                hba, &sata_mask, &sata_count)) {
+                            boot_diag(sata_count
+                                ? "EDITEK AHCI: ACTIVE SATA PORTS DISCOVERED\r\n"
+                                : "EDITEK AHCI: NO ACTIVE SATA PORTS\r\n");
+                            if (sata_count) {
+                                editek_ahci_dma_allocator_t dma_allocator = {
+                                    .context = NULL,
+                                    .alloc_pages = storage_ahci_dma_alloc,
+                                    .free_pages = storage_ahci_dma_free,
+                                    .phys_to_virt = storage_ahci_dma_phys_to_virt
+                                };
+                                int dma_ready = 1;
+                                int retain_dma_resources = 0;
+                                int fis_dma_active = 0;
+                                editek_ahci_port_mmio_ops_t port_ops = {
+                                    .context = hba,
+                                    .read32 = storage_ahci_port_read32,
+                                    .write32 = storage_ahci_port_write32,
+                                    .relax = storage_ahci_relax
+                                };
+                                ahci_blockdev_port_ops = port_ops;
+                                /* First stop every implemented port, including
+                                   unsupported device types. Do this before
+                                   allocating or publishing any OS DMA buffers. */
+                                unsigned port_limit =
+                                    editek_ahci_cap_port_count(hba->capabilities);
+                                for (unsigned port = 0; port < port_limit; ++port) {
+                                    if (!editek_ahci_port_implemented(
+                                            hba->ports_implemented, port))
+                                        continue;
+                                    if (editek_ahci_port_quiesce(
+                                            &port_ops, port, 100000u) !=
+                                        EDI_AHCI_PORT_DMA_PROGRAM_OK) {
+                                        dma_ready = 0;
+                                        break;
+                                    }
+                                }
+                                /* Firmware may have left PCI bus mastering set.
+                                   Once all ports are quiescent, clear and verify
+                                   it before allocating/programming OS DMA memory. */
+                                if (dma_ready &&
+                                    !editek_pci_disable_bus_master(
+                                        storage_pci_config_read16,
+                                        storage_pci_config_write16, NULL,
+                                        controller_inventory.ahci_device.bus,
+                                        controller_inventory.ahci_device.device,
+                                        controller_inventory.ahci_device.function))
+                                    dma_ready = 0;
+                                if (dma_ready) {
+                                    for (unsigned port = 0; port < 32u; ++port) {
+                                        if (!(sata_mask & (1u << port))) continue;
+                                        if (!editek_ahci_port_dma_prepare(
+                                                &ahci_port_dma_resources[port],
+                                                hba->capabilities,
+                                                &dma_allocator)) {
+                                            dma_ready = 0;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (dma_ready) {
+                                    for (unsigned port = 0; port < 32u; ++port) {
+                                        if (!(sata_mask & (1u << port))) continue;
+                                        if (editek_ahci_port_dma_program(
+                                                &port_ops, port,
+                                                &ahci_port_dma_resources[port],
+                                                100000u) !=
+                                            EDI_AHCI_PORT_DMA_PROGRAM_OK) {
+                                            dma_ready = 0;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (dma_ready) {
+                                    if (editek_pci_enable_bus_master(
+                                            storage_pci_config_read16,
+                                            storage_pci_config_write16, NULL,
+                                            controller_inventory.ahci_device.bus,
+                                            controller_inventory.ahci_device.device,
+                                            controller_inventory.ahci_device.function)) {
+                                        int start_ok = 1;
+                                        for (unsigned port = 0; port < 32u; ++port) {
+                                            if (!(sata_mask & (1u << port))) continue;
+                                            if (editek_ahci_port_fis_start(
+                                                    &port_ops, port, 100000u) !=
+                                                EDI_AHCI_FIS_ENGINE_OK) {
+                                                start_ok = 0;
+                                                break;
+                                            }
+                                        }
+                                        if (start_ok) {
+                                            fis_dma_active = 1;
+                                        } else {
+                                            int all_stopped = 1;
+                                            for (unsigned port = 0; port < 32u; ++port) {
+                                                if (!(sata_mask & (1u << port))) continue;
+                                                if (editek_ahci_port_fis_stop(
+                                                        &port_ops, port, 100000u) !=
+                                                    EDI_AHCI_FIS_ENGINE_OK)
+                                                    all_stopped = 0;
+                                            }
+                                            if (all_stopped &&
+                                                editek_pci_disable_bus_master(
+                                                    storage_pci_config_read16,
+                                                    storage_pci_config_write16, NULL,
+                                                    controller_inventory.ahci_device.bus,
+                                                    controller_inventory.ahci_device.device,
+                                                    controller_inventory.ahci_device.function)) {
+                                                dma_ready = 0;
+                                            } else {
+                                                dma_ready = 0;
+                                                retain_dma_resources = 1;
+                                            }
+                                        }
+                                    } else {
+                                        /* A failed enable/read-back does not prove
+                                           bus mastering is off. Verify disable before
+                                           freeing any memory the HBA may have reached. */
+                                        dma_ready = 0;
+                                        if (!editek_pci_disable_bus_master(
+                                                storage_pci_config_read16,
+                                                storage_pci_config_write16, NULL,
+                                                controller_inventory.ahci_device.bus,
+                                                controller_inventory.ahci_device.device,
+                                                controller_inventory.ahci_device.function))
+                                            retain_dma_resources = 1;
+                                    }
+                                }
+
+                                if (!dma_ready && !retain_dma_resources) {
+                                    for (unsigned port = 0; port < 32u; ++port) {
+                                        if (ahci_port_dma_resources[port].command_list_physical)
+                                            (void)editek_ahci_port_dma_release(
+                                                &ahci_port_dma_resources[port],
+                                                &dma_allocator);
+                                    }
+                                }
+                                if (retain_dma_resources) {
+                                    boot_diag("EDITEK AHCI: FIS ENGINE STOP UNCERTAIN - DMA BUFFERS RETAINED\r\n");
+                                } else if (fis_dma_active) {
+                                    boot_diag("EDITEK AHCI: FIS RECEIVE DMA ACTIVE - COMMAND ENGINE STOPPED\r\n");
+                                } else {
+                                    boot_diag("EDITEK AHCI: DMA/FIS START FAILED - ATA FALLBACK\r\n");
+                                }
+                                if (fis_dma_active) {
+                                    for (unsigned port = 0; port < 32u; ++port) {
+                                        if (!(sata_mask & (1u << port))) continue;
+                                        editek_ahci_identify_status_t identify_status =
+                                            editek_ahci_identify_device(
+                                                &port_ops, port,
+                                                &ahci_port_dma_resources[port],
+                                                1000000u);
+                                        if (identify_status == EDI_AHCI_IDENTIFY_OK) {
+                                            uint64_t sectors = 0;
+                                            if (editek_ahci_identify_sector_count(
+                                                    (const uint16_t *)
+                                                        ahci_port_dma_resources[port].data_buffer,
+                                                    &sectors)) {
+                                                (void)sectors;
+                                                uint16_t *identify_words =
+                                                    (uint16_t *)ahci_port_dma_resources[port].data_buffer;
+                                                if (ata_pio_identify_512byte_sectors_valid(
+                                                        identify_words[106],
+                                                        identify_words[117],
+                                                        identify_words[118]) &&
+                                                    ata_pio_identify_lba48_supported(
+                                                        identify_words[83]) &&
+                                                    sectors <= ATA_PIO_LBA48_SECTOR_LIMIT) {
+                                                    uint16_t command_sets = identify_words[83];
+                                                    uint8_t flush_command = 0;
+                                                    if (ata_pio_identify_flush_ext_supported(
+                                                            command_sets, 1))
+                                                        flush_command = EDI_AHCI_CMD_FLUSH_CACHE_EXT;
+                                                    else if (ata_pio_identify_flush_supported(
+                                                                 command_sets, 1))
+                                                        flush_command = EDI_AHCI_CMD_FLUSH_CACHE;
+                                                    int cache_may_be_enabled =
+                                                        ata_pio_identify_write_cache_may_be_enabled(
+                                                            identify_words[83],
+                                                            identify_words[82],
+                                                            identify_words[85],
+                                                            identify_words[87]);
+                                                    ahci_port_sector_counts[port] = sectors;
+                                                    ahci_port_flush_commands[port] = flush_command;
+                                                    ahci_port_writable[port] =
+                                                        (uint8_t)(flush_command != 0 ||
+                                                                  !cache_may_be_enabled);
+                                                    ahci_port_identified[port] = 1u;
+                                                    boot_diag("EDITEK AHCI: IDENTIFY PASSED - LBA48 BLOCK DEVICE READY\r\n");
+                                                } else {
+                                                    boot_diag("EDITEK AHCI: UNSUPPORTED SECTOR SIZE OR LBA MODE\r\n");
+                                                }
+                                            } else {
+                                                boot_diag("EDITEK AHCI: IDENTIFY PASSED - CAPACITY UNAVAILABLE\r\n");
+                                            }
+                                        } else {
+                                            boot_diag("EDITEK AHCI: IDENTIFY COMMAND FAILED - DMA BUFFERS RETAINED\r\n");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     uint8_t legacy_ata_channels = controller_inventory.pci_ide_found
         ? controller_inventory.ide_compatibility_channels : 0x03u;
     if (controller_inventory.pci_ide_found)
@@ -3698,19 +4954,43 @@ void kmain(void) {
             ? "EDITEK PCI: IDE COMPATIBILITY CHANNELS AVAILABLE\r\n"
             : "EDITEK PCI: IDE NATIVE MODE NOT SUPPORTED\r\n");
     if (controller_inventory.ahci_found)
-        boot_diag("EDITEK PCI: AHCI FOUND - DRIVER NOT AVAILABLE\r\n");
+        boot_diag(ahci_hba_enabled
+            ? "EDITEK AHCI: HBA INITIALIZED - STORAGE PROBE CONTINUES\r\n"
+            : (ahci_mmio_mapped
+                ? "EDITEK AHCI: MMIO MAPPED - HBA NOT READY\r\n"
+                : "EDITEK AHCI: CONTROLLER FOUND - MMIO UNAVAILABLE\r\n"));
     if (controller_inventory.nvme_found)
         boot_diag("EDITEK PCI: NVME FOUND - DRIVER NOT AVAILABLE\r\n");
     if (!controller_inventory.pci_ide_found)
         boot_diag("EDITEK PCI: NO PCI IDE - TRY LEGACY ISA PORTS\r\n");
     storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES,
                                         legacy_ata_channels);
+    for (unsigned port = 0; port < 32u; ++port) {
+        if (!ahci_port_identified[port] ||
+            storage_count >= sizeof(storage_devices) / sizeof(storage_devices[0]))
+            continue;
+        char *name = ahci_device_names[port];
+        name[0]='A'; name[1]='H'; name[2]='C'; name[3]='I';
+        name[4]='-'; name[5]=(char)('0'+(port/10u));
+        name[6]=(char)('0'+(port%10u)); name[7]=0;
+        if (editek_ahci_blockdev_init(
+                &storage_devices[storage_count],
+                &ahci_blockdev_contexts[port], name,
+                &ahci_blockdev_port_ops, port,
+                &ahci_port_dma_resources[port],
+                ahci_port_sector_counts[port],
+                ahci_port_flush_commands[port],
+                ahci_port_writable[port])) {
+            ++storage_count;
+            boot_diag("EDITEK STORAGE: AHCI SATA BLOCK DEVICE REGISTERED\r\n");
+        }
+    }
     diagnostics_storage_device_count = storage_count;
-    if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
-    else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
+    if (storage_count) boot_diag("EDITEK STORAGE: BLOCK DEVICE(S) READY\r\n");
+    else boot_diag("EDITEK STORAGE: NO SUPPORTED DISK DETECTED\r\n");
     for (size_t i = 0; i < storage_count; ++i)
         if (!storage_devices[i].write)
-            boot_diag("EDITEK STORAGE: READ-ONLY - SAFE CACHE FLUSH UNAVAILABLE\r\n");
+            boot_diag("EDITEK STORAGE: READ-ONLY - CACHE FLUSH NOT GUARANTEED\r\n");
     disk_vfs_ready = 0;
     disk_vfs_partition_index = EDITEK_MAX_PARTITIONS;
     storage_partition_count = 0;
