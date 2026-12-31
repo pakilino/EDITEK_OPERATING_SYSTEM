@@ -360,6 +360,19 @@ static void test_identify_device(void) {
            EDI_AHCI_IDENTIFY_SHORT_TRANSFER);
 
     mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.w1c_semantics=1;
+    mock.complete_identify=1;
+    mock.identify_bytes=513u;
+    mock.identify_resources=&resources;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
+    ops.context=&mock;
+    assert(editek_ahci_identify_device(&ops,2u,&resources,4u)==
+           EDI_AHCI_IDENTIFY_SHORT_TRANSFER);
+
+    mock=(port_mock_t){0};
     mock.fail_offset=EDI_AHCI_PORT_REG_CI;
     mock.w1c_semantics=1;
     mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
@@ -450,6 +463,19 @@ static void test_dma_read_write_flush(void) {
            EDI_AHCI_DMA_COMMAND_OK);
     assert(tables[0].command_fis[2]==EDI_AHCI_CMD_FLUSH_CACHE_EXT);
     assert(((editek_ahci_command_header_t *)resources.command_list)[0].prdt_length==0u);
+
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.w1c_semantics=1;
+    mock.complete_identify=1;
+    mock.identify_bytes=513u;
+    mock.identify_resources=&resources;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
+    ops.context=&mock;
+    assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,1u,
+             read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_SHORT_TRANSFER);
 
     assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,9u,
              read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_INVALID);
