@@ -90,7 +90,7 @@ Use a **spare, disposable test disk**. Do not use a primary operating-system dis
 6. Reboot and confirm that the created and edited test data persisted. Also confirm that read-only or unsupported storage is clearly identified and is not reported as writable.
 7. On a disposable GPT disk only, run the UEFI Installer against a writable FAT32 EFI System Partition. Confirm the installer identifies the correct target, requests confirmation, does not format it or overwrite existing files, installs `EFI/BOOT/BOOTX64.EFI` only when that fallback path is unused, preserves any existing fallback loader, and verifies all newly copied boot files.
 8. Try booting through the standard `EFI/BOOT/BOOTX64.EFI` fallback path. If firmware does not launch it automatically, add/select `EFI/EDITEK/BOOTX64.EFI` in firmware, then boot the installed system. Record which path the firmware launches.
-9. Test restart and shutdown after storage writes. Confirm restart behavior and that shutdown flushes writable disks before presenting the manual power-off instruction.
+9. Test restart and shutdown after storage writes. Confirm shutdown flushes writable disks, attempts ACPI S5 when supported, and falls back to safe halt/manual power-off when unsupported; verify actual power-off on target firmware.
 10. Save the results, including any failure logs and the exact device/controller/firmware combination. Repeat for each hardware profile that will be advertised.
 
 Do not advertise the MVP as suitable for a primary computer or important data until the owner has completed the relevant safety, installation, recovery, and hardware validation.
@@ -169,7 +169,7 @@ The UI is now labelled **EDITEK UEFI INSTALLER**. It only accepts a writable FAT
 
 ## MVP-4 desktop essentials status (2026-12-30)
 
-**Partially implemented.** The Diagnostics app now reports detected CPU vendor/family/model and NX support, ATA PIO disk count, partition count, FAT32 volume count, EDITEKFS readiness, and PCI IDE/AHCI/NVMe detection with explicit driver limitations. The Settings app reports actual framebuffer resolution, framebuffer format, keyboard IRQ/polling state, and mouse detection; it does not expose nonfunctional adjustment controls. Host/static CI checks verify that these panels are populated from live kernel state. This does not yet complete MVP-4: confirmed shutdown/restart controls flush writable disks; shutdown now attempts a bounded ACPI S5 request when validated legacy PM1 metadata is available and otherwise falls back to safe halt/manual power-off. Owner-validated keyboard/mouse and power behavior remain outstanding.
+**Partially implemented.** The Diagnostics app now reports detected CPU vendor/family/model and NX support, ATA PIO disk count, partition count, FAT32 volume count, EDITEKFS readiness, PCI IDE/AHCI/NVMe detection with explicit driver limitations, and whether validated ACPI S5 table/legacy PM1 metadata is available. It explicitly warns that firmware power-off is not guaranteed by table discovery alone. The Settings app reports actual framebuffer resolution, framebuffer format, keyboard IRQ/polling state, and mouse detection; it does not expose nonfunctional adjustment controls. Host/static CI checks verify that these panels are populated from live kernel state. This does not yet complete MVP-4: confirmed shutdown/restart controls flush writable disks; shutdown now attempts a bounded ACPI S5 request when validated legacy PM1 metadata is available and otherwise falls back to safe halt/manual power-off. Owner-validated keyboard/mouse and power behavior remain outstanding.
 
 - [#2552](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830742339) passed with static checks for live storage diagnostics.
 - [#2553](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830875754) and [#2554](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830882304) passed with CPU vendor/family/model and NX capability reporting in Diagnostics.
@@ -190,7 +190,7 @@ The desktop now exposes confirmed **F8 Shutdown** and **F9 Restart** actions. Bo
 
 ACPI discovery now validates the FADT and referenced DSDT checksums, extracts static AML `_S5_` sleep-type values, and records bounded legacy PM1a/PM1b control ports plus the SMI command/ACPI-enable fields when present. Host tests cover malformed AML package lengths, supported integer encodings, missing DSDT, short FADT tables, and out-of-range I/O ports.
 
-This is discovery/parsing only. The kernel does not yet enable SCI or write PM1 sleep registers; extended Generic Address Structure (GAS) control registers are not supported. Automatic ACPI soft-off remains unavailable, and shutdown still uses the documented safe-halt/manual-power-off behavior.
+The initial discovery-only stage has been superseded by the ACPI S5 request implementation described below. Extended Generic Address Structure (GAS) PM1 control registers remain unsupported, and actual firmware power-off still requires owner validation.
 
 
 ## ACPI S5 power-off implementation update (2026-12-31)

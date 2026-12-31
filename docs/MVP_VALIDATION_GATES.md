@@ -17,7 +17,7 @@ This checklist separates implementation evidence, automated CI evidence, and own
 | Storage | Legacy ATA PIO inventory and read/write path; bounded MBR/EBR/GPT discovery; EDITEKFS persistence and flush/error regression tests. | AHCI/NVMe are diagnostic-only. Record exact working controller and disk model. Test persistence and read-only handling on a disposable disk. |
 | File Manager | EDITEKFS create/read/write/rename/move/copy/delete; FAT32 browse/import; ASCII LFN file/folder creation up to 255 characters; LFN rename with directory-record relocation when additional slots are required; LFN slot reclamation on deletion; regular-file and folder copy/move between FAT32 volumes and EDITEKFS (16 MiB limit when EDITEKFS participates). | editor support beyond 32,768 printable-ASCII bytes, FAT32-to-EDITEKFS imports of nested names longer than 24 characters, and owner validation of graphical workflows/persistence. Recursive folder transfers in both directions are limited to eight levels and 16 MiB per file. |
 | UEFI installer | Selects writable FAT32 EFI System Partitions, explicit confirmation, non-formatting copy, payload validation, read-back verification. | Does not create firmware NVRAM entries. Owner must verify installation and boot from a disposable GPT disk. |
-| Desktop/input | Desktop shell, app windows, taskbar, keyboard routing, mouse detection, Settings and Diagnostics. | Owner must verify keyboard/mouse, focus, move/resize/minimize/restore/close, task switching, and responsiveness on target hardware. |
+| Desktop/input | Desktop shell, app windows, taskbar, keyboard routing, mouse detection, Settings and Diagnostics; Diagnostics reports ACPI S5 metadata availability without promising hardware power-off. | Owner must verify keyboard/mouse, focus, move/resize/minimize/restore/close, task switching, and responsiveness on target hardware. |
 | Power | Flushes writable disks before shutdown/restart; confirmed shutdown attempts a bounded ACPI S5 request using static AML _S5_ metadata and validated legacy PM1a/PM1b ports; SCI enable is bounded; unsupported cases fall back to safe halt. Restart retains the legacy reset request. | Owner must validate S5 and reset behavior on the target PC/firmware. Extended GAS PM1 blocks are unsupported; do not claim universal or hardware-validated automatic power-off. |
 | Native apps | Native executable/package path and included Hello, Window Demo, and Notepad packages. | Owner must verify install/launch/uninstall behavior and ensure failed installs are not left marked installed. |
 | Release | CI creates ISO artifacts and checksums. | Record supported hardware, known limitations, recovery steps, release notes, and owner test evidence. |
@@ -70,6 +70,7 @@ For each item record PASS, FAIL, or NOT TESTED, plus notes and logs.
 | Firmware launches installed EDITEK entry | NOT TESTED | Add/select `EFI/EDITEK/BOOTX64.EFI` manually. |
 | Restart after disk writes | NOT TESTED | Confirm writes flush before reset. |
 | Shutdown after disk writes | NOT TESTED | Confirm safe halt and physical power-off instruction. |
+| ACPI S5 shutdown on target firmware | NOT TESTED | Verify actual power-off after successful disk flush; confirm unsupported/failed ACPI falls back to safe halt and manual power-off. |
 | Recovery procedure | NOT TESTED | Record recovery media and steps. |
 
 ## Release decision

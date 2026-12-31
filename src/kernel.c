@@ -2899,6 +2899,15 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     ?"AHCI DETECTED - NO DRIVER":
                   (diagnostics_controllers.nvme_found
                     ?"NVME DETECTED - NO DRIVER":"NOT DETECTED"),white,1);
+        draw_text(fb,x+20,y+296,"ACPI S5 TABLE / PM1",muted,1);
+        int acpi_s5_metadata_ready = acpi_power_info.has_s5 &&
+            acpi_power_info.pm1a_control_port &&
+            acpi_power_info.pm1_control_length >= 2u;
+        draw_text(fb,x+190,y+296,
+                  acpi_s5_metadata_ready?"AVAILABLE":"NOT AVAILABLE",
+                  acpi_s5_metadata_ready?white:muted,1);
+        draw_text(fb,x+20,y+320,
+                  "FIRMWARE POWER-OFF IS NOT GUARANTEED",muted,1);
     } else if(app==5) {
         draw_text(fb,x+20,y+52,"EDITEK UEFI INSTALLER",white,1);
         if (!storage_partition_count) {
