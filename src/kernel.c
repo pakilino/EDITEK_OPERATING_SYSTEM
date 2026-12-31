@@ -1497,6 +1497,18 @@ static void files_load_fat_directory(void) {
             : (writable ? "FAT32 C DIR N FILE M RENAME D DELETE P COPY X CUT V PASTE"
                         : "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP"));
 }
+static void files_copy_fat_dirent(fat32_dirent_t *destination,
+                                    const fat32_dirent_t *source) {
+    for (size_t i = 0u; i <= FAT32_NAME_MAX; ++i)
+        destination->name[i] = source->name[i];
+    destination->attributes = source->attributes;
+    destination->first_cluster = source->first_cluster;
+    destination->size = source->size;
+    destination->directory_sector = source->directory_sector;
+    destination->directory_offset = source->directory_offset;
+    destination->parent_cluster = source->parent_cluster;
+}
+
 static int files_fat_names_equal(const char *left, const char *right) {
     if (!left || !right) return 0;
     size_t i = 0u;
@@ -1524,7 +1536,7 @@ static void files_copy_fat_selected(void) {
     }
     files_clipboard_node = -1;
     files_clipboard_cut = 0;
-    files_fat_clipboard_entry = *entry;
+    files_copy_fat_dirent(&files_fat_clipboard_entry, entry);
     files_fat_clipboard_volume = files_fat_volume_index;
     files_fat_clipboard_valid = 1;
     files_fat_clipboard_cut = 0;
@@ -1578,7 +1590,7 @@ static int files_fat_current_parent(fat32_fs_t *volume,
         for (size_t i = 0u; i < count; ++i) {
             if ((entries[i].attributes & 0x10u) &&
                 entries[i].first_cluster == wanted_cluster) {
-                *parent = entries[i];
+                files_copy_fat_dirent(parent, &entries[i]);
                 *parent_pointer = parent;
                 return 1;
             }
