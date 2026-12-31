@@ -11,6 +11,8 @@ typedef struct {
     unsigned command_count;
     unsigned flush_count;
     uint32_t fail_offset;
+    int hold_ci;
+    unsigned ci_write_count;
     const uint8_t *expected_write;
     uint32_t expected_write_offset;
     int write_data_ok;
@@ -37,6 +39,8 @@ static int mock_write(void *context,unsigned port,uint32_t offset,uint32_t value
         else m->registers[offset/4u]&=~EDI_AHCI_PXCMD_FR;
     }
     if(offset==EDI_AHCI_PORT_REG_CI&&(value&1u)) {
+        ++m->ci_write_count;
+        if(m->hold_ci) return 1; /* Simulate a controller that never completes. */
         editek_ahci_command_header_t *headers=
             (editek_ahci_command_header_t *)m->resources->command_list;
         editek_ahci_command_table_t *table=m->resources->command_tables;
@@ -146,6 +150,33 @@ int main(void) {
     assert(failed_context.failed);
     mock.fail_offset=UINT32_MAX;
     assert(!blockdev_read(&failed_device,0u,1u,read_buffer));
+
+    /* A timed-out DMA command must permanently fail-close this block device.
+       PxCI remains active, the read buffer stays unchanged, and later calls
+       must not submit another command or recycle controller-owned DMA memory. */
+    editek_ahci_blockdev_context_t timeout_context;
+    block_device_t timeout_device;
+    assert(editek_ahci_blockdev_init(&timeout_device,&timeout_context,
+             "AHCI-TIMEOUT",&ops,1u,&resources,100u,
+             EDI_AHCI_CMD_FLUSH_CACHE_EXT,1));
+    mock=(blockdev_mock_t){0};
+    mock.resources=&resources;
+    mock.fail_offset=UINT32_MAX;
+    mock.hold_ci=1;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
+    for(unsigned i=0;i<512u;i++) read_buffer[i]=0x7bu;
+    assert(!blockdev_read(&timeout_device,0u,1u,read_buffer));
+    assert(timeout_context.failed);
+    assert(mock.registers[EDI_AHCI_PORT_REG_CI/4u]&1u);
+    for(unsigned i=0;i<512u;i++) assert(read_buffer[i]==0x7bu);
+    unsigned timed_out_submissions=mock.ci_write_count;
+    assert(timed_out_submissions==1u);
+    assert(!blockdev_read(&timeout_device,1u,1u,read_buffer));
+    assert(!blockdev_write(&timeout_device,1u,1u,write_buffer));
+    assert(!blockdev_flush(&timeout_device));
+    assert(mock.ci_write_count==timed_out_submissions);
 
     /* Exercise the real partition scanner and bounded view over AHCI I/O. */
     static uint8_t integration_disk[4096u*BLOCKDEV_SECTOR_SIZE];
