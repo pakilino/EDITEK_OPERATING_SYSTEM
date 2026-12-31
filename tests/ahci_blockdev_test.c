@@ -254,7 +254,7 @@ int main(void) {
     assert(fat32_mount(&fat,&partition_view.device));
     fat32_dirent_t root={0},created={0},listed[4];
     root.first_cluster=fat.root_cluster;
-    assert(fat32_create_file(&fat,&root,"PERSIST.TXT",&created));
+    assert(fat32_create_file(&fat,NULL,"PERSIST.TXT",&created));
     uint8_t payload[700],recovered[700];
     for(unsigned i=0;i<sizeof(payload);i++)payload[i]=(uint8_t)(i*7u+3u);
     assert(fat32_write_file(&fat,&created,payload,sizeof(payload)));
