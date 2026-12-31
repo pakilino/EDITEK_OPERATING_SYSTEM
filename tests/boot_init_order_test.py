@@ -250,8 +250,8 @@ if (identify_body.find("if (!wait_idle(d->io)) return 0;") < 0 or
     fail("ATA IDENTIFY must wait for idle before issue and after its data phase")
 
 for function_name, next_name, command in (
-    ("static int ata_read(", "static int ata_write(", "ATA_CMD_READ_PIO"),
-    ("static int ata_write(", "#ifdef EDITEK_QEMU_STORAGE_TEST", "ATA_CMD_WRITE_PIO"),
+    ("static int ata_read(", "static int ata_write(", "ATA_CMD_READ_PIO);"),
+    ("static int ata_write(", "#ifdef EDITEK_QEMU_STORAGE_TEST", "ATA_CMD_WRITE_PIO);"),
 ):
     start = ata_source.find(function_name)
     end = ata_source.find(next_name, start)
