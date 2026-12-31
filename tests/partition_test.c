@@ -412,7 +412,7 @@ int main(void) {
     memcpy(backup, header, BLOCKDEV_SECTOR_SIZE);
     put64(backup + 24, SECTORS - 1u);
     put64(backup + 32, 1u);
-    put64(backup + 72, 101u);
+    put64(backup + 72, SECTORS - 2u);
     put32(backup + 16, 0u);
     put32(backup + 16, crc32_test(backup, 92u));
 
@@ -428,9 +428,9 @@ int main(void) {
     header[16] ^= 0x01u;
     assert(partition_scan(&diskdev, entries, 4) == 0);
 
-    /* Backup GPT arrays must sit after usable space and before the header. */
+    /* Backup GPT arrays must immediately precede the backup header. */
     backup[16] ^= 0x01u; /* Restore its valid header checksum. */
-    put64(backup + 72, 99u);
+    put64(backup + 72, SECTORS - 3u);
     put32(backup + 16, 0u);
     put32(backup + 16, crc32_test(backup, 92u));
     assert(partition_scan(&diskdev, entries, 4) == 0);
