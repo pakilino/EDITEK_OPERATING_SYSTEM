@@ -420,6 +420,7 @@ static void test_dma_read_write_flush(void) {
     assert(editek_ahci_dma_read_write(&ops,2u,&resources,
              0x123456789abcu,2u,read_buffer,0,16u)==
            EDI_AHCI_DMA_COMMAND_OK);
+    assert(resources.command_active==0u);
     for(unsigned i=0;i<1024u;i++) assert(read_buffer[i]==0xa5u);
     assert(tables[0].command_fis[2]==EDI_AHCI_CMD_READ_DMA_EXT);
     assert(tables[0].command_fis[4]==0xbcu);
@@ -493,7 +494,12 @@ static void test_dma_read_write_flush(void) {
     assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,1u,
              read_buffer,0,4u)==EDI_AHCI_DMA_COMMAND_TIMEOUT);
     assert(mock.registers[EDI_AHCI_PORT_REG_CI/4u]&1u);
+    assert(resources.command_active==1u);
     for(unsigned i=0;i<512u;i++) assert(read_buffer[i]==0x7bu);
+    /* Even direct callers cannot reuse slot zero or its buffers. */
+    assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,1u,
+             read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_INVALID);
+    assert(mock.registers[EDI_AHCI_PORT_REG_CI/4u]&1u);
 
     assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,9u,
              read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_INVALID);
@@ -553,6 +559,11 @@ int main(void) {
     assert(all_zero(resources.command_tables,EDI_AHCI_DMA_PAGE_SIZE));
     assert(all_zero(resources.data_buffer,EDI_AHCI_DMA_PAGE_SIZE));
     assert(used_count(&mock)==4u);
+    /* DMA ownership uncertainty must prevent allocator reuse. */
+    resources.command_active=1u;
+    assert(!editek_ahci_port_dma_release(&resources,&allocator));
+    assert(used_count(&mock)==4u);
+    resources.command_active=0u;
     assert(editek_ahci_port_dma_release(&resources,&allocator));
     assert(used_count(&mock)==0u);
 

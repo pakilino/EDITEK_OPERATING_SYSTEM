@@ -94,7 +94,9 @@ int editek_ahci_port_dma_prepare(
 int editek_ahci_port_dma_release(
     editek_ahci_port_dma_resources_t *resources,
     const editek_ahci_dma_allocator_t *allocator) {
-    if (!resources || !allocator || !allocator->free_pages) return 0;
+    if (!resources || !allocator || !allocator->free_pages ||
+        resources->command_active)
+        return 0;
     int success = 1;
 
 #define RELEASE_REGION(physical_field, virtual_field, pages) do { \
@@ -193,7 +195,7 @@ editek_ahci_port_dma_program_status_t editek_ahci_port_dma_program(
     const editek_ahci_port_dma_resources_t *resources,
     uint32_t poll_limit) {
     if (!ops || !ops->read32 || !ops->write32 || !resources ||
-        port >= 32u || !poll_limit ||
+        port >= 32u || !poll_limit || resources->command_active ||
         !resources->command_list || !resources->received_fis ||
         !resources->command_tables || !resources->data_buffer ||
         !resources->command_slots || resources->command_slots > 32u ||
@@ -326,7 +328,7 @@ editek_ahci_identify_status_t editek_ahci_identify_device(
     const editek_ahci_port_mmio_ops_t *ops, unsigned port,
     editek_ahci_port_dma_resources_t *resources, uint32_t poll_limit) {
     if (!ops || !ops->read32 || !ops->write32 || !resources ||
-        port >= 32u || !poll_limit ||
+        port >= 32u || !poll_limit || resources->command_active ||
         !resources->command_list || !resources->received_fis ||
         !resources->command_tables || !resources->data_buffer ||
         !resources->command_slots || !resources->command_table_pages ||
@@ -414,6 +416,9 @@ editek_ahci_identify_status_t editek_ahci_identify_device(
     zero_bytes(resources->data_buffer, 512u);
 
     __sync_synchronize();
+    /* A failed MMIO write can still have reached the controller. Retain
+       every DMA region unless slot zero is later observed inactive. */
+    resources->command_active = 1u;
     if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CI, 1u))
         return EDI_AHCI_IDENTIFY_WRITE_FAILED;
 
@@ -424,6 +429,7 @@ editek_ahci_identify_status_t editek_ahci_identify_device(
         ci = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_CI);
         if (interrupt_status == UINT32_MAX || ci == UINT32_MAX)
             return EDI_AHCI_IDENTIFY_INVALID;
+        if (!(ci & 1u)) resources->command_active = 0u;
         if (interrupt_status & EDI_AHCI_PXIS_TFES)
             return EDI_AHCI_IDENTIFY_DEVICE_ERROR;
         if (!(ci & 1u)) {
@@ -518,7 +524,7 @@ static editek_ahci_dma_command_status_t ahci_submit_dma_command(
     uint64_t lba, uint16_t sectors, void *buffer, int write,
     int flush, uint32_t poll_limit) {
     if (!ops || !ops->read32 || !ops->write32 || !resources ||
-        port >= 32u || !poll_limit ||
+        port >= 32u || !poll_limit || resources->command_active ||
         !resources->command_list || !resources->command_tables ||
         !resources->data_buffer || !resources->command_slots ||
         !resources->command_table_pages ||
@@ -608,6 +614,9 @@ static editek_ahci_dma_command_status_t ahci_submit_dma_command(
     }
 
     __sync_synchronize();
+    /* The doorbell write may reach hardware even if the MMIO accessor reports
+       failure. Keep the DMA allocation pinned until CI confirms completion. */
+    resources->command_active = 1u;
     if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CI, 1u))
         return EDI_AHCI_DMA_COMMAND_WRITE_FAILED;
 
@@ -618,6 +627,7 @@ static editek_ahci_dma_command_status_t ahci_submit_dma_command(
         ci = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_CI);
         if (interrupt_status == UINT32_MAX || ci == UINT32_MAX)
             return EDI_AHCI_DMA_COMMAND_INVALID;
+        if (!(ci & 1u)) resources->command_active = 0u;
         if (interrupt_status & EDI_AHCI_PXIS_TFES)
             return EDI_AHCI_DMA_COMMAND_DEVICE_ERROR;
         if (!(ci & 1u)) {

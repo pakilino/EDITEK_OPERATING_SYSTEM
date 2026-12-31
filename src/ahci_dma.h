@@ -109,6 +109,9 @@ typedef struct {
     void *data_buffer;
     size_t command_table_pages;
     unsigned command_slots;
+    /* Set once a command doorbell may have been accepted; cleared only after
+       hardware reports slot zero inactive. Prevents freeing controller-owned DMA. */
+    uint8_t command_active;
     uint64_t dma_address_limit;
 } editek_ahci_port_dma_resources_t;
 
