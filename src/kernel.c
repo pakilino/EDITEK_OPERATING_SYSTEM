@@ -4561,11 +4561,14 @@ void kmain(void) {
                                       (void *)(uintptr_t)hhdm->offset, &acpi)) {
             acpi_power_info = acpi.power;
             boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\r\n" : "EDITEK ACPI: RSDT VALIDATED\r\n");
-            boot_diag("EDITEK ACPI: MADT DISCOVERED\r\n");
+            boot_diag(acpi.has_madt
+                ? "EDITEK ACPI: MADT DISCOVERED\r\n"
+                : "EDITEK ACPI: MADT NOT PRESENT\r\n");
             boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\r\n" : "EDITEK ACPI: FADT NOT PRESENT\r\n");
             uint64_t tsc_hz = tsc_frequency_request.response
                 ? tsc_frequency_request.response->frequency : 0;
-            if (cpu_info.has_apic && edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
+            if (cpu_info.has_apic && acpi.has_madt &&
+                edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
                 boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\r\n");
                 boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\r\n");
             } else {
