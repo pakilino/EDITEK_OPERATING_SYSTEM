@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static uint8_t r[36], x[52], a[76], f[148], d[48];
+static uint8_t r[36], x[52], a[76], f[196], d[48];
 
 static void p32(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8);
