@@ -80,6 +80,63 @@ _Static_assert(sizeof(editek_ahci_hba_regs_t) == EDI_AHCI_MMIO_MIN_SIZE,
 #define EDI_AHCI_GHC_IE (1u << 1)
 #define EDI_AHCI_GHC_AE (1u << 31)
 
+#define EDI_AHCI_PORT_SSTS_DET_MASK 0x0fu
+#define EDI_AHCI_PORT_SSTS_DET_PRESENT 0x03u
+#define EDI_AHCI_PORT_SSTS_IPM_MASK 0x0f00u
+#define EDI_AHCI_PORT_SSTS_IPM_ACTIVE 0x0100u
+#define EDI_AHCI_SIG_SATA  0x00000101u
+#define EDI_AHCI_SIG_ATAPI 0xeb140101u
+#define EDI_AHCI_SIG_SEMB  0xc33c0101u
+#define EDI_AHCI_SIG_PM    0x96690101u
+
+typedef enum {
+    EDI_AHCI_DEVICE_NONE = 0,
+    EDI_AHCI_DEVICE_SATA,
+    EDI_AHCI_DEVICE_ATAPI,
+    EDI_AHCI_DEVICE_SEMB,
+    EDI_AHCI_DEVICE_PORT_MULTIPLIER,
+    EDI_AHCI_DEVICE_UNKNOWN
+} editek_ahci_device_type_t;
+
+/* A usable SATA link requires DET=3 (device present/communication) and
+   IPM=1 (active). A detected signature without an active link is ignored. */
+static inline int editek_ahci_port_link_active(uint32_t sata_status) {
+    return (sata_status & EDI_AHCI_PORT_SSTS_DET_MASK) ==
+               EDI_AHCI_PORT_SSTS_DET_PRESENT &&
+           (sata_status & EDI_AHCI_PORT_SSTS_IPM_MASK) ==
+               EDI_AHCI_PORT_SSTS_IPM_ACTIVE;
+}
+
+static inline editek_ahci_device_type_t editek_ahci_port_device_type(
+    uint32_t sata_status, uint32_t signature) {
+    if (!editek_ahci_port_link_active(sata_status))
+        return EDI_AHCI_DEVICE_NONE;
+    switch (signature) {
+        case EDI_AHCI_SIG_SATA: return EDI_AHCI_DEVICE_SATA;
+        case EDI_AHCI_SIG_ATAPI: return EDI_AHCI_DEVICE_ATAPI;
+        case EDI_AHCI_SIG_SEMB: return EDI_AHCI_DEVICE_SEMB;
+        case EDI_AHCI_SIG_PM: return EDI_AHCI_DEVICE_PORT_MULTIPLIER;
+        default: return EDI_AHCI_DEVICE_UNKNOWN;
+    }
+}
+
+/* PI may contain bits above CAP.NP on malformed/quirky controllers. */
+static inline int editek_ahci_port_index_valid(uint32_t capabilities,
+                                               uint32_t implemented,
+                                               unsigned port) {
+    return port < editek_ahci_cap_port_count(capabilities) &&
+           editek_ahci_port_implemented(implemented, port);
+}
+
+static inline unsigned editek_ahci_implemented_port_count(
+    uint32_t capabilities, uint32_t implemented) {
+    unsigned limit = editek_ahci_cap_port_count(capabilities);
+    unsigned count = 0;
+    for (unsigned port = 0; port < limit; ++port)
+        if (editek_ahci_port_implemented(implemented, port)) ++count;
+    return count;
+}
+
 /* CAP.NP and CAP.NCS are zero-based maximum indices. */
 static inline unsigned editek_ahci_cap_port_count(uint32_t cap) {
     return (unsigned)(cap & 0x1fu) + 1u;
