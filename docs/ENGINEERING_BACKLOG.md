@@ -2,16 +2,15 @@
 
 This backlog turns the unified product requirements in [ROADMAP.md](ROADMAP.md) into reviewable engineering work. It is an engineering plan, not a claim that the listed features are already implemented.
 
-## Current verified snapshot — 2026-12-31
+## Current verified snapshot — 2027-01-01
 
-- The owner-confirmed working desktop recovery point is build [#2618](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52839731117), commit `e598fac5b4979ff5959c9b39d884ac3c4adb0573`. The owner confirmed that it fixed the black-screen regression. Preserve it as the known-good fallback.
-- Active engineering branch: `feat/fat32-file-manager-create-2572`, head `a7a8f5cc00309abd76f09e5ee0a17c56648db018`. Workflows [#2997](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031011641), [#2998](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031013825), [#2999](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031045110), and [#3000](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031054713) passed on the latest package/AHCI changes.
-- PR [#116](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/116) remains open and unmerged; it targets `feat/black-screen-recovery-2163`. The active branch is 117 commits ahead of that base with no base commits missing. The active branch is not merged into `main`.
-- Recent work includes AHCI SATA DMA storage integration, conservative controller/DMA ownership handling, ACPI S5 discovery and shutdown fallback, UEFI installer fallback handling, writable FAT32 File Manager operations, 32 KiB text editing, and native package install/uninstall.
-- Engineering evidence is host tests, static checks, kernel compilation, and ISO packaging. It is not a substitute for owner-run ISO boot, physical storage, installer, input, and power validation.
-- PR #117 remains divergent from the confirmed recovery line and must not be merged without a deliberate, reviewed port of individual changes.
-
-**ISO policy:** GitHub Actions runs host-side tests, builds the freestanding kernel, creates a BIOS/UEFI ISO, and uploads artifacts with a SHA-256 sidecar. CI must not boot or test generated ISO files. ISO testing, installation, and interactive validation are reserved for the owner’s later manual testing.
+- The owner-confirmed desktop recovery point remains build [#2618](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52839731117), commit `e598fac5b4979ff5959c9b39d884ac3c4adb0573`. The owner confirmed that it fixed the black-screen regression; preserve it as a fallback.
+- The consolidated MVP engineering branch is `feat/black-screen-recovery-2163`, head `658d6186cf384b97b6e9aef06634e1d11e431e0b`. PR [#116](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/116) merged into this recovery branch. The integration has not been merged into `main`.
+- Post-merge workflow [#3140](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53041659046) passed all 49 steps, including host tests, native app package builds, kernel compilation, BIOS/UEFI ISO creation, checksum generation and artifact uploads.
+- Integrated work includes writable FAT32 File Manager operations, cross-volume transfer support within documented limits, AHCI SATA DMA storage, ACPI S5 shutdown attempts, guarded UEFI installation, and native package install/uninstall hardening.
+- PR [#117](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/117) remains a separate divergent proposal to `main`; do not merge it blindly. The current recovery branch already includes the File Manager copy/cut/paste and recursive VFS copy functionality.
+- PR [#115](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/115) remains a separate draft proposal to `main`, outside this recovery-branch integration.
+- Hardware validation remains outstanding: later ISOs have not been boot-tested by CI. The owner must validate the exact PC, storage controller/drive, UEFI installer, graphical input and ACPI power-off behavior.
 
 ## Working rules
 
