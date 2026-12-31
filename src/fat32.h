@@ -61,7 +61,7 @@ int fat32_rename_entry(fat32_fs_t *fs, uint32_t parent_cluster,
  */
 int fat32_create_file(fat32_fs_t *fs, const fat32_dirent_t *directory,
                       const char *name, fat32_dirent_t *created);
-/* Creates a file with one ASCII long-filename slot (1-13 chars). */
+/* Creates an ASCII long-filename file (1-255 chars; up to 20 LFN slots). */
 int fat32_create_file_lfn13(fat32_fs_t *fs,
                             const fat32_dirent_t *directory,
                             const char *name, fat32_dirent_t *created);
