@@ -436,7 +436,7 @@ int main(void) {
     assert(partition_scan(&diskdev, entries, 4) == 0);
 
     /* The backup header must point back to the primary header at LBA 1. */
-    put64(backup + 72, 101u);
+    put64(backup + 72, SECTORS - 2u);
     put64(backup + 32, 2u);
     put32(backup + 16, 0u);
     put32(backup + 16, crc32_test(backup, 92u));
