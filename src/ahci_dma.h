@@ -65,7 +65,14 @@ typedef struct {
 #define EDI_AHCI_PORT_REG_IS   0x10u
 #define EDI_AHCI_PORT_REG_IE   0x14u
 #define EDI_AHCI_PORT_REG_CMD  0x18u
+#define EDI_AHCI_PORT_REG_TFD  0x20u
+#define EDI_AHCI_PORT_REG_SACT 0x34u
+#define EDI_AHCI_PORT_REG_CI   0x38u
 #define EDI_AHCI_PORT_REG_SERR 0x30u
+#define EDI_AHCI_PXIS_TFES (1u << 30)
+#define EDI_AHCI_PXTFD_ERR (1u << 0)
+#define EDI_AHCI_PXTFD_DRQ (1u << 3)
+#define EDI_AHCI_PXTFD_BSY (1u << 7)
 #define EDI_AHCI_PXCMD_ST (1u << 0)
 #define EDI_AHCI_PXCMD_FRE (1u << 4)
 #define EDI_AHCI_PXCMD_FR (1u << 14)
@@ -128,6 +135,28 @@ editek_ahci_port_dma_program_status_t editek_ahci_port_dma_program(
     const editek_ahci_port_mmio_ops_t *ops, unsigned port,
     const editek_ahci_port_dma_resources_t *resources,
     uint32_t poll_limit);
+
+typedef enum {
+    EDI_AHCI_IDENTIFY_OK = 0,
+    EDI_AHCI_IDENTIFY_INVALID,
+    EDI_AHCI_IDENTIFY_ENGINE_START_TIMEOUT,
+    EDI_AHCI_IDENTIFY_DEVICE_BUSY_TIMEOUT,
+    EDI_AHCI_IDENTIFY_SLOT_BUSY,
+    EDI_AHCI_IDENTIFY_WRITE_FAILED,
+    EDI_AHCI_IDENTIFY_COMMAND_TIMEOUT,
+    EDI_AHCI_IDENTIFY_DEVICE_ERROR,
+    EDI_AHCI_IDENTIFY_SHORT_TRANSFER
+} editek_ahci_identify_status_t;
+
+/* Issue ATA IDENTIFY DEVICE through command slot zero using one 512-byte PRD.
+   Requires an active FIS receive engine and programmed DMA base registers. */
+editek_ahci_identify_status_t editek_ahci_identify_device(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    editek_ahci_port_dma_resources_t *resources, uint32_t poll_limit);
+
+/* Parse the reported logical sector count (LBA48 preferred, LBA28 fallback). */
+int editek_ahci_identify_sector_count(const uint16_t identify_words[256],
+                                      uint64_t *sector_count);
 
 typedef enum {
     EDI_AHCI_FIS_ENGINE_OK = 0,
