@@ -203,8 +203,12 @@ int main(void) {
     integration_disk[446u+9u]=0x08u; /* Partition starts at LBA 2048. */
     integration_disk[446u+12u]=0x00u;
     integration_disk[446u+13u]=0x08u; /* 2048 sectors. */
+    /* Keep this integration path independent of the earlier simulated
+       failed doorbell, which correctly pins its own DMA resource state. */
+    editek_ahci_port_dma_resources_t partition_resources=resources;
+    partition_resources.command_active=0u;
     blockdev_mock_t partition_mock={0};
-    partition_mock.resources=&resources;
+    partition_mock.resources=&partition_resources;
     partition_mock.fail_offset=UINT32_MAX;
     partition_mock.disk=integration_disk;
     partition_mock.disk_sector_count=4096u;
@@ -214,7 +218,7 @@ int main(void) {
     editek_ahci_blockdev_context_t partition_context;
     block_device_t ahci_disk;
     assert(editek_ahci_blockdev_init(&ahci_disk,&partition_context,
-             "AHCI-PART",&partition_ops,1u,&resources,4096u,
+             "AHCI-PART",&partition_ops,1u,&partition_resources,4096u,
              EDI_AHCI_CMD_FLUSH_CACHE_EXT,1));
     partition_mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
         EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR;
