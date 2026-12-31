@@ -496,6 +496,10 @@ static void test_dma_read_write_flush(void) {
     assert(mock.registers[EDI_AHCI_PORT_REG_CI/4u]&1u);
     assert(resources.command_active==1u);
     for(unsigned i=0;i<512u;i++) assert(read_buffer[i]==0x7bu);
+    /* Even direct callers cannot reuse slot zero or its buffers. */
+    assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,1u,
+             read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_INVALID);
+    assert(mock.registers[EDI_AHCI_PORT_REG_CI/4u]&1u);
 
     assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,9u,
              read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_INVALID);
