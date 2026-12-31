@@ -1132,6 +1132,16 @@ static void test_create_long_lfn_file(block_device_t *device) {
     assert(count == 2u);
     assert(strcmp(entries[1].name, "EDITEK-BOOT.TXT") == 0);
 
+    /* Spaces and punctuation remain in the LFN while the alias is sanitized. */
+    make_volume();
+    fs = (fat32_fs_t){0};
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file_lfn13(&fs, 0,
+                                   "EDITEK OS Installer.txt", &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "EDITEK OS Installer.txt") == 0);
+
     /* A maximum-length name crosses the original directory cluster boundary. */
     for (size_t i = 0u; i < FAT32_NAME_MAX; ++i)
         name[i] = (char)('A' + (i % 26u));
