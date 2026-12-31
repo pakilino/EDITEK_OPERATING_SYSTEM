@@ -59,7 +59,114 @@ static unsigned used_count(const dma_mock_t *m) {
     return count;
 }
 
+typedef struct {
+    uint32_t registers[13];
+    int hold_cr;
+    int hold_fr;
+    uint32_t fail_offset;
+    unsigned relax_calls;
+} port_mock_t;
+static uint32_t port_mock_read(void *context, unsigned port, uint32_t offset) {
+    port_mock_t *m=context;
+    if (port!=2u || (offset&3u) || offset/4u>=13u) return UINT32_MAX;
+    return m->registers[offset/4u];
+}
+static int port_mock_write(void *context, unsigned port, uint32_t offset,
+                           uint32_t value) {
+    port_mock_t *m=context;
+    if (port!=2u || (offset&3u) || offset/4u>=13u ||
+        offset==m->fail_offset) return 0;
+    m->registers[offset/4u]=value;
+    if (offset==EDI_AHCI_PORT_REG_CMD) {
+        if (!m->hold_cr && !(value&EDI_AHCI_PXCMD_ST))
+            m->registers[offset/4u]&=~EDI_AHCI_PXCMD_CR;
+        if (!m->hold_fr && !(value&EDI_AHCI_PXCMD_FRE))
+            m->registers[offset/4u]&=~EDI_AHCI_PXCMD_FR;
+    }
+    return 1;
+}
+static void port_mock_relax(void *context) {
+    ((port_mock_t *)context)->relax_calls++;
+}
+static void test_port_dma_program(void) {
+    static uint8_t command_list[4096] __attribute__((aligned(4096)));
+    static uint8_t received_fis[4096] __attribute__((aligned(4096)));
+    static editek_ahci_command_table_t tables[16];
+    static uint8_t data_buffer[4096] __attribute__((aligned(4096)));
+    editek_ahci_port_dma_resources_t r={
+        .command_list_physical=0x200000u,
+        .received_fis_physical=0x201000u,
+        .command_tables_physical=0x202000u,
+        .data_buffer_physical=0x203000u,
+        .command_list=command_list,
+        .received_fis=received_fis,
+        .command_tables=tables,
+        .data_buffer=data_buffer,
+        .command_table_pages=1u,
+        .command_slots=8u,
+        .dma_address_limit=EDI_AHCI_DMA_ADDRESS_LIMIT_32
+    };
+    port_mock_t mock={0};
+    mock.fail_offset=UINT32_MAX;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_FRE|
+        EDI_AHCI_PXCMD_CR|EDI_AHCI_PXCMD_FR;
+    editek_ahci_port_mmio_ops_t ops={
+        &mock,port_mock_read,port_mock_write,port_mock_relax
+    };
+    assert(editek_ahci_port_dma_program(&ops,2u,&r,8u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_OK);
+    uint32_t command=mock.registers[EDI_AHCI_PORT_REG_CMD/4u];
+    assert(!(command&(EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_FRE|
+                      EDI_AHCI_PXCMD_CR|EDI_AHCI_PXCMD_FR)));
+    assert(mock.registers[EDI_AHCI_PORT_REG_CLB/4u]==0x200000u);
+    assert(mock.registers[EDI_AHCI_PORT_REG_CLBU/4u]==0u);
+    assert(mock.registers[EDI_AHCI_PORT_REG_FB/4u]==0x201000u);
+    assert(mock.registers[EDI_AHCI_PORT_REG_FBU/4u]==0u);
+    assert(mock.registers[EDI_AHCI_PORT_REG_IE/4u]==0u);
+    assert(mock.registers[EDI_AHCI_PORT_REG_IS/4u]==UINT32_MAX);
+    assert(mock.registers[EDI_AHCI_PORT_REG_SERR/4u]==UINT32_MAX);
+
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.hold_cr=1;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
+    ops.context=&mock;
+    assert(editek_ahci_port_dma_program(&ops,2u,&r,3u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_COMMAND_STOP_TIMEOUT);
+    assert(mock.relax_calls==3u);
+    assert(mock.registers[EDI_AHCI_PORT_REG_CLB/4u]==0u);
+
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.hold_fr=1;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR;
+    ops.context=&mock;
+    assert(editek_ahci_port_dma_program(&ops,2u,&r,2u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_FIS_STOP_TIMEOUT);
+    assert(mock.registers[EDI_AHCI_PORT_REG_CLB/4u]==0u);
+
+    mock=(port_mock_t){0};
+    mock.fail_offset=EDI_AHCI_PORT_REG_FB;
+    ops.context=&mock;
+    assert(editek_ahci_port_dma_program(&ops,2u,&r,4u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_WRITE_FAILED);
+
+    editek_ahci_port_dma_resources_t invalid=r;
+    invalid.command_list_physical++;
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    ops.context=&mock;
+    assert(editek_ahci_port_dma_program(&ops,2u,&invalid,4u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_INVALID);
+    assert(editek_ahci_port_dma_program(&ops,32u,&r,4u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_INVALID);
+}
+
 int main(void) {
+    test_port_dma_program();
     dma_mock_t mock={0};
     mock.base=0x100000u;
     editek_ahci_dma_allocator_t allocator={

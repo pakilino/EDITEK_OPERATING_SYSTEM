@@ -93,6 +93,27 @@ static int storage_ahci_mmio_write32(void *context, uint32_t offset,
     registers[offset / sizeof(uint32_t)] = value;
     return 1;
 }
+static uint32_t storage_ahci_port_read32(void *context, unsigned port,
+                                          uint32_t offset) {
+    if (!context || port >= 32u || (offset & 3u) ||
+        offset > EDI_AHCI_PORT_REG_SERR)
+        return UINT32_MAX;
+    volatile uint8_t *base = (volatile uint8_t *)context;
+    volatile uint32_t *reg = (volatile uint32_t *)(base +
+        EDI_AHCI_PORT_BASE + port * EDI_AHCI_PORT_STRIDE + offset);
+    return *reg;
+}
+static int storage_ahci_port_write32(void *context, unsigned port,
+                                     uint32_t offset, uint32_t value) {
+    if (!context || port >= 32u || (offset & 3u) ||
+        offset > EDI_AHCI_PORT_REG_SERR)
+        return 0;
+    volatile uint8_t *base = (volatile uint8_t *)context;
+    volatile uint32_t *reg = (volatile uint32_t *)(base +
+        EDI_AHCI_PORT_BASE + port * EDI_AHCI_PORT_STRIDE + offset);
+    *reg = value;
+    return 1;
+}
 static void storage_ahci_relax(void *context) {
     (void)context;
     __asm__ volatile ("pause");
@@ -4719,7 +4740,6 @@ void kmain(void) {
                                     .free_pages = storage_ahci_dma_free,
                                     .phys_to_virt = storage_ahci_dma_phys_to_virt
                                 };
-                                unsigned prepared_ports = 0;
                                 int dma_ready = 1;
                                 for (unsigned port = 0; port < 32u; ++port) {
                                     if (!(sata_mask & (1u << port))) continue;
@@ -4730,7 +4750,25 @@ void kmain(void) {
                                         dma_ready = 0;
                                         break;
                                     }
-                                    ++prepared_ports;
+                                }
+                                if (dma_ready) {
+                                    editek_ahci_port_mmio_ops_t port_ops = {
+                                        .context = hba,
+                                        .read32 = storage_ahci_port_read32,
+                                        .write32 = storage_ahci_port_write32,
+                                        .relax = storage_ahci_relax
+                                    };
+                                    for (unsigned port = 0; port < 32u; ++port) {
+                                        if (!(sata_mask & (1u << port))) continue;
+                                        if (editek_ahci_port_dma_program(
+                                                &port_ops, port,
+                                                &ahci_port_dma_resources[port],
+                                                100000u) !=
+                                            EDI_AHCI_PORT_DMA_PROGRAM_OK) {
+                                            dma_ready = 0;
+                                            break;
+                                        }
+                                    }
                                 }
                                 if (!dma_ready) {
                                     for (unsigned port = 0; port < 32u; ++port) {
@@ -4739,10 +4777,9 @@ void kmain(void) {
                                                 &ahci_port_dma_resources[port],
                                                 &dma_allocator);
                                     }
-                                    boot_diag("EDITEK AHCI: DMA BUFFER PREPARATION FAILED - ATA FALLBACK\\r\\n");
+                                    boot_diag("EDITEK AHCI: DMA PREP/PORT QUIESCE FAILED - ATA FALLBACK\\r\\n");
                                 } else {
-                                    (void)prepared_ports;
-                                    boot_diag("EDITEK AHCI: DMA BUFFERS PREPARED - BUS MASTER DISABLED\\r\\n");
+                                    boot_diag("EDITEK AHCI: DMA BASES PROGRAMMED - PORT ENGINES STOPPED\\r\\n");
                                 }
                             }
                         }
