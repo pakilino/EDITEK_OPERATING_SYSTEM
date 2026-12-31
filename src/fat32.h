@@ -68,6 +68,9 @@ int fat32_create_file_lfn13(fat32_fs_t *fs,
 int fat32_create_directory(fat32_fs_t *fs,
                            const fat32_dirent_t *parent,
                            const char *name, fat32_dirent_t *created);
+int fat32_create_directory_lfn13(fat32_fs_t *fs,
+                                 const fat32_dirent_t *parent,
+                                 const char *name, fat32_dirent_t *created);
 /* Counts free data clusters using the active FAT. */
 int fat32_count_free_clusters(fat32_fs_t *fs, uint32_t *free_count);
 /* Allocates and zeroes one cluster; caller must link it into a chain. */
