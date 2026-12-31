@@ -121,12 +121,22 @@ if "kernel_installer_modules_ready()" not in source:
     fail("storage setup must report whether its boot source files were loaded")
 if "editek_uefi_install(&fat32_volumes[index], 1, &payload)" not in source:
     fail("installer must copy boot files to the selected mounted ESP")
-if "!storage_partition_is_esp[installer_selected]" not in source:
-    fail("installer must refuse non-ESP partitions")
-if "CONFIRM UEFI FILE COPY - NO FORMAT" not in source:
-    fail("normal installer confirmation must be non-destructive")
-if 'installer_status="FILES VERIFIED - TRY EFI/BOOT FALLBACK OR ADD EFI/EDITEK ENTRY";' not in source:
-    fail("successful UEFI copy must explain the fallback and manual boot-entry paths")
+if "installer_disk_selected" not in source or "installer_rebuild_disk_partitions()" not in source:
+    fail("installer must require physical-disk selection before partition selection")
+if "storage_partitions[i].parent == selected_disk" not in source:
+    fail("installer partition list must be restricted to the selected physical disk")
+if "!storage_partition_is_esp[target]" not in source:
+    fail("installer must refuse non-ESP partitions on the selected disk")
+if "storage_partition_fs_types[target]!=STORAGE_FS_FAT32" not in source:
+    fail("installer must refuse non-FAT32 EFI partitions")
+if "CONFIRM INSTALL TO SELECTED DISK" not in source:
+    fail("installer must require explicit confirmation for the selected disk")
+if 'installer_status="UEFI BOOT FILES INSTALLED - REBOOT AND SELECT EDITEK";' not in source:
+    fail("successful boot-file copy must report its actual limited result")
+if "SELECT THE PHYSICAL DISK FOR EDITEK OS" not in source:
+    fail("installer must show the physical disk selection step")
+if "NO DISK IS ERASED OR FORMATTED BY THIS STEP" not in source:
+    fail("disk selection must explicitly disclose its non-destructive behavior")
 if "SECURE BOOT IS NOT SUPPORTED" not in source:
     fail("installer must disclose that Secure Boot is unsupported")
 if "CONFIRM TO FORMAT SELECTED PARTITION" in source:
