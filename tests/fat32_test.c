@@ -1022,6 +1022,11 @@ static void test_cross_volume_file_copy(block_device_t *source_device) {
     assert(source_count == 1u);
     assert(strcmp(source_entries[0].name, "APP.EDP") == 0);
 
+    /* Move semantics are copy-success followed by deletion of the source. */
+    assert(fat32_delete_file(&source_fs, &source_entries[0]));
+    assert(fat32_list_root(&source_fs, source_entries, 4u, &source_count));
+    assert(source_count == 0u);
+
     /* Read-only destinations are rejected without changing the source. */
     block_device_t read_only = destination_device;
     read_only.write = 0;
