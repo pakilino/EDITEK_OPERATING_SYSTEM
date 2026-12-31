@@ -4813,49 +4813,60 @@ void kmain(void) {
                                         }
                                     }
                                 }
-                                if (dma_ready &&
-                                    editek_pci_enable_bus_master(
-                                        storage_pci_config_read16,
-                                        storage_pci_config_write16, NULL,
-                                        controller_inventory.ahci_device.bus,
-                                        controller_inventory.ahci_device.device,
-                                        controller_inventory.ahci_device.function)) {
-                                    int start_ok = 1;
-                                    for (unsigned port = 0; port < 32u; ++port) {
-                                        if (!(sata_mask & (1u << port))) continue;
-                                        if (editek_ahci_port_fis_start(
-                                                &port_ops, port, 100000u) !=
-                                            EDI_AHCI_FIS_ENGINE_OK) {
-                                            start_ok = 0;
-                                            break;
-                                        }
-                                    }
-                                    if (start_ok) {
-                                        fis_dma_active = 1;
-                                    } else {
-                                        int all_stopped = 1;
+                                if (dma_ready) {
+                                    if (editek_pci_enable_bus_master(
+                                            storage_pci_config_read16,
+                                            storage_pci_config_write16, NULL,
+                                            controller_inventory.ahci_device.bus,
+                                            controller_inventory.ahci_device.device,
+                                            controller_inventory.ahci_device.function)) {
+                                        int start_ok = 1;
                                         for (unsigned port = 0; port < 32u; ++port) {
                                             if (!(sata_mask & (1u << port))) continue;
-                                            if (editek_ahci_port_fis_stop(
+                                            if (editek_ahci_port_fis_start(
                                                     &port_ops, port, 100000u) !=
-                                                EDI_AHCI_FIS_ENGINE_OK)
-                                                all_stopped = 0;
+                                                EDI_AHCI_FIS_ENGINE_OK) {
+                                                start_ok = 0;
+                                                break;
+                                            }
                                         }
-                                        if (all_stopped &&
-                                            editek_pci_disable_bus_master(
+                                        if (start_ok) {
+                                            fis_dma_active = 1;
+                                        } else {
+                                            int all_stopped = 1;
+                                            for (unsigned port = 0; port < 32u; ++port) {
+                                                if (!(sata_mask & (1u << port))) continue;
+                                                if (editek_ahci_port_fis_stop(
+                                                        &port_ops, port, 100000u) !=
+                                                    EDI_AHCI_FIS_ENGINE_OK)
+                                                    all_stopped = 0;
+                                            }
+                                            if (all_stopped &&
+                                                editek_pci_disable_bus_master(
+                                                    storage_pci_config_read16,
+                                                    storage_pci_config_write16, NULL,
+                                                    controller_inventory.ahci_device.bus,
+                                                    controller_inventory.ahci_device.device,
+                                                    controller_inventory.ahci_device.function)) {
+                                                dma_ready = 0;
+                                            } else {
+                                                dma_ready = 0;
+                                                retain_dma_resources = 1;
+                                            }
+                                        }
+                                    } else {
+                                        /* A failed enable/read-back does not prove
+                                           bus mastering is off. Verify disable before
+                                           freeing any memory the HBA may have reached. */
+                                        dma_ready = 0;
+                                        if (!editek_pci_disable_bus_master(
                                                 storage_pci_config_read16,
                                                 storage_pci_config_write16, NULL,
                                                 controller_inventory.ahci_device.bus,
                                                 controller_inventory.ahci_device.device,
-                                                controller_inventory.ahci_device.function)) {
-                                            dma_ready = 0;
-                                        } else {
-                                            dma_ready = 0;
+                                                controller_inventory.ahci_device.function))
                                             retain_dma_resources = 1;
-                                        }
                                     }
-                                } else {
-                                    dma_ready = 0;
                                 }
 
                                 if (!dma_ready && !retain_dma_resources) {
