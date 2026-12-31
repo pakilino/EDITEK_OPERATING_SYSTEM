@@ -83,12 +83,20 @@ int main(void) {
     assert(vfs_get(app_copy)->size == sizeof(app_payload));
     assert(vfs_copy_file(app, docs, "APP-COPY.ELF") == -1);
 
+    int folder = vfs_create_directory(docs, "FOLDER");
+    assert(folder >= 0);
+    int folder_file = vfs_create_file(folder, "INNER.TXT", "COPIED DIRECTORY DATA");
+    assert(folder_file >= 0);
+    int folder_copy = vfs_copy_node(folder, 0, "FOLDER-COPY");
+    assert(folder_copy >= 0);
+    assert(vfs_find_path("/FOLDER-COPY/INNER.TXT") >= 0);
+
     /* Reinitialize the RAM VFS and reload the same disk image. */
     vfs_init();
     assert(vfs_attach_storage(&device));
     docs = vfs_child_at(0, 0);
     assert(docs == 1);
-    assert(vfs_child_count(docs) == 2);
+    assert(vfs_child_count(docs) == 3);
     created = vfs_child_at(docs, 0);
     assert(created >= 0);
     assert(strcmp(vfs_get(created)->name, "RENAMED.TXT") == 0);
@@ -103,6 +111,14 @@ int main(void) {
     assert(vfs_parent(app_copy) == docs);
     assert(vfs_child_at(docs, 1) == app_copy);
     assert(vfs_create_file(docs, "APP-COPY.ELF", "duplicate") == -1);
+    int loaded_folder = vfs_find_path("/FOLDER");
+    int loaded_folder_copy = vfs_find_path("/FOLDER-COPY");
+    int loaded_inner = vfs_find_path("/FOLDER-COPY/INNER.TXT");
+    assert(loaded_folder >= 0 && loaded_folder_copy >= 0 && loaded_inner >= 0);
+    assert(vfs_parent(loaded_folder) == docs);
+    assert(vfs_parent(loaded_folder_copy) == 0);
+    assert(vfs_read_file(loaded_inner, text, sizeof(text)) == 21);
+    assert(strcmp(text, "COPIED DIRECTORY DATA") == 0);
     memset(app_output, 0, sizeof(app_output));
     assert(vfs_read_file_data(app_copy, 0, app_output, sizeof(app_output),
                               &bytes_read));
