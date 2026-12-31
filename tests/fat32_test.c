@@ -12,8 +12,8 @@
 #define TEST_DISK_SECTORS 256u
 static uint8_t disk[TEST_DISK_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint8_t second_disk[TEST_DISK_SECTORS][BLOCKDEV_SECTOR_SIZE];
-static uint8_t large_text_payload[8192];
-static uint8_t large_text_output[8192];
+static uint8_t large_text_payload[32768];
+static uint8_t large_text_output[32768];
 static uint64_t fail_write_lba = UINT64_MAX;
 
 #define EDITEK_TEST_SECTORS 128u
