@@ -195,7 +195,7 @@ editek_ahci_port_dma_program_status_t editek_ahci_port_dma_program(
     const editek_ahci_port_dma_resources_t *resources,
     uint32_t poll_limit) {
     if (!ops || !ops->read32 || !ops->write32 || !resources ||
-        port >= 32u || !poll_limit ||
+        port >= 32u || !poll_limit || resources->command_active ||
         !resources->command_list || !resources->received_fis ||
         !resources->command_tables || !resources->data_buffer ||
         !resources->command_slots || resources->command_slots > 32u ||
@@ -328,7 +328,7 @@ editek_ahci_identify_status_t editek_ahci_identify_device(
     const editek_ahci_port_mmio_ops_t *ops, unsigned port,
     editek_ahci_port_dma_resources_t *resources, uint32_t poll_limit) {
     if (!ops || !ops->read32 || !ops->write32 || !resources ||
-        port >= 32u || !poll_limit ||
+        port >= 32u || !poll_limit || resources->command_active ||
         !resources->command_list || !resources->received_fis ||
         !resources->command_tables || !resources->data_buffer ||
         !resources->command_slots || !resources->command_table_pages ||
@@ -524,7 +524,7 @@ static editek_ahci_dma_command_status_t ahci_submit_dma_command(
     uint64_t lba, uint16_t sectors, void *buffer, int write,
     int flush, uint32_t poll_limit) {
     if (!ops || !ops->read32 || !ops->write32 || !resources ||
-        port >= 32u || !poll_limit ||
+        port >= 32u || !poll_limit || resources->command_active ||
         !resources->command_list || !resources->command_tables ||
         !resources->data_buffer || !resources->command_slots ||
         !resources->command_table_pages ||
