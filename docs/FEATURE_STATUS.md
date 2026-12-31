@@ -2,13 +2,16 @@
 
 This matrix distinguishes source implementation, automated test coverage, and owner-reported manual validation. "Implemented prototype" does not mean production-ready.
 
-## Current MVP development snapshot — 2026-12-31
+## Current MVP development snapshot — 2027-01-01
 
-- The owner-confirmed working desktop recovery point is build [#2618](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52839731117), source commit `e598fac5b4979ff5959c9b39d884ac3c4adb0573`. The owner confirmed that this build fixed the black-screen regression. Preserve it as the known-good recovery baseline; do not infer that later ISOs have also been boot-tested.
-- Active development is on `feat/fat32-file-manager-create-2572`, currently at `a7a8f5cc00309abd76f09e5ee0a17c56648db018`. Workflows [#2997](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031011641), [#2998](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031013825), [#2999](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031045110), and [#3000](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031054713) passed on the latest changes. These runs include host tests, kernel compilation, ISO packaging, checksums, and artifact steps.
-- The latest engineering changes strengthen AHCI DMA ownership ordering and failure retention, and improve package-uninstall recovery for empty orphan application directories. Host regression tests cover the added cases.
-- PR [#116](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/116) remains open and unmerged. It targets `feat/black-screen-recovery-2163`; its head is the active development branch. Do not describe the active branch changes as merged into `main`.
-- The current branch includes an initial AHCI SATA DMA block-device path and ACPI S5 shutdown support, but both remain subject to owner validation on the target hardware. CI does not boot generated ISOs.
+- The owner-confirmed working desktop recovery point remains build [#2618](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52839731117), source commit `e598fac5b4979ff5959c9b39d884ac3c4adb0573`. The owner confirmed that this build fixed the black-screen regression. Preserve it as the known-good recovery baseline; do not infer that later ISOs have also been boot-tested.
+- Active development is on `feat/fat32-file-manager-create-2572`, currently at `f9f2f3bba6c9a1bb458440237e863ed57632a384`. Post-merge workflows [#3126](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040407620) and [#3127](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040417677) passed, including host regression tests, kernel compilation, BIOS/UEFI ISO packaging, checksums, and artifact uploads.
+- PR [#184](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/184) merged as `e574dc6a2c4740aa4625a4e08b872adabc900d1f`. It adds injected FAT32 data-flush failure coverage and verifies that a failed new-file write does not publish its cluster/size and does not leak the allocated cluster. Workflow [#3117](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040101041) passed.
+- PR [#185](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/185) merged as `f9f2f3bba6c9a1bb458440237e863ed57632a384`. AHCI now rejects PxTFD.DF as well as PxTFD.ERR after IDENTIFY and DMA/flush commands, independently of PxIS.TFES. Workflows [#3122](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040273373) and [#3123](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53040285359) passed.
+- PR [#183](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/183) corrected the FAT32 File Manager's stale read-only label; PR [#182](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/182) hardened GPT backup-array boundaries. Both are merged.
+- PR [#116](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/116) remains open, draft, and unmerged. It targets `feat/black-screen-recovery-2163`; its head is the active development branch. Do not describe active-branch changes as merged into `main`.
+- PR [#117](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/117) remains a separate, divergent proposal and must not be merged blindly. The active branch already contains File Manager copy/cut/paste code; review individual differences before considering any port.
+- The current branch includes an initial AHCI SATA DMA block-device path and ACPI S5 shutdown support, but both remain subject to owner validation on target hardware. CI does not boot generated ISOs.
 - The owner has requested that generated ISOs not be boot-tested during this engineering workflow; manual ISO and hardware validation remain owner-run release gates.
 
 
@@ -51,7 +54,8 @@ The existing `EDITEK OS build` workflow includes host-side checks for:
 - GDT/TSS validation and interrupt-frame ABI layout (`make test-gdt`, `make test-interrupt-frame`).
 - Syscall dispatch, pointer validation, and syscall-entry frame ABI (`make test-syscall`, `make test-syscall-frame`).
 - Process/address-space, thread, synchronization, PCI, ACPI, heap, VFS, block-device, EDITEKFS, partition, FAT32, ELF-loader, package, SDK, and window-manager state paths.
-- AHCI port discovery, DMA resource allocation/programming/quiesce, PCI bus-master control, command timeout/fail-closed behavior, AHCI block-device I/O, and AHCI-to-partition-to-FAT32 persistence (`make test-ahci`, `make test-ahci-dma`, and `make test-ahci-blockdev`).
+- AHCI port discovery, DMA resource allocation/programming/quiesce, PCI bus-master control, command timeout/fail-closed behavior, independent PxTFD.ERR/PxTFD.DF rejection after IDENTIFY and DMA/flush commands, AHCI block-device I/O, and AHCI-to-partition-to-FAT32 persistence (`make test-ahci`, `make test-ahci-dma`, and `make test-ahci-blockdev`).
+- FAT32 data-flush failure injection verifies that a failed new-file data flush does not publish its directory-entry cluster/size and that the allocated cluster is reclaimed (`make test-fat32`).
 - ACPI FADT/DSDT discovery, bounded static AML `_S5_` extraction, and mockable PM1 soft-off request/fallback paths (`make test-acpi`).
 
 The workflow also builds and validates the kernel and packages a BIOS/UEFI ISO. The interrupt-frame test is an ABI/layout check; it is not an end-to-end hardware interrupt or spurious-interrupt test. The memory and paging tests cover selected host-side paths, not all hardware memory configurations.
