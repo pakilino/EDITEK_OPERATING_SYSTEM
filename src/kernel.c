@@ -4688,6 +4688,17 @@ void kmain(void) {
                     ahci_hba_enabled =
                         editek_ahci_hba_prepare(&mmio_ops, 100000u) ==
                         EDI_AHCI_HBA_PREPARE_OK;
+                    if (ahci_hba_enabled) {
+                        unsigned sata_count = 0;
+                        uint32_t sata_mask = 0;
+                        if (editek_ahci_scan_sata_ports(
+                                hba, &sata_mask, &sata_count)) {
+                            (void)sata_mask;
+                            boot_diag(sata_count
+                                ? "EDITEK AHCI: ACTIVE SATA PORTS DISCOVERED - DMA PENDING\\r\\n"
+                                : "EDITEK AHCI: NO ACTIVE SATA PORTS\\r\\n");
+                        }
+                    }
                 }
             }
         }

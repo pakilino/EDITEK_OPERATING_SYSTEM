@@ -89,7 +89,31 @@ static void test_hba_prepare(void) {
     assert(editek_ahci_hba_prepare(&ops,0)==EDI_AHCI_HBA_PREPARE_INVALID);
 }
 
+static void test_sata_port_scan(void) {
+    editek_ahci_hba_regs_t hba={0};
+    hba.capabilities=3u; /* Four ports are addressable. */
+    hba.ports_implemented=0x0fu;
+    hba.ports[0].sata_status=0x00000103u;
+    hba.ports[0].signature=EDI_AHCI_SIG_SATA;
+    hba.ports[1].sata_status=0x00000103u;
+    hba.ports[1].signature=EDI_AHCI_SIG_ATAPI;
+    hba.ports[2].sata_status=0x00000003u; /* Link is not active. */
+    hba.ports[2].signature=EDI_AHCI_SIG_SATA;
+    hba.ports[3].sata_status=0x00000103u;
+    hba.ports[3].signature=EDI_AHCI_SIG_SATA;
+    uint32_t mask=0;
+    unsigned count=0;
+    assert(editek_ahci_scan_sata_ports(&hba,&mask,&count));
+    assert(mask==0x09u && count==2u);
+    hba.capabilities=UINT32_MAX;
+    mask=0x55u; count=7u;
+    assert(!editek_ahci_scan_sata_ports(&hba,&mask,&count));
+    assert(mask==0x55u && count==7u);
+    assert(!editek_ahci_scan_sata_ports(NULL,&mask,&count));
+}
+
 int main(void) {
+    test_sata_port_scan();
     test_hba_prepare();
     ahci_test_memory_t memory = {0};
     for (unsigned i=0;i<8;i++) memory.physical[i]=0x500000u+(uint64_t)i*4096u;
