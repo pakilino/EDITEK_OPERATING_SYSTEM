@@ -463,7 +463,7 @@ static void draw_start_menu(struct limine_framebuffer *fb) {
 static void desktop(struct limine_framebuffer *fb, int active_app);
 
 /* Built-in application state is kept with its owning window slot. */
-#define FILES_EDITOR_MAX 1024u
+#define FILES_EDITOR_MAX 8192u
 typedef struct {
     int directory;
     int selected;
@@ -565,7 +565,7 @@ static void files_begin_edit(int node) {
         return;
     }
     if (entry->size > FILES_EDITOR_MAX) {
-        files_status = "TEXT EDIT LIMIT IS 1024 BYTES";
+        files_status = "TEXT EDIT LIMIT IS 8192 BYTES";
         return;
     }
     size_t length = 0;
@@ -1946,7 +1946,7 @@ static void files_begin_fat_edit(void) {
     fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
     if ((entry->attributes & (0x01u | 0x08u | 0x10u)) ||
         entry->size > FILES_EDITOR_MAX) {
-        files_status = "FAT32 FILE IS PROTECTED OR EXCEEDS 1024 BYTES";
+        files_status = "FAT32 FILE IS PROTECTED OR EXCEEDS 8192 BYTES";
         return;
     }
     if (!volume->mounted || !volume->device || !volume->device->write ||
