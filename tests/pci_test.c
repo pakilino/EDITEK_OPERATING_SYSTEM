@@ -72,6 +72,17 @@ int main(void) {
     cfgmock.cfg[0][6][0][1]=0x00000001u;
     assert(!editek_pci_enable_memory_space(rd16,wr16,&cfgmock,0,6,0));
     assert(!editek_pci_enable_memory_space(0,wr16,&cfgmock,0,6,0));
+    cfgmock.reject_write=0;
+    cfgmock.cfg[0][7][0][1]=0xBEEF0001u;
+    assert(editek_pci_enable_bus_master(rd16,wr16,&cfgmock,0,7,0));
+    assert(rd16(&cfgmock,0,7,0,0x04)==0x0005u);
+    assert((cfgmock.cfg[0][7][0][1]>>16)==0xBEEFu);
+    unsigned writes_after_enable=cfgmock.writes;
+    assert(editek_pci_enable_bus_master(rd16,wr16,&cfgmock,0,7,0));
+    assert(cfgmock.writes==writes_after_enable);
+    assert(editek_pci_disable_bus_master(rd16,wr16,&cfgmock,0,7,0));
+    assert(rd16(&cfgmock,0,7,0,0x04)==0x0001u);
+    assert(!editek_pci_disable_bus_master(0,wr16,&cfgmock,0,7,0));
     assert(!editek_pci_is_ahci_controller(1,1));
     assert(editek_pci_is_nvme_controller(1,8));
     assert(!editek_pci_is_nvme_controller(1,6));
