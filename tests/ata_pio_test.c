@@ -51,11 +51,21 @@ static void test_identify_flush_capabilities(void) {
     assert(!ata_pio_identify_flush_ext_supported(0x6000u, 0));
 
     /* An enabled or ambiguously enabled write cache needs a flush command. */
-    assert(!ata_pio_identify_write_cache_may_be_enabled(0u, 0u, 0u));
-    assert(!ata_pio_identify_write_cache_may_be_enabled(0x0020u, 0u, 0x4000u));
-    assert(ata_pio_identify_write_cache_may_be_enabled(0x0020u, 0x0020u, 0x4000u));
-    assert(!ata_pio_identify_write_cache_may_be_enabled(0x0020u, 0u, 0x4000u));
-    assert(ata_pio_identify_write_cache_may_be_enabled(0x0020u, 0u, 0u));
+    /* A valid word 83 can establish that write cache is unsupported. */
+    assert(!ata_pio_identify_write_cache_may_be_enabled(
+        0x4000u, 0u, 0u, 0x4000u));
+    /* If word 83 is invalid, word 82 cannot prove that cache is absent. */
+    assert(ata_pio_identify_write_cache_may_be_enabled(
+        0u, 0u, 0u, 0x4000u));
+    assert(ata_pio_identify_write_cache_may_be_enabled(
+        0xC000u, 0u, 0u, 0x4000u));
+    /* Supported cache with invalid word 87 is conservatively considered on. */
+    assert(ata_pio_identify_write_cache_may_be_enabled(
+        0x4000u, 0x0020u, 0u, 0u));
+    assert(ata_pio_identify_write_cache_may_be_enabled(
+        0x4000u, 0x0020u, 0x0020u, 0x4000u));
+    assert(!ata_pio_identify_write_cache_may_be_enabled(
+        0x4000u, 0x0020u, 0u, 0x4000u));
 }
 
 static void test_identify_lba48_capacity(void) {
