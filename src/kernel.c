@@ -2683,7 +2683,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+20,y+(int)wh-30,
                           "FOLDER NAME: UP TO 255 PRINTABLE ASCII CHARACTERS",muted,1);
         } else if (files_view_mode == 2 && files_mode == 7) {
-            draw_text(fb,x+20,y+82,"FAT32 TEXT EDITOR - 16 KIБ (16384 BYTE) LIMIT",white,1);
+            draw_text(fb,x+20,y+82,"FAT32 TEXT EDITOR - 16 KB (16384 BYTE) LIMIT",white,1);
             files_build_editor_display();
             size_t cursor_line = files_editor_cursor_line((int)ww-40);
             size_t visible_lines = wh > 170u ? (wh - 170u) / 9u : 1u;
@@ -2780,7 +2780,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     draw_text(fb,x+(int)ww-92,row_y,"FILE",muted,1);
             }
             if (files_mode == 4) {
-                draw_text(fb,x+20,y+82,"TEXT EDITOR - 16 KIB (16384 BYTE) LIMIT",white,1);
+                draw_text(fb,x+20,y+82,"TEXT EDITOR - 16 KB (16384 BYTE) LIMIT",white,1);
                 files_build_editor_display();
                 size_t cursor_line = files_editor_cursor_line((int)ww-40);
                 size_t visible_lines = wh > 170u ? (wh - 170u) / 9u : 1u;
