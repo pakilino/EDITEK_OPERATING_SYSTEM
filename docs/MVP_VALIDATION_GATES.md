@@ -18,7 +18,7 @@ This checklist separates implementation evidence, automated CI evidence, and own
 | File Manager | EDITEKFS create/read/write/rename/move/copy/delete; FAT32 browse/import; ASCII LFN file/folder creation up to 255 characters; LFN rename with directory-record relocation when additional slots are required; LFN slot reclamation on deletion; regular-file and folder copy/move between FAT32 volumes and EDITEKFS (16 MiB limit when EDITEKFS participates). | editor support beyond 32,768 printable-ASCII bytes, FAT32-to-EDITEKFS imports of nested names longer than 24 characters, and owner validation of graphical workflows/persistence. Recursive folder transfers in both directions are limited to eight levels and 16 MiB per file. |
 | UEFI installer | Selects writable FAT32 EFI System Partitions, explicit confirmation, non-formatting copy, payload validation, read-back verification. | Does not create firmware NVRAM entries. Owner must verify installation and boot from a disposable GPT disk. |
 | Desktop/input | Desktop shell, app windows, taskbar, keyboard routing, mouse detection, Settings and Diagnostics. | Owner must verify keyboard/mouse, focus, move/resize/minimize/restore/close, task switching, and responsiveness on target hardware. |
-| Power | Flushes writable disks before shutdown/restart; safe halt and legacy reset request. | ACPI soft-off is not implemented. Verify the reset path; shutdown currently requires physical power-off after safe halt. |
+| Power | Flushes writable disks before shutdown/restart; safe halt and legacy reset request. ACPI FADT/DSDT discovery now extracts static AML _S5_ sleep types and bounded legacy PM1 metadata with host tests. | ACPI soft-off is not implemented: SCI enable and PM1 sleep-register writes are not wired; extended GAS blocks are unsupported. Verify the reset path; shutdown still requires physical power-off after safe halt. |
 | Native apps | Native executable/package path and included Hello, Window Demo, and Notepad packages. | Owner must verify install/launch/uninstall behavior and ensure failed installs are not left marked installed. |
 | Release | CI creates ISO artifacts and checksums. | Record supported hardware, known limitations, recovery steps, release notes, and owner test evidence. |
 
@@ -81,6 +81,6 @@ Do not claim universal x86-64 compatibility, AHCI/NVMe support, Secure Boot supp
 ## Immediate engineering follow-ups
 
 1. Improve the built-in editor beyond 32,768 printable-ASCII bytes and consider Unicode LFN support.
-2. Finish desktop interaction and power-management engineering where feasible; ACPI soft-off requires validated firmware table/AML handling and must fail safely when unsupported.
+2. Finish desktop interaction and power management: add bounded SCI enable and PM1 sleep writes only for validated legacy I/O blocks, with mocked host tests and safe fallback when unsupported. FADT/DSDT and static _S5_ parsing are now host-tested; extended GAS handling remains deferred.
 3. Keep the UEFI installer non-destructive and document manual firmware boot-entry creation.
 4. Generate the final release ISO only from the reviewed, known-good MVP branch; the owner performs all ISO boot and hardware validation.
