@@ -7,6 +7,17 @@
 #define ATA_PIO_LBA28_SECTOR_LIMIT 0x10000000ULL
 #define ATA_PIO_LBA48_SECTOR_LIMIT 0x0001000000000000ULL
 
+/* Status 0x00 and 0xFF indicate an absent/floating ATA device. A completed
+   command must also have BSY and DRQ clear and no ERR/DF bits set. */
+static inline int ata_pio_status_valid(uint8_t status) {
+    return status != 0u && status != 0xFFu;
+}
+
+static inline int ata_pio_status_idle(uint8_t status) {
+    return ata_pio_status_valid(status) &&
+           !(status & (0x01u | 0x08u | 0x20u | 0x80u));
+}
+
 /* Validate a transfer against device capacity and LBA28 addressability. */
 static inline int ata_pio_lba28_range_valid(uint64_t lba, uint32_t count,
                                             uint64_t sector_count) {

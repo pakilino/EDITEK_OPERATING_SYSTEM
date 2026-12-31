@@ -67,18 +67,11 @@ static void io_delay(uint16_t control) {
     (void)inb(control);
     (void)inb(control);
 }
-static int wait_not_busy(uint16_t io) {
-    for (uint32_t i = 0; i < 1000000; ++i) {
-        uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
-        if (status == 0xFF) return 0;
-        if (!(status & ATA_SR_BSY)) return !(status & (ATA_SR_ERR | ATA_SR_DF));
-    }
-    return 0;
-}
 static int wait_data(uint16_t io) {
     for (uint32_t i = 0; i < 1000000; ++i) {
         uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
-        if (status == 0xFF || (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
+        if (!ata_pio_status_valid(status) ||
+            (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
         if (!(status & ATA_SR_BSY) && (status & ATA_SR_DRQ)) return 1;
     }
     return 0;
@@ -88,8 +81,18 @@ static int wait_data(uint16_t io) {
 static int wait_idle(uint16_t io) {
     for (uint32_t i = 0; i < 1000000; ++i) {
         uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
-        if (status == 0xFF || (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
+        if (!ata_pio_status_valid(status) ||
+            (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
         if (!(status & (ATA_SR_BSY | ATA_SR_DRQ))) return 1;
+    }
+    return 0;
+}
+static int wait_not_busy(uint16_t io) {
+    for (uint32_t i = 0; i < 1000000; ++i) {
+        uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
+        if (!ata_pio_status_valid(status) ||
+            (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
+        if (!(status & ATA_SR_BSY)) return 1;
     }
     return 0;
 }
@@ -101,13 +104,14 @@ static void select_device(const ata_device_t *d, int lba48) {
 }
 static int identify(ata_device_t *d) {
     select_device(d, 0);
+    if (!wait_idle(d->io)) return 0;
     outb((uint16_t)(d->io + ATA_REG_SECCOUNT0), 0);
     outb((uint16_t)(d->io + ATA_REG_LBA0), 0);
     outb((uint16_t)(d->io + ATA_REG_LBA1), 0);
     outb((uint16_t)(d->io + ATA_REG_LBA2), 0);
     outb((uint16_t)(d->io + ATA_REG_COMMAND), ATA_CMD_IDENTIFY);
     uint8_t status = inb((uint16_t)(d->io + ATA_REG_STATUS));
-    if (status == 0 || status == 0xFF) return 0;
+    if (!ata_pio_status_valid(status)) return 0;
     if (!wait_not_busy(d->io)) return 0;
     if (inb((uint16_t)(d->io + ATA_REG_LBA1)) != 0 ||
         inb((uint16_t)(d->io + ATA_REG_LBA2)) != 0) return 0;
@@ -115,6 +119,7 @@ static int identify(ata_device_t *d) {
     uint16_t identify_data[256];
     for (unsigned i = 0; i < 256; ++i)
         identify_data[i] = inw((uint16_t)(d->io + ATA_REG_DATA));
+    if (!wait_idle(d->io)) return 0;
     /* Reject logical sector sizes the 512-byte block layer cannot represent. */
     if (!ata_pio_identify_512byte_sectors_valid(identify_data[106],
                                                  identify_data[117],
@@ -168,7 +173,7 @@ static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count,
         uint32_t batch = d->lba48
             ? (count > 65535u ? 65535u : count)
             : (count > 255u ? 255u : count);
-        if (!wait_not_busy(d->io)) return 0;
+        if (!wait_idle(d->io)) return 0;
         select_device(d, d->lba48);
         if (d->lba48) {
             /* ATA LBA48 task-file writes send the high-order bytes first. */
@@ -219,7 +224,7 @@ static int ata_write(block_device_t *bd, uint64_t lba, uint32_t count,
         uint32_t batch = d->lba48
             ? (count > 65535u ? 65535u : count)
             : (count > 255u ? 255u : count);
-        if (!wait_not_busy(d->io)) return 0;
+        if (!wait_idle(d->io)) return 0;
         select_device(d, d->lba48);
         if (d->lba48) {
             outb((uint16_t)(d->io + ATA_REG_FEATURES), 0);
@@ -276,12 +281,14 @@ static void ata_flush_diag(const char *prefix, uint8_t status) {
 #endif
 
 static int wait_flush_complete(uint16_t io) {
-    /* CACHE FLUSH has no data phase: ATA completion is BSY=0 with no ERR/DF.
-       Use a longer deadline because rotating/virtual devices may flush slowly. */
+    /* CACHE FLUSH has no data phase: completion requires BSY=DRQ=ERR=DF=0.
+       Delay after command issue before polling so stale pre-command DRDY is
+       not mistaken for completion. Allow extra time for slow devices. */
     for (uint32_t i = 0; i < 10000000u; ++i) {
         uint8_t status = inb((uint16_t)(io + ATA_REG_STATUS));
-        if (status == 0xFF || (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
-        if (!(status & ATA_SR_BSY)) return 1;
+        if (ata_pio_status_idle(status)) return 1;
+        if (!ata_pio_status_valid(status) ||
+            (status & (ATA_SR_ERR | ATA_SR_DF))) return 0;
         __asm__ volatile ("pause");
     }
     return 0;
@@ -300,9 +307,10 @@ static int ata_flush(block_device_t *bd) {
         return 0;
     }
     select_device(d, d->lba48);
-    if (!wait_not_busy(d->io)) return 0;
+    if (!wait_idle(d->io)) return 0;
     outb((uint16_t)(d->io + ATA_REG_COMMAND),
          d->flush_ext ? ATA_CMD_CACHE_FLUSH_EXT : ATA_CMD_CACHE_FLUSH);
+    io_delay(d->control);
     if (!wait_flush_complete(d->io)) {
 #ifdef EDITEK_QEMU_STORAGE_TEST
         ata_flush_diag("EDITEK ATA FLUSH POST-STATUS", inb((uint16_t)(d->io + ATA_REG_STATUS)));

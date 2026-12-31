@@ -40,6 +40,17 @@ static void test_write_persistence_policy(void) {
     assert(!ata_pio_write_persistence_supported(0, 1));
 }
 
+static void test_status_validation(void) {
+    assert(!ata_pio_status_idle(0x00u));
+    assert(!ata_pio_status_idle(0xFFu));
+    assert(!ata_pio_status_idle(0x80u)); /* BSY */
+    assert(!ata_pio_status_idle(0x08u)); /* DRQ */
+    assert(!ata_pio_status_idle(0x01u)); /* ERR */
+    assert(!ata_pio_status_idle(0x20u)); /* DF */
+    assert(ata_pio_status_idle(0x40u));  /* DRDY */
+    assert(ata_pio_status_idle(0x50u));  /* DRDY | DSC */
+}
+
 static void test_identify_flush_capabilities(void) {
     /* Word 83 validity gates both standard and extended flush commands. */
     assert(ata_pio_identify_flush_supported(0x5000u, 0));
@@ -117,6 +128,7 @@ static void test_identify_logical_sector_size(void) {
 }
 
 int main(void) {
+    test_status_validation();
     test_lba28_ranges();
     test_lba48_ranges();
     test_identify_lba48_capacity();
