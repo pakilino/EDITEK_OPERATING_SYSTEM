@@ -253,6 +253,33 @@ static inline editek_ahci_device_type_t editek_ahci_port_device_type(
     }
 }
 
+/* Read-only scan: reports active SATA disks only; no port engine is started. */
+static inline int editek_ahci_scan_sata_ports(
+    volatile editek_ahci_hba_regs_t *hba, uint32_t *sata_port_mask,
+    unsigned *sata_port_count) {
+    if (!hba || !sata_port_mask || !sata_port_count) return 0;
+    uint32_t cap = hba->capabilities;
+    uint32_t implemented = hba->ports_implemented;
+    if (cap == UINT32_MAX) return 0;
+
+    uint32_t found_mask = 0;
+    unsigned found_count = 0;
+    unsigned limit = editek_ahci_cap_port_count(cap);
+    for (unsigned port = 0; port < limit; ++port) {
+        if (!editek_ahci_port_implemented(implemented, port)) continue;
+        uint32_t status = hba->ports[port].sata_status;
+        uint32_t signature = hba->ports[port].signature;
+        if (editek_ahci_port_device_type(status, signature) ==
+            EDI_AHCI_DEVICE_SATA) {
+            found_mask |= 1u << port;
+            ++found_count;
+        }
+    }
+    *sata_port_mask = found_mask;
+    *sata_port_count = found_count;
+    return 1;
+}
+
 /* CAP.NP and CAP.NCS are zero-based maximum indices. */
 static inline unsigned editek_ahci_cap_port_count(uint32_t cap) {
     return (unsigned)(cap & 0x1fu) + 1u;
