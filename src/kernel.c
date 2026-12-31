@@ -1439,43 +1439,6 @@ static void files_confirm_uninstall(void) {
     files_status = success ? "APPLICATION UNINSTALLED" : "APPLICATION UNINSTALL FAILED";
     files_clamp_selection();
 }
-static void files_partition_device_text(size_t index, char *out,
-                                          size_t capacity) {
-    if (!out || !capacity) return;
-    out[0] = 0;
-    if (index >= storage_partition_count ||
-        !storage_partitions[index].parent) return;
-    const block_device_t *disk = storage_partitions[index].parent;
-    const char *name = disk->name ? disk->name : "UNKNOWN";
-    size_t pos = 0;
-    while (name[pos] && pos + 1u < capacity) {
-        out[pos] = name[pos];
-        ++pos;
-    }
-    const char *model = ata_pio_model(disk);
-    if (model && model[0] && pos + 1u < capacity)
-        out[pos++] = ' ';
-    for (size_t i = 0; model && model[i] && i < 8u &&
-         pos + 1u < capacity; ++i)
-        out[pos++] = model[i];
-    if (pos + 1u < capacity) out[pos++] = ' ';
-    uint64_t disk_size = disk->sector_count / 2048u;
-    const char *suffix = " MiB";
-    if (disk_size >= 1024u) {
-        disk_size /= 1024u;
-        suffix = " GiB";
-    }
-    char digits[20];
-    size_t count = 0;
-    do {
-        digits[count++] = (char)('0' + (disk_size % 10u));
-        disk_size /= 10u;
-    } while (disk_size && count < sizeof(digits));
-    while (count && pos + 1u < capacity) out[pos++] = digits[--count];
-    for (size_t i = 0; suffix[i] && pos + 1u < capacity; ++i)
-        out[pos++] = suffix[i];
-    out[pos] = 0;
-}
 static void files_partition_size_text(size_t index, char *out,
                                        size_t capacity) {
     if (!out || !capacity) return;
