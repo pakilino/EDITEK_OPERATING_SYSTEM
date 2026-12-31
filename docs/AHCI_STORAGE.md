@@ -16,7 +16,7 @@ The path currently performs:
 8. Starting FIS reception with bounded polling, issuing IDENTIFY DEVICE, and validating capacity and logical-sector information.
 9. Registering identified devices with the common block-device API so the existing partition, FAT32, VFS, and power-off flush paths can use the AHCI backend.
 
-The block driver serializes commands through slot zero and uses polling rather than interrupts or NCQ. READ DMA EXT and WRITE DMA EXT transfer at most eight 512-byte sectors per command through a 4 KiB bounce buffer. FLUSH CACHE or FLUSH CACHE EXT is used when the drive advertises a supported command.
+The block driver serializes commands through slot zero and uses polling rather than interrupts or NCQ. READ DMA EXT and WRITE DMA EXT transfer at most eight 512-byte sectors per command through a 4 KiB bounce buffer. FLUSH CACHE or FLUSH CACHE EXT is used when the drive advertises a supported command. Writable registration is conservative: IDENTIFY word 83 must validate the word 82 cache-support bit, and word 87 must validate the word 85 enabled-state bit. If a possibly supported write cache cannot be proven disabled and no valid flush command is advertised, the disk is exposed read-only.
 
 ## Current support limits
 
