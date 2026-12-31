@@ -1227,22 +1227,29 @@ static void test_delete_lfn_file(block_device_t *device) {
 static void test_rename_entry(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
-    fat32_dirent_t original, second, old_directory, entries[8];
+    fat32_dirent_t original, second, old_directory, entries[64];
     size_t count = 0u;
+    const uint8_t payload[] = "rename must preserve file data";
     assert(fat32_mount(&fs, device));
     assert(fat32_create_file(&fs, 0, "OLD.TXT", &original));
+    assert(fat32_write_file(&fs, &original, payload, sizeof(payload)));
     assert(fat32_create_file(&fs, 0, "OTHER.TXT", &second));
     assert(fat32_rename_entry(&fs, fs.root_cluster, &original, "NEW.TXT"));
     assert(fat32_create_directory(&fs, 0, "OLDDIR", &old_directory));
     assert(fat32_rename_entry(&fs, fs.root_cluster, &old_directory, "NEWDIR"));
-    assert(fat32_list_root(&fs, entries, 8u, &count));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
     fat32_dirent_t renamed, long_name;
     assert(find_named_entry(entries, count, "NEW.TXT", &renamed));
     assert(find_named_entry(entries, count, "NEWDIR", 0));
     assert(!find_named_entry(entries, count, "OLDDIR", 0));
     assert(!find_named_entry(entries, count, "OLD.TXT", 0));
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &renamed, "long-name.txt"));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
+    assert(find_named_entry(entries, count, "long-name.txt", &renamed));
+    uint8_t readback[sizeof(payload)];
+    assert(fat32_read_file(&fs, &renamed, 0u, readback, sizeof(readback)));
+    assert(memcmp(readback, payload, sizeof(payload)) == 0);
     assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "OTHER.TXT"));
-    assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "long-name.txt"));
     assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "../BAD.TXT"));
     assert(!fat32_rename_entry(&fs, fs.root_cluster, &renamed, "BAD."));
 
@@ -1254,20 +1261,32 @@ static void test_rename_entry(block_device_t *device) {
     assert(!fat32_rename_entry(&ro_fs, ro_fs.root_cluster, &renamed,
                                "READONLY.TXT"));
 
-    /* Existing LFN slots can be renamed in place, then converted to 8.3. */
+    /* Expand an existing LFN from two slots to the full 255-character name. */
     make_volume();
     fs = (fat32_fs_t){0};
     assert(fat32_mount(&fs, device));
     assert(fat32_create_file_lfn13(&fs, 0, "limine.conf", &long_name));
-    assert(!fat32_rename_entry(&fs, fs.root_cluster, &long_name,
-                               "EDITEK-BOOT.TXT"));
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &long_name,
+                              "EDITEK-BOOT.TXT"));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
+    assert(find_named_entry(entries, count, "EDITEK-BOOT.TXT", &long_name));
+    char maximum_name[FAT32_NAME_MAX + 1u];
+    for (size_t i = 0u; i < 251u; ++i)
+        maximum_name[i] = (char)('A' + (i % 26u));
+    maximum_name[251] = '.';
+    maximum_name[252] = 'T';
+    maximum_name[253] = 'X';
+    maximum_name[254] = 'T';
+    maximum_name[255] = 0;
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &long_name, maximum_name));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
+    assert(find_named_entry(entries, count, maximum_name, &long_name));
     assert(fat32_rename_entry(&fs, fs.root_cluster, &long_name, "EDITEK.txt"));
-    assert(!fat32_rename_entry(&fs, fs.root_cluster, &long_name, "APP.EDP"));
-    assert(fat32_list_root(&fs, entries, 8u, &count));
-    assert(find_named_entry(entries, count, "EDITEK.txt", 0));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
+    assert(find_named_entry(entries, count, "EDITEK.txt", &long_name));
     assert(!find_named_entry(entries, count, "limine.conf", 0));
     assert(fat32_rename_entry(&fs, fs.root_cluster, &long_name, "SHORT.TXT"));
-    assert(fat32_list_root(&fs, entries, 8u, &count));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
     assert(find_named_entry(entries, count, "SHORT.TXT", 0));
     assert(!find_named_entry(entries, count, "EDITEK.txt", 0));
 }
