@@ -117,6 +117,11 @@ int editek_ahci_port_dma_release(
     editek_ahci_port_dma_resources_t *resources,
     const editek_ahci_dma_allocator_t *allocator);
 
+/* Quiesce any implemented port before enabling controller bus mastering. */
+editek_ahci_port_dma_program_status_t editek_ahci_port_quiesce(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    uint32_t poll_limit);
+
 /* Stop both port engines with bounded waits, then program CLB/FB.
    This does not enable PCI bus mastering or restart either engine. */
 editek_ahci_port_dma_program_status_t editek_ahci_port_dma_program(
