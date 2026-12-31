@@ -79,7 +79,7 @@ static uint32_t port_mock_read(void *context, unsigned port, uint32_t offset) {
 static int port_mock_write(void *context, unsigned port, uint32_t offset,
                            uint32_t value) {
     port_mock_t *m=context;
-    if (port!=2u || (offset&3u) || offset/4u>=13u ||
+    if (port!=2u || (offset&3u) || offset/4u>=15u ||
         offset==m->fail_offset) return 0;
     if (m->w1c_semantics &&
         (offset==EDI_AHCI_PORT_REG_IS || offset==EDI_AHCI_PORT_REG_SERR)) {
