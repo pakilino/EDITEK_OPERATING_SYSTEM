@@ -6,21 +6,17 @@ This is one integrated product target, not a sequence of user-facing stages. Wor
 
 **First-release direction:** EDITEK OS will target a smaller, genuinely usable real-PC MVP before the full long-term feature set is complete. The MVP's required scope and acceptance gates are defined in [MINIMAL_RELEASE.md](MINIMAL_RELEASE.md). This roadmap remains the long-term destination; deferred capabilities here must not block the first release unless they are necessary for the explicitly supported hardware profile or safe operation.
 
-## Boot regression recovery baseline — 2026-12-30
+## Current boot baseline and MVP integration — 2026-12-31
 
-The owner confirms that workflow [#2163](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52694378827), commit `241851da5865150f5c00e94062883b311ea476c8` on `feat/p0-baseline-reconciliation`, is the last ISO that reaches the working desktop. Later workflows on `feat/ahci-controller-discovery` are reported to boot but display a black screen. The AHCI branch diverged from an earlier common ancestor and is 132 commits behind the #2163 baseline; do not treat its successful CI builds as proof of a working desktop.
+The owner confirmed build [#2618](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52839731117), source commit `e598fac5b4979ff5959c9b39d884ac3c4adb0573`, as the working desktop baseline that fixed the black-screen regression. Preserve this commit as the recovery point. The owner performs all ISO boot tests; CI must never boot generated ISOs.
 
-Recovery work is maintained on `feat/black-screen-recovery-2163`. Recovery work must start from the exact #2163 commit, preserve its working desktop and existing P0 functionality, then reintroduce later changes selectively with focused regression coverage. Do not boot or test generated ISOs in CI; the owner will perform manual ISO testing.
+Active engineering continues on `feat/fat32-file-manager-create-2572`, head `a7a8f5cc00309abd76f09e5ee0a17c56648db018`. Workflows [#2997](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031011641) through [#3000](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/53031054713) passed on the recent package-management and AHCI safety changes. This proves the configured host tests, kernel build, and ISO packaging steps passed; it does not prove that the latest ISO boots or that hardware devices work correctly.
 
-## Current baseline and honest status
+PR [#116](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/pull/116) remains open and unmerged, targeting `feat/black-screen-recovery-2163`. The active branch is ahead of that base by 117 commits and has no base commits missing. Keep the PR as the integration review boundary; do not describe its changes as merged into `main`. PR #117 remains divergent and must not be merged blindly.
 
-The default branch `main` is currently at commit `68383a5d8f2cfe852c610003b6ae87d3d781cea7`. Its latest recorded build is [workflow #1930](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52505671356), which completed successfully. This proves that the workflow's host-side checks, kernel build, and ISO packaging steps passed; it does not prove that this ISO boots or that the OS is generally usable.
+The active branch now contains an initial AHCI SATA DMA block-device path integrated with partition scanning and FAT32, ACPI S5 shutdown support with bounded fallback, a writable FAT32 File Manager, and the UEFI installer fallback path. These are engineering implementations with host/CI evidence. AHCI controller/drive behavior, ACPI power-off, installer boot, graphical interactions, and storage persistence still require owner validation on the exact target PC and disposable disk.
 
-The owner's last explicitly confirmed working desktop baseline is [workflow #1931](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52520204366), built from commit `a28b4404cf5e9f1bca8a1bed9f4a51c0974662a2` on `rebuild/from-1781`. The owner reported that this ISO booted to a good desktop. Keep that branch and commit unchanged.
-
-A separate candidate correction is on [`feat/fix-user-syscall-selftest-capability`](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/tree/feat/fix-user-syscall-selftest-capability), commit `e8350ee80d265addcb94c5d4ae003ac1b626e3a7`. Its [workflow #1933](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52533759020) completed successfully after granting the boot-time user syscall self-test its required window capability. This branch is not part of `main`, and its ISO has not been reported as manually boot-tested. A successful build must not be described as a confirmed boot fix.
-
-See [FEATURE_STATUS.md](FEATURE_STATUS.md) for the current evidence-based feature matrix. Open pull requests on experimental development branches are proposals, not features already included in `main`. EDITEK OS remains an experimental prototype; major work remains in hardware support, networking, scheduling and process isolation, complete security, package lifecycle, installer/recovery, and owner-led validation.
+See [MINIMAL_RELEASE.md](MINIMAL_RELEASE.md), [MVP_VALIDATION_GATES.md](MVP_VALIDATION_GATES.md), and [FEATURE_STATUS.md](FEATURE_STATUS.md) for MVP scope, feature limits, and owner-run acceptance gates.
 
 ## Unified product requirements
 
