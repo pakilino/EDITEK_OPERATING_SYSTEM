@@ -2968,7 +2968,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+20,y+126,"NX MEMORY PROTECTION",muted,1);
         draw_text(fb,x+190,y+126,diagnostics_cpu.has_nx?"SUPPORTED":"UNAVAILABLE",
                   diagnostics_cpu.has_nx?white:muted,1);
-        draw_text(fb,x+20,y+152,"ATA PIO DISKS",muted,1);
+        draw_text(fb,x+20,y+152,"STORAGE DEVICES",muted,1);
         format_u64_decimal(diagnostics_storage_device_count,number);
         draw_text(fb,x+190,y+152,number,white,1);
         draw_text(fb,x+20,y+176,"PARTITIONS",muted,1);
@@ -2985,12 +2985,12 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                   !diagnostics_controllers.pci_ide_found?"NOT DETECTED":
                   (diagnostics_controllers.ide_compatibility_channels
                     ?"COMPATIBILITY MODE":"NATIVE MODE UNSUPPORTED"),white,1);
-        draw_text(fb,x+20,y+272,"AHCI / NVME",muted,1);
-        draw_text(fb,x+190,y+272,
-                  diagnostics_controllers.ahci_found
-                    ?"AHCI DETECTED - NO DRIVER":
-                  (diagnostics_controllers.nvme_found
-                    ?"NVME DETECTED - NO DRIVER":"NOT DETECTED"),white,1);
+        unsigned ahci_disk_count = 0;
+        for (unsigned port = 0; port < 32u; ++port)
+            if (ahci_port_identified[port]) ++ahci_disk_count;
+        draw_text(fb,x+20,y+272,"AHCI SATA DISKS",muted,1);
+        format_u64_decimal(ahci_disk_count,number);
+        draw_text(fb,x+190,y+272,number,white,1);
         draw_text(fb,x+20,y+296,"ACPI S5 TABLE / PM1",muted,1);
         int acpi_s5_metadata_ready = acpi_power_info.has_s5 &&
             acpi_power_info.pm1a_control_port &&
