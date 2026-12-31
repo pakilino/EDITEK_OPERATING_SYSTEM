@@ -1462,11 +1462,11 @@ static int fat32_delete_directory_recursive_internal(
         return 0;
 
     for (;;) {
-        fat32_dirent_t entries[4];
+        fat32_dirent_t entries[2];
         size_t count = 0u;
         int has_more = 0;
         if (!fat32_list_directory_page(fs, directory->first_cluster, 0u,
-                                       entries, 4u, &count, &has_more))
+                                       entries, 2u, &count, &has_more))
             return 0;
         (void)has_more;
         if (!count) break;
