@@ -1530,8 +1530,8 @@ static void files_copy_fat_selected(void) {
         return;
     }
     const fat32_dirent_t *entry = &files_fat_entries[files_selected];
-    if (entry->attributes & (0x08u | 0x10u)) {
-        files_status = "ONLY REGULAR FILES CAN BE COPIED";
+    if (entry->attributes & 0x08u) {
+        files_status = "VOLUME LABEL CANNOT BE COPIED";
         return;
     }
     files_clipboard_node = -1;
@@ -1550,8 +1550,8 @@ static void files_cut_fat_selected(void) {
         return;
     }
     const fat32_dirent_t *entry = &files_fat_entries[files_selected];
-    if (entry->attributes & (0x01u | 0x08u | 0x10u)) {
-        files_status = "FILE IS PROTECTED OR NOT MOVABLE";
+    if (entry->attributes & (0x01u | 0x08u)) {
+        files_status = "ITEM IS PROTECTED OR NOT MOVABLE";
         return;
     }
     fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
@@ -1855,8 +1855,8 @@ static void files_paste_fat_clipboard(void) {
         files_status = "SOURCE OR DESTINATION VOLUME UNAVAILABLE";
         return;
     }
-    if (files_fat_clipboard_entry.attributes & (0x08u | 0x10u)) {
-        files_status = "ONLY REGULAR FILES CAN BE COPIED";
+    if (files_fat_clipboard_entry.attributes & 0x08u) {
+        files_status = "VOLUME LABEL CANNOT BE COPIED";
         return;
     }
     if (files_fat_clipboard_cut &&
@@ -1895,9 +1895,13 @@ static void files_paste_fat_clipboard(void) {
             return;
         }
         if (exists) continue;
-        if (fat32_copy_file(source_volume, &files_fat_clipboard_entry,
-                            destination_volume, parent_pointer,
-                            copy_name, &copied)) {
+        int copy_result = (files_fat_clipboard_entry.attributes & 0x10u)
+            ? fat32_copy_directory(source_volume,
+                &files_fat_clipboard_entry, destination_volume,
+                parent_pointer, copy_name, &copied)
+            : fat32_copy_file(source_volume, &files_fat_clipboard_entry,
+                destination_volume, parent_pointer, copy_name, &copied);
+        if (copy_result) {
             copied_ok = 1;
             break;
         }
@@ -1908,7 +1912,11 @@ static void files_paste_fat_clipboard(void) {
     }
 
     if (files_fat_clipboard_cut) {
-        if (!fat32_delete_file(source_volume, &files_fat_clipboard_entry)) {
+        int removed = (files_fat_clipboard_entry.attributes & 0x10u)
+            ? fat32_delete_directory_recursive(source_volume,
+                &files_fat_clipboard_entry)
+            : fat32_delete_file(source_volume, &files_fat_clipboard_entry);
+        if (!removed) {
             files_fat_clipboard_valid = 0;
             files_status = "COPIED BUT SOURCE DELETE FAILED";
             files_load_fat_directory();
