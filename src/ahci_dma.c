@@ -150,6 +150,44 @@ static int wait_port_command_clear(const editek_ahci_port_mmio_ops_t *ops,
     return 0;
 }
 
+editek_ahci_port_dma_program_status_t editek_ahci_port_quiesce(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    uint32_t poll_limit) {
+    if (!ops || !ops->read32 || !ops->write32 || port >= 32u ||
+        !poll_limit)
+        return EDI_AHCI_PORT_DMA_PROGRAM_INVALID;
+    uint32_t command = ops->read32(ops->context, port,
+                                   EDI_AHCI_PORT_REG_CMD);
+    if (command == UINT32_MAX)
+        return EDI_AHCI_PORT_DMA_PROGRAM_INVALID;
+    if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CMD,
+                      command & ~EDI_AHCI_PXCMD_ST))
+        return EDI_AHCI_PORT_DMA_PROGRAM_WRITE_FAILED;
+    int stopped = wait_port_command_clear(ops, port, EDI_AHCI_PXCMD_CR,
+                                          poll_limit);
+    if (stopped < 0) return EDI_AHCI_PORT_DMA_PROGRAM_INVALID;
+    if (!stopped)
+        return EDI_AHCI_PORT_DMA_PROGRAM_COMMAND_STOP_TIMEOUT;
+
+    command = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_CMD);
+    if (command == UINT32_MAX)
+        return EDI_AHCI_PORT_DMA_PROGRAM_INVALID;
+    if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CMD,
+                      command & ~EDI_AHCI_PXCMD_FRE))
+        return EDI_AHCI_PORT_DMA_PROGRAM_WRITE_FAILED;
+    stopped = wait_port_command_clear(ops, port, EDI_AHCI_PXCMD_FR,
+                                      poll_limit);
+    if (stopped < 0) return EDI_AHCI_PORT_DMA_PROGRAM_INVALID;
+    if (!stopped)
+        return EDI_AHCI_PORT_DMA_PROGRAM_FIS_STOP_TIMEOUT;
+
+    if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_IE, 0u) ||
+        !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_IS, UINT32_MAX) ||
+        !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_SERR, UINT32_MAX))
+        return EDI_AHCI_PORT_DMA_PROGRAM_WRITE_FAILED;
+    return EDI_AHCI_PORT_DMA_PROGRAM_OK;
+}
+
 editek_ahci_port_dma_program_status_t editek_ahci_port_dma_program(
     const editek_ahci_port_mmio_ops_t *ops, unsigned port,
     const editek_ahci_port_dma_resources_t *resources,
