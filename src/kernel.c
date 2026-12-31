@@ -1478,12 +1478,12 @@ static void files_load_fat_directory(void) {
     int writable = volume->device && volume->device->write &&
                    volume->device->flush;
     files_status = files_fat_has_more
-        ? (writable ? "FAT32 PGDN NEXT PAGE  C DIR  N FILE  M RENAME  ENTER OPEN"
+        ? (writable ? "FAT32 PGDN NEXT  C DIR N FILE M RENAME P COPY X CUT V PASTE"
                     : "FAT32 READ ONLY  PGDN NEXT PAGE  ENTER OPEN")
         : (files_fat_page_start
-            ? (writable ? "FAT32 PGUP PREVIOUS PAGE  M RENAME" :
+            ? (writable ? "FAT32 PGUP PREVIOUS  P COPY X CUT V PASTE" :
                           "FAT32 READ ONLY  PGUP PREVIOUS PAGE")
-            : (writable ? "FAT32 C DIR  N FILE  M RENAME  D DELETE  ENTER OPEN  BACKSPACE UP"
+            : (writable ? "FAT32 C DIR N FILE M RENAME D DELETE P COPY X CUT V PASTE"
                         : "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP"));
 }
 static int files_fat_names_equal(const char *left, const char *right) {
@@ -1971,6 +1971,7 @@ static void reset_app_window_state(int app) {
         files_scroll = 0;
         files_mode = 0;
         files_fat_delete_pending = 0;
+        files_fat_clipboard_valid = 0;
         files_input_length = 0;
         files_input[0] = 0;
         files_status = "C FOLDER  N FILE  M RENAME  D DELETE  P COPY  X CUT  V PASTE  E EDIT";
@@ -3997,6 +3998,12 @@ static void desktop_task(void *argument) {
                 if(files_view_mode==0 && files_preview<0 && key==0x19) files_copy_selected(); /* P */
                 if(files_view_mode==0 && files_preview<0 && key==0x2D) files_cut_selected(); /* X */
                 if(files_view_mode==0 && files_preview<0 && key==0x2F) files_paste_clipboard(); /* V */
+                if(files_view_mode==2 && files_preview<0 && key==0x19)
+                    files_copy_fat_selected(); /* P: copy FAT32 file */
+                if(files_view_mode==2 && files_preview<0 && key==0x2D)
+                    files_cut_fat_selected(); /* X: move FAT32 file */
+                if(files_view_mode==2 && files_preview<0 && key==0x2F)
+                    files_paste_fat_clipboard(); /* V: paste to FAT32 directory */
                 if(files_view_mode==0 && files_preview<0 && key==0x31) files_begin_input(2,0); /* N */
                 if(files_view_mode==2 && files_preview<0 && key==0x31)
                     files_begin_input(6,0); /* N: create FAT32 file */
