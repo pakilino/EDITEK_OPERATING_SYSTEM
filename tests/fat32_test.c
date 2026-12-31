@@ -1039,12 +1039,22 @@ static void test_rename_entry(block_device_t *device) {
     assert(!fat32_rename_entry(&ro_fs, ro_fs.root_cluster, &renamed,
                                "READONLY.TXT"));
 
-    /* Use a fresh fixture with enough contiguous directory slots for the LFN. */
+    /* Existing LFN slots can be renamed in place, then converted to 8.3. */
     make_volume();
     fs = (fat32_fs_t){0};
     assert(fat32_mount(&fs, device));
     assert(fat32_create_file_lfn13(&fs, 0, "limine.conf", &long_name));
-    assert(!fat32_rename_entry(&fs, fs.root_cluster, &long_name, "SHORT.TXT"));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &long_name,
+                               "EDITEK-BOOT.TXT"));
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &long_name, "EDITEK.txt"));
+    assert(!fat32_rename_entry(&fs, fs.root_cluster, &long_name, "APP.EDP"));
+    assert(fat32_list_root(&fs, entries, 8u, &count));
+    assert(find_named_entry(entries, count, "EDITEK.txt", 0));
+    assert(!find_named_entry(entries, count, "limine.conf", 0));
+    assert(fat32_rename_entry(&fs, fs.root_cluster, &long_name, "SHORT.TXT"));
+    assert(fat32_list_root(&fs, entries, 8u, &count));
+    assert(find_named_entry(entries, count, "SHORT.TXT", 0));
+    assert(!find_named_entry(entries, count, "EDITEK.txt", 0));
 }
 
 static void test_full_directory_extension(block_device_t *device) {

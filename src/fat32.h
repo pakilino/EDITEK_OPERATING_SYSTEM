@@ -53,7 +53,7 @@ int fat32_delete_file(fat32_fs_t *fs, const fat32_dirent_t *file);
 /* Deletes an empty writable directory; non-empty and root directories are refused. */
 int fat32_delete_empty_directory(fat32_fs_t *fs,
                                  const fat32_dirent_t *directory);
-/* Renames a short-name (8.3) entry in its parent; LFN entries are refused. */
+/* Renames 8.3 entries or updates an existing LFN in place when the new name fits its current slots. */
 int fat32_rename_entry(fat32_fs_t *fs, uint32_t parent_cluster,
                        const fat32_dirent_t *entry, const char *new_name);
 /* Creates an empty regular 8.3 file; full directories grow by one cluster.
