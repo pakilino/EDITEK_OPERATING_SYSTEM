@@ -1115,7 +1115,63 @@ static void test_create_lfn_file(block_device_t *device) {
                            sizeof(recovered)));
     assert(memcmp(payload, recovered, sizeof(payload)) == 0);
     assert(!fat32_create_file_lfn13(&fs, 0, "limine.conf", &created));
-    assert(!fat32_create_file_lfn13(&fs, 0, "this-name-is-too-long", &created));
+    assert(fat32_create_file_lfn13(&fs, 0, "this-name-is-too-long", &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 3u);
+    assert(strcmp(entries[2].name, "this-name-is-too-long") == 0);
+}
+
+static void test_create_long_lfn_file(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t created, entries[4];
+    size_t count = 0u;
+    char name[FAT32_NAME_MAX + 1u];
+    assert(fat32_mount(&fs, device));
+
+    /* A 14-character name needs two LFN slots plus its short alias. */
+    assert(fat32_create_file_lfn13(&fs, 0, "EDITEK-BOOT.TXT", &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "EDITEK-BOOT.TXT") == 0);
+
+    /* Spaces and punctuation remain in the LFN while the alias is sanitized. */
+    make_volume();
+    fs = (fat32_fs_t){0};
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file_lfn13(&fs, 0,
+                                   "EDITEK OS Installer.txt", &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "EDITEK OS Installer.txt") == 0);
+
+    /* A maximum-length name crosses the original directory cluster boundary. */
+    for (size_t i = 0u; i < FAT32_NAME_MAX; ++i)
+        name[i] = (char)('A' + (i % 26u));
+    name[FAT32_NAME_MAX] = 0;
+    make_volume();
+    fs = (fat32_fs_t){0};
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file_lfn13(&fs, 0, name, &created));
+    assert(fat_entry_value(fs.root_cluster) >= 5u);
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, name) == 0);
+    assert(entries[1].directory_sector == 5u);
+    assert(entries[1].directory_offset == 5u * 32u);
+
+    /* Alias collisions and invalid trailing characters must not modify disk. */
+    uint8_t before[BLOCKDEV_SECTOR_SIZE];
+    memcpy(before, disk[5], sizeof(before));
+    assert(!fat32_create_file_lfn13(&fs, 0,
+        "ABCDEFANOTHERLONGNAME", &created));
+    assert(!fat32_create_file_lfn13(&fs, 0, "INVALID NAME. ", &created));
+    assert(memcmp(before, disk[5], sizeof(before)) == 0);
+
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u && strcmp(entries[1].name, name) == 0);
 }
 
 static void test_create_directories(block_device_t *device) {
@@ -1571,6 +1627,7 @@ int main(void) {
     test_uefi_installer(&device);
     test_full_directory_extension(&device);
     test_create_lfn_file(&device);
+    test_create_long_lfn_file(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
     test_active_fat_cluster_allocation(&device);
