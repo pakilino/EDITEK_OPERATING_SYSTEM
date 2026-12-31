@@ -729,8 +729,9 @@ static uint8_t storage_partition_fs_types[EDITEK_MAX_PARTITIONS];
 static fat32_fs_t fat32_volumes[EDITEK_MAX_PARTITIONS];
 static size_t fat32_volume_count;
 static size_t storage_partition_count;
-/* File Manager view: 0=EDITEKFS/VFS, 1=physical partitions, 2=FAT32 directory. */
+/* File Manager view: 0=EDITEKFS/VFS, 1=selected disk partitions, 2=FAT32 directory, 3=physical disk inventory. */
 static int files_view_mode;
+static size_t files_selected_disk_index;
 static size_t files_fat_volume_index;
 static uint32_t files_fat_cluster_stack[16];
 static size_t files_fat_depth;
@@ -1493,16 +1494,55 @@ static void files_partition_size_text(size_t index, char *out,
         out[pos++] = suffix[i];
     out[pos] = 0;
 }
-static void files_open_volume_view(void) {
-    if (!storage_partition_count) {
-        files_status = "NO PHYSICAL PARTITIONS DETECTED";
-        return;
+static size_t files_disk_partition_count(size_t disk_index) {
+    if (disk_index >= storage_count) return 0;
+    size_t count = 0;
+    for (size_t i = 0; i < storage_partition_count; ++i)
+        if (storage_partitions[i].parent == &storage_devices[disk_index])
+            ++count;
+    return count;
+}
+static size_t files_disk_partition_at(size_t disk_index, size_t ordinal) {
+    if (disk_index >= storage_count) return storage_partition_count;
+    for (size_t i = 0; i < storage_partition_count; ++i) {
+        if (storage_partitions[i].parent != &storage_devices[disk_index])
+            continue;
+        if (!ordinal) return i;
+        --ordinal;
     }
-    files_view_mode = 1;
+    return storage_partition_count;
+}
+static void files_disk_size_text(size_t index, char *out, size_t capacity) {
+    if (!out || !capacity) return;
+    out[0] = 0;
+    if (index >= storage_count) return;
+    uint64_t size = storage_devices[index].sector_count / 2048u;
+    const char *suffix = " MiB";
+    if (size >= 1024u) {
+        size /= 1024u;
+        suffix = " GiB";
+    }
+    char digits[20];
+    size_t count = 0, pos = 0;
+    do {
+        digits[count++] = (char)('0' + (size % 10u));
+        size /= 10u;
+    } while (size && count < sizeof(digits));
+    while (count && pos + 1u < capacity) out[pos++] = digits[--count];
+    for (size_t i = 0; suffix[i] && pos + 1u < capacity; ++i)
+        out[pos++] = suffix[i];
+    out[pos] = 0;
+}
+static void files_open_disk_view(void) {
+    files_view_mode = 3;
     files_selected = 0;
     files_scroll = 0;
     files_preview = -1;
-    files_status = "PHYSICAL PARTITIONS  ENTER OPEN FAT32  BACKSPACE RETURN";
+    files_status = storage_count
+        ? "SELECT DISK  ENTER VIEW PARTITIONS  R REFRESH  B EDITEK FILES"
+        : (diagnostics_controllers.nvme_found
+            ? "NO SUPPORTED DISKS - NVME DRIVER NOT AVAILABLE"
+            : "NO SUPPORTED PHYSICAL DISKS DETECTED");
 }
 static int files_import_fat32_selected(void) {
     if (files_view_mode != 2 || files_preview < 0 ||
@@ -2248,8 +2288,24 @@ static void files_begin_fat_edit(void) {
     files_status = "FAT32 TEXT EDITOR  CTRL+S SAVE  ESC CANCEL";
 }
 static void files_open_selected(void) {
+    if (files_view_mode == 3) {
+        if ((size_t)files_selected >= storage_count) {
+            files_status = "DISK NO LONGER AVAILABLE";
+            return;
+        }
+        files_selected_disk_index = (size_t)files_selected;
+        files_view_mode = 1;
+        files_selected = 0;
+        files_scroll = 0;
+        files_preview = -1;
+        files_status = files_disk_partition_count(files_selected_disk_index)
+            ? "DISK PARTITIONS  ENTER OPEN FAT32  BACKSPACE ALL DISKS"
+            : "DISK HAS NO RECOGNIZED PARTITIONS";
+        return;
+    }
     if (files_view_mode == 1) {
-        size_t partition_index = (size_t)files_selected;
+        size_t partition_index = files_disk_partition_at(
+            files_selected_disk_index, (size_t)files_selected);
         if (partition_index >= storage_partition_count) {
             files_status = "PARTITION NO LONGER AVAILABLE";
             return;
@@ -2353,10 +2409,18 @@ static void files_refresh(void) {
         files_status = "FAT32 DIRECTORY REFRESHED";
         return;
     }
+    if (files_view_mode == 3) {
+        if (!storage_count) files_selected = 0;
+        else if ((size_t)files_selected >= storage_count)
+            files_selected = (int)storage_count - 1;
+        files_status = "DISKS SCANNED AT BOOT - REBOOT TO RESCAN";
+        return;
+    }
     if (files_view_mode == 1) {
-        if (!storage_partition_count) files_selected = 0;
-        else if ((size_t)files_selected >= storage_partition_count)
-            files_selected = (int)storage_partition_count - 1;
+        size_t count = files_disk_partition_count(files_selected_disk_index);
+        if (!count) files_selected = 0;
+        else if ((size_t)files_selected >= count)
+            files_selected = (int)count - 1;
         files_status = "PARTITIONS SCANNED AT BOOT - REBOOT TO RESCAN";
         return;
     }
@@ -2390,11 +2454,18 @@ static void files_go_parent(void) {
             files_view_mode = 1;
             files_selected = 0;
             files_scroll = 0;
-            files_status = "FAT32 VOLUMES - READ ONLY";
+            files_status = "DISK PARTITIONS";
         }
         return;
     }
     if (files_view_mode == 1) {
+        files_view_mode = 3;
+        files_selected = (int)files_selected_disk_index;
+        files_scroll = 0;
+        files_status = "ALL DETECTED DISKS";
+        return;
+    }
+    if (files_view_mode == 3) {
         files_view_mode = 0;
         files_selected = 0;
         files_scroll = 0;
@@ -2408,9 +2479,11 @@ static void files_go_parent(void) {
     }
 }
 static void files_move_selection(int direction) {
-    size_t count = files_view_mode == 1 ? storage_partition_count :
-        (files_view_mode == 2 ? files_fat_entry_count :
-         vfs_child_count(files_directory));
+    size_t count = files_view_mode == 3 ? storage_count :
+        (files_view_mode == 1
+            ? files_disk_partition_count(files_selected_disk_index)
+            : (files_view_mode == 2 ? files_fat_entry_count :
+               vfs_child_count(files_directory)));
     if (count == 0) { files_selected = 0; return; }
     if (direction < 0) {
         if (files_selected > 0) --files_selected;
@@ -2465,7 +2538,8 @@ static int open_app_window(struct limine_framebuffer *fb, int app) {
 static void reset_app_window_state(int app) {
     if (app == 1) {
         files_directory = 0;
-        files_view_mode = 0;
+        files_view_mode = 3;
+        files_selected_disk_index = 0;
         files_fat_depth = 0;
         files_fat_entry_count = 0;
         files_selected = 0;
@@ -2832,47 +2906,84 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                       "ENTER SAVE  ESC CANCEL  BACKSPACE EDIT",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,
                       "PRINTABLE ASCII NAME; 255-CHARACTER MAXIMUM",muted,1);
-        } else if (files_view_mode == 1 || files_view_mode == 2) {
+        } else if (files_view_mode == 3 || files_view_mode == 1 || files_view_mode == 2) {
+            int in_disks = files_view_mode == 3;
             int in_partitions = files_view_mode == 1;
-            draw_text(fb,x+20,y+82,in_partitions ? "DETECTED PHYSICAL PARTITIONS" : "FAT32 DIRECTORY",muted,1);
-            size_t count = in_partitions ? storage_partition_count : files_fat_entry_count;
-            if (!count) draw_text(fb,x+28,y+126,"NO ITEMS FOUND",muted,1);
+            draw_text(fb,x+20,y+82,
+                      in_disks ? "CONNECTED PHYSICAL DISKS" :
+                      (in_partitions ? "PARTITIONS ON SELECTED DISK" : "FAT32 DIRECTORY"),
+                      muted,1);
+            size_t count = in_disks ? storage_count :
+                (in_partitions
+                    ? files_disk_partition_count(files_selected_disk_index)
+                    : files_fat_entry_count);
+            if (!count) {
+                const char *empty = in_disks ? "NO SUPPORTED PHYSICAL DISKS FOUND" :
+                    (in_partitions ? "NO PARTITIONS ON THIS DISK" : "NO ITEMS FOUND");
+                draw_text(fb,x+28,y+126,empty,muted,1);
+            }
             if ((size_t)files_selected < (size_t)files_scroll) files_scroll = files_selected;
             if (files_selected >= files_scroll + 5) files_scroll = files_selected - 4;
             for (size_t row=0; row<5 && (size_t)files_scroll+row<count; ++row) {
                 size_t i=(size_t)files_scroll+row;
                 int row_y=y+108+(int)row*30;
                 if ((int)i==files_selected) rect(p,pitch,w,h,x+18,row_y-3,ww-36,26,pale);
-                const char *name = "UNKNOWN";
-                const char *kind = "VOLUME";
-                char volume_name[32];
-                if (in_partitions) {
+                if (in_disks) {
+                    char disk_number[20], size_text[24];
+                    format_u64_decimal((uint64_t)i + 1u, disk_number);
+                    draw_text(fb,x+30,row_y,"DISK",muted,1);
+                    draw_text(fb,x+66,row_y,disk_number,muted,1);
+                    const char *name = storage_devices[i].name
+                        ? storage_devices[i].name : "UNKNOWN";
+                    draw_text(fb,x+112,row_y,name,
+                              (int)i==files_selected?white:muted,1);
+                    const char *model = ata_pio_model(&storage_devices[i]);
+                    if (model && model[0]) draw_text(fb,x+190,row_y,model,muted,1);
+                    files_disk_size_text(i,size_text,sizeof(size_text));
+                    draw_text(fb,x+360,row_y,size_text,muted,1);
+                    draw_text(fb,x+(int)ww-112,row_y,
+                              storage_devices[i].write ? "READ/WRITE" : "READ ONLY",
+                              muted,1);
+                } else if (in_partitions) {
+                    size_t partition_index = files_disk_partition_at(
+                        files_selected_disk_index, i);
+                    char volume_name[32], size_text[24];
                     size_t pos = 0;
                     const char prefix[] = "PARTITION ";
-                    while (prefix[pos] && pos < sizeof(volume_name)-1u) { volume_name[pos]=prefix[pos]; ++pos; }
+                    while (prefix[pos] && pos < sizeof(volume_name)-1u) {
+                        volume_name[pos]=prefix[pos]; ++pos;
+                    }
                     unsigned number = (unsigned)i + 1u;
                     char digits[10]; size_t digit_count=0;
-                    do { digits[digit_count++]=(char)('0'+number%10u); number/=10u; } while(number && digit_count<sizeof(digits));
-                    while(digit_count && pos<sizeof(volume_name)-1u) volume_name[pos++]=digits[--digit_count];
-                    volume_name[pos]=0; name=volume_name;
-                    kind = storage_partition_fs_name(i);
+                    do { digits[digit_count++]=(char)('0'+number%10u); number/=10u; }
+                    while(number && digit_count<sizeof(digits));
+                    while(digit_count && pos<sizeof(volume_name)-1u)
+                        volume_name[pos++]=digits[--digit_count];
+                    volume_name[pos]=0;
+                    draw_text(fb,x+30,row_y,volume_name,
+                              (int)i==files_selected?white:muted,1);
+                    draw_text(fb,x+190,row_y,storage_partition_fs_name(partition_index),muted,1);
+                    files_partition_size_text(partition_index,size_text,sizeof(size_text));
+                    draw_text(fb,x+360,row_y,size_text,muted,1);
                 } else {
                     const fat32_dirent_t *entry=&files_fat_entries[i];
-                    name=entry->name;
-                    kind=(entry->attributes & 0x10u) ? "FOLDER" : "FILE";
+                    draw_text(fb,x+30,row_y,entry->name,
+                              (int)i==files_selected?white:muted,1);
+                    draw_text(fb,x+(int)ww-104,row_y,
+                              (entry->attributes & 0x10u) ? "FOLDER" : "FILE",muted,1);
                 }
-                draw_text(fb,x+30,row_y,name,(int)i==files_selected?white:muted,1);
-                if (in_partitions) {
-                    char disk_text[48], size_text[24];
-                    files_partition_device_text(i, disk_text, sizeof(disk_text));
-                    draw_text(fb,x+170,row_y,disk_text,muted,1);
-                    files_partition_size_text(i, size_text, sizeof(size_text));
-                    draw_text(fb,x+400,row_y,size_text,muted,1);
-                }
-                draw_text(fb,x+(int)ww-104,row_y,kind,muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,in_partitions ? "ARROWS NAV  ENTER OPEN FAT32  B FILES  REBOOT TO RESCAN" : "ARROWS NAV  PGUP/PGDN  ENTER OPEN  C DIR  N FILE  M RENAME  D DELETE  BACKSPACE UP",muted,1);
-            draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
+            const char *hint = in_disks
+                ? "ARROWS SELECT  ENTER PARTITIONS  R REFRESH  B EDITEK FILES"
+                : (in_partitions
+                    ? "ARROWS SELECT  ENTER OPEN FAT32  BACKSPACE ALL DISKS"
+                    : "ARROWS NAV  PGUP/PGDN  ENTER OPEN  C DIR  N FILE  M RENAME  D DELETE  BACKSPACE UP");
+            draw_text(fb,x+20,y+(int)wh-48,hint,muted,1);
+            if (in_disks && diagnostics_controllers.nvme_found)
+                draw_text(fb,x+20,y+(int)wh-30,
+                          "NVME CONTROLLER DETECTED - DRIVER NOT AVAILABLE",muted,1);
+            else
+                draw_text(fb,x+20,y+(int)wh-30,files_status,muted,1);
         } else {
             const vfs_node_t *directory = vfs_get(files_directory);
             draw_text(fb,x+20,y+82,directory ? directory->name : "EDITEK",muted,1);
@@ -4494,14 +4605,15 @@ static void desktop_task(void *argument) {
                     files_delete_pending_node = -1;
                     files_status = "DELETE CANCELLED";
                 }
-                if (key==0x30 && files_preview<0 && !files_view_mode) files_open_volume_view(); /* B: open FAT32 volumes */
-                else if (key==0x30 && files_view_mode) {
+                if (key==0x30 && files_preview<0 && files_view_mode==0)
+                    files_open_disk_view(); /* B: open physical disk inventory */
+                else if (key==0x30 && files_preview<0 && files_view_mode==3) {
                     files_view_mode = 0;
                     files_preview = -1;
                     files_selected = 0;
                     files_scroll = 0;
                     files_status = "EDITEK FILESYSTEM";
-                } /* B: return to EDITEKFS */
+                } /* B: return to EDITEKFS from disk inventory */
                 if (files_view_mode == 2 && files_preview < 0 &&
                     key == 0x51 && files_fat_has_more) {
                     files_fat_page_start += files_fat_entry_count;
