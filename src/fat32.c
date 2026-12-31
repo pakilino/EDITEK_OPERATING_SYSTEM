@@ -1451,6 +1451,186 @@ static int fat32_names_equal_ascii(const char *left, const char *right) {
     return left[i] == 0 && right[i] == 0;
 }
 
+static int fat32_delete_directory_recursive_internal(
+    fat32_fs_t *fs, const fat32_dirent_t *directory, uint32_t depth) {
+    if (!fs || !directory || depth >= 8u ||
+        !(directory->attributes & 0x10u) ||
+        (directory->attributes & 0x08u) ||
+        directory->first_cluster < 2u ||
+        directory->first_cluster > fs->max_cluster ||
+        directory->first_cluster == fs->root_cluster)
+        return 0;
+
+    for (;;) {
+        fat32_dirent_t entries[2];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(fs, directory->first_cluster, 0u,
+                                       entries, 2u, &count, &has_more))
+            return 0;
+        (void)has_more;
+        if (!count) break;
+        if (entries[0].attributes & 0x10u) {
+            if (!fat32_delete_directory_recursive_internal(
+                    fs, &entries[0], depth + 1u))
+                return 0;
+        } else if (!fat32_delete_file(fs, &entries[0])) {
+            return 0;
+        }
+    }
+    return fat32_delete_empty_directory(fs, directory);
+}
+
+static int fat32_directory_tree_can_delete(fat32_fs_t *fs,
+                                            const fat32_dirent_t *directory,
+                                            uint32_t depth) {
+    if (!fs || !directory || depth >= 8u ||
+        !(directory->attributes & 0x10u) ||
+        (directory->attributes & (0x01u | 0x08u)) ||
+        directory->first_cluster < 2u ||
+        directory->first_cluster > fs->max_cluster ||
+        directory->first_cluster == fs->root_cluster)
+        return 0;
+    size_t start = 0u;
+    for (;;) {
+        fat32_dirent_t entries[2];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(fs, directory->first_cluster, start,
+                                       entries, 2u, &count, &has_more))
+            return 0;
+        for (size_t i = 0u; i < count; ++i) {
+            if (entries[i].attributes & 0x10u) {
+                if (!fat32_directory_tree_can_delete(fs, &entries[i],
+                                                     depth + 1u))
+                    return 0;
+            } else if (entries[i].attributes & (0x01u | 0x08u)) {
+                return 0;
+            }
+        }
+        if (!has_more) return 1;
+        if (!count) return 0;
+        start += count;
+    }
+}
+
+int fat32_delete_directory_recursive(fat32_fs_t *fs,
+                                     const fat32_dirent_t *directory) {
+    if (!fat32_directory_tree_can_delete(fs, directory, 0u)) return 0;
+    return fat32_delete_directory_recursive_internal(fs, directory, 0u);
+}
+
+static int fat32_directory_contains_cluster(fat32_fs_t *fs,
+                                            const fat32_dirent_t *directory,
+                                            uint32_t target_cluster,
+                                            uint32_t depth) {
+    if (!directory || depth >= 8u) return 1;
+    if (directory->first_cluster == target_cluster) return 1;
+    size_t start = 0u;
+    for (;;) {
+        fat32_dirent_t entries[4];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(fs, directory->first_cluster, start,
+                                       entries, 4u, &count, &has_more))
+            return 1;
+        for (size_t i = 0u; i < count; ++i) {
+            if (!(entries[i].attributes & 0x10u)) continue;
+            if (entries[i].first_cluster == target_cluster) return 1;
+            if (fat32_directory_contains_cluster(fs, &entries[i],
+                                                 target_cluster, depth + 1u))
+                return 1;
+        }
+        if (!has_more) return 0;
+        if (!count) return 1;
+        start += count;
+    }
+}
+
+static int fat32_copy_directory_recursive_internal(
+    fat32_fs_t *source_fs, const fat32_dirent_t *source_directory,
+    fat32_fs_t *destination_fs,
+    const fat32_dirent_t *destination_parent,
+    const char *destination_name, fat32_dirent_t *created,
+    uint32_t depth) {
+    if (!source_fs || !destination_fs || !source_directory ||
+        !destination_name || !created || depth >= 8u ||
+        !(source_directory->attributes & 0x10u) ||
+        (source_directory->attributes & 0x08u) ||
+        source_directory->first_cluster < 2u ||
+        source_directory->first_cluster > source_fs->max_cluster ||
+        source_directory->first_cluster == source_fs->root_cluster)
+        return 0;
+
+    if (source_fs == destination_fs && destination_parent &&
+        fat32_directory_contains_cluster(source_fs, source_directory,
+            destination_parent->first_cluster, 0u))
+        return 0;
+
+    uint8_t source_sector[FAT32_SECTOR_SIZE]
+        __attribute__((aligned(2)));
+    if (!blockdev_read(source_fs->device, source_directory->directory_sector,
+                       1u, source_sector) ||
+        !fat32_directory_entry_matches(source_sector, source_directory))
+        return 0;
+
+    fat32_dirent_t destination_directory;
+    if (!fat32_create_directory(destination_fs, destination_parent,
+                                destination_name, &destination_directory))
+        return 0;
+
+    size_t start = 0u;
+    for (;;) {
+        fat32_dirent_t entries[4];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(source_fs,
+                source_directory->first_cluster, start,
+                entries, 4u, &count, &has_more))
+            goto copy_directory_failed;
+
+        for (size_t i = 0u; i < count; ++i) {
+            if (entries[i].attributes & 0x10u) {
+                fat32_dirent_t copied_child;
+                if (!fat32_copy_directory_recursive_internal(
+                        source_fs, &entries[i], destination_fs,
+                        &destination_directory, entries[i].name,
+                        &copied_child, depth + 1u))
+                    goto copy_directory_failed;
+            } else {
+                fat32_dirent_t copied_file;
+                if (!fat32_copy_file(source_fs, &entries[i], destination_fs,
+                                     &destination_directory, entries[i].name,
+                                     &copied_file))
+                    goto copy_directory_failed;
+            }
+        }
+
+        start += count;
+        if (!has_more) break;
+        if (!count) goto copy_directory_failed;
+    }
+
+    copy_bytes(created, &destination_directory, sizeof(*created));
+    return 1;
+
+copy_directory_failed:
+    (void)fat32_delete_directory_recursive_internal(
+        destination_fs, &destination_directory, depth);
+    return 0;
+}
+
+int fat32_copy_directory(fat32_fs_t *source_fs,
+                         const fat32_dirent_t *source_directory,
+                         fat32_fs_t *destination_fs,
+                         const fat32_dirent_t *destination_parent,
+                         const char *destination_name,
+                         fat32_dirent_t *created) {
+    return fat32_copy_directory_recursive_internal(
+        source_fs, source_directory, destination_fs, destination_parent,
+        destination_name, created, 0u);
+}
+
 int fat32_rename_entry(fat32_fs_t *fs, uint32_t parent_cluster,
                        const fat32_dirent_t *entry, const char *new_name) {
     if (!fs || !fs->mounted || !fs->device || !fs->device->write ||

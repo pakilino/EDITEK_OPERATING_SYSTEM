@@ -56,6 +56,14 @@ int fat32_copy_file(fat32_fs_t *source_fs, const fat32_dirent_t *source,
                     fat32_fs_t *destination_fs,
                     const fat32_dirent_t *destination_directory,
                     const char *destination_name, fat32_dirent_t *created);
+/* Recursive directory copy and delete are depth-limited to eight levels. */
+int fat32_copy_directory(fat32_fs_t *source_fs,
+                         const fat32_dirent_t *source_directory,
+                         fat32_fs_t *destination_fs,
+                         const fat32_dirent_t *destination_parent,
+                         const char *destination_name, fat32_dirent_t *created);
+int fat32_delete_directory_recursive(fat32_fs_t *fs,
+                                     const fat32_dirent_t *directory);
 /* Deletes an empty writable directory; non-empty and root directories are refused. */
 int fat32_delete_empty_directory(fat32_fs_t *fs,
                                  const fat32_dirent_t *directory);

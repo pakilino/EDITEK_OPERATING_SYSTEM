@@ -1039,6 +1039,86 @@ static void test_cross_volume_file_copy(block_device_t *source_device) {
     assert(source_count == 0u);
 }
 
+static void test_recursive_directory_copy_and_move(block_device_t *source_device) {
+    make_volume();
+    fat32_fs_t source_fs = {0};
+    fat32_dirent_t source_directory, nested_directory;
+    fat32_dirent_t file, entries[8], copied_directory, copied_nested;
+    size_t count = 0u;
+    const uint8_t root_payload[] = "root file payload";
+    const uint8_t nested_payload[] = "nested file payload";
+
+    assert(fat32_mount(&source_fs, source_device));
+    assert(fat32_create_directory(&source_fs, 0, "SOURCE", &source_directory));
+    assert(fat32_create_directory(&source_fs, &source_directory,
+                                  "NESTED", &nested_directory));
+    assert(fat32_create_file(&source_fs, &source_directory,
+                             "ROOT.TXT", &file));
+    assert(fat32_write_file(&source_fs, &file, root_payload,
+                            sizeof(root_payload)));
+    assert(fat32_create_file(&source_fs, &nested_directory,
+                             "HELLO.TXT", &file));
+    assert(fat32_write_file(&source_fs, &file, nested_payload,
+                            sizeof(nested_payload)));
+    /* Never allow a directory to be copied into its own descendant. */
+    assert(!fat32_copy_directory(&source_fs, &source_directory,
+                                 &source_fs, &nested_directory,
+                                 "INVALID-COPY", &copied_directory));
+
+    memcpy(second_disk, disk, sizeof(disk));
+    block_device_t destination_device = {
+        "fat32-tree-copy-destination", TEST_DISK_SECTORS,
+        second_disk_read, second_disk_write, second_disk_flush, 0
+    };
+    fat32_fs_t destination_fs = {0};
+    assert(fat32_mount(&destination_fs, &destination_device));
+    assert(fat32_copy_directory(&source_fs, &source_directory,
+                                &destination_fs, 0, "COPY-SOURCE",
+                                &copied_directory));
+
+    assert(fat32_list_root(&destination_fs, entries, 8u, &count));
+    assert(find_named_entry(entries, count, "COPY-SOURCE",
+                            &copied_directory));
+    assert(fat32_list_directory(&destination_fs,
+        copied_directory.first_cluster, entries, 8u, &count));
+    assert(find_named_entry(entries, count, "NESTED", &copied_nested));
+    assert(find_named_entry(entries, count, "ROOT.TXT", &file));
+    uint8_t copied_data[sizeof(root_payload)];
+    assert(fat32_read_file(&destination_fs, &file, 0u,
+                           copied_data, sizeof(copied_data)));
+    assert(memcmp(copied_data, root_payload, sizeof(root_payload)) == 0);
+
+    fat32_dirent_t nested_entries[4], copied_file;
+    assert(fat32_list_directory(&destination_fs, copied_nested.first_cluster,
+                                nested_entries, 4u, &count));
+    assert(find_named_entry(nested_entries, count, "HELLO.TXT", &copied_file));
+    uint8_t nested_data[sizeof(nested_payload)];
+    assert(fat32_read_file(&destination_fs, &copied_file, 0u,
+                           nested_data, sizeof(nested_data)));
+    assert(memcmp(nested_data, nested_payload, sizeof(nested_payload)) == 0);
+
+    /* A read-only child blocks the move preflight without partial deletion. */
+    fat32_dirent_t source_nested_entries[4], source_nested_file;
+    assert(fat32_list_directory(&source_fs, nested_directory.first_cluster,
+                                source_nested_entries, 4u, &count));
+    assert(find_named_entry(source_nested_entries, count, "HELLO.TXT",
+                            &source_nested_file));
+    disk[source_nested_file.directory_sector]
+        [source_nested_file.directory_offset + 11u] |= 0x01u;
+    assert(!fat32_delete_directory_recursive(&source_fs, &source_directory));
+    assert(fat32_list_directory(&source_fs, source_directory.first_cluster,
+                                entries, 8u, &count));
+    assert(count == 2u);
+    disk[source_nested_file.directory_sector]
+        [source_nested_file.directory_offset + 11u] &= (uint8_t)~0x01u;
+
+    /* Move semantics recursively remove the source only after the copy exists. */
+    assert(fat32_delete_directory_recursive(&source_fs, &source_directory));
+    assert(fat32_list_root(&source_fs, entries, 8u, &count));
+    assert(count == 1u);
+    assert(strcmp(entries[0].name, "APP.EDP") == 0);
+}
+
 static void test_delete_file(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -1775,6 +1855,7 @@ int main(void) {
     test_create_long_directory(&device);
     test_create_directories(&device);
     test_cross_volume_file_copy(&device);
+    test_recursive_directory_copy_and_move(&device);
     test_delete_file(&device);
     test_delete_lfn_file(&device);
     test_rename_entry(&device);
