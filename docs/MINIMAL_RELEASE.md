@@ -86,7 +86,7 @@ Use a **spare, disposable test disk**. Do not use a primary operating-system dis
 2. Boot the live ISO in UEFI mode. Test BIOS mode separately before advertising BIOS live-boot support. Confirm the desktop and Diagnostics app start without boot errors.
 3. Test keyboard and mouse input, window focus/movement/closing, taskbar switching, Settings, Diagnostics, and the included native applications.
 4. Confirm that the storage inventory identifies the expected physical disk and partitions. Verify that simply booting and browsing does not modify existing partitions.
-5. On a disposable FAT32 test partition, browse folders, create a folder and file, edit a small printable-ASCII text file, rename a short 8.3 item, delete a regular file, and delete an empty folder. Confirm that deleting a non-empty folder is refused.
+5. On disposable FAT32 test partitions, browse folders, create short and long-named files/folders, edit a small printable-ASCII text file, rename short and long names within supported slot limits, delete regular files, and delete empty folders. Confirm that deleting a non-empty folder is refused and that deleted LFN slots can be reused.
 6. Reboot and confirm that the created and edited test data persisted. Also confirm that read-only or unsupported storage is clearly identified and is not reported as writable.
 7. On a disposable GPT disk only, run the UEFI Installer against a writable FAT32 EFI System Partition. Confirm the installer identifies the correct target, requests confirmation, does not format it or overwrite existing files, and verifies the copied boot files.
 8. Add/select the documented `EFI/EDITEK/BOOTX64.EFI` entry in firmware, then boot the installed system. Record whether the firmware launches it successfully.
@@ -120,18 +120,20 @@ The storage-foundation engineering baseline is implemented and host/build-verifi
 
 **Still outside this baseline:** AHCI and NVMe block drivers, and owner validation on the exact declared PC/firmware/storage combination. Do not treat successful CI or ISO packaging as proof of hardware support.
 
-## MVP-2 File Manager implementation status (2026-12-30)
+## MVP-2 File Manager implementation status (2026-12-31)
 
-The File Manager engineering baseline is implemented for the current EDITEKFS and read-only FAT32 storage paths.
+The File Manager now has writable FAT32 operations alongside the persistent EDITEKFS/VFS path. The current engineering evidence covers host filesystem tests and kernel/ISO build validation; it does not yet prove graphical behavior on physical hardware.
 
-- Browse the EDITEKFS/VFS hierarchy and detected physical partitions; browse mounted FAT32 directories read-only with paging.
-- Create folders/files; rename; copy/cut/paste recursively; confirm before recursive deletion; navigate folders; refresh the current view.
+- Browse EDITEKFS/VFS, detected physical partitions, and mounted FAT32 directories with paging.
+- Create FAT32 regular files and directories with printable ASCII long names up to 255 characters (multi-slot LFN records); Unicode LFN names are not supported.
+- Rename existing FAT32 LFN entries in place when the replacement fits the currently allocated LFN slots. Renames requiring additional slots are rejected safely. Short-name 8.3 rename remains supported.
+- Delete FAT32 regular files and empty directories, reclaiming validated LFN slots even when the record crosses a directory-cluster boundary. Non-empty directory deletion remains protected.
+- Copy and move regular files between FAT32 volumes and EDITEKFS using P (copy), X (cut/move), and V (paste). FAT32-to-FAT32 copies stream sectors; transfers involving EDITEKFS are limited to 16 MiB per file. Folder transfers are not implemented yet.
+- EDITEKFS/VFS retains recursive copy/cut/paste and confirmed recursive deletion. FAT32 and EDITEKFS text editing remains limited to printable ASCII up to 1,024 bytes.
 - Preview supported printable text, identify binary/non-printable files, show file type and exact byte size, and surface operation/storage errors.
-- Edit supported printable ASCII text up to 1,024 bytes with multiline input, cursor navigation, insertion/deletion, keyboard case/punctuation, and Ctrl+S save. Larger text files can be previewed but not edited by the built-in editor.
-- Import regular FAT32 files into EDITEKFS (16 MiB per-file import limit); install/launch supported native EDITEK packages and executables from the File Manager.
-- Host regression coverage verifies persistent VFS operations and 1,024-byte multiline text through remount and recursive copy. Workflows [#2460](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52814633800), [#2461](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52815046822), [#2462](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52815124459), and [#2465–#2468](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions) completed successfully with kernel/ISO build steps.
+- Host tests cover multi-slot and 255-character LFN create/list/remount, LFN rename and deletion/reuse, long folder create/delete/recreate, and FAT32-to-FAT32 file copy across two independent block devices. Workflow #2689 passed host regressions, kernel build, BIOS/UEFI ISO creation, checksums, and artifact uploads.
 
-**Limitations:** FAT32 volumes support browsing/import plus limited write operations: create directories (FAT 8.3 names), create regular files (one ASCII LFN slot, up to 13 characters), edit printable ASCII text up to 1,024 bytes, and delete regular files with explicit confirmation. FAT32 rename is implemented for short-name 8.3 entries only (M on the selected item); it checks name collisions and refuses entries with LFN records. D on a selected item requests confirmed deletion of a regular file or empty directory. LFN entries are deliberately refused. Recursive directory deletion, multi-entry/Unicode long filenames, and cross-volume copy/move remain incomplete. The File Manager can now delete an empty FAT32 directory after confirmation; non-empty directories are deliberately protected. The built-in editor is limited to printable ASCII and 1,024 bytes. CI compiles and packages the UI but does not exercise graphical interactions at runtime. Owner-led ISO and hardware validation remains required.
+**Remaining MVP-2 work:** recursive FAT32 directory copy/move; editor support beyond 1,024 printable-ASCII bytes; and owner-led runtime validation of FAT32 create/rename/delete, cross-volume P/X/V transfers, graphical interaction, and persistence on a disposable disk. CI compiles/packages the UI but does not exercise graphical interactions or boot the ISO.
 
 ## MVP-3 boot and installer status (2026-12-30)
 
@@ -139,7 +141,7 @@ The File Manager engineering baseline is implemented for the current EDITEKFS an
 
 The UI is now labelled **EDITEK UEFI INSTALLER**. It only accepts a writable FAT32 EFI System Partition, explicitly confirms a non-formatting file copy, and reports **UEFI FILES VERIFIED - ADD BOOT ENTRY MANUALLY** after a successful copy and fresh-mount verification. It does not claim to create the firmware boot entry.
 
-**FAT32/UEFI installer foundation:** host-tested primitives create 8.3 files, one-entry ASCII LFNs up to 13 characters (including `limine.conf`), directories with valid `.`/`..` entries, and new clusters for full directories. File writes allocate/link multi-cluster chains, flush data before publishing metadata, and support cleanup after failed writes. The installer identifies GPT ESP GUIDs and MBR type 0xEF, accepts only writable FAT32 ESPs, preflights free space, validates x86-64 ELF/PE32+ payloads and the Limine kernel path, copies the bootloader/kernel/config without formatting or replacing existing files, and verifies the files again after a fresh FAT32 mount. Multi-entry/Unicode LFN creation remains deferred.
+**FAT32/UEFI installer foundation:** host-tested primitives create 8.3 files, one-entry ASCII LFNs up to 13 characters (including `limine.conf`), directories with valid `.`/`..` entries, and new clusters for full directories. File writes allocate/link multi-cluster chains, flush data before publishing metadata, and support cleanup after failed writes. The installer identifies GPT ESP GUIDs and MBR type 0xEF, accepts only writable FAT32 ESPs, preflights free space, validates x86-64 ELF/PE32+ payloads and the Limine kernel path, copies the bootloader/kernel/config without formatting or replacing existing files, and verifies the files again after a fresh FAT32 mount. Unicode LFN creation remains unsupported. FAT32 LFN creation, bounded in-place rename, deletion cleanup, and long-name directory creation now have host regression coverage.
 
 - [#2471](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52816543148) and [#2472](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52816583438) passed with the corrected storage-setup wording.
 - [#2479](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52817213272), [#2480](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52817383026), and [#2481](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52817392531) passed with filesystem identification, read-only EDITEKFS V2 probing, and filesystem labels in the installer/File Manager.
