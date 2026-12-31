@@ -4,7 +4,7 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/thread.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/ahci_dma.c src/editekfs.c src/partition.c src/sync.c src/pci.c src/syscall.c src/elf_loader.c src/acpi.c src/apic.c src/window_manager.c src/app_window_manager.c src/taskbar.c src/installer_flow.c src/app_package.c src/app_data.c src/fat32.c src/uefi_installer.c src/power.c
+C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/thread.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/ahci_dma.c src/ahci_blockdev.c src/editekfs.c src/partition.c src/sync.c src/pci.c src/syscall.c src/elf_loader.c src/acpi.c src/apic.c src/window_manager.c src/app_window_manager.c src/taskbar.c src/installer_flow.c src/app_package.c src/app_data.c src/fat32.c src/uefi_installer.c src/power.c
 ASM_SOURCES := src/interrupt_stubs.S src/context_switch.S src/gdt_load.S src/syscall_entry.S src/user_test.S
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(C_SOURCES)) \
            $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo sdk-notepad test-installer-flow test-taskbar test-boot-mode test-p0-static-analysis test-window-manager test-app-window-manager test-sdk-keyboard test-sdk-heap test-sdk-string test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-ata test-ahci test-ahci-dma test-power qemu-storage-test
+.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo sdk-notepad test-installer-flow test-taskbar test-boot-mode test-p0-static-analysis test-window-manager test-app-window-manager test-sdk-keyboard test-sdk-heap test-sdk-string test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-ata test-ahci test-ahci-dma test-ahci-blockdev test-power qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -153,7 +153,7 @@ test-sync:
 	/tmp/editek-sync-test
 	rm -f /tmp/editek-sync-test
 
-test-pci: test-ahci test-ahci-dma test-ata
+test-pci: test-ahci test-ahci-dma test-ahci-blockdev test-ata
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/pci.c tests/pci_test.c -o /tmp/editek-pci-test
 	/tmp/editek-pci-test
 	rm -f /tmp/editek-pci-test
@@ -322,3 +322,8 @@ test-ahci-dma:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/ahci_dma.c tests/ahci_dma_test.c -o /tmp/editek-ahci-dma-test
 	/tmp/editek-ahci-dma-test
 	rm -f /tmp/editek-ahci-dma-test
+
+test-ahci-blockdev:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/ahci_dma.c src/ahci_blockdev.c tests/ahci_blockdev_test.c -o /tmp/editek-ahci-blockdev-test
+	/tmp/editek-ahci-blockdev-test
+	rm -f /tmp/editek-ahci-blockdev-test

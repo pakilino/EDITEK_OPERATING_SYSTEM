@@ -6,6 +6,7 @@
 #include "ata_pio.h"
 #include "ahci.h"
 #include "ahci_dma.h"
+#include "ahci_blockdev.h"
 #include "pci.h"
 #include "editekfs.h"
 #include "partition.h"
@@ -40,9 +41,16 @@ static storage_controller_inventory_t diagnostics_controllers;
 static size_t diagnostics_storage_device_count;
 static editek_cpu_info_t diagnostics_cpu;
 static int diagnostics_mouse_available;
-static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
+static block_device_t storage_devices[ATA_PIO_MAX_DEVICES + 32];
 static size_t storage_count;
 static editek_ahci_port_dma_resources_t ahci_port_dma_resources[32];
+static editek_ahci_blockdev_context_t ahci_blockdev_contexts[32];
+static editek_ahci_port_mmio_ops_t ahci_blockdev_port_ops;
+static uint8_t ahci_port_identified[32];
+static uint64_t ahci_port_sector_counts[32];
+static uint8_t ahci_port_flush_commands[32];
+static uint8_t ahci_port_writable[32];
+static char ahci_device_names[32][8];
 static int power_confirm_action;
 static int power_message_visible;
 static const char *power_message;
@@ -4759,6 +4767,7 @@ void kmain(void) {
                                     .write32 = storage_ahci_port_write32,
                                     .relax = storage_ahci_relax
                                 };
+                                ahci_blockdev_port_ops = port_ops;
                                 /* Quiesce every implemented port, including
                                    unsupported device types, before enabling
                                    the controller-wide PCI bus-master bit. */
@@ -4865,7 +4874,38 @@ void kmain(void) {
                                                         ahci_port_dma_resources[port].data_buffer,
                                                     &sectors)) {
                                                 (void)sectors;
-                                                boot_diag("EDITEK AHCI: IDENTIFY DEVICE PASSED - CAPACITY AVAILABLE\\r\\n");
+                                                uint16_t *identify_words =
+                                                    (uint16_t *)ahci_port_dma_resources[port].data_buffer;
+                                                if (ata_pio_identify_512byte_sectors_valid(
+                                                        identify_words[106],
+                                                        identify_words[117],
+                                                        identify_words[118]) &&
+                                                    ata_pio_identify_lba48_supported(
+                                                        identify_words[83]) &&
+                                                    sectors <= ATA_PIO_LBA48_SECTOR_LIMIT) {
+                                                    uint16_t command_sets = identify_words[83];
+                                                    uint8_t flush_command = 0;
+                                                    if (ata_pio_identify_flush_ext_supported(
+                                                            command_sets, 1))
+                                                        flush_command = EDI_AHCI_CMD_FLUSH_CACHE_EXT;
+                                                    else if (ata_pio_identify_flush_supported(
+                                                                 command_sets, 1))
+                                                        flush_command = EDI_AHCI_CMD_FLUSH_CACHE;
+                                                    int cache_may_be_enabled =
+                                                        ata_pio_identify_write_cache_may_be_enabled(
+                                                            identify_words[82],
+                                                            identify_words[85],
+                                                            identify_words[87]);
+                                                    ahci_port_sector_counts[port] = sectors;
+                                                    ahci_port_flush_commands[port] = flush_command;
+                                                    ahci_port_writable[port] =
+                                                        (uint8_t)(flush_command != 0 ||
+                                                                  !cache_may_be_enabled);
+                                                    ahci_port_identified[port] = 1u;
+                                                    boot_diag("EDITEK AHCI: IDENTIFY PASSED - LBA48 BLOCK DEVICE READY\\r\\n");
+                                                } else {
+                                                    boot_diag("EDITEK AHCI: UNSUPPORTED SECTOR SIZE OR LBA MODE\\r\\n");
+                                                }
                                             } else {
                                                 boot_diag("EDITEK AHCI: IDENTIFY PASSED - CAPACITY UNAVAILABLE\\r\\n");
                                             }
@@ -4889,7 +4929,7 @@ void kmain(void) {
             : "EDITEK PCI: IDE NATIVE MODE NOT SUPPORTED\r\n");
     if (controller_inventory.ahci_found)
         boot_diag(ahci_hba_enabled
-            ? "EDITEK AHCI: HBA OWNERSHIP READY - DMA NOT STARTED\\r\\n"
+            ? "EDITEK AHCI: HBA INITIALIZED - STORAGE PROBE CONTINUES\\r\\n"
             : (ahci_mmio_mapped
                 ? "EDITEK AHCI: MMIO MAPPED - HBA NOT READY\\r\\n"
                 : "EDITEK AHCI: CONTROLLER FOUND - MMIO UNAVAILABLE\\r\\n"));
@@ -4899,12 +4939,32 @@ void kmain(void) {
         boot_diag("EDITEK PCI: NO PCI IDE - TRY LEGACY ISA PORTS\r\n");
     storage_count = ata_pio_init(storage_devices, ATA_PIO_MAX_DEVICES,
                                         legacy_ata_channels);
+    for (unsigned port = 0; port < 32u; ++port) {
+        if (!ahci_port_identified[port] ||
+            storage_count >= sizeof(storage_devices) / sizeof(storage_devices[0]))
+            continue;
+        char *name = ahci_device_names[port];
+        name[0]='A'; name[1]='H'; name[2]='C'; name[3]='I';
+        name[4]='-'; name[5]=(char)('0'+(port/10u));
+        name[6]=(char)('0'+(port%10u)); name[7]=0;
+        if (editek_ahci_blockdev_init(
+                &storage_devices[storage_count],
+                &ahci_blockdev_contexts[port], name,
+                &ahci_blockdev_port_ops, port,
+                &ahci_port_dma_resources[port],
+                ahci_port_sector_counts[port],
+                ahci_port_flush_commands[port],
+                ahci_port_writable[port])) {
+            ++storage_count;
+            boot_diag("EDITEK STORAGE: AHCI SATA BLOCK DEVICE REGISTERED\\r\\n");
+        }
+    }
     diagnostics_storage_device_count = storage_count;
-    if (storage_count) boot_diag("EDITEK STORAGE: ATA PIO DEVICE DETECTED\r\n");
-    else boot_diag("EDITEK STORAGE: NO LEGACY ATA DISK DETECTED\r\n");
+    if (storage_count) boot_diag("EDITEK STORAGE: BLOCK DEVICE(S) READY\\r\\n");
+    else boot_diag("EDITEK STORAGE: NO SUPPORTED DISK DETECTED\\r\\n");
     for (size_t i = 0; i < storage_count; ++i)
         if (!storage_devices[i].write)
-            boot_diag("EDITEK STORAGE: READ-ONLY - SAFE CACHE FLUSH UNAVAILABLE\r\n");
+            boot_diag("EDITEK STORAGE: READ-ONLY - CACHE FLUSH NOT GUARANTEED\\r\\n");
     disk_vfs_ready = 0;
     disk_vfs_partition_index = EDITEK_MAX_PARTITIONS;
     storage_partition_count = 0;
