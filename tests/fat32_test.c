@@ -942,6 +942,7 @@ static void test_uefi_installer(block_device_t *device) {
     assert(memcmp(recovered_boot, bootloader, sizeof(bootloader)) == 0);
 
     /* Preserve an existing standard fallback loader rather than overwrite it. */
+    payload.bootloader_data = bootloader;
     make_volume();
     assert(fat32_mount(&fs, device));
     fat32_dirent_t preexisting_efi, preexisting_boot, preexisting_fallback;
