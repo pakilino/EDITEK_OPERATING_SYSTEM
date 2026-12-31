@@ -146,3 +146,73 @@ int edi_acpi_parse_s5(const void *aml_data, size_t length,
     }
     return 0;
 }
+
+
+/*
+ * Request ACPI S5 through an injected port-I/O interface. Keeping the I/O
+ * operations outside this parser lets host tests verify register values
+ * without executing privileged instructions.
+ */
+int edi_acpi_request_soft_off(const edi_acpi_power_info_t *power,
+                              const edi_acpi_io_t *io,
+                              uint32_t poll_limit) {
+    if (!power || !io || !io->read16 || !io->write16 ||
+        !power->has_s5 || !power->pm1a_control_port ||
+        power->pm1_control_length < 2u ||
+        power->sleep_type_a > 7u || power->sleep_type_b > 7u)
+        return 0;
+
+    uint16_t pm1a = 0u, pm1b = 0u;
+    if (!io->read16(io->context, power->pm1a_control_port, &pm1a))
+        return 0;
+    if (power->pm1b_control_port &&
+        power->pm1b_control_port != power->pm1a_control_port &&
+        !io->read16(io->context, power->pm1b_control_port, &pm1b))
+        return 0;
+
+    /* SCI_EN is bit zero of PM1a_CNT. Enable ACPI only with a bounded poll. */
+    if (!(pm1a & 1u)) {
+        if (!poll_limit || !power->smi_command_port ||
+            !power->acpi_enable_command || !io->write8)
+            return 0;
+        if (!io->write8(io->context, power->smi_command_port,
+                        power->acpi_enable_command))
+            return 0;
+
+        int enabled = 0;
+        for (uint32_t attempt = 0; attempt < poll_limit; ++attempt) {
+            if (!io->read16(io->context, power->pm1a_control_port, &pm1a))
+                return 0;
+            if (pm1a & 1u) {
+                enabled = 1;
+                break;
+            }
+            if (io->relax) io->relax(io->context);
+        }
+        if (!enabled) return 0;
+
+        /* Refresh both control registers after firmware changes SCI_EN. */
+        if (!io->read16(io->context, power->pm1a_control_port, &pm1a))
+            return 0;
+        if (power->pm1b_control_port &&
+            power->pm1b_control_port != power->pm1a_control_port &&
+            !io->read16(io->context, power->pm1b_control_port, &pm1b))
+            return 0;
+    }
+
+    const uint16_t sleep_type_mask = (uint16_t)(7u << 10);
+    const uint16_t sleep_enable = (uint16_t)(1u << 13);
+    uint16_t command_a = (uint16_t)((pm1a & (uint16_t)~sleep_type_mask) |
+        ((uint16_t)power->sleep_type_a << 10) | sleep_enable);
+    uint16_t command_b = (uint16_t)((pm1b & (uint16_t)~sleep_type_mask) |
+        ((uint16_t)power->sleep_type_b << 10) | sleep_enable);
+
+    /* Program PM1b first when present, then commit the PM1a sleep request. */
+    if (power->pm1b_control_port &&
+        power->pm1b_control_port != power->pm1a_control_port &&
+        !io->write16(io->context, power->pm1b_control_port, command_b))
+        return 0;
+    if (!io->write16(io->context, power->pm1a_control_port, command_a))
+        return 0;
+    return 1;
+}
