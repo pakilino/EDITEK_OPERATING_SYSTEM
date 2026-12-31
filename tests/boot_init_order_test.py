@@ -184,6 +184,10 @@ for token in ahci_order:
     ahci_positions.append(position)
 if ahci_positions != sorted(ahci_positions):
     fail("AHCI startup must quiesce, disable bus mastering, allocate/program DMA, then enable bus mastering")
+if "A failed enable/read-back does not prove" not in source or
+   "if (!editek_pci_disable_bus_master(" not in source or
+   "retain_dma_resources = 1;" not in source:
+    fail("AHCI startup must verify bus mastering is disabled before releasing DMA buffers after an enable failure")
 
 print("PASS: Limine exposes explicit live and storage setup startup choices")
 print("PASS: kernel requests and parses the selected boot mode")
