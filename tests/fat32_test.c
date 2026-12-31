@@ -1217,6 +1217,36 @@ static void test_create_long_lfn_file(block_device_t *device) {
     assert(count == 2u && strcmp(entries[1].name, name) == 0);
 }
 
+static void test_create_long_directory(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t directory, entries[8], children[4];
+    size_t count = 0u;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_directory(&fs, 0, "EDITEK DATA FILES", &directory));
+    assert(directory.attributes == 0x10u);
+    assert(directory.parent_cluster == fs.root_cluster);
+    assert(fat32_list_root(&fs, entries, 8u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "EDITEK DATA FILES") == 0);
+    assert(fat32_list_directory(&fs, directory.first_cluster,
+                                children, 4u, &count));
+    assert(count == 0u);
+
+    uint32_t directory_cluster = directory.first_cluster;
+    assert(fat32_delete_empty_directory(&fs, &directory));
+    assert(fat_entry_value(directory_cluster) == 0u);
+    assert(fat32_list_root(&fs, entries, 8u, &count));
+    assert(count == 1u);
+    assert(!find_named_entry(entries, count, "EDITEK DATA FILES", 0));
+
+    /* The LFN slots are reclaimed and the same long folder can be recreated. */
+    assert(fat32_create_directory(&fs, 0, "EDITEK DATA FILES", &directory));
+    assert(fat32_list_root(&fs, entries, 8u, &count));
+    assert(count == 2u);
+    assert(strcmp(entries[1].name, "EDITEK DATA FILES") == 0);
+}
+
 static void test_create_directories(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -1663,6 +1693,7 @@ int main(void) {
     test_create_file(&device);
     test_create_and_extend_file(&device);
     test_create_file_in_subdirectory(&device);
+    test_create_long_directory(&device);
     test_create_directories(&device);
     test_delete_file(&device);
     test_delete_lfn_file(&device);
