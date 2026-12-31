@@ -4,13 +4,13 @@
 #include <stdint.h>
 #include <string.h>
 
-#define TEST_SECTORS 128u
+#define TEST_SECTORS 256u
 static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint8_t app_payload[1800];
 static uint8_t app_output[1800];
 static uint8_t app_replacement[900];
-static uint8_t text_payload[8192];
-static uint8_t text_output[8192];
+static uint8_t text_payload[16384];
+static uint8_t text_output[16384];
 static uint64_t fail_write_lba = UINT64_MAX;
 
 void boot_diag(const char *message) { (void)message; }
@@ -112,7 +112,7 @@ int main(void) {
            sizeof("UPDATED ON DISK") - 1u);
     assert(strcmp(text, "UPDATED ON DISK") == 0);
 
-    /* Multi-line text larger than the inline preview must remain binary-safe. */
+    /* A 16 KiB editor-sized text file must remain binary-safe and persistent. */
     for (size_t i = 0; i < sizeof(text_payload); ++i)
         text_payload[i] = (i % 40u == 39u) ? (uint8_t)'\n' :
                           (uint8_t)('A' + (i % 26u));
