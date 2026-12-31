@@ -656,7 +656,9 @@ int fat32_create_directory(fat32_fs_t *fs,
         return 0;
     uint32_t parent_cluster = parent ? parent->first_cluster : fs->root_cluster;
     fat32_dirent_t temporary;
-    if (!fat32_create_file(fs, parent, name, &temporary)) return 0;
+    if (!fat32_create_file(fs, parent, name, &temporary) &&
+        !fat32_create_file_lfn13(fs, parent, name, &temporary))
+        return 0;
 
     uint32_t directory_cluster = 0u;
     if (!fat32_allocate_cluster(fs, &directory_cluster)) {
