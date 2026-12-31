@@ -1115,7 +1115,10 @@ static void test_create_lfn_file(block_device_t *device) {
                            sizeof(recovered)));
     assert(memcmp(payload, recovered, sizeof(payload)) == 0);
     assert(!fat32_create_file_lfn13(&fs, 0, "limine.conf", &created));
-    assert(!fat32_create_file_lfn13(&fs, 0, "this-name-is-too-long", &created));
+    assert(fat32_create_file_lfn13(&fs, 0, "this-name-is-too-long", &created));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 3u);
+    assert(strcmp(entries[2].name, "this-name-is-too-long") == 0);
 }
 
 static void test_create_long_lfn_file(block_device_t *device) {
