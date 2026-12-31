@@ -4754,16 +4754,6 @@ void kmain(void) {
                                 int dma_ready = 1;
                                 int retain_dma_resources = 0;
                                 int fis_dma_active = 0;
-                                for (unsigned port = 0; port < 32u; ++port) {
-                                    if (!(sata_mask & (1u << port))) continue;
-                                    if (!editek_ahci_port_dma_prepare(
-                                            &ahci_port_dma_resources[port],
-                                            hba->capabilities,
-                                            &dma_allocator)) {
-                                        dma_ready = 0;
-                                        break;
-                                    }
-                                }
                                 editek_ahci_port_mmio_ops_t port_ops = {
                                     .context = hba,
                                     .read32 = storage_ahci_port_read32,
@@ -4771,19 +4761,40 @@ void kmain(void) {
                                     .relax = storage_ahci_relax
                                 };
                                 ahci_blockdev_port_ops = port_ops;
-                                /* Quiesce every implemented port, including
-                                   unsupported device types, before enabling
-                                   the controller-wide PCI bus-master bit. */
+                                /* First stop every implemented port, including
+                                   unsupported device types. Do this before
+                                   allocating or publishing any OS DMA buffers. */
+                                unsigned port_limit =
+                                    editek_ahci_cap_port_count(hba->capabilities);
+                                for (unsigned port = 0; port < port_limit; ++port) {
+                                    if (!editek_ahci_port_implemented(
+                                            hba->ports_implemented, port))
+                                        continue;
+                                    if (editek_ahci_port_quiesce(
+                                            &port_ops, port, 100000u) !=
+                                        EDI_AHCI_PORT_DMA_PROGRAM_OK) {
+                                        dma_ready = 0;
+                                        break;
+                                    }
+                                }
+                                /* Firmware may have left PCI bus mastering set.
+                                   Once all ports are quiescent, clear and verify
+                                   it before allocating/programming OS DMA memory. */
+                                if (dma_ready &&
+                                    !editek_pci_disable_bus_master(
+                                        storage_pci_config_read16,
+                                        storage_pci_config_write16, NULL,
+                                        controller_inventory.ahci_device.bus,
+                                        controller_inventory.ahci_device.device,
+                                        controller_inventory.ahci_device.function))
+                                    dma_ready = 0;
                                 if (dma_ready) {
-                                    unsigned port_limit =
-                                        editek_ahci_cap_port_count(hba->capabilities);
-                                    for (unsigned port = 0; port < port_limit; ++port) {
-                                        if (!editek_ahci_port_implemented(
-                                                hba->ports_implemented, port))
-                                            continue;
-                                        if (editek_ahci_port_quiesce(
-                                                &port_ops, port, 100000u) !=
-                                            EDI_AHCI_PORT_DMA_PROGRAM_OK) {
+                                    for (unsigned port = 0; port < 32u; ++port) {
+                                        if (!(sata_mask & (1u << port))) continue;
+                                        if (!editek_ahci_port_dma_prepare(
+                                                &ahci_port_dma_resources[port],
+                                                hba->capabilities,
+                                                &dma_allocator)) {
                                             dma_ready = 0;
                                             break;
                                         }
