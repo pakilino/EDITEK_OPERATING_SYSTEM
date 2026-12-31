@@ -79,6 +79,41 @@ int editek_pci_enable_memory_space(editek_pci_read16_fn read_config,
     return editek_pci_command_memory_space_enabled(
         read_config(context, bus, device, function, 0x04u));
 }
+
+static int pci_update_bus_master(editek_pci_read16_fn read_config,
+                                 editek_pci_write16_fn write_config,
+                                 void *context, uint8_t bus, uint8_t device,
+                                 uint8_t function, int enable) {
+    if (!read_config || !write_config || device >= 32u || function >= 8u)
+        return 0;
+    uint16_t command = read_config(context, bus, device, function, 0x04u);
+    if (command == 0xffffu) return 0;
+    uint16_t updated = enable
+        ? editek_pci_command_enable_bus_master(command)
+        : editek_pci_command_disable_bus_master(command);
+    if (updated != command &&
+        !write_config(context, bus, device, function, 0x04u, updated))
+        return 0;
+    uint16_t verified = read_config(context, bus, device, function, 0x04u);
+    return verified != 0xffffu &&
+        editek_pci_command_bus_master_enabled(verified) == (enable != 0);
+}
+
+int editek_pci_enable_bus_master(editek_pci_read16_fn read_config,
+                                 editek_pci_write16_fn write_config,
+                                 void *context, uint8_t bus, uint8_t device,
+                                 uint8_t function) {
+    return pci_update_bus_master(read_config, write_config, context, bus,
+                                 device, function, 1);
+}
+
+int editek_pci_disable_bus_master(editek_pci_read16_fn read_config,
+                                  editek_pci_write16_fn write_config,
+                                  void *context, uint8_t bus, uint8_t device,
+                                  uint8_t function) {
+    return pci_update_bus_master(read_config, write_config, context, bus,
+                                 device, function, 0);
+}
 static uint32_t read32(editek_pci_read_fn read, void *ctx,
                        uint8_t bus, uint8_t dev, uint8_t fn, uint8_t off) {
     return read(ctx, bus, dev, fn, off);
