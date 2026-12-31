@@ -280,6 +280,18 @@ int main(void) {
     assert(z.power.smi_command_port == 0x00B2u);
     assert(z.power.acpi_enable_command == 0xA1u);
 
+    /* An extended PM1a GAS block supersedes legacy addresses. Since this
+       implementation does not support GAS access, it must not use legacy
+       ports as a fallback when firmware advertises an extended register. */
+    p64(f + 176u, 0xFED00000u);
+    fix(f, sizeof(f));
+    assert(edi_acpi_discover(r, map, 0, &z));
+    assert(z.power.has_s5);
+    assert(z.power.pm1a_control_port == 0u);
+    assert(z.power.pm1b_control_port == 0u);
+    assert(z.power.pm1_control_length == 0u);
+    make_tables();
+
     test_s5_parser();
 
     /* A short FADT may describe _S5_, but cannot authorize PM1 I/O. */
