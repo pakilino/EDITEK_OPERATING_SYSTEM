@@ -213,8 +213,9 @@ int editek_uefi_install(fat32_fs_t *fs, int is_efi_system_partition,
                                  "cmdline: editek.mode=live"))
         return 0;
 
-    fat32_dirent_t efi_directory, editek_directory, boot_directory;
-    fat32_dirent_t efi_boot_directory, root_efi, root_boot, efi_boot_file;
+    fat32_dirent_t efi_directory = {0}, editek_directory = {0};
+    fat32_dirent_t boot_directory = {0}, efi_boot_directory = {0};
+    fat32_dirent_t root_efi = {0}, root_boot = {0}, efi_boot_file = {0};
     int efi_created = 0, editek_created = 0;
     int efi_boot_created = 0, boot_created = 0;
     int efi_found = find_entry(fs, fs->root_cluster, "EFI", &root_efi);
