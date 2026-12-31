@@ -431,6 +431,56 @@ int vfs_copy_file(int node, int new_parent, const char *new_name) {
     return vfs_create_file_data(new_parent, new_name, copy_buffer, copied);
 }
 
+static void vfs_delete_tree_best_effort(int node) {
+    while (vfs_child_count(node) != 0) {
+        int child = vfs_child_at(node, 0);
+        const vfs_node_t *entry = vfs_get(child);
+        if (!entry) break;
+        if (entry->type == VFS_DIRECTORY) {
+            vfs_delete_tree_best_effort(child);
+            if (vfs_get(child)) break;
+        } else if (!vfs_delete(child)) {
+            break;
+        }
+    }
+    if (vfs_child_count(node) == 0) (void)vfs_delete(node);
+}
+
+static int vfs_copy_node_recursive(int node, int new_parent,
+                                   const char *new_name, size_t depth) {
+    const vfs_node_t *source = vfs_get(node);
+    if (!source || depth >= VFS_MAX_NODES) return -1;
+    if (source->type == VFS_FILE)
+        return vfs_copy_file(node, new_parent, new_name);
+    if (source->type != VFS_DIRECTORY) return -1;
+
+    int copy = vfs_create_directory(new_parent, new_name);
+    if (copy < 0) return -1;
+
+    size_t count = vfs_child_count(node);
+    for (size_t i = 0; i < count; ++i) {
+        int child = vfs_child_at(node, i);
+        const vfs_node_t *entry = vfs_get(child);
+        if (!entry || vfs_copy_node_recursive(child, copy,
+                                               entry->name, depth + 1u) < 0) {
+            vfs_delete_tree_best_effort(copy);
+            return -1;
+        }
+    }
+    return copy;
+}
+
+int vfs_copy_node(int node, int new_parent, const char *new_name) {
+    if (node <= 0 || (size_t)node >= node_count ||
+        nodes[node].type == VFS_UNUSED || new_parent < 0 ||
+        (size_t)new_parent >= node_count ||
+        nodes[new_parent].type != VFS_DIRECTORY || !valid_name(new_name))
+        return -1;
+    if (nodes[node].type == VFS_DIRECTORY && is_descendant(new_parent, node))
+        return -1;
+    return vfs_copy_node_recursive(node, new_parent, new_name, 0);
+}
+
 int vfs_delete(int node) {
     if (node <= 0 || (size_t)node >= node_count ||
         nodes[node].type == VFS_UNUSED || vfs_child_count(node) != 0) return 0;
