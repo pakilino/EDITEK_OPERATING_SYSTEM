@@ -4741,6 +4741,8 @@ void kmain(void) {
                                     .phys_to_virt = storage_ahci_dma_phys_to_virt
                                 };
                                 int dma_ready = 1;
+                                int retain_dma_resources = 0;
+                                int fis_dma_active = 0;
                                 for (unsigned port = 0; port < 32u; ++port) {
                                     if (!(sata_mask & (1u << port))) continue;
                                     if (!editek_ahci_port_dma_prepare(
@@ -4751,13 +4753,31 @@ void kmain(void) {
                                         break;
                                     }
                                 }
+                                editek_ahci_port_mmio_ops_t port_ops = {
+                                    .context = hba,
+                                    .read32 = storage_ahci_port_read32,
+                                    .write32 = storage_ahci_port_write32,
+                                    .relax = storage_ahci_relax
+                                };
+                                /* Quiesce every implemented port, including
+                                   unsupported device types, before enabling
+                                   the controller-wide PCI bus-master bit. */
                                 if (dma_ready) {
-                                    editek_ahci_port_mmio_ops_t port_ops = {
-                                        .context = hba,
-                                        .read32 = storage_ahci_port_read32,
-                                        .write32 = storage_ahci_port_write32,
-                                        .relax = storage_ahci_relax
-                                    };
+                                    unsigned port_limit =
+                                        editek_ahci_cap_port_count(hba->capabilities);
+                                    for (unsigned port = 0; port < port_limit; ++port) {
+                                        if (!editek_ahci_port_implemented(
+                                                hba->ports_implemented, port))
+                                            continue;
+                                        if (editek_ahci_port_quiesce(
+                                                &port_ops, port, 100000u) !=
+                                            EDI_AHCI_PORT_DMA_PROGRAM_OK) {
+                                            dma_ready = 0;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (dma_ready) {
                                     for (unsigned port = 0; port < 32u; ++port) {
                                         if (!(sata_mask & (1u << port))) continue;
                                         if (editek_ahci_port_dma_program(
@@ -4770,16 +4790,65 @@ void kmain(void) {
                                         }
                                     }
                                 }
-                                if (!dma_ready) {
+                                if (dma_ready &&
+                                    editek_pci_enable_bus_master(
+                                        storage_pci_config_read16,
+                                        storage_pci_config_write16, NULL,
+                                        controller_inventory.ahci_device.bus,
+                                        controller_inventory.ahci_device.device,
+                                        controller_inventory.ahci_device.function)) {
+                                    int start_ok = 1;
+                                    for (unsigned port = 0; port < 32u; ++port) {
+                                        if (!(sata_mask & (1u << port))) continue;
+                                        if (editek_ahci_port_fis_start(
+                                                &port_ops, port, 100000u) !=
+                                            EDI_AHCI_FIS_ENGINE_OK) {
+                                            start_ok = 0;
+                                            break;
+                                        }
+                                    }
+                                    if (start_ok) {
+                                        fis_dma_active = 1;
+                                    } else {
+                                        int all_stopped = 1;
+                                        for (unsigned port = 0; port < 32u; ++port) {
+                                            if (!(sata_mask & (1u << port))) continue;
+                                            if (editek_ahci_port_fis_stop(
+                                                    &port_ops, port, 100000u) !=
+                                                EDI_AHCI_FIS_ENGINE_OK)
+                                                all_stopped = 0;
+                                        }
+                                        if (all_stopped &&
+                                            editek_pci_disable_bus_master(
+                                                storage_pci_config_read16,
+                                                storage_pci_config_write16, NULL,
+                                                controller_inventory.ahci_device.bus,
+                                                controller_inventory.ahci_device.device,
+                                                controller_inventory.ahci_device.function)) {
+                                            dma_ready = 0;
+                                        } else {
+                                            dma_ready = 0;
+                                            retain_dma_resources = 1;
+                                        }
+                                    }
+                                } else {
+                                    dma_ready = 0;
+                                }
+
+                                if (!dma_ready && !retain_dma_resources) {
                                     for (unsigned port = 0; port < 32u; ++port) {
                                         if (ahci_port_dma_resources[port].command_list_physical)
                                             (void)editek_ahci_port_dma_release(
                                                 &ahci_port_dma_resources[port],
                                                 &dma_allocator);
                                     }
-                                    boot_diag("EDITEK AHCI: DMA PREP/PORT QUIESCE FAILED - ATA FALLBACK\\r\\n");
+                                }
+                                if (retain_dma_resources) {
+                                    boot_diag("EDITEK AHCI: FIS ENGINE STOP UNCERTAIN - DMA BUFFERS RETAINED\\r\\n");
+                                } else if (fis_dma_active) {
+                                    boot_diag("EDITEK AHCI: FIS RECEIVE DMA ACTIVE - COMMAND ENGINE STOPPED\\r\\n");
                                 } else {
-                                    boot_diag("EDITEK AHCI: DMA BASES PROGRAMMED - PORT ENGINES STOPPED\\r\\n");
+                                    boot_diag("EDITEK AHCI: DMA/FIS START FAILED - ATA FALLBACK\\r\\n");
                                 }
                             }
                         }
