@@ -9,8 +9,8 @@ static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint8_t app_payload[1800];
 static uint8_t app_output[1800];
 static uint8_t app_replacement[900];
-static uint8_t text_payload[16384];
-static uint8_t text_output[16384];
+static uint8_t text_payload[32768];
+static uint8_t text_output[32768];
 static uint64_t fail_write_lba = UINT64_MAX;
 
 void boot_diag(const char *message) { (void)message; }
@@ -112,7 +112,16 @@ int main(void) {
            sizeof("UPDATED ON DISK") - 1u);
     assert(strcmp(text, "UPDATED ON DISK") == 0);
 
-    /* A 16 KiB editor-sized text file must remain binary-safe and persistent. */
+    /* A failed multi-sector payload write must preserve the previous file. */
+    fail_write_lba = 2u + EDITEKFS_MAX_NODES + 1u;
+    assert(!vfs_write_file_data(created, text_payload, sizeof(text_payload)));
+    fail_write_lba = UINT64_MAX;
+    assert(vfs_get(created)->size == sizeof("UPDATED ON DISK") - 1u);
+    assert(vfs_read_file(created, text, sizeof(text)) ==
+           sizeof("UPDATED ON DISK") - 1u);
+    assert(strcmp(text, "UPDATED ON DISK") == 0);
+
+    /* A 32 KiB editor-sized text file must remain binary-safe and persistent. */
     for (size_t i = 0; i < sizeof(text_payload); ++i)
         text_payload[i] = (i % 40u == 39u) ? (uint8_t)'\n' :
                           (uint8_t)('A' + (i % 26u));
