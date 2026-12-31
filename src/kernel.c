@@ -1452,6 +1452,11 @@ static void files_confirm_fat_delete(void) {
             : "DELETE FAILED - FILE PROTECTED OR STORAGE ERROR";
         return;
     }
+    if (files_fat_clipboard_valid &&
+        files_fat_clipboard_volume == files_fat_volume_index &&
+        files_fat_clipboard_entry.directory_sector == entry->directory_sector &&
+        files_fat_clipboard_entry.directory_offset == entry->directory_offset)
+        files_fat_clipboard_valid = 0;
     files_preview = -1;
     files_fat_preview_valid = 0;
     files_load_fat_directory();
@@ -1663,7 +1668,7 @@ static void files_paste_fat_clipboard(void) {
     fat32_dirent_t copied;
     char copy_name[FAT32_NAME_MAX + 1u];
     int copied_ok = 0;
-    for (unsigned attempt = 1u; attempt <= 99u; ++attempt) {
+    for (unsigned attempt = 1u; attempt <= 16u; ++attempt) {
         if (!files_fat_build_copy_name(files_fat_clipboard_entry.name,
                                        attempt, copy_name))
             break;
