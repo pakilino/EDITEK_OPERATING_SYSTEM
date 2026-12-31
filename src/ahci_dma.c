@@ -320,3 +320,150 @@ editek_ahci_fis_engine_status_t editek_ahci_port_fis_stop(
     }
     return EDI_AHCI_FIS_ENGINE_STOP_TIMEOUT;
 }
+
+
+editek_ahci_identify_status_t editek_ahci_identify_device(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    editek_ahci_port_dma_resources_t *resources, uint32_t poll_limit) {
+    if (!ops || !ops->read32 || !ops->write32 || !resources ||
+        port >= 32u || !poll_limit ||
+        !resources->command_list || !resources->received_fis ||
+        !resources->command_tables || !resources->data_buffer ||
+        !resources->command_slots || !resources->command_table_pages ||
+        !dma_region_valid(resources->command_list_physical,
+                          EDI_AHCI_DMA_PAGE_SIZE,
+                          resources->dma_address_limit) ||
+        !dma_region_valid(resources->command_tables_physical,
+                          sizeof(editek_ahci_command_table_t),
+                          resources->dma_address_limit) ||
+        !dma_region_valid(resources->data_buffer_physical, 512u,
+                          resources->dma_address_limit) ||
+        ((uintptr_t)resources->command_list & 1023u) ||
+        ((uintptr_t)resources->command_tables & 127u))
+        return EDI_AHCI_IDENTIFY_INVALID;
+
+    uint32_t command = ops->read32(ops->context, port,
+                                   EDI_AHCI_PORT_REG_CMD);
+    if (command == UINT32_MAX ||
+        (command & (EDI_AHCI_PXCMD_FRE | EDI_AHCI_PXCMD_FR)) !=
+        (EDI_AHCI_PXCMD_FRE | EDI_AHCI_PXCMD_FR))
+        return EDI_AHCI_IDENTIFY_INVALID;
+
+    if (!(command & EDI_AHCI_PXCMD_ST)) {
+        if (command & EDI_AHCI_PXCMD_CR)
+            return EDI_AHCI_IDENTIFY_INVALID;
+        if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CMD,
+                          command | EDI_AHCI_PXCMD_ST))
+            return EDI_AHCI_IDENTIFY_WRITE_FAILED;
+        int started = 0;
+        for (uint32_t i = 0; i < poll_limit; ++i) {
+            command = ops->read32(ops->context, port,
+                                  EDI_AHCI_PORT_REG_CMD);
+            if (command == UINT32_MAX)
+                return EDI_AHCI_IDENTIFY_INVALID;
+            if (command & EDI_AHCI_PXCMD_CR) {
+                started = 1;
+                break;
+            }
+            if (ops->relax) ops->relax(ops->context);
+        }
+        if (!started) return EDI_AHCI_IDENTIFY_ENGINE_START_TIMEOUT;
+    }
+
+    int ready = 0;
+    for (uint32_t i = 0; i < poll_limit; ++i) {
+        uint32_t tfd = ops->read32(ops->context, port,
+                                   EDI_AHCI_PORT_REG_TFD);
+        if (tfd == UINT32_MAX) return EDI_AHCI_IDENTIFY_INVALID;
+        if (!(tfd & (EDI_AHCI_PXTFD_BSY | EDI_AHCI_PXTFD_DRQ))) {
+            ready = 1;
+            break;
+        }
+        if (ops->relax) ops->relax(ops->context);
+    }
+    if (!ready) return EDI_AHCI_IDENTIFY_DEVICE_BUSY_TIMEOUT;
+
+    uint32_t ci = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_CI);
+    uint32_t sact = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_SACT);
+    if (ci == UINT32_MAX || sact == UINT32_MAX)
+        return EDI_AHCI_IDENTIFY_INVALID;
+    if ((ci | sact) & 1u) return EDI_AHCI_IDENTIFY_SLOT_BUSY;
+
+    if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_IS, UINT32_MAX) ||
+        !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_SERR, UINT32_MAX))
+        return EDI_AHCI_IDENTIFY_WRITE_FAILED;
+
+    editek_ahci_command_header_t *headers =
+        (editek_ahci_command_header_t *)resources->command_list;
+    editek_ahci_command_table_t *table = &resources->command_tables[0];
+    zero_bytes(&headers[0], sizeof(headers[0]));
+    zero_bytes(table, sizeof(*table));
+    headers[0].flags = 5u; /* Register H2D FIS, 5 DWORDs, device-to-host. */
+    headers[0].prdt_length = 1u;
+    headers[0].command_table_base =
+        (uint32_t)resources->command_tables_physical;
+    headers[0].command_table_base_upper =
+        (uint32_t)(resources->command_tables_physical >> 32);
+    table->command_fis[0] = 0x27u; /* Register host-to-device FIS. */
+    table->command_fis[1] = 0x80u; /* Command bit. */
+    table->command_fis[2] = 0xecu; /* IDENTIFY DEVICE. */
+    table->prdt[0].data_base = (uint32_t)resources->data_buffer_physical;
+    table->prdt[0].data_base_upper =
+        (uint32_t)(resources->data_buffer_physical >> 32);
+    table->prdt[0].byte_count_and_interrupt = 511u; /* 512 bytes - 1. */
+    zero_bytes(resources->data_buffer, 512u);
+
+    __sync_synchronize();
+    if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CI, 1u))
+        return EDI_AHCI_IDENTIFY_WRITE_FAILED;
+
+    int completed = 0;
+    for (uint32_t i = 0; i < poll_limit; ++i) {
+        uint32_t interrupt_status = ops->read32(
+            ops->context, port, EDI_AHCI_PORT_REG_IS);
+        ci = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_CI);
+        if (interrupt_status == UINT32_MAX || ci == UINT32_MAX)
+            return EDI_AHCI_IDENTIFY_INVALID;
+        if (interrupt_status & EDI_AHCI_PXIS_TFES)
+            return EDI_AHCI_IDENTIFY_DEVICE_ERROR;
+        if (!(ci & 1u)) {
+            completed = 1;
+            break;
+        }
+        if (ops->relax) ops->relax(ops->context);
+    }
+    if (!completed) return EDI_AHCI_IDENTIFY_COMMAND_TIMEOUT;
+
+    uint32_t interrupt_status = ops->read32(
+        ops->context, port, EDI_AHCI_PORT_REG_IS);
+    uint32_t tfd = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_TFD);
+    if (interrupt_status == UINT32_MAX || tfd == UINT32_MAX)
+        return EDI_AHCI_IDENTIFY_INVALID;
+    if ((interrupt_status & EDI_AHCI_PXIS_TFES) ||
+        (tfd & EDI_AHCI_PXTFD_ERR))
+        return EDI_AHCI_IDENTIFY_DEVICE_ERROR;
+    if (headers[0].transferred_bytes < 512u)
+        return EDI_AHCI_IDENTIFY_SHORT_TRANSFER;
+    return EDI_AHCI_IDENTIFY_OK;
+}
+
+int editek_ahci_identify_sector_count(const uint16_t identify_words[256],
+                                      uint64_t *sector_count) {
+    if (!identify_words || !sector_count) return 0;
+    uint64_t sectors = 0;
+    uint16_t command_set_2 = identify_words[83];
+    if ((command_set_2 & 0xc000u) == 0x4000u &&
+        (command_set_2 & (1u << 10))) {
+        sectors = (uint64_t)identify_words[100] |
+                  ((uint64_t)identify_words[101] << 16) |
+                  ((uint64_t)identify_words[102] << 32) |
+                  ((uint64_t)identify_words[103] << 48);
+    }
+    if (!sectors) {
+        sectors = (uint64_t)identify_words[60] |
+                  ((uint64_t)identify_words[61] << 16);
+    }
+    if (!sectors) return 0;
+    *sector_count = sectors;
+    return 1;
+}
