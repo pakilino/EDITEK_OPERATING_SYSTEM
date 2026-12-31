@@ -37,6 +37,8 @@ typedef struct {
 } storage_controller_inventory_t;
 static storage_controller_inventory_t diagnostics_controllers;
 static size_t diagnostics_storage_device_count;
+static uint32_t diagnostics_ahci_sata_port_mask;
+static size_t diagnostics_ahci_sata_port_count;
 static editek_cpu_info_t diagnostics_cpu;
 static int diagnostics_mouse_available;
 static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
@@ -4688,6 +4690,18 @@ void kmain(void) {
                     ahci_hba_enabled =
                         editek_ahci_hba_prepare(&mmio_ops, 100000u) ==
                         EDI_AHCI_HBA_PREPARE_OK;
+                    if (ahci_hba_enabled) {
+                        unsigned sata_count = 0;
+                        uint32_t sata_mask = 0;
+                        if (editek_ahci_scan_sata_ports(
+                                hba, &sata_mask, &sata_count)) {
+                            diagnostics_ahci_sata_port_mask = sata_mask;
+                            diagnostics_ahci_sata_port_count = sata_count;
+                            boot_diag(sata_count
+                                ? "EDITEK AHCI: ACTIVE SATA PORTS DISCOVERED - DMA PENDING\\r\\n"
+                                : "EDITEK AHCI: NO ACTIVE SATA PORTS\\r\\n");
+                        }
+                    }
                 }
             }
         }
