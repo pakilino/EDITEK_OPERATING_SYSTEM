@@ -1468,7 +1468,8 @@ static void test_create_long_lfn_file(block_device_t *device) {
     fs.mounted = 0;
     assert(fat32_mount(&fs, device));
     assert(fat32_list_root(&fs, entries, 4u, &count));
-    assert(count == 2u && strcmp(entries[1].name, name) == 0);
+    assert(count == 3u && strcmp(entries[1].name, name) == 0);
+    assert(strcmp(entries[2].name, "ABCDEFANOTHERLONGNAME") == 0);
 }
 
 static void test_create_long_directory(block_device_t *device) {
