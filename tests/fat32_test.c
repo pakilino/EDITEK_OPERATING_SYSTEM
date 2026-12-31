@@ -979,6 +979,29 @@ static void test_uefi_installer(block_device_t *device) {
     assert(memcmp(recovered_fallback, existing_fallback_data,
                   sizeof(existing_fallback_data)) == 0);
 
+    /* On failure, retain pre-existing EFI and BOOT directories while
+       removing only the EDITEK subdirectories created by this transaction. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_directory(&fs, 0, "EFI", &preexisting_efi));
+    assert(fat32_create_directory(&fs, 0, "BOOT", &preexisting_boot));
+    assert(fat32_count_free_clusters(&fs, &free_before));
+    fail_write_lba = 12u; /* First bootloader data-cluster allocation. */
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    fail_write_lba = UINT64_MAX;
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, root, 8u, &count));
+    assert(find_named_entry(root, count, "EFI", &efi));
+    assert(find_named_entry(root, count, "BOOT", &boot));
+    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
+    assert(!find_named_entry(files, count, "EDITEK", 0));
+    assert(!find_named_entry(files, count, "BOOT", 0));
+    assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u, &count));
+    assert(count == 0u);
+    assert(fat32_count_free_clusters(&fs, &free_after));
+    assert(free_after == free_before);
+
     /* A failed first data-cluster write removes files and newly-created
        directories without retaining installer-owned clusters. */
     make_volume();
