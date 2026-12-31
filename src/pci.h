@@ -3,6 +3,10 @@
 #include <stdint.h>
 #include <stddef.h>
 #define EDI_PCI_BAR_COUNT 6u
+typedef uint16_t (*editek_pci_read16_fn)(void *context, uint8_t bus, uint8_t device,
+                                          uint8_t function, uint8_t offset);
+typedef int (*editek_pci_write16_fn)(void *context, uint8_t bus, uint8_t device,
+                                     uint8_t function, uint8_t offset, uint16_t value);
 typedef uint32_t (*editek_pci_read_fn)(void *context, uint8_t bus, uint8_t device,
                                        uint8_t function, uint8_t offset);
 typedef struct {
@@ -47,6 +51,13 @@ static inline int editek_pci_is_nvme_controller(uint8_t class_code, uint8_t subc
 }
 
 uint32_t editek_pci_config_read32(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset);
+uint16_t editek_pci_config_read16(uint8_t bus, uint8_t device, uint8_t function, uint8_t offset);
+int editek_pci_config_write16(uint8_t bus, uint8_t device, uint8_t function,
+                              uint8_t offset, uint16_t value);
+/* Enables only PCI Memory Space; preserves other command bits and verifies readback. */
+int editek_pci_enable_memory_space(editek_pci_read16_fn read_config,
+                                   editek_pci_write16_fn write_config, void *context,
+                                   uint8_t bus, uint8_t device, uint8_t function);
 size_t editek_pci_enumerate(editek_pci_read_fn read_config, void *read_context,
                             editek_pci_visit_fn visit, void *visit_context);
 #endif
