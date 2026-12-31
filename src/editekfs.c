@@ -270,6 +270,11 @@ int editekfs_read_node(unsigned node, editekfs_node_t *out) {
     if (!mounted_device || !out || node >= EDITEKFS_MAX_NODES ||
         !blockdev_read(mounted_device, FS_NODE_LBA + node, 1, &sector)) return 0;
     if (sector.magic == 0) {
+        /* Free v2 node slots are fully zeroed. A damaged live-node magic
+           must not silently turn its data extent into reusable free space. */
+        const uint8_t *raw = (const uint8_t *)&sector;
+        for (size_t i = 0; i < sizeof(sector); ++i)
+            if (raw[i]) return 0;
         bytes_zero(out, sizeof(*out));
         return 1;
     }
