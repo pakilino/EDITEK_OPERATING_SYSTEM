@@ -165,7 +165,7 @@ if "FIRMWARE POWER-OFF IS NOT GUARANTEED" not in source:
 ahci_start = source.find("/* First stop every implemented port")
 if ahci_start < 0:
     fail("AHCI startup must quiesce implemented ports before DMA setup")
-ahci_end = source.find("if (dma_ready &&\\n", ahci_start)
+ahci_end = source.find("if (dma_ready &&", ahci_start)
 if ahci_end < 0:
     fail("could not locate AHCI bus-master enable gate")
 ahci_setup = source[ahci_start:ahci_end + 300]
