@@ -58,6 +58,39 @@ typedef struct {
     editek_ahci_dma_phys_to_virt_fn phys_to_virt;
 } editek_ahci_dma_allocator_t;
 
+#define EDI_AHCI_PORT_REG_CLB  0x00u
+#define EDI_AHCI_PORT_REG_CLBU 0x04u
+#define EDI_AHCI_PORT_REG_FB   0x08u
+#define EDI_AHCI_PORT_REG_FBU  0x0cu
+#define EDI_AHCI_PORT_REG_IS   0x10u
+#define EDI_AHCI_PORT_REG_IE   0x14u
+#define EDI_AHCI_PORT_REG_CMD  0x18u
+#define EDI_AHCI_PORT_REG_SERR 0x30u
+#define EDI_AHCI_PXCMD_ST (1u << 0)
+#define EDI_AHCI_PXCMD_FRE (1u << 4)
+#define EDI_AHCI_PXCMD_FR (1u << 14)
+#define EDI_AHCI_PXCMD_CR (1u << 15)
+
+typedef uint32_t (*editek_ahci_port_read_fn)(void *context, unsigned port,
+                                              uint32_t offset);
+typedef int (*editek_ahci_port_write_fn)(void *context, unsigned port,
+                                         uint32_t offset, uint32_t value);
+typedef void (*editek_ahci_port_relax_fn)(void *context);
+typedef struct {
+    void *context;
+    editek_ahci_port_read_fn read32;
+    editek_ahci_port_write_fn write32;
+    editek_ahci_port_relax_fn relax;
+} editek_ahci_port_mmio_ops_t;
+
+typedef enum {
+    EDI_AHCI_PORT_DMA_PROGRAM_OK = 0,
+    EDI_AHCI_PORT_DMA_PROGRAM_INVALID,
+    EDI_AHCI_PORT_DMA_PROGRAM_COMMAND_STOP_TIMEOUT,
+    EDI_AHCI_PORT_DMA_PROGRAM_FIS_STOP_TIMEOUT,
+    EDI_AHCI_PORT_DMA_PROGRAM_WRITE_FAILED
+} editek_ahci_port_dma_program_status_t;
+
 typedef struct {
     uint64_t command_list_physical;
     uint64_t received_fis_physical;
@@ -83,5 +116,12 @@ int editek_ahci_port_dma_prepare(
 int editek_ahci_port_dma_release(
     editek_ahci_port_dma_resources_t *resources,
     const editek_ahci_dma_allocator_t *allocator);
+
+/* Stop both port engines with bounded waits, then program CLB/FB.
+   This does not enable PCI bus mastering or restart either engine. */
+editek_ahci_port_dma_program_status_t editek_ahci_port_dma_program(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    const editek_ahci_port_dma_resources_t *resources,
+    uint32_t poll_limit);
 
 #endif
