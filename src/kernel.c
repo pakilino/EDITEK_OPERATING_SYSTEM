@@ -1683,13 +1683,13 @@ static int files_vfs_tree_can_transfer(int node, uint32_t depth) {
 
 static int files_fat_tree_can_import(fat32_fs_t *volume,
                                      const fat32_dirent_t *entry,
-                                     uint32_t depth) {
+                                     uint32_t depth, int root_entry) {
     if (!volume || !entry || (entry->attributes & 0x08u))
         return 0;
     size_t name_length = 0u;
     while (name_length <= VFS_NAME_MAX && entry->name[name_length])
         ++name_length;
-    if (name_length > VFS_NAME_MAX ||
+    if ((!root_entry && name_length > VFS_NAME_MAX) ||
         entry->size > 16u * 1024u * 1024u)
         return 0;
     if (!(entry->attributes & 0x10u)) return 1;
@@ -1704,7 +1704,7 @@ static int files_fat_tree_can_import(fat32_fs_t *volume,
                                        children, 4u, &count, &has_more))
             return 0;
         for (size_t i = 0u; i < count; ++i)
-            if (!files_fat_tree_can_import(volume, &children[i], depth + 1u))
+            if (!files_fat_tree_can_import(volume, &children[i], depth + 1u, 0))
                 return 0;
         if (!has_more) return 1;
         if (!count) return 0;
@@ -1949,7 +1949,7 @@ static void files_paste_fat_to_vfs(void) {
         &fat32_volumes[files_fat_clipboard_volume];
     const fat32_dirent_t *source = &files_fat_clipboard_entry;
     if (!source_volume->mounted ||
-        !files_fat_tree_can_import(source_volume, source, 0u)) {
+        !files_fat_tree_can_import(source_volume, source, 0u, 1)) {
         files_status = "FAT32 TREE HAS UNSUPPORTED NAME, SIZE, OR DEPTH";
         return;
     }
