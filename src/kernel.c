@@ -619,6 +619,10 @@ static size_t files_fat_page_start;
 static int files_fat_has_more;
 static char files_fat_preview[64];
 static int files_fat_preview_valid;
+static fat32_dirent_t files_fat_clipboard_entry;
+static size_t files_fat_clipboard_volume;
+static int files_fat_clipboard_valid;
+static int files_fat_clipboard_cut;
 static int disk_vfs_ready;
 static size_t disk_vfs_partition_index = EDITEK_MAX_PARTITIONS;
 
@@ -1045,6 +1049,7 @@ static void files_copy_selected(void) {
         files_status = "SELECT A COPYABLE ITEM";
         return;
     }
+    files_fat_clipboard_valid = 0;
     files_clipboard_node = node;
     files_clipboard_cut = 0;
     files_status = "COPIED - OPEN DESTINATION AND PRESS V";
@@ -1057,6 +1062,7 @@ static void files_cut_selected(void) {
         files_status = "SELECT A MOVABLE ITEM";
         return;
     }
+    files_fat_clipboard_valid = 0;
     files_clipboard_node = node;
     files_clipboard_cut = 1;
     files_status = "CUT - OPEN DESTINATION AND PRESS V";
@@ -1480,6 +1486,227 @@ static void files_load_fat_directory(void) {
             : (writable ? "FAT32 C DIR  N FILE  M RENAME  D DELETE  ENTER OPEN  BACKSPACE UP"
                         : "FAT32 READ ONLY  ENTER OPEN  BACKSPACE UP"));
 }
+static int files_fat_names_equal(const char *left, const char *right) {
+    if (!left || !right) return 0;
+    size_t i = 0u;
+    while (left[i] && right[i]) {
+        unsigned char a = (unsigned char)left[i];
+        unsigned char b = (unsigned char)right[i];
+        if (a >= 'a' && a <= 'z') a = (unsigned char)(a - 'a' + 'A');
+        if (b >= 'a' && b <= 'z') b = (unsigned char)(b - 'a' + 'A');
+        if (a != b) return 0;
+        ++i;
+    }
+    return left[i] == 0 && right[i] == 0;
+}
+
+static void files_copy_fat_selected(void) {
+    if (files_view_mode != 2 || files_selected < 0 ||
+        (size_t)files_selected >= files_fat_entry_count) {
+        files_status = "SELECT A FAT32 FILE TO COPY";
+        return;
+    }
+    const fat32_dirent_t *entry = &files_fat_entries[files_selected];
+    if (entry->attributes & (0x08u | 0x10u)) {
+        files_status = "ONLY REGULAR FILES CAN BE COPIED";
+        return;
+    }
+    files_clipboard_node = -1;
+    files_clipboard_cut = 0;
+    files_fat_clipboard_entry = *entry;
+    files_fat_clipboard_volume = files_fat_volume_index;
+    files_fat_clipboard_valid = 1;
+    files_fat_clipboard_cut = 0;
+    files_status = "FAT32 FILE COPIED - OPEN DESTINATION AND PRESS V";
+}
+
+static void files_cut_fat_selected(void) {
+    if (files_view_mode != 2 || files_selected < 0 ||
+        (size_t)files_selected >= files_fat_entry_count) {
+        files_status = "SELECT A FAT32 FILE TO MOVE";
+        return;
+    }
+    const fat32_dirent_t *entry = &files_fat_entries[files_selected];
+    if (entry->attributes & (0x01u | 0x08u | 0x10u)) {
+        files_status = "FILE IS PROTECTED OR NOT MOVABLE";
+        return;
+    }
+    fat32_fs_t *volume = &fat32_volumes[files_fat_volume_index];
+    if (!volume->mounted || !volume->device || !volume->device->write ||
+        !volume->device->flush) {
+        files_status = "SOURCE FAT32 VOLUME IS READ ONLY";
+        return;
+    }
+    files_clipboard_node = -1;
+    files_clipboard_cut = 0;
+    files_fat_clipboard_entry = *entry;
+    files_fat_clipboard_volume = files_fat_volume_index;
+    files_fat_clipboard_valid = 1;
+    files_fat_clipboard_cut = 1;
+    files_status = "FAT32 FILE CUT - OPEN DESTINATION AND PRESS V";
+}
+
+static int files_fat_current_parent(fat32_fs_t *volume,
+                                    fat32_dirent_t *parent,
+                                    const fat32_dirent_t **parent_pointer) {
+    if (!volume || !parent || !parent_pointer ||
+        !files_fat_depth || files_fat_depth > 16u)
+        return 0;
+    *parent_pointer = 0;
+    if (files_fat_depth == 1u) return 1;
+    uint32_t wanted_cluster = files_fat_cluster_stack[files_fat_depth - 1u];
+    uint32_t parent_cluster = files_fat_cluster_stack[files_fat_depth - 2u];
+    size_t start = 0u;
+    for (size_t page = 0u; page < 4096u; ++page) {
+        fat32_dirent_t entries[32];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(volume, parent_cluster, start,
+                                       entries, 32u, &count, &has_more))
+            return 0;
+        for (size_t i = 0u; i < count; ++i) {
+            if ((entries[i].attributes & 0x10u) &&
+                entries[i].first_cluster == wanted_cluster) {
+                *parent = entries[i];
+                *parent_pointer = parent;
+                return 1;
+            }
+        }
+        if (!has_more) return 0;
+        if (!count) return 0;
+        start += count;
+    }
+    return 0;
+}
+
+static int files_fat_name_exists(fat32_fs_t *volume, uint32_t directory_cluster,
+                                 const char *name) {
+    size_t start = 0u;
+    for (size_t page = 0u; page < 4096u; ++page) {
+        fat32_dirent_t entries[32];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(volume, directory_cluster, start,
+                                       entries, 32u, &count, &has_more))
+            return -1;
+        for (size_t i = 0u; i < count; ++i)
+            if (files_fat_names_equal(entries[i].name, name)) return 1;
+        if (!has_more) return 0;
+        if (!count) return -1;
+        start += count;
+    }
+    return -1;
+}
+
+static int files_fat_build_copy_name(const char *source_name,
+                                     unsigned attempt,
+                                     char output[FAT32_NAME_MAX + 1u]) {
+    if (!source_name || !output || !attempt || attempt > 9999u) return 0;
+    output[0] = 'C';
+    output[1] = (char)('0' + (attempt / 1000u) % 10u);
+    output[2] = (char)('0' + (attempt / 100u) % 10u);
+    output[3] = (char)('0' + (attempt / 10u) % 10u);
+    output[4] = (char)('0' + attempt % 10u);
+    output[5] = '-';
+    size_t length = 0u;
+    while (length < FAT32_NAME_MAX && source_name[length]) ++length;
+    if (length > FAT32_NAME_MAX - 6u) length = FAT32_NAME_MAX - 6u;
+    for (size_t i = 0u; i < length; ++i) output[6u + i] = source_name[i];
+    output[6u + length] = 0;
+    return 1;
+}
+
+static void files_paste_fat_clipboard(void) {
+    if (!files_fat_clipboard_valid ||
+        files_fat_clipboard_volume >= storage_partition_count ||
+        files_fat_volume_index >= storage_partition_count ||
+        files_view_mode != 2 || !files_fat_depth) {
+        files_status = "NO FAT32 CLIPBOARD FILE";
+        return;
+    }
+    fat32_fs_t *source_volume =
+        &fat32_volumes[files_fat_clipboard_volume];
+    fat32_fs_t *destination_volume =
+        &fat32_volumes[files_fat_volume_index];
+    if (!source_volume->mounted || !destination_volume->mounted ||
+        !destination_volume->device || !destination_volume->device->write ||
+        !destination_volume->device->flush) {
+        files_status = "SOURCE OR DESTINATION VOLUME UNAVAILABLE";
+        return;
+    }
+    if (files_fat_clipboard_entry.attributes & (0x08u | 0x10u)) {
+        files_status = "ONLY REGULAR FILES CAN BE COPIED";
+        return;
+    }
+    if (files_fat_clipboard_cut &&
+        (files_fat_clipboard_entry.attributes & 0x01u)) {
+        files_status = "READ ONLY FILE CANNOT BE MOVED";
+        return;
+    }
+    uint32_t destination_cluster =
+        files_fat_cluster_stack[files_fat_depth - 1u];
+    if (files_fat_clipboard_cut &&
+        files_fat_clipboard_volume == files_fat_volume_index &&
+        files_fat_clipboard_entry.parent_cluster == destination_cluster) {
+        files_status = "FILE IS ALREADY IN THIS FOLDER";
+        return;
+    }
+
+    fat32_dirent_t parent = {0};
+    const fat32_dirent_t *parent_pointer = 0;
+    if (!files_fat_current_parent(destination_volume, &parent,
+                                  &parent_pointer)) {
+        files_status = "DESTINATION DIRECTORY HANDLE NOT FOUND";
+        return;
+    }
+
+    fat32_dirent_t copied;
+    char copy_name[FAT32_NAME_MAX + 1u];
+    int copied_ok = 0;
+    for (unsigned attempt = 1u; attempt <= 99u; ++attempt) {
+        if (!files_fat_build_copy_name(files_fat_clipboard_entry.name,
+                                       attempt, copy_name))
+            break;
+        int exists = files_fat_name_exists(destination_volume,
+                                           destination_cluster, copy_name);
+        if (exists < 0) {
+            files_status = "DESTINATION DIRECTORY READ FAILED";
+            return;
+        }
+        if (exists) continue;
+        if (fat32_copy_file(source_volume, &files_fat_clipboard_entry,
+                            destination_volume, parent_pointer,
+                            copy_name, &copied)) {
+            copied_ok = 1;
+            break;
+        }
+    }
+    if (!copied_ok) {
+        files_status = "COPY FAILED - CHECK DESTINATION SPACE OR NAME";
+        return;
+    }
+
+    if (files_fat_clipboard_cut) {
+        if (!fat32_delete_file(source_volume, &files_fat_clipboard_entry)) {
+            files_fat_clipboard_valid = 0;
+            files_status = "COPIED BUT SOURCE DELETE FAILED";
+            files_load_fat_directory();
+            return;
+        }
+        files_status = "FAT32 FILE MOVED";
+    } else {
+        files_status = "FAT32 FILE COPIED";
+    }
+    files_fat_clipboard_valid = 0;
+    files_load_fat_directory();
+    for (size_t i = 0u; i < files_fat_entry_count; ++i) {
+        if (files_fat_names_equal(files_fat_entries[i].name, copy_name)) {
+            files_selected = (int)i;
+            break;
+        }
+    }
+}
+
 static void files_begin_fat_edit(void) {
     if (files_view_mode != 2 || files_preview < 0 ||
         (size_t)files_preview >= files_fat_entry_count) {
