@@ -4,6 +4,7 @@
 #include "vfs.h"
 #include "memory.h"
 #include "ata_pio.h"
+#include "ahci.h"
 #include "pci.h"
 #include "editekfs.h"
 #include "partition.h"
@@ -26,7 +27,14 @@
 #include "app_window_manager.h"
 static editek_process_manager_t kernel_process_manager;
 static uint32_t desktop_process_id;
-typedef struct { int pci_ide_found; uint8_t ide_compatibility_channels; int ahci_found; int nvme_found; } storage_controller_inventory_t;
+typedef struct {
+    int pci_ide_found;
+    uint8_t ide_compatibility_channels;
+    int ahci_found;
+    int ahci_device_valid;
+    editek_pci_device_t ahci_device;
+    int nvme_found;
+} storage_controller_inventory_t;
 static storage_controller_inventory_t diagnostics_controllers;
 static size_t diagnostics_storage_device_count;
 static editek_cpu_info_t diagnostics_cpu;
@@ -43,6 +51,18 @@ static uint32_t storage_pci_config_read(void *context, uint8_t bus,
     (void)context;
     return editek_pci_config_read32(bus, device, function, offset);
 }
+static uint16_t storage_pci_config_read16(void *context, uint8_t bus,
+                                            uint8_t device, uint8_t function,
+                                            uint8_t offset) {
+    (void)context;
+    return editek_pci_config_read16(bus, device, function, offset);
+}
+static int storage_pci_config_write16(void *context, uint8_t bus,
+                                      uint8_t device, uint8_t function,
+                                      uint8_t offset, uint16_t value) {
+    (void)context;
+    return editek_pci_config_write16(bus, device, function, offset, value);
+}
 static int storage_controller_visit(void *context, const editek_pci_device_t *device) {
     storage_controller_inventory_t *inventory = (storage_controller_inventory_t *)context;
     if (device->class_code == 0x01u && device->subclass == 0x01u) {
@@ -50,7 +70,16 @@ static int storage_controller_visit(void *context, const editek_pci_device_t *de
         inventory->ide_compatibility_channels |= editek_pci_ide_compatibility_channels(
             device->class_code, device->subclass, device->programming_interface);
     }
-    if (editek_pci_is_ahci_controller(device->class_code, device->subclass)) inventory->ahci_found = 1;
+    if (editek_pci_is_ahci_controller(device->class_code, device->subclass)) {
+        inventory->ahci_found = 1;
+        if (!inventory->ahci_device_valid &&
+            editek_pci_is_ahci_1_0_controller(device->class_code,
+                                               device->subclass,
+                                               device->programming_interface)) {
+            inventory->ahci_device = *device;
+            inventory->ahci_device_valid = 1;
+        }
+    }
     if (editek_pci_is_nvme_controller(device->class_code, device->subclass)) inventory->nvme_found = 1;
     return 1;
 }
@@ -4607,6 +4636,37 @@ void kmain(void) {
     (void)editek_pci_enumerate(storage_pci_config_read, NULL,
                                storage_controller_visit, &controller_inventory);
     diagnostics_controllers = controller_inventory;
+    int ahci_mmio_mapped = 0;
+    if (controller_inventory.ahci_device_valid) {
+        uint64_t checked_physical = 0, checked_length = 0;
+        uint32_t bar5 = controller_inventory.ahci_device.bars[5];
+        if (editek_ahci_abar_mapping_preflight(
+                bar5, EDI_AHCI_MMIO_VIRTUAL_BASE, EDI_AHCI_MMIO_MIN_SIZE,
+                &checked_physical, &checked_length) &&
+            editek_pci_enable_memory_space(
+                storage_pci_config_read16, storage_pci_config_write16, NULL,
+                controller_inventory.ahci_device.bus,
+                controller_inventory.ahci_device.device,
+                controller_inventory.ahci_device.function)) {
+            editek_ahci_hba_regs_t *hba = NULL;
+            uint64_t mapped_length = 0;
+            if (editek_ahci_map_abar(&kernel_address_space, bar5,
+                    EDI_AHCI_MMIO_VIRTUAL_BASE, &hba, &mapped_length)) {
+                /* Read identification registers only. No HBA reset, port start,
+                   bus mastering, or DMA is enabled in this mapping stage. */
+                volatile uint32_t capabilities = hba->capabilities;
+                volatile uint32_t implemented = hba->ports_implemented;
+                volatile uint32_t version = hba->version;
+                (void)capabilities;
+                (void)implemented;
+                (void)version;
+                (void)mapped_length;
+                (void)checked_physical;
+                (void)checked_length;
+                ahci_mmio_mapped = 1;
+            }
+        }
+    }
     uint8_t legacy_ata_channels = controller_inventory.pci_ide_found
         ? controller_inventory.ide_compatibility_channels : 0x03u;
     if (controller_inventory.pci_ide_found)
@@ -4614,7 +4674,9 @@ void kmain(void) {
             ? "EDITEK PCI: IDE COMPATIBILITY CHANNELS AVAILABLE\r\n"
             : "EDITEK PCI: IDE NATIVE MODE NOT SUPPORTED\r\n");
     if (controller_inventory.ahci_found)
-        boot_diag("EDITEK PCI: AHCI FOUND - DRIVER NOT AVAILABLE\r\n");
+        boot_diag(ahci_mmio_mapped
+            ? "EDITEK AHCI: MMIO MAPPED - DMA DRIVER NOT READY\\r\\n"
+            : "EDITEK AHCI: CONTROLLER FOUND - MMIO UNAVAILABLE\\r\\n");
     if (controller_inventory.nvme_found)
         boot_diag("EDITEK PCI: NVME FOUND - DRIVER NOT AVAILABLE\r\n");
     if (!controller_inventory.pci_ide_found)

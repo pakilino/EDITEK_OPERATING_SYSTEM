@@ -3,7 +3,55 @@
 #include <stdint.h>
 #include <stdio.h>
 
+typedef struct { uint64_t physical[8]; uint64_t tables[8][512]; int used[8]; } ahci_test_memory_t;
+static uint64_t ahci_test_alloc(void *context) {
+    ahci_test_memory_t *m = context;
+    for (unsigned i=0;i<8;i++) if (!m->used[i]) {
+        m->used[i]=1;
+        for (unsigned j=0;j<512;j++) m->tables[i][j]=0;
+        return m->physical[i];
+    }
+    return 0;
+}
+static void ahci_test_free(void *context, uint64_t physical) {
+    ahci_test_memory_t *m = context;
+    for (unsigned i=0;i<8;i++) if (m->physical[i]==physical) m->used[i]=0;
+}
+static void *ahci_test_phys_to_virt(void *context, uint64_t physical) {
+    ahci_test_memory_t *m = context;
+    for (unsigned i=0;i<8;i++) if (m->physical[i]==physical) return m->tables[i];
+    return 0;
+}
+static void ahci_test_invalidate(void *context, uint64_t address) {
+    (void)context; (void)address;
+}
+
+
 int main(void) {
+    ahci_test_memory_t memory = {0};
+    for (unsigned i=0;i<8;i++) memory.physical[i]=0x500000u+(uint64_t)i*4096u;
+    memory.used[0]=1;
+    vmm_space_t space;
+    assert(vmm_space_init(&space,memory.physical[0],&memory,
+                          ahci_test_alloc,ahci_test_free,
+                          ahci_test_phys_to_virt,ahci_test_invalidate));
+    editek_ahci_hba_regs_t *hba = 0;
+    uint64_t actual_mapping_length = 0;
+    assert(editek_ahci_map_abar(&space,0xFEBF0000u,
+             EDI_AHCI_MMIO_VIRTUAL_BASE,&hba,&actual_mapping_length));
+    assert((uint64_t)(uintptr_t)hba==EDI_AHCI_MMIO_VIRTUAL_BASE);
+    assert(actual_mapping_length==0x2000u);
+    uint64_t translated=0, flags=0;
+    assert(vmm_translate(&space,EDI_AHCI_MMIO_VIRTUAL_BASE,&translated,&flags));
+    assert(translated==0xFEBF0000u);
+    assert((flags&VMM_PAGE_CACHE_DISABLE)!=0);
+    assert((flags&VMM_PAGE_WRITE_THROUGH)!=0);
+    hba=(editek_ahci_hba_regs_t *)(uintptr_t)0x1234u;
+    actual_mapping_length=0x5678u;
+    assert(!editek_ahci_map_abar(&space,0xFEBF0000u,
+             EDI_AHCI_MMIO_VIRTUAL_BASE,&hba,&actual_mapping_length));
+    assert((uintptr_t)hba==0x1234u && actual_mapping_length==0x5678u);
+
     uint64_t abar = 0;
     assert(editek_ahci_decode_abar(0xFEBF0000u, &abar));
     assert(abar == 0xFEBF0000u);
