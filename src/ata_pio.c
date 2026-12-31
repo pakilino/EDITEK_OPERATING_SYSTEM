@@ -164,7 +164,7 @@ static int ata_read(block_device_t *bd, uint64_t lba, uint32_t count,
         uint32_t batch = d->lba48
             ? (count > 65535u ? 65535u : count)
             : (count > 255u ? 255u : count);
-        if (!wait_not_busy(d->io)) return 0;
+        if (!wait_idle(d->io)) return 0;
         select_device(d, d->lba48);
         if (d->lba48) {
             /* ATA LBA48 task-file writes send the high-order bytes first. */
@@ -215,7 +215,7 @@ static int ata_write(block_device_t *bd, uint64_t lba, uint32_t count,
         uint32_t batch = d->lba48
             ? (count > 65535u ? 65535u : count)
             : (count > 255u ? 255u : count);
-        if (!wait_not_busy(d->io)) return 0;
+        if (!wait_idle(d->io)) return 0;
         select_device(d, d->lba48);
         if (d->lba48) {
             outb((uint16_t)(d->io + ATA_REG_FEATURES), 0);
@@ -298,7 +298,7 @@ static int ata_flush(block_device_t *bd) {
         return 0;
     }
     select_device(d, d->lba48);
-    if (!wait_not_busy(d->io)) return 0;
+    if (!wait_idle(d->io)) return 0;
     outb((uint16_t)(d->io + ATA_REG_COMMAND),
          d->flush_ext ? ATA_CMD_CACHE_FLUSH_EXT : ATA_CMD_CACHE_FLUSH);
     io_delay(d->control);
