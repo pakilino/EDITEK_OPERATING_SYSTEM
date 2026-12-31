@@ -672,10 +672,14 @@ static void test_in_place_file_write(block_device_t *device) {
     uint8_t pending_payload[32];
     memset(pending_payload, 0x6Du, sizeof(pending_payload));
     assert(fat32_create_file(&fs, 0, "FLUSHFAIL.TXT", &pending));
+    uint32_t free_clusters_before = 0u, free_clusters_after = 0u;
+    assert(fat32_count_free_clusters(&fs, &free_clusters_before));
     fail_flush_after = flush_attempt_count + 3; /* zero, FAT, then file data */
     assert(!fat32_write_file(&fs, &pending, pending_payload,
                              sizeof(pending_payload)));
     assert(fail_flush_after == -1);
+    assert(fat32_count_free_clusters(&fs, &free_clusters_after));
+    assert(free_clusters_after == free_clusters_before);
     assert(fat32_list_root(&fs, entries, 4u, &count));
     size_t pending_index = count;
     for (size_t i = 0; i < count; ++i)
