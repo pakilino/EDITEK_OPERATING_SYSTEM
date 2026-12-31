@@ -1233,6 +1233,8 @@ static void test_rename_entry(block_device_t *device) {
     assert(fat32_mount(&fs, device));
     assert(fat32_create_file(&fs, 0, "OLD.TXT", &original));
     assert(fat32_write_file(&fs, &original, payload, sizeof(payload)));
+    assert(fat32_list_root(&fs, entries, 64u, &count));
+    assert(find_named_entry(entries, count, "OLD.TXT", &original));
     assert(fat32_create_file(&fs, 0, "OTHER.TXT", &second));
     assert(fat32_rename_entry(&fs, fs.root_cluster, &original, "NEW.TXT"));
     assert(fat32_create_directory(&fs, 0, "OLDDIR", &old_directory));
