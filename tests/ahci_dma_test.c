@@ -539,6 +539,15 @@ static void test_dma_read_write_flush(void) {
     mock.fail_offset=UINT32_MAX;
     mock.w1c_semantics=1;
     mock.complete_identify=1;
+    mock.identify_bytes=513u;
+    mock.identify_resources=&resources;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
+    ops.context=&mock;
+    assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,1u,
+             read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_SHORT_TRANSFER);
+
     /* A completed command with TFES must not publish the DMA read buffer. */
     mock=(port_mock_t){0};
     mock.fail_offset=UINT32_MAX;
@@ -574,15 +583,6 @@ static void test_dma_read_write_flush(void) {
              read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_DEVICE_ERROR);
     assert(resources.command_active==0u);
     for(unsigned i=0;i<512u;i++) assert(read_buffer[i]==0x7bu);
-
-    mock.identify_bytes=513u;
-    mock.identify_resources=&resources;
-    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
-        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|
-        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
-    ops.context=&mock;
-    assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,1u,
-             read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_SHORT_TRANSFER);
 
     /* A timed-out command may still own the DMA buffer. The caller's
        destination must stay untouched and slot zero must remain marked busy;
