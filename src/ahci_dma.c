@@ -459,7 +459,7 @@ int editek_ahci_identify_sector_count(const uint16_t identify_words[256],
                   ((uint64_t)identify_words[102] << 32) |
                   ((uint64_t)identify_words[103] << 48);
     }
-    if (!sectors) {
+    if (!sectors && (identify_words[49] & (1u << 9))) {
         sectors = (uint64_t)identify_words[60] |
                   ((uint64_t)identify_words[61] << 16);
     }
