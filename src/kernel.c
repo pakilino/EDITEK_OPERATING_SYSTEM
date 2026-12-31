@@ -500,8 +500,8 @@ static int files_directory_has_name(int directory, const char *name) {
 static void files_copy_selected(void) {
     int node = vfs_child_at(files_directory, (size_t)files_selected);
     const vfs_node_t *entry = vfs_get(node);
-    if (!entry || entry->type != VFS_FILE) {
-        files_status = "COPY SUPPORTS FILES ONLY";
+    if (!entry || (entry->type != VFS_FILE && entry->type != VFS_DIRECTORY)) {
+        files_status = "SELECT A FILE OR FOLDER FIRST";
         return;
     }
     if (files_is_package_manifest_node(entry)) {
@@ -510,7 +510,7 @@ static void files_copy_selected(void) {
     }
     files_clipboard_node = node;
     files_clipboard_mode = 1;
-    files_status = "FILE COPIED - OPEN DESTINATION AND PRESS V";
+    files_status = "ITEM COPIED - OPEN DESTINATION AND PRESS V";
 }
 
 static void files_cut_selected(void) {
@@ -549,7 +549,8 @@ static void files_paste_clipboard(void) {
             files_status = "MOVE FAILED - CHECK DESTINATION";
             return;
         }
-    } else if (files_clipboard_mode == 1 && source->type == VFS_FILE) {
+    } else if (files_clipboard_mode == 1 &&
+               (source->type == VFS_FILE || source->type == VFS_DIRECTORY)) {
         char copy_name[VFS_NAME_MAX + 1] = {0};
         const char *target_name = source->name;
         if (source->parent == files_directory ||
@@ -580,13 +581,13 @@ static void files_paste_clipboard(void) {
             }
             target_name = copy_name;
         }
-        result = vfs_copy_file(files_clipboard_node, files_directory,
+        result = vfs_copy_node(files_clipboard_node, files_directory,
                                target_name);
         if (result < 0) {
             files_status = "COPY FAILED - CHECK STORAGE OR CAPACITY";
             return;
         }
-        files_status = "FILE COPIED";
+        files_status = "ITEM COPIED";
     } else {
         files_status = "UNSUPPORTED CLIPBOARD ITEM";
         return;
