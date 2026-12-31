@@ -1669,11 +1669,10 @@ static int files_vfs_build_copy_name(const char *source_name,
 
 static int files_vfs_tree_can_transfer(int node, uint32_t depth) {
     const vfs_node_t *entry = vfs_get(node);
-    if (!entry || depth >= 8u || files_is_package_manifest_node(entry))
-        return 0;
+    if (!entry || files_is_package_manifest_node(entry)) return 0;
     if (entry->type == VFS_FILE)
         return entry->size <= 16u * 1024u * 1024u;
-    if (entry->type != VFS_DIRECTORY) return 0;
+    if (entry->type != VFS_DIRECTORY || depth >= 8u) return 0;
     size_t count = vfs_child_count(node);
     for (size_t i = 0u; i < count; ++i) {
         int child = vfs_child_at(node, i);
@@ -1685,15 +1684,16 @@ static int files_vfs_tree_can_transfer(int node, uint32_t depth) {
 static int files_fat_tree_can_import(fat32_fs_t *volume,
                                      const fat32_dirent_t *entry,
                                      uint32_t depth) {
-    if (!volume || !entry || depth >= 8u ||
-        (entry->attributes & 0x08u) ||
-        entry->size > 16u * 1024u * 1024u)
+    if (!volume || !entry || (entry->attributes & 0x08u))
         return 0;
     size_t name_length = 0u;
     while (name_length <= VFS_NAME_MAX && entry->name[name_length])
         ++name_length;
-    if (name_length > VFS_NAME_MAX) return 0;
+    if (name_length > VFS_NAME_MAX ||
+        entry->size > 16u * 1024u * 1024u)
+        return 0;
     if (!(entry->attributes & 0x10u)) return 1;
+    if (depth >= 8u) return 0;
 
     size_t start = 0u;
     for (;;) {
@@ -1775,12 +1775,11 @@ static int files_vfs_to_fat32_tree(int source_node, fat32_fs_t *destination,
                                   fat32_dirent_t *created,
                                   uint32_t depth) {
     const vfs_node_t *source = vfs_get(source_node);
-    if (!source || depth >= 8u || !created) return 0;
+    if (!source || !created) return 0;
     if (source->type == VFS_FILE)
-        return files_vfs_file_to_fat32(source_node, destination,
-                                       destination_parent,
-                                       destination_name);
-    if (source->type != VFS_DIRECTORY ||
+        return depth <= 8u && files_vfs_file_to_fat32(
+            source_node, destination, destination_parent, destination_name);
+    if (source->type != VFS_DIRECTORY || depth >= 8u ||
         !fat32_create_directory(destination, destination_parent,
                                 destination_name, created))
         return 0;
@@ -1837,12 +1836,12 @@ static int files_fat_to_vfs_tree(fat32_fs_t *source_volume,
                                  int destination_parent,
                                  const char *destination_name,
                                  uint32_t depth) {
-    if (!source_volume || !source || depth >= 8u ||
-        (source->attributes & 0x08u))
+    if (!source_volume || !source || (source->attributes & 0x08u))
         return -1;
     if (!(source->attributes & 0x10u))
-        return files_fat_file_to_vfs(source_volume, source,
-                                     destination_parent, destination_name);
+        return depth <= 8u ? files_fat_file_to_vfs(
+            source_volume, source, destination_parent, destination_name) : -1;
+    if (depth >= 8u) return -1;
 
     int destination_directory =
         vfs_create_directory(destination_parent, destination_name);
