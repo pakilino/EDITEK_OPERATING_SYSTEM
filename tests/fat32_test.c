@@ -1124,7 +1124,7 @@ static void test_create_lfn_directory(block_device_t *device) {
                                 entries, 8u, &count));
     assert(count == 0u);
 }
-\nstatic void test_create_lfn_file(block_device_t *device) {
+static void test_create_lfn_file(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
     fat32_dirent_t created, entries[4];
@@ -1606,7 +1606,8 @@ int main(void) {
     test_fat32_free_cluster_count(&device);
     test_uefi_installer(&device);
     test_full_directory_extension(&device);
-    test_create_lfn_file(&device);\n    test_create_lfn_directory(&device);
+    test_create_lfn_file(&device);
+    test_create_lfn_directory(&device);
     test_cluster_allocation(&device);
     test_mirrored_fat_allocation(&device);
     test_active_fat_cluster_allocation(&device);
