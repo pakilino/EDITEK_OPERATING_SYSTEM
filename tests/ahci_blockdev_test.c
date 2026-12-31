@@ -164,10 +164,15 @@ int main(void) {
     /* A timed-out DMA command must permanently fail-close this block device.
        PxCI remains active, the read buffer stays unchanged, and later calls
        must not submit another command or recycle controller-owned DMA memory. */
+    /* Use an independent resource-state record: the preceding rejected
+       CI write deliberately leaves its own allocation pinned fail-closed. */
+    editek_ahci_port_dma_resources_t timeout_resources=resources;
+    timeout_resources.command_active=0u;
+    mock.resources=&timeout_resources;
     editek_ahci_blockdev_context_t timeout_context;
     block_device_t timeout_device;
     assert(editek_ahci_blockdev_init(&timeout_device,&timeout_context,
-             "AHCI-TIMEOUT",&ops,1u,&resources,100u,
+             "AHCI-TIMEOUT",&ops,1u,&timeout_resources,100u,
              EDI_AHCI_CMD_FLUSH_CACHE_EXT,1));
     mock=(blockdev_mock_t){0};
     mock.resources=&resources;
