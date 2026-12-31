@@ -1060,6 +1060,10 @@ static void test_recursive_directory_copy_and_move(block_device_t *source_device
                              "HELLO.TXT", &file));
     assert(fat32_write_file(&source_fs, &file, nested_payload,
                             sizeof(nested_payload)));
+    /* Never allow a directory to be copied into its own descendant. */
+    assert(!fat32_copy_directory(&source_fs, &source_directory,
+                                 &source_fs, &nested_directory,
+                                 "INVALID-COPY", &copied_directory));
 
     memcpy(second_disk, disk, sizeof(disk));
     block_device_t destination_device = {
