@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-typedef struct { uint32_t cfg[256][32][8][16]; } mock_t;
+typedef struct { uint32_t cfg[256][32][8][16]; int reject_write; unsigned writes; } mock_t;\nstatic uint16_t rd16(void *ctx,uint8_t b,uint8_t d,uint8_t f,uint8_t o) {\n    mock_t *m=ctx; return (uint16_t)(m->cfg[b][d][f][o/4] >> ((o&2u)*8u));\n}\nstatic int wr16(void *ctx,uint8_t b,uint8_t d,uint8_t f,uint8_t o,uint16_t v) {\n    mock_t *m=ctx; if(m->reject_write) return 0;\n    uint32_t *reg=&m->cfg[b][d][f][o/4];\n    uint32_t shift=(uint32_t)(o&2u)*8u;\n    *reg=(*reg & ~(0xffffu<<shift)) | ((uint32_t)v<<shift);\n    ++m->writes; return 1;\n}
 static uint32_t rd(void *ctx,uint8_t b,uint8_t d,uint8_t f,uint8_t o) {
     mock_t *m=ctx; return m->cfg[b][d][f][o/4];
 }
@@ -49,7 +49,7 @@ int main(void) {
     assert(editek_pci_command_memory_space_enabled(
         editek_pci_command_enable_memory_space(0x0005u)));
     assert(editek_pci_command_enable_memory_space(0x0005u) == 0x0007u);
-    assert(editek_pci_command_enable_memory_space(0x0007u) == 0x0007u);
+    assert(editek_pci_command_enable_memory_space(0x0007u) == 0x0007u);\n    static mock_t cfgmock;\n    cfgmock.cfg[0][5][0][1]=0xA5A50005u;\n    assert(editek_pci_enable_memory_space(rd16,wr16,&cfgmock,0,5,0));\n    assert(rd16(&cfgmock,0,5,0,0x04)==0x0007u);\n    assert(cfgmock.writes==1u);\n    assert((cfgmock.cfg[0][5][0][1]>>16)==0xA5A5u);\n    assert(editek_pci_enable_memory_space(rd16,wr16,&cfgmock,0,5,0));\n    assert(cfgmock.writes==1u);\n    cfgmock.reject_write=1;\n    cfgmock.cfg[0][6][0][1]=0x00000001u;\n    assert(!editek_pci_enable_memory_space(rd16,wr16,&cfgmock,0,6,0));\n    assert(!editek_pci_enable_memory_space(0,wr16,&cfgmock,0,6,0));
     assert(!editek_pci_is_ahci_controller(1,1));
     assert(editek_pci_is_nvme_controller(1,8));
     assert(!editek_pci_is_nvme_controller(1,6));
