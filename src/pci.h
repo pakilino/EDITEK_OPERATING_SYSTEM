@@ -26,6 +26,22 @@ static inline uint8_t editek_pci_ide_compatibility_channels(
 static inline int editek_pci_is_ahci_controller(uint8_t class_code, uint8_t subclass) {
     return class_code == 0x01u && subclass == 0x06u;
 }
+/* AHCI controllers use mass-storage/SATA class 01/06 and programming interface 01. */
+static inline int editek_pci_is_ahci_1_0_controller(uint8_t class_code,
+                                                     uint8_t subclass,
+                                                     uint8_t programming_interface) {
+    return editek_pci_is_ahci_controller(class_code, subclass) &&
+           programming_interface == 0x01u;
+}
+
+#define EDI_PCI_COMMAND_MEMORY_SPACE (1u << 1)
+/* Preserve all existing command bits; do not enable bus mastering here. */
+static inline uint16_t editek_pci_command_enable_memory_space(uint16_t command) {
+    return (uint16_t)(command | EDI_PCI_COMMAND_MEMORY_SPACE);
+}
+static inline int editek_pci_command_memory_space_enabled(uint16_t command) {
+    return (command & EDI_PCI_COMMAND_MEMORY_SPACE) != 0u;
+}
 static inline int editek_pci_is_nvme_controller(uint8_t class_code, uint8_t subclass) {
     return class_code == 0x01u && subclass == 0x08u;
 }
