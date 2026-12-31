@@ -12,6 +12,8 @@
 #define TEST_DISK_SECTORS 256u
 static uint8_t disk[TEST_DISK_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint8_t second_disk[TEST_DISK_SECTORS][BLOCKDEV_SECTOR_SIZE];
+static uint8_t large_text_payload[8192];
+static uint8_t large_text_output[8192];
 static uint64_t fail_write_lba = UINT64_MAX;
 
 #define EDITEK_TEST_SECTORS 128u
@@ -1119,6 +1121,27 @@ static void test_recursive_directory_copy_and_move(block_device_t *source_device
     assert(strcmp(entries[0].name, "APP.EDP") == 0);
 }
 
+static void test_large_text_file(block_device_t *device) {
+    make_volume();
+    fat32_fs_t fs = {0};
+    fat32_dirent_t file, entries[4];
+    size_t count = 0u;
+    for (size_t i = 0u; i < sizeof(large_text_payload); ++i)
+        large_text_payload[i] = (i % 64u == 63u) ? (uint8_t)'\n' :
+            (uint8_t)('A' + (i % 26u));
+    assert(fat32_mount(&fs, device));
+    assert(fat32_create_file(&fs, 0, "LARGE.TXT", &file));
+    assert(fat32_write_file(&fs, &file, large_text_payload,
+                            sizeof(large_text_payload)));
+    assert(fat32_list_root(&fs, entries, 4u, &count));
+    assert(count == 2u);
+    assert(entries[1].size == sizeof(large_text_payload));
+    assert(fat32_read_file(&fs, &entries[1], 0u, large_text_output,
+                           sizeof(large_text_output)));
+    assert(memcmp(large_text_output, large_text_payload,
+                  sizeof(large_text_payload)) == 0);
+}
+
 static void test_delete_file(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -1856,6 +1879,7 @@ int main(void) {
     test_create_directories(&device);
     test_cross_volume_file_copy(&device);
     test_recursive_directory_copy_and_move(&device);
+    test_large_text_file(&device);
     test_delete_file(&device);
     test_delete_lfn_file(&device);
     test_rename_entry(&device);
