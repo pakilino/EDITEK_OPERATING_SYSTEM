@@ -221,6 +221,23 @@ static void test_port_quiesce(void) {
     assert(mock.registers[EDI_AHCI_PORT_REG_IE/4u]==0u);
     assert(mock.registers[EDI_AHCI_PORT_REG_IS/4u]==UINT32_MAX);
     assert(mock.registers[EDI_AHCI_PORT_REG_SERR/4u]==UINT32_MAX);
+
+    /* A stopped engine is not enough: outstanding CI/SACT bits mean the
+       controller may still own command or queued-command DMA state. */
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.registers[EDI_AHCI_PORT_REG_CI/4u]=1u;
+    ops.context=&mock;
+    assert(editek_ahci_port_quiesce(&ops,2u,4u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_COMMAND_ACTIVE);
+    assert(mock.registers[EDI_AHCI_PORT_REG_IE/4u]==0u);
+
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.registers[EDI_AHCI_PORT_REG_SACT/4u]=2u;
+    ops.context=&mock;
+    assert(editek_ahci_port_quiesce(&ops,2u,4u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_COMMAND_ACTIVE);
 }
 
 static void test_fis_engine(void) {
