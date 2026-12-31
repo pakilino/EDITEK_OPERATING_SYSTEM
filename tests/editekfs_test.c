@@ -540,6 +540,13 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     assert(!editekfs_mount(device));
     memset(&disk[2u + 13u][0],0,BLOCKDEV_SECTOR_SIZE);
     assert(editekfs_mount(device));
+
+    /* An empty node sector must be all zero; a lost magic word must not
+       silently free a slot whose remaining bytes still contain metadata. */
+    disk[2u + 13u][100u] = 0xA5u;
+    assert(!editekfs_mount(device));
+    disk[2u + 13u][100u] = 0u;
+    assert(editekfs_mount(device));
 }
 
 static void test_v1_header_probe(void) {
