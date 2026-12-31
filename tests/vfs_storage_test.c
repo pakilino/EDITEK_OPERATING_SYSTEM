@@ -9,8 +9,8 @@ static uint8_t disk[TEST_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint8_t app_payload[1800];
 static uint8_t app_output[1800];
 static uint8_t app_replacement[900];
-static uint8_t text_payload[1024];
-static uint8_t text_output[1024];
+static uint8_t text_payload[8192];
+static uint8_t text_output[8192];
 static uint64_t fail_write_lba = UINT64_MAX;
 
 void boot_diag(const char *message) { (void)message; }
