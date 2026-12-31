@@ -620,6 +620,23 @@ static void test_dma_read_write_flush(void) {
     assert(resources.command_active==0u);
     for(unsigned i=0;i<512u;i++) assert(read_buffer[i]==0x7bu);
 
+    /* Cache flush must also fail on TFD.DF without a PxIS.TFES interrupt. */
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.w1c_semantics=1;
+    mock.complete_identify=1;
+    mock.task_file_device_fault=1;
+    mock.identify_bytes=512u;
+    mock.identify_resources=&resources;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
+    ops.context=&mock;
+    assert(editek_ahci_dma_flush(&ops,2u,&resources,
+             EDI_AHCI_CMD_FLUSH_CACHE_EXT,8u)==
+           EDI_AHCI_DMA_COMMAND_DEVICE_ERROR);
+    assert(resources.command_active==0u);
+
     /* A timed-out command may still own the DMA buffer. The caller's
        destination must stay untouched and slot zero must remain marked busy;
        the block-device layer must fail closed rather than recycle the memory. */
