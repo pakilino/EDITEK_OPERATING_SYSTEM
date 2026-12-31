@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#define EDI_AHCI_PORT_BASE 0x100u
+#define EDI_AHCI_PORT_STRIDE 0x80u
+#define EDI_AHCI_MMIO_MIN_SIZE (EDI_AHCI_PORT_BASE + 32u * EDI_AHCI_PORT_STRIDE)
+
 /* AHCI ABAR must be a non-zero, 32-bit memory BAR. BAR5 cannot be the
    lower half of a 64-bit BAR because PCI has no BAR6. */
 static inline int editek_ahci_decode_abar(uint32_t bar5, uint64_t *physical_base) {
@@ -56,7 +60,6 @@ static inline int editek_ahci_abar_mapping_preflight(
 #define EDI_AHCI_REG_VS  0x10u
 #define EDI_AHCI_PORT_BASE 0x100u
 #define EDI_AHCI_PORT_STRIDE 0x80u
-#define EDI_AHCI_MMIO_MIN_SIZE (EDI_AHCI_PORT_BASE + 32u * EDI_AHCI_PORT_STRIDE)
 
 /* AHCI HBA register window. All fields are volatile MMIO registers;
    reserved/vendor areas preserve the hardware-defined register offsets. */
