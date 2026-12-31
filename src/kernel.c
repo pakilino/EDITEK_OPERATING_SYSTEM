@@ -5,6 +5,7 @@
 #include "memory.h"
 #include "ata_pio.h"
 #include "ahci.h"
+#include "ahci_dma.h"
 #include "pci.h"
 #include "editekfs.h"
 #include "partition.h"
@@ -41,10 +42,25 @@ static editek_cpu_info_t diagnostics_cpu;
 static int diagnostics_mouse_available;
 static block_device_t storage_devices[ATA_PIO_MAX_DEVICES];
 static size_t storage_count;
+static editek_ahci_port_dma_resources_t ahci_port_dma_resources[32];
 static int power_confirm_action;
 static int power_message_visible;
 static const char *power_message;
 static edi_acpi_power_info_t acpi_power_info;
+static uint64_t storage_ahci_dma_alloc(void *context, size_t pages,
+                                           uint64_t max_address) {
+    (void)context;
+    return pmm_alloc_contiguous_pages(pages, max_address);
+}
+static int storage_ahci_dma_free(void *context, uint64_t physical,
+                                 size_t pages) {
+    (void)context;
+    return pmm_free_contiguous_pages(physical, pages);
+}
+static void *storage_ahci_dma_phys_to_virt(void *context, uint64_t physical) {
+    (void)context;
+    return pmm_phys_to_virt(physical);
+}
 static uint32_t storage_pci_config_read(void *context, uint8_t bus,
                                        uint8_t device, uint8_t function,
                                        uint8_t offset) {
@@ -4693,10 +4709,42 @@ void kmain(void) {
                         uint32_t sata_mask = 0;
                         if (editek_ahci_scan_sata_ports(
                                 hba, &sata_mask, &sata_count)) {
-                            (void)sata_mask;
                             boot_diag(sata_count
-                                ? "EDITEK AHCI: ACTIVE SATA PORTS DISCOVERED - DMA PENDING\\r\\n"
+                                ? "EDITEK AHCI: ACTIVE SATA PORTS DISCOVERED\\r\\n"
                                 : "EDITEK AHCI: NO ACTIVE SATA PORTS\\r\\n");
+                            if (sata_count) {
+                                editek_ahci_dma_allocator_t dma_allocator = {
+                                    .context = NULL,
+                                    .alloc_pages = storage_ahci_dma_alloc,
+                                    .free_pages = storage_ahci_dma_free,
+                                    .phys_to_virt = storage_ahci_dma_phys_to_virt
+                                };
+                                unsigned prepared_ports = 0;
+                                int dma_ready = 1;
+                                for (unsigned port = 0; port < 32u; ++port) {
+                                    if (!(sata_mask & (1u << port))) continue;
+                                    if (!editek_ahci_port_dma_prepare(
+                                            &ahci_port_dma_resources[port],
+                                            hba->capabilities,
+                                            &dma_allocator)) {
+                                        dma_ready = 0;
+                                        break;
+                                    }
+                                    ++prepared_ports;
+                                }
+                                if (!dma_ready) {
+                                    for (unsigned port = 0; port < 32u; ++port) {
+                                        if (ahci_port_dma_resources[port].command_list_physical)
+                                            (void)editek_ahci_port_dma_release(
+                                                &ahci_port_dma_resources[port],
+                                                &dma_allocator);
+                                    }
+                                    boot_diag("EDITEK AHCI: DMA BUFFER PREPARATION FAILED - ATA FALLBACK\\r\\n");
+                                } else {
+                                    (void)prepared_ports;
+                                    boot_diag("EDITEK AHCI: DMA BUFFERS PREPARED - BUS MASTER DISABLED\\r\\n");
+                                }
+                            }
                         }
                     }
                 }
