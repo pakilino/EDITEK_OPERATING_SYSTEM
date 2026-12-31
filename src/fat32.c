@@ -786,9 +786,10 @@ static int fat32_encode_lfn_alias(const char *name, size_t length,
     return 1;
 }
 
-int fat32_create_file_lfn13(fat32_fs_t *fs,
-                            const fat32_dirent_t *directory,
-                            const char *name, fat32_dirent_t *created) {
+static int fat32_create_file_lfn13_at(fat32_fs_t *fs,
+                                          uint32_t directory_cluster,
+                                          const char *name,
+                                          fat32_dirent_t *created) {
     if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
         !created || !name)
         return 0;
@@ -809,25 +810,6 @@ int fat32_create_file_lfn13(fat32_fs_t *fs,
 
     const size_t lfn_count = (name_length + 12u) / 13u;
     const size_t needed_slots = lfn_count + 1u;
-    uint32_t directory_cluster = fs->root_cluster;
-    if (directory) {
-        if (!(directory->attributes & 0x10u) ||
-            (directory->attributes & 0x08u) ||
-            directory->first_cluster < 2u ||
-            directory->first_cluster > fs->max_cluster ||
-            directory->directory_offset > FAT32_SECTOR_SIZE - 32u ||
-            (directory->directory_offset % 32u) != 0u ||
-            directory->directory_sector < fs->first_data_sector ||
-            directory->directory_sector >= fs->total_sectors)
-            return 0;
-        uint8_t parent_sector[FAT32_SECTOR_SIZE]
-            __attribute__((aligned(2)));
-        if (!blockdev_read(fs->device, directory->directory_sector, 1u,
-                           parent_sector) ||
-            !fat32_directory_entry_matches(parent_sector, directory))
-            return 0;
-        directory_cluster = directory->first_cluster;
-    }
     if (directory_cluster < 2u || directory_cluster > fs->max_cluster ||
         !fat32_next_cluster(fs, directory_cluster))
         return 0;
@@ -977,6 +959,34 @@ lfn_extend_failed:
     }
 
 }
+int fat32_create_file_lfn13(fat32_fs_t *fs,
+                            const fat32_dirent_t *directory,
+                            const char *name, fat32_dirent_t *created) {
+    if (!fs || !fs->mounted || !fs->device || !fs->device->write ||
+        !created || !name)
+        return 0;
+    uint32_t directory_cluster = fs->root_cluster;
+    if (directory) {
+        if (!(directory->attributes & 0x10u) ||
+            (directory->attributes & 0x08u) ||
+            directory->first_cluster < 2u ||
+            directory->first_cluster > fs->max_cluster ||
+            directory->directory_offset > FAT32_SECTOR_SIZE - 32u ||
+            (directory->directory_offset % 32u) != 0u ||
+            directory->directory_sector < fs->first_data_sector ||
+            directory->directory_sector >= fs->total_sectors)
+            return 0;
+        uint8_t parent_sector[FAT32_SECTOR_SIZE]
+            __attribute__((aligned(2)));
+        if (!blockdev_read(fs->device, directory->directory_sector, 1u,
+                           parent_sector) ||
+            !fat32_directory_entry_matches(parent_sector, directory))
+            return 0;
+        directory_cluster = directory->first_cluster;
+    }
+    return fat32_create_file_lfn13_at(fs, directory_cluster, name, created);
+}
+
 static int fat32_encode_short_name(const char *name, uint8_t output[11]) {
     if (!name || !output || !*name || name[0] == '.' || name[0] == ' ')
         return 0;
@@ -1769,11 +1779,51 @@ rename_scan_complete:
     }
     if (!valid_lfn) target_lfn_count = 0u;
 
-    /* Growing an LFN would require relocating the directory record. Refuse
-       safely when the existing record has too few LFN slots. */
+    /* Relocate the short entry when a longer LFN needs more slots. The
+       replacement keeps the original cluster chain and metadata. */
     if (!short_rename &&
-        (!target_lfn_count || new_lfn_count > target_lfn_count))
-        return 0;
+        (!target_lfn_count || new_lfn_count > target_lfn_count)) {
+        fat32_dirent_t relocated;
+        if (!fat32_create_file_lfn13_at(fs, parent_cluster, new_name,
+                                        &relocated))
+            return 0;
+        uint8_t relocated_sector[FAT32_SECTOR_SIZE]
+            __attribute__((aligned(2)));
+        uint8_t original_relocated_sector[FAT32_SECTOR_SIZE]
+            __attribute__((aligned(2)));
+        if (!blockdev_read(fs->device, relocated.directory_sector, 1u,
+                           relocated_sector) ||
+            !fat32_directory_entry_matches(relocated_sector, &relocated)) {
+            (void)fat32_mark_entry_deleted(fs, &relocated);
+            return 0;
+        }
+        copy_bytes(original_relocated_sector, relocated_sector,
+                   sizeof(original_relocated_sector));
+        uint8_t *new_short_entry =
+            relocated_sector + relocated.directory_offset;
+        copy_bytes(new_short_entry + 11u, short_entry + 11u, 21u);
+        if (!blockdev_write(fs->device, relocated.directory_sector, 1u,
+                            relocated_sector) ||
+            !blockdev_flush(fs->device)) {
+            (void)blockdev_write(fs->device, relocated.directory_sector, 1u,
+                                 original_relocated_sector);
+            (void)blockdev_flush(fs->device);
+            (void)fat32_mark_entry_deleted(fs, &relocated);
+            return 0;
+        }
+
+        relocated.attributes = short_entry[11];
+        relocated.first_cluster = entry->first_cluster;
+        relocated.size = entry->size;
+        fat32_dirent_t old_entry;
+        copy_bytes(&old_entry, entry, sizeof(old_entry));
+        old_entry.parent_cluster = parent_cluster;
+        if (!fat32_mark_entry_deleted(fs, &old_entry)) {
+            (void)fat32_mark_entry_deleted(fs, &relocated);
+            return 0;
+        }
+        return 1;
+    }
 
     uint8_t original_target[FAT32_SECTOR_SIZE]
         __attribute__((aligned(2)));
