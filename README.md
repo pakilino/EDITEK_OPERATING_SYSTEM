@@ -16,11 +16,13 @@ EDITEK OS remains an experimental operating-system prototype, not a finished or 
 - Block-device boundary and error-path tests.
 - EDITEKFS on-disk filesystem unit tests.
 - GPT/partition bounds tests.
-- Read-only FAT32 geometry, cluster-chain, active-FAT, and printable-ASCII long-filename tests.
+- FAT32 geometry, cluster-chain, active-FAT, writable create/read/write/rename/delete, multi-slot printable-ASCII long-filename, and cross-volume copy/move regression tests.
 - EDITEKP1 package validation, install/uninstall, and FAT32 package-import tests.
 - Native SDK Hello ELF-to-EDX-to-EDP build and format validation.
 - Freestanding SDK C subset with standard allocation wrappers (`malloc`, `free`, `calloc`, `realloc`), integer helpers (`abs`, `atoi`), and common string/memory functions; full ISO C and POSIX compatibility are not claimed.
-- Host-side ATA PIO storage logic and EDITEKFS persistence regression tests.
+- Host-side ATA PIO and AHCI SATA DMA storage tests, including an AHCI block-device-to-partition-to-FAT32 persistence/remount test and timeout/fail-closed DMA ownership cases.
+- ACPI FADT/DSDT discovery, static AML `_S5_` extraction, bounded SCI-enable, PM1 soft-off request, and safe-fallback host tests.
+- UEFI installer transaction tests covering fallback-loader preservation and injected write failures/rollback.
 - VFS host-side regression tests.
 
 CI is build-only: it runs host-side regression tests, compiles and validates the kernel, creates the BIOS/UEFI ISO, and uploads the artifact. It does not boot or test generated ISOs. ISO testing is reserved for the owner’s later manual testing.
@@ -35,13 +37,16 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Native SDK includes a Window Demo package that exercises window creation, drawing, keyboard/mouse event polling, and close requests, plus a Notepad package with a heap-backed 512-byte editor, private-file save/load, and whole-note clipboard shortcuts.
 - Built-in Task Manager (Ctrl+Shift+Esc) lists processes and supports confirmed cooperative stop requests; the kernel honors requests at the next syscall boundary.
 - Prototype Start menu and built-in Files, Settings, About, Diagnostics, and Installer windows.
-- Binary-safe VFS operations and EDITEKFS v2 persistent storage, including payload checksums, bounded file extents, and v1-to-v2 copy migration.
+- Binary-safe VFS operations and EDITEKFS v2 persistent storage, including payload checksums, bounded file extents, recursive copy/move/delete, and v1-to-v2 copy migration.
+- Writable FAT32 File Manager operations: create files/folders, edit printable-ASCII text up to 32 KiB, rename 8.3 and long-filename entries, delete files/empty folders, and copy/move files and folders between FAT32 volumes and EDITEKFS within documented limits.
 - Native EDITEKX1 (.EDX) executables can be produced from the supported static ELF64 toolchain input and launched from Files; legacy static ELF64 files remain a compatibility path. EDITEKP1 (.EDP) packages have a host-side builder, kernel-side validation and VFS install/uninstall APIs, and a basic Files workflow: Enter installs an already-visible .EDP package, F7 imports .EDP files from mounted FAT32 root and nested directories using validated printable-ASCII long filenames; the .EDP suffix is matched case-insensitively. A opens installed applications, and U plus Enter confirms uninstall.
 - Cooperative user-thread yield, validated syscall dispatch, process/thread lifecycle foundations, bounded per-process user heaps with `brk`/`sbrk` and an SDK `malloc`/`calloc`/`realloc`/`free` allocator, and sandboxed per-application file read/write/delete/list calls under `/HOME/<app-id>/`, with bounded filename validation, uninstall-retained private data, and manifest-granted capabilities for native windows and private-file access.
 - Installer migration flow with separate source/destination selection and explicit confirmation.
-- Read-only FAT32 root-directory reader with validated printable-ASCII long filenames; F7 imports .EDP packages from mounted ATA partitions.
+- Writable FAT32 volume browser and file manager with validated printable-ASCII long filenames; F7 imports .EDP packages from mounted FAT32 volumes. FAT32-to-EDITEKFS folder transfers reject nested names longer than the EDITEKFS 24-character name limit; Unicode long filenames are not supported.
 - Minimal native application SDK for process ID, diagnostic output, yield/exit, process-owned windows, and per-application private file read/write/delete/list; `make sdk-hello` builds a sample .EDX executable and .EDP package.
-- ATA PIO storage path for the supported legacy IDE development target, plus serial boot diagnostics.
+- Legacy ATA PIO storage plus an initial AHCI SATA DMA path integrated with partition scanning, FAT32, VFS, and disk flush. AHCI support is limited to the first AHCI 1.0 controller, active SATA-signature devices, 512-byte logical sectors, and serialized slot-zero commands; no NCQ, AHCI interrupts, ATAPI, NVMe, multi-controller, hot-plug, or advanced recovery is claimed. Serial boot diagnostics remain available.
+- UEFI installer copies verified boot files to an existing writable FAT32 EFI System Partition without formatting or repartitioning, preserves an existing fallback loader, and installs the standard fallback path only when unused. It does not create firmware NVRAM boot variables; manual firmware boot-entry selection may be required.
+- Shutdown flushes writable disks and attempts ACPI S5 when supported legacy PM1 metadata and a static `_S5_` package are available; bounded failure paths halt safely and instruct manual power-off. Actual firmware power-off and restart behavior remain hardware-unvalidated.
 
 ### Not yet complete
 
@@ -51,8 +56,8 @@ CI is build-only: it runs host-side regression tests, compiles and validates the
 - Network stack, supported network adapters, and Wi-Fi.
 - User accounts, complete permission/capability enforcement, and process isolation. Basic package-manifest grants now gate native windows and private-file read/write/list operations; this is not yet a complete security model. The current private-file API is a narrow per-package storage boundary, not a complete security model.
 - Complete graphical package browser, package update/rollback, publisher signatures, full user/account security, dynamic linking, a complete `malloc`/free runtime, and Windows PE/`.exe` compatibility. The current launcher supports native EDITEKX1 and the documented static ELF64 compatibility subset; the SDK currently exposes a bounded `brk`/`sbrk` heap interface and the small syscall set documented in `docs/SDK.md`.
-- Production-grade installer, updater, recovery environment, and backup/restore. The current installer work covers a guarded v1-to-v2 filesystem migration path, not the complete release installer.
-- Owner-led interactive VirtualBox and physical-hardware validation at a later stage.
+- Production-grade installer, updater, recovery environment, and backup/restore. The current UEFI installer is a guarded, non-formatting copy prototype for an existing FAT32 ESP; it does not repartition disks, create NVRAM entries, support Secure Boot, or provide BIOS installed-disk installation.
+- Owner-led interactive VirtualBox and physical-hardware validation remains outstanding for the current development branch, including AHCI disk I/O/persistence, ACPI power-off/restart, UEFI installation, graphical File Manager interactions, and supported keyboard/mouse behavior. Build #2618 is the owner-confirmed working desktop recovery baseline; later generated ISOs are not assumed boot-tested.
 
 **Do not install this prototype on a primary computer or use it with important data.** Keep testing on disposable VirtualBox disks. A successful build or host-side test must not be interpreted as completion of the operating system.
 
