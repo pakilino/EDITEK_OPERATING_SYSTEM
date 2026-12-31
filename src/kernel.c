@@ -1562,7 +1562,7 @@ static void files_cut_fat_selected(void) {
     }
     files_clipboard_node = -1;
     files_clipboard_cut = 0;
-    files_fat_clipboard_entry = *entry;
+    files_copy_fat_dirent(&files_fat_clipboard_entry, entry);
     files_fat_clipboard_volume = files_fat_volume_index;
     files_fat_clipboard_valid = 1;
     files_fat_clipboard_cut = 1;
