@@ -900,7 +900,7 @@ static void test_uefi_installer(block_device_t *device) {
     assert(editek_uefi_install(&fs, 1, &payload));
     fs.mounted = 0;
     assert(fat32_mount(&fs, device));
-    fat32_dirent_t root[8], efi, editek, boot, files[8];
+    fat32_dirent_t root[8], efi, editek, boot, efi_boot, files[8];
     size_t count = 0u;
     assert(fat32_list_root(&fs, root, 8u, &count));
     assert(find_named_entry(root, count, "EFI", &efi));
@@ -908,6 +908,14 @@ static void test_uefi_installer(block_device_t *device) {
     assert(find_named_entry(root, count, "limine.conf", 0));
     assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
     assert(find_named_entry(files, count, "EDITEK", &editek));
+    assert(find_named_entry(files, count, "BOOT", &efi_boot));
+    assert(fat32_list_directory(&fs, efi_boot.first_cluster, files, 8u, &count));
+    fat32_dirent_t fallback_file;
+    assert(find_named_entry(files, count, "BOOTX64.EFI", &fallback_file));
+    uint8_t recovered_fallback[sizeof(bootloader)];
+    assert(fat32_read_file(&fs, &fallback_file, 0u, recovered_fallback,
+                           sizeof(recovered_fallback)));
+    assert(memcmp(recovered_fallback, bootloader, sizeof(bootloader)) == 0);
     assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
     fat32_dirent_t boot_file;
     assert(find_named_entry(files, count, "BOOTX64.EFI", &boot_file));
@@ -933,6 +941,36 @@ static void test_uefi_installer(block_device_t *device) {
                            sizeof(recovered_boot)));
     assert(memcmp(recovered_boot, bootloader, sizeof(bootloader)) == 0);
 
+    /* Preserve an existing standard fallback loader rather than overwrite it. */
+    payload.bootloader_data = bootloader;
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    fat32_dirent_t preexisting_efi, preexisting_boot, preexisting_fallback;
+    uint8_t existing_fallback_data[700];
+    for (size_t i = 0u; i < sizeof(existing_fallback_data); ++i)
+        existing_fallback_data[i] = (uint8_t)(i ^ 0xA5u);
+    assert(fat32_create_directory(&fs, 0, "EFI", &preexisting_efi));
+    assert(fat32_create_directory(&fs, &preexisting_efi, "BOOT",
+                                  &preexisting_boot));
+    assert(fat32_create_file(&fs, &preexisting_boot, "BOOTX64.EFI",
+                             &preexisting_fallback));
+    assert(fat32_write_file(&fs, &preexisting_fallback,
+                            existing_fallback_data,
+                            sizeof(existing_fallback_data)));
+    assert(editek_uefi_install(&fs, 1, &payload));
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, root, 8u, &count));
+    assert(find_named_entry(root, count, "EFI", &efi));
+    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
+    assert(find_named_entry(files, count, "BOOT", &efi_boot));
+    assert(fat32_list_directory(&fs, efi_boot.first_cluster, files, 8u, &count));
+    assert(find_named_entry(files, count, "BOOTX64.EFI", &fallback_file));
+    assert(fat32_read_file(&fs, &fallback_file, 0u, recovered_fallback,
+                           sizeof(existing_fallback_data)));
+    assert(memcmp(recovered_fallback, existing_fallback_data,
+                  sizeof(existing_fallback_data)) == 0);
+
     /* A failed first data-cluster write removes the newly-created file. */
     make_volume();
     assert(fat32_mount(&fs, device));
@@ -949,9 +987,11 @@ static void test_uefi_installer(block_device_t *device) {
     assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
     assert(count == 0u);
 
-    /* If the kernel write fails, the already-copied loader is rolled back. */
+    /* A failed bootloader write leaves only the four created directories. */
     make_volume();
     assert(fat32_mount(&fs, device));
+    uint32_t free_before = 0u, free_after = 0u;
+    assert(fat32_count_free_clusters(&fs, &free_before));
     fail_write_lba = 10u;
     assert(!editek_uefi_install(&fs, 1, &payload));
     fail_write_lba = UINT64_MAX;
@@ -960,15 +1000,22 @@ static void test_uefi_installer(block_device_t *device) {
     assert(find_named_entry(root, count, "BOOT", &boot));
     assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
     assert(find_named_entry(files, count, "EDITEK", &editek));
+    assert(find_named_entry(files, count, "BOOT", &efi_boot));
     assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
+    assert(count == 0u);
+    assert(fat32_list_directory(&fs, efi_boot.first_cluster, files, 8u, &count));
     assert(count == 0u);
     assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u, &count));
     assert(count == 0u);
-    assert(fat_entry_value(8u) == 0u && fat_entry_value(9u) == 0u);
+    assert(fat32_count_free_clusters(&fs, &free_after));
+    assert(free_after + 4u == free_before);
 
-    /* If config writing fails, both prior files and their clusters are rolled back. */
+    /* If config writing fails, all copied files and their data clusters roll back. */
     make_volume();
     assert(fat32_mount(&fs, device));
+    free_before = 0u;
+    free_after = 0u;
+    assert(fat32_count_free_clusters(&fs, &free_before));
     fail_write_lba = 13u;
     assert(!editek_uefi_install(&fs, 1, &payload));
     fail_write_lba = UINT64_MAX;
@@ -978,12 +1025,15 @@ static void test_uefi_installer(block_device_t *device) {
     assert(find_named_entry(root, count, "BOOT", &boot));
     assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
     assert(find_named_entry(files, count, "EDITEK", &editek));
+    assert(find_named_entry(files, count, "BOOT", &efi_boot));
     assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
+    assert(count == 0u);
+    assert(fat32_list_directory(&fs, efi_boot.first_cluster, files, 8u, &count));
     assert(count == 0u);
     assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u, &count));
     assert(count == 0u);
-    for (uint32_t cluster = 8u; cluster <= 12u; ++cluster)
-        assert(fat_entry_value(cluster) == 0u);
+    assert(fat32_count_free_clusters(&fs, &free_after));
+    assert(free_after + 4u == free_before);
 }
 
 static void test_cross_volume_file_copy(block_device_t *source_device) {
