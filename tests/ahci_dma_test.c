@@ -70,6 +70,10 @@ typedef struct {
     int identify_error;
     uint32_t identify_bytes;
     editek_ahci_port_dma_resources_t *identify_resources;
+    const uint8_t *expected_write_data;
+    uint32_t expected_write_length;
+    int write_data_matched;
+    int fill_dma_buffer;
 } port_mock_t;
 static uint32_t port_mock_read(void *context, unsigned port, uint32_t offset) {
     port_mock_t *m=context;
@@ -103,6 +107,15 @@ static int port_mock_write(void *context, unsigned port, uint32_t offset,
             editek_ahci_command_header_t *headers =
                 (editek_ahci_command_header_t *)m->identify_resources->command_list;
             headers[0].transferred_bytes=m->identify_bytes;
+            uint8_t *dma=(uint8_t *)m->identify_resources->data_buffer;
+            if (m->expected_write_data && m->expected_write_length) {
+                m->write_data_matched=1;
+                for (uint32_t i=0;i<m->expected_write_length;i++)
+                    if (dma[i]!=m->expected_write_data[i])
+                        m->write_data_matched=0;
+            }
+            if (m->fill_dma_buffer)
+                for (uint32_t i=0;i<m->identify_bytes;i++) dma[i]=0xa5u;
         }
         m->registers[EDI_AHCI_PORT_REG_CI/4u]=0u;
         if (m->identify_error)
@@ -357,6 +370,96 @@ static void test_identify_device(void) {
            EDI_AHCI_IDENTIFY_WRITE_FAILED);
 }
 
+static void test_dma_read_write_flush(void) {
+    static uint8_t command_list[4096] __attribute__((aligned(4096)));
+    static uint8_t received_fis[4096] __attribute__((aligned(4096)));
+    static editek_ahci_command_table_t tables[16];
+    static uint8_t data_buffer[4096] __attribute__((aligned(4096)));
+    static uint8_t read_buffer[4096];
+    static uint8_t write_buffer[4096];
+    for (unsigned i=0;i<sizeof(write_buffer);i++) write_buffer[i]=0x5au;
+    editek_ahci_port_dma_resources_t resources={
+        .command_list_physical=0x200000u,
+        .received_fis_physical=0x201000u,
+        .command_tables_physical=0x202000u,
+        .data_buffer_physical=0x203000u,
+        .command_list=command_list,
+        .received_fis=received_fis,
+        .command_tables=tables,
+        .data_buffer=data_buffer,
+        .command_table_pages=1u,
+        .command_slots=8u,
+        .dma_address_limit=EDI_AHCI_DMA_ADDRESS_LIMIT_32
+    };
+    port_mock_t mock={0};
+    mock.fail_offset=UINT32_MAX;
+    mock.w1c_semantics=1;
+    mock.complete_identify=1;
+    mock.identify_bytes=1024u;
+    mock.identify_resources=&resources;
+    mock.fill_dma_buffer=1;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR;
+    editek_ahci_port_mmio_ops_t ops={
+        &mock,port_mock_read,port_mock_write,port_mock_relax
+    };
+    assert(editek_ahci_dma_read_write(&ops,2u,&resources,
+             0x123456789abcu,2u,read_buffer,0,16u)==
+           EDI_AHCI_DMA_COMMAND_OK);
+    for(unsigned i=0;i<1024u;i++) assert(read_buffer[i]==0xa5u);
+    assert(tables[0].command_fis[2]==EDI_AHCI_CMD_READ_DMA_EXT);
+    assert(tables[0].command_fis[4]==0xbcu);
+    assert(tables[0].command_fis[5]==0x9au);
+    assert(tables[0].command_fis[6]==0x78u);
+    assert(tables[0].command_fis[8]==0x56u);
+    assert(tables[0].command_fis[9]==0x34u);
+    assert(tables[0].command_fis[10]==0x12u);
+    assert(tables[0].command_fis[12]==2u);
+    assert(tables[0].prdt[0].byte_count_and_interrupt==1023u);
+
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.w1c_semantics=1;
+    mock.complete_identify=1;
+    mock.identify_bytes=4096u;
+    mock.identify_resources=&resources;
+    mock.expected_write_data=write_buffer;
+    mock.expected_write_length=4096u;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
+    ops.context=&mock;
+    assert(editek_ahci_dma_read_write(&ops,2u,&resources,
+             0x1234u,8u,write_buffer,1,16u)==
+           EDI_AHCI_DMA_COMMAND_OK);
+    assert(mock.write_data_matched);
+    assert(tables[0].command_fis[2]==EDI_AHCI_CMD_WRITE_DMA_EXT);
+    assert((tables[0].prdt[0].byte_count_and_interrupt)==4095u);
+
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.w1c_semantics=1;
+    mock.complete_identify=1;
+    mock.identify_resources=&resources;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
+    ops.context=&mock;
+    assert(editek_ahci_dma_flush(&ops,2u,&resources,
+             EDI_AHCI_CMD_FLUSH_CACHE_EXT,8u)==
+           EDI_AHCI_DMA_COMMAND_OK);
+    assert(tables[0].command_fis[2]==EDI_AHCI_CMD_FLUSH_CACHE_EXT);
+    assert(((editek_ahci_command_header_t *)resources.command_list)[0].prdt_length==0u);
+
+    assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,9u,
+             read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_INVALID);
+    assert(editek_ahci_dma_read_write(&ops,2u,&resources,
+             0x0001000000000000ull,1u,read_buffer,0,8u)==
+           EDI_AHCI_DMA_COMMAND_INVALID);
+    assert(editek_ahci_dma_flush(&ops,2u,&resources,0x99u,8u)==
+           EDI_AHCI_DMA_COMMAND_INVALID);
+}
+
 static void test_identify_sector_count(void) {
     uint16_t words[256]={0};
     uint64_t sectors=99u;
@@ -380,6 +483,7 @@ static void test_identify_sector_count(void) {
 int main(void) {
     test_identify_device();
     test_identify_sector_count();
+    test_dma_read_write_flush();
     test_fis_engine();
     test_port_quiesce();
     test_port_dma_program();
