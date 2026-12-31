@@ -1540,7 +1540,7 @@ static void files_copy_fat_selected(void) {
     files_fat_clipboard_volume = files_fat_volume_index;
     files_fat_clipboard_valid = 1;
     files_fat_clipboard_cut = 0;
-    files_status = "FAT32 FILE COPIED - OPEN DESTINATION AND PRESS V";
+    files_status = "FAT32 ITEM COPIED - OPEN DESTINATION AND PRESS V";
 }
 
 static void files_cut_fat_selected(void) {
@@ -1566,7 +1566,7 @@ static void files_cut_fat_selected(void) {
     files_fat_clipboard_volume = files_fat_volume_index;
     files_fat_clipboard_valid = 1;
     files_fat_clipboard_cut = 1;
-    files_status = "FAT32 FILE CUT - OPEN DESTINATION AND PRESS V";
+    files_status = "FAT32 ITEM CUT - OPEN DESTINATION AND PRESS V";
 }
 
 static int files_fat_current_parent(fat32_fs_t *volume,
@@ -2074,9 +2074,9 @@ static void files_paste_fat_clipboard(void) {
             files_load_fat_directory();
             return;
         }
-        files_status = "FAT32 FILE MOVED";
+        files_status = "FAT32 ITEM MOVED";
     } else {
-        files_status = "FAT32 FILE COPIED";
+        files_status = "FAT32 ITEM COPIED";
     }
     files_fat_clipboard_valid = 0;
     files_load_fat_directory();
