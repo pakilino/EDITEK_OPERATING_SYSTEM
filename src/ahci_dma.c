@@ -467,3 +467,203 @@ int editek_ahci_identify_sector_count(const uint16_t identify_words[256],
     *sector_count = sectors;
     return 1;
 }
+
+
+static editek_ahci_dma_command_status_t ahci_start_command_engine(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    uint32_t poll_limit) {
+    uint32_t command = ops->read32(ops->context, port,
+                                   EDI_AHCI_PORT_REG_CMD);
+    if (command == UINT32_MAX ||
+        (command & (EDI_AHCI_PXCMD_FRE | EDI_AHCI_PXCMD_FR)) !=
+        (EDI_AHCI_PXCMD_FRE | EDI_AHCI_PXCMD_FR))
+        return EDI_AHCI_DMA_COMMAND_INVALID;
+    if (command & EDI_AHCI_PXCMD_ST) {
+        return (command & EDI_AHCI_PXCMD_CR)
+            ? EDI_AHCI_DMA_COMMAND_OK : EDI_AHCI_DMA_COMMAND_INVALID;
+    }
+    if (command & EDI_AHCI_PXCMD_CR)
+        return EDI_AHCI_DMA_COMMAND_INVALID;
+    if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CMD,
+                      command | EDI_AHCI_PXCMD_ST))
+        return EDI_AHCI_DMA_COMMAND_WRITE_FAILED;
+    for (uint32_t i = 0; i < poll_limit; ++i) {
+        command = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_CMD);
+        if (command == UINT32_MAX)
+            return EDI_AHCI_DMA_COMMAND_INVALID;
+        if (command & EDI_AHCI_PXCMD_CR)
+            return EDI_AHCI_DMA_COMMAND_OK;
+        if (ops->relax) ops->relax(ops->context);
+    }
+    return EDI_AHCI_DMA_COMMAND_ENGINE_START_TIMEOUT;
+}
+
+static editek_ahci_dma_command_status_t ahci_wait_command_ready(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    uint32_t poll_limit) {
+    for (uint32_t i = 0; i < poll_limit; ++i) {
+        uint32_t tfd = ops->read32(ops->context, port,
+                                   EDI_AHCI_PORT_REG_TFD);
+        if (tfd == UINT32_MAX) return EDI_AHCI_DMA_COMMAND_INVALID;
+        if (!(tfd & (EDI_AHCI_PXTFD_BSY | EDI_AHCI_PXTFD_DRQ)))
+            return EDI_AHCI_DMA_COMMAND_OK;
+        if (ops->relax) ops->relax(ops->context);
+    }
+    return EDI_AHCI_DMA_COMMAND_DEVICE_BUSY_TIMEOUT;
+}
+
+static editek_ahci_dma_command_status_t ahci_submit_dma_command(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    editek_ahci_port_dma_resources_t *resources, uint8_t command_code,
+    uint64_t lba, uint16_t sectors, void *buffer, int write,
+    int flush, uint32_t poll_limit) {
+    if (!ops || !ops->read32 || !ops->write32 || !resources ||
+        port >= 32u || !poll_limit ||
+        !resources->command_list || !resources->command_tables ||
+        !resources->data_buffer || !resources->command_slots ||
+        !resources->command_table_pages ||
+        !dma_region_valid(resources->command_list_physical,
+                          EDI_AHCI_DMA_PAGE_SIZE,
+                          resources->dma_address_limit) ||
+        !dma_region_valid(resources->command_tables_physical,
+                          sizeof(editek_ahci_command_table_t),
+                          resources->dma_address_limit) ||
+        ((uintptr_t)resources->command_list & 1023u) ||
+        ((uintptr_t)resources->command_tables & 127u))
+        return EDI_AHCI_DMA_COMMAND_INVALID;
+
+    uint32_t bytes = 0;
+    if (flush) {
+        if (buffer || sectors ||
+            (command_code != EDI_AHCI_CMD_FLUSH_CACHE &&
+             command_code != EDI_AHCI_CMD_FLUSH_CACHE_EXT))
+            return EDI_AHCI_DMA_COMMAND_INVALID;
+    } else {
+        if (!buffer || !sectors ||
+            sectors > EDI_AHCI_DMA_MAX_SECTORS_PER_COMMAND ||
+            lba >= 0x0001000000000000ull ||
+            (uint64_t)sectors > 0x0001000000000000ull - lba ||
+            (command_code != EDI_AHCI_CMD_READ_DMA_EXT &&
+             command_code != EDI_AHCI_CMD_WRITE_DMA_EXT) ||
+            write != (command_code == EDI_AHCI_CMD_WRITE_DMA_EXT))
+            return EDI_AHCI_DMA_COMMAND_INVALID;
+        bytes = (uint32_t)sectors * 512u;
+        if (!dma_region_valid(resources->data_buffer_physical, bytes,
+                              resources->dma_address_limit))
+            return EDI_AHCI_DMA_COMMAND_INVALID;
+    }
+
+    editek_ahci_dma_command_status_t status =
+        ahci_start_command_engine(ops, port, poll_limit);
+    if (status != EDI_AHCI_DMA_COMMAND_OK) return status;
+    status = ahci_wait_command_ready(ops, port, poll_limit);
+    if (status != EDI_AHCI_DMA_COMMAND_OK) return status;
+
+    uint32_t ci = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_CI);
+    uint32_t sact = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_SACT);
+    if (ci == UINT32_MAX || sact == UINT32_MAX)
+        return EDI_AHCI_DMA_COMMAND_INVALID;
+    if ((ci | sact) & 1u) return EDI_AHCI_DMA_COMMAND_SLOT_BUSY;
+
+    if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_IS, UINT32_MAX) ||
+        !ops->write32(ops->context, port, EDI_AHCI_PORT_REG_SERR, UINT32_MAX))
+        return EDI_AHCI_DMA_COMMAND_WRITE_FAILED;
+
+    editek_ahci_command_header_t *headers =
+        (editek_ahci_command_header_t *)resources->command_list;
+    editek_ahci_command_table_t *table = &resources->command_tables[0];
+    zero_bytes(&headers[0], sizeof(headers[0]));
+    zero_bytes(table, sizeof(*table));
+    headers[0].flags = (uint16_t)(5u | (write ? (1u << 6) : 0u));
+    headers[0].prdt_length = flush ? 0u : 1u;
+    headers[0].command_table_base =
+        (uint32_t)resources->command_tables_physical;
+    headers[0].command_table_base_upper =
+        (uint32_t)(resources->command_tables_physical >> 32);
+    table->command_fis[0] = 0x27u;
+    table->command_fis[1] = 0x80u;
+    table->command_fis[2] = command_code;
+    if (!flush) {
+        table->command_fis[4] = (uint8_t)lba;
+        table->command_fis[5] = (uint8_t)(lba >> 8);
+        table->command_fis[6] = (uint8_t)(lba >> 16);
+        table->command_fis[7] = 0x40u; /* LBA mode. */
+        table->command_fis[8] = (uint8_t)(lba >> 24);
+        table->command_fis[9] = (uint8_t)(lba >> 32);
+        table->command_fis[10] = (uint8_t)(lba >> 40);
+        table->command_fis[12] = (uint8_t)sectors;
+        table->command_fis[13] = (uint8_t)(sectors >> 8);
+        table->prdt[0].data_base = (uint32_t)resources->data_buffer_physical;
+        table->prdt[0].data_base_upper =
+            (uint32_t)(resources->data_buffer_physical >> 32);
+        table->prdt[0].byte_count_and_interrupt = bytes - 1u;
+        if (write) {
+            const uint8_t *source = (const uint8_t *)buffer;
+            uint8_t *destination = (uint8_t *)resources->data_buffer;
+            for (uint32_t i = 0; i < bytes; ++i)
+                destination[i] = source[i];
+        } else {
+            zero_bytes(resources->data_buffer, bytes);
+        }
+    }
+
+    __sync_synchronize();
+    if (!ops->write32(ops->context, port, EDI_AHCI_PORT_REG_CI, 1u))
+        return EDI_AHCI_DMA_COMMAND_WRITE_FAILED;
+
+    int completed = 0;
+    for (uint32_t i = 0; i < poll_limit; ++i) {
+        uint32_t interrupt_status = ops->read32(
+            ops->context, port, EDI_AHCI_PORT_REG_IS);
+        ci = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_CI);
+        if (interrupt_status == UINT32_MAX || ci == UINT32_MAX)
+            return EDI_AHCI_DMA_COMMAND_INVALID;
+        if (interrupt_status & EDI_AHCI_PXIS_TFES)
+            return EDI_AHCI_DMA_COMMAND_DEVICE_ERROR;
+        if (!(ci & 1u)) {
+            completed = 1;
+            break;
+        }
+        if (ops->relax) ops->relax(ops->context);
+    }
+    if (!completed) return EDI_AHCI_DMA_COMMAND_TIMEOUT;
+
+    uint32_t interrupt_status = ops->read32(
+        ops->context, port, EDI_AHCI_PORT_REG_IS);
+    uint32_t tfd = ops->read32(ops->context, port, EDI_AHCI_PORT_REG_TFD);
+    if (interrupt_status == UINT32_MAX || tfd == UINT32_MAX)
+        return EDI_AHCI_DMA_COMMAND_INVALID;
+    if ((interrupt_status & EDI_AHCI_PXIS_TFES) ||
+        (tfd & EDI_AHCI_PXTFD_ERR))
+        return EDI_AHCI_DMA_COMMAND_DEVICE_ERROR;
+    if (!flush && headers[0].transferred_bytes < bytes)
+        return EDI_AHCI_DMA_COMMAND_SHORT_TRANSFER;
+    __sync_synchronize();
+    if (!flush && !write) {
+        const uint8_t *source = (const uint8_t *)resources->data_buffer;
+        uint8_t *destination = (uint8_t *)buffer;
+        for (uint32_t i = 0; i < bytes; ++i)
+            destination[i] = source[i];
+    }
+    return EDI_AHCI_DMA_COMMAND_OK;
+}
+
+editek_ahci_dma_command_status_t editek_ahci_dma_read_write(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    editek_ahci_port_dma_resources_t *resources, uint64_t lba,
+    uint32_t sector_count, void *buffer, int write, uint32_t poll_limit) {
+    if (!sector_count || sector_count > UINT16_MAX)
+        return EDI_AHCI_DMA_COMMAND_INVALID;
+    return ahci_submit_dma_command(
+        ops, port, resources,
+        write ? EDI_AHCI_CMD_WRITE_DMA_EXT : EDI_AHCI_CMD_READ_DMA_EXT,
+        lba, (uint16_t)sector_count, buffer, write != 0, 0, poll_limit);
+}
+
+editek_ahci_dma_command_status_t editek_ahci_dma_flush(
+    const editek_ahci_port_mmio_ops_t *ops, unsigned port,
+    editek_ahci_port_dma_resources_t *resources, uint8_t flush_command,
+    uint32_t poll_limit) {
+    return ahci_submit_dma_command(ops, port, resources, flush_command,
+                                   0, 0, NULL, 0, 1, poll_limit);
+}
