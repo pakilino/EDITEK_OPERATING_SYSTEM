@@ -159,6 +159,32 @@ if "ACPI S5 TABLE / PM1" not in source or "acpi_power_info.has_s5" not in source
 if "FIRMWARE POWER-OFF IS NOT GUARANTEED" not in source:
     fail("Diagnostics must not promise firmware power-off from ACPI table discovery alone")
 
+# AHCI DMA startup must establish controller-wide ownership before
+# allocating or programming OS DMA memory. Quiesce every implemented port,
+# clear/read back PCI bus mastering, then allocate/program, then enable it.
+ahci_start = source.find("/* First stop every implemented port")
+if ahci_start < 0:
+    fail("AHCI startup must quiesce implemented ports before DMA setup")
+ahci_end = source.find("if (dma_ready &&\\n", ahci_start)
+if ahci_end < 0:
+    fail("could not locate AHCI bus-master enable gate")
+ahci_setup = source[ahci_start:ahci_end + 300]
+ahci_order = [
+    "editek_ahci_port_quiesce(",
+    "editek_pci_disable_bus_master(",
+    "editek_ahci_port_dma_prepare(",
+    "editek_ahci_port_dma_program(",
+    "editek_pci_enable_bus_master(",
+]
+ahci_positions = []
+for token in ahci_order:
+    position = ahci_setup.find(token)
+    if position < 0:
+        fail(f"AHCI startup is missing required ownership step: {token}")
+    ahci_positions.append(position)
+if ahci_positions != sorted(ahci_positions):
+    fail("AHCI startup must quiesce, disable bus mastering, allocate/program DMA, then enable bus mastering")
+
 print("PASS: Limine exposes explicit live and storage setup startup choices")
 print("PASS: kernel requests and parses the selected boot mode")
 print("PASS: critical GDT/IDT, CPU, memory, scheduler, timer, and user-mode boot ordering")
