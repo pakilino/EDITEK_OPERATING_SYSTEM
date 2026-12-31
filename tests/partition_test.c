@@ -362,6 +362,16 @@ int main(void) {
     assert(partition_scan(&diskdev, entries, 4) == 1);
     assert(entries[0].start_lba == 40 && entries[0].sector_count == 40);
 
+    /* A primary GPT must not advertise its backup header as usable space. */
+    put64(header + 48u, SECTORS - 1u);
+    put32(header + 16u, 0u);
+    put32(header + 16u, crc32_test(header, 92u));
+    assert(partition_scan(&diskdev, entries, 4u) == 0u);
+    put64(header + 48u, 100u);
+    put32(header + 16u, 0u);
+    put32(header + 16u, crc32_test(header, 92u));
+    assert(partition_scan(&diskdev, entries, 4u) == 1u);
+
     /* A second invalid GPT entry is still checked with output capacity one. */
     uint8_t *bad_entry = &disk[2][128];
     bad_entry[0] = 0xC4;
