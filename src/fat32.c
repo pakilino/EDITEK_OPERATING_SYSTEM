@@ -1261,7 +1261,7 @@ int fat32_copy_file(fat32_fs_t *source_fs,
         !destination_fs || !destination_fs->mounted ||
         !destination_fs->device || !destination_fs->device->write ||
         !destination_fs->device->flush || !source || !destination_name ||
-        !created || (source->attributes & (0x01u | 0x08u | 0x10u)) ||
+        !created || (source->attributes & (0x08u | 0x10u)) ||
         source->directory_offset > FAT32_SECTOR_SIZE - 32u ||
         (source->directory_offset % 32u) != 0u ||
         source->directory_sector < source_fs->first_data_sector ||
