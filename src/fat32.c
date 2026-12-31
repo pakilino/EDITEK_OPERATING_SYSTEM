@@ -637,23 +637,20 @@ static void fat32_delete_directory_slot(fat32_fs_t *fs, uint64_t lba,
 
 static int fat32_encode_lfn_alias(const char *name, size_t length,
                                   uint8_t alias[11]) {
-    size_t base_length = 0u, extension_start = length;
-    for (size_t i = 0; i < length; ++i) {
-        if (name[i] == '.') {
-            if (extension_start != length || i == 0u) return 0;
-            extension_start = i;
-        }
+    size_t extension_start = length;
+    for (size_t i = 0u; i < length; ++i) {
+        if (name[i] == '.') extension_start = i;
     }
-    base_length = extension_start;
-    if (!base_length) return 0;
-    for (size_t i = 0; i < 11u; ++i) alias[i] = ' ';
+    if (!extension_start) return 0;
+    for (size_t i = 0u; i < 11u; ++i) alias[i] = ' ';
+
+    size_t base_length = extension_start;
     size_t copied = base_length < 6u ? base_length : 6u;
-    for (size_t i = 0; i < copied; ++i) {
+    for (size_t i = 0u; i < copied; ++i) {
         unsigned char ch = (unsigned char)name[i];
         if (ch >= 'a' && ch <= 'z') ch = (unsigned char)(ch - 'a' + 'A');
-        if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')))
-            return 0;
-        alias[i] = ch;
+        alias[i] = ((ch >= 'A' && ch <= 'Z') ||
+                    (ch >= '0' && ch <= '9')) ? ch : '_';
     }
     alias[6] = '~';
     alias[7] = '1';
@@ -661,12 +658,11 @@ static int fat32_encode_lfn_alias(const char *name, size_t length,
         size_t extension_length = length - extension_start - 1u;
         if (!extension_length) return 0;
         if (extension_length > 3u) extension_length = 3u;
-        for (size_t i = 0; i < extension_length; ++i) {
+        for (size_t i = 0u; i < extension_length; ++i) {
             unsigned char ch = (unsigned char)name[extension_start + 1u + i];
             if (ch >= 'a' && ch <= 'z') ch = (unsigned char)(ch - 'a' + 'A');
-            if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')))
-                return 0;
-            alias[8u + i] = ch;
+            alias[8u + i] = ((ch >= 'A' && ch <= 'Z') ||
+                             (ch >= '0' && ch <= '9')) ? ch : '_';
         }
     }
     return 1;
