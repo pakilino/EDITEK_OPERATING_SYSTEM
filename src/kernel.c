@@ -4739,8 +4739,8 @@ void kmain(void) {
                         if (editek_ahci_scan_sata_ports(
                                 hba, &sata_mask, &sata_count)) {
                             boot_diag(sata_count
-                                ? "EDITEK AHCI: ACTIVE SATA PORTS DISCOVERED\\r\\n"
-                                : "EDITEK AHCI: NO ACTIVE SATA PORTS\\r\\n");
+                                ? "EDITEK AHCI: ACTIVE SATA PORTS DISCOVERED\r\n"
+                                : "EDITEK AHCI: NO ACTIVE SATA PORTS\r\n");
                             if (sata_count) {
                                 editek_ahci_dma_allocator_t dma_allocator = {
                                     .context = NULL,
@@ -4853,11 +4853,11 @@ void kmain(void) {
                                     }
                                 }
                                 if (retain_dma_resources) {
-                                    boot_diag("EDITEK AHCI: FIS ENGINE STOP UNCERTAIN - DMA BUFFERS RETAINED\\r\\n");
+                                    boot_diag("EDITEK AHCI: FIS ENGINE STOP UNCERTAIN - DMA BUFFERS RETAINED\r\n");
                                 } else if (fis_dma_active) {
-                                    boot_diag("EDITEK AHCI: FIS RECEIVE DMA ACTIVE - COMMAND ENGINE STOPPED\\r\\n");
+                                    boot_diag("EDITEK AHCI: FIS RECEIVE DMA ACTIVE - COMMAND ENGINE STOPPED\r\n");
                                 } else {
-                                    boot_diag("EDITEK AHCI: DMA/FIS START FAILED - ATA FALLBACK\\r\\n");
+                                    boot_diag("EDITEK AHCI: DMA/FIS START FAILED - ATA FALLBACK\r\n");
                                 }
                                 if (fis_dma_active) {
                                     for (unsigned port = 0; port < 32u; ++port) {
@@ -4902,15 +4902,15 @@ void kmain(void) {
                                                         (uint8_t)(flush_command != 0 ||
                                                                   !cache_may_be_enabled);
                                                     ahci_port_identified[port] = 1u;
-                                                    boot_diag("EDITEK AHCI: IDENTIFY PASSED - LBA48 BLOCK DEVICE READY\\r\\n");
+                                                    boot_diag("EDITEK AHCI: IDENTIFY PASSED - LBA48 BLOCK DEVICE READY\r\n");
                                                 } else {
-                                                    boot_diag("EDITEK AHCI: UNSUPPORTED SECTOR SIZE OR LBA MODE\\r\\n");
+                                                    boot_diag("EDITEK AHCI: UNSUPPORTED SECTOR SIZE OR LBA MODE\r\n");
                                                 }
                                             } else {
-                                                boot_diag("EDITEK AHCI: IDENTIFY PASSED - CAPACITY UNAVAILABLE\\r\\n");
+                                                boot_diag("EDITEK AHCI: IDENTIFY PASSED - CAPACITY UNAVAILABLE\r\n");
                                             }
                                         } else {
-                                            boot_diag("EDITEK AHCI: IDENTIFY COMMAND FAILED - DMA BUFFERS RETAINED\\r\\n");
+                                            boot_diag("EDITEK AHCI: IDENTIFY COMMAND FAILED - DMA BUFFERS RETAINED\r\n");
                                         }
                                     }
                                 }
@@ -4929,10 +4929,10 @@ void kmain(void) {
             : "EDITEK PCI: IDE NATIVE MODE NOT SUPPORTED\r\n");
     if (controller_inventory.ahci_found)
         boot_diag(ahci_hba_enabled
-            ? "EDITEK AHCI: HBA INITIALIZED - STORAGE PROBE CONTINUES\\r\\n"
+            ? "EDITEK AHCI: HBA INITIALIZED - STORAGE PROBE CONTINUES\r\n"
             : (ahci_mmio_mapped
-                ? "EDITEK AHCI: MMIO MAPPED - HBA NOT READY\\r\\n"
-                : "EDITEK AHCI: CONTROLLER FOUND - MMIO UNAVAILABLE\\r\\n"));
+                ? "EDITEK AHCI: MMIO MAPPED - HBA NOT READY\r\n"
+                : "EDITEK AHCI: CONTROLLER FOUND - MMIO UNAVAILABLE\r\n"));
     if (controller_inventory.nvme_found)
         boot_diag("EDITEK PCI: NVME FOUND - DRIVER NOT AVAILABLE\r\n");
     if (!controller_inventory.pci_ide_found)
@@ -4956,15 +4956,15 @@ void kmain(void) {
                 ahci_port_flush_commands[port],
                 ahci_port_writable[port])) {
             ++storage_count;
-            boot_diag("EDITEK STORAGE: AHCI SATA BLOCK DEVICE REGISTERED\\r\\n");
+            boot_diag("EDITEK STORAGE: AHCI SATA BLOCK DEVICE REGISTERED\r\n");
         }
     }
     diagnostics_storage_device_count = storage_count;
-    if (storage_count) boot_diag("EDITEK STORAGE: BLOCK DEVICE(S) READY\\r\\n");
-    else boot_diag("EDITEK STORAGE: NO SUPPORTED DISK DETECTED\\r\\n");
+    if (storage_count) boot_diag("EDITEK STORAGE: BLOCK DEVICE(S) READY\r\n");
+    else boot_diag("EDITEK STORAGE: NO SUPPORTED DISK DETECTED\r\n");
     for (size_t i = 0; i < storage_count; ++i)
         if (!storage_devices[i].write)
-            boot_diag("EDITEK STORAGE: READ-ONLY - CACHE FLUSH NOT GUARANTEED\\r\\n");
+            boot_diag("EDITEK STORAGE: READ-ONLY - CACHE FLUSH NOT GUARANTEED\r\n");
     disk_vfs_ready = 0;
     disk_vfs_partition_index = EDITEK_MAX_PARTITIONS;
     storage_partition_count = 0;
