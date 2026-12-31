@@ -65,6 +65,8 @@ typedef struct {
     int hold_fr;
     int hold_ci;
     uint32_t fail_offset;
+    int fail_read;
+    uint32_t fail_read_offset;
     unsigned relax_calls;
     int w1c_semantics;
     int complete_identify;
@@ -78,7 +80,8 @@ typedef struct {
 } port_mock_t;
 static uint32_t port_mock_read(void *context, unsigned port, uint32_t offset) {
     port_mock_t *m=context;
-    if (port!=2u || (offset&3u) || offset/4u>=15u) return UINT32_MAX;
+    if (port!=2u || (offset&3u) || offset/4u>=15u ||
+        (m->fail_read && offset==m->fail_read_offset)) return UINT32_MAX;
     return m->registers[offset/4u];
 }
 static int port_mock_write(void *context, unsigned port, uint32_t offset,
@@ -205,6 +208,16 @@ static void test_port_dma_program(void) {
     assert(mock.registers[EDI_AHCI_PORT_REG_CLB/4u]==0u);
 
     mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.fail_read=1;
+    mock.fail_read_offset=EDI_AHCI_PORT_REG_CI;
+    ops.context=&mock;
+    assert(editek_ahci_port_dma_program(&ops,2u,&r,4u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_INVALID);
+    assert(mock.registers[EDI_AHCI_PORT_REG_CLB/4u]==0u);
+    assert(mock.registers[EDI_AHCI_PORT_REG_FB/4u]==0u);
+
+    mock=(port_mock_t){0};
     mock.fail_offset=EDI_AHCI_PORT_REG_FB;
     ops.context=&mock;
     assert(editek_ahci_port_dma_program(&ops,2u,&r,4u)==
@@ -255,6 +268,25 @@ static void test_port_quiesce(void) {
     ops.context=&mock;
     assert(editek_ahci_port_quiesce(&ops,2u,4u)==
            EDI_AHCI_PORT_DMA_PROGRAM_COMMAND_ACTIVE);
+
+    /* An unreadable ownership register is not evidence that DMA is idle. */
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.fail_read=1;
+    mock.fail_read_offset=EDI_AHCI_PORT_REG_CI;
+    ops.context=&mock;
+    assert(editek_ahci_port_quiesce(&ops,2u,4u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_INVALID);
+    assert(mock.registers[EDI_AHCI_PORT_REG_IE/4u]==0u);
+
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.fail_read=1;
+    mock.fail_read_offset=EDI_AHCI_PORT_REG_SACT;
+    ops.context=&mock;
+    assert(editek_ahci_port_quiesce(&ops,2u,4u)==
+           EDI_AHCI_PORT_DMA_PROGRAM_INVALID);
+    assert(mock.registers[EDI_AHCI_PORT_REG_IE/4u]==0u);
 }
 
 static void test_fis_engine(void) {
