@@ -173,8 +173,12 @@ if "SAVE OPEN FILES BEFORE CONTINUING" not in source:
     fail("power confirmation must warn about unsaved application data")
 if "DISK FLUSH FAILED - ACTION BLOCKED" not in source:
     fail("power transition must be blocked when a writable disk cannot flush")
-if "SAFE TO POWER OFF - USE POWER BUTTON" not in source:
-    fail("shutdown must accurately tell the user that manual power-off is required")
+if "ACPI POWER-OFF UNAVAILABLE - USE POWER BUTTON" not in source:
+    fail("unsupported ACPI shutdown must accurately require manual power-off")
+if "ACPI POWER-OFF REQUESTED - USE POWER BUTTON IF STILL ON" not in source:
+    fail("ACPI shutdown must explain the fallback if firmware does not power off")
+if "edi_acpi_request_soft_off(&acpi_power_info, &acpi_io" not in source:
+    fail("shutdown must use the validated ACPI S5 request helper")
 if "outb(0x64, 0xFE)" not in source:
     fail("restart must issue the supported 8042 reset request")
 power_source = (ROOT / "src/power.c").read_text(encoding="utf-8")

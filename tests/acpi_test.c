@@ -127,6 +127,141 @@ static void test_s5_parser(void) {
     assert(!edi_acpi_parse_s5(0, sizeof(aml), &sa, &sb));
 }
 
+
+typedef struct {
+    uint16_t port_a, port_b;
+    uint16_t pm1a, pm1b;
+    uint16_t written_a, written_b;
+    uint16_t fail_read_port, fail_write_port;
+    uint16_t smi_port;
+    uint8_t smi_command;
+    unsigned reads, relax_calls;
+    unsigned enable_after_reads;
+    int smi_writes;
+} acpi_mock_t;
+
+static int mock_read16(void *context, uint16_t port, uint16_t *value) {
+    acpi_mock_t *m = (acpi_mock_t *)context;
+    if (!m || !value || port == m->fail_read_port) return 0;
+    ++m->reads;
+    if (port == m->port_a) {
+        if (m->smi_writes && m->enable_after_reads &&
+            m->reads >= m->enable_after_reads)
+            m->pm1a |= 1u;
+        *value = m->pm1a;
+        return 1;
+    }
+    if (port == m->port_b) {
+        *value = m->pm1b;
+        return 1;
+    }
+    return 0;
+}
+static int mock_write16(void *context, uint16_t port, uint16_t value) {
+    acpi_mock_t *m = (acpi_mock_t *)context;
+    if (!m || port == m->fail_write_port) return 0;
+    if (port == m->port_a) {
+        m->written_a = value;
+        m->pm1a = value;
+        return 1;
+    }
+    if (port == m->port_b) {
+        m->written_b = value;
+        m->pm1b = value;
+        return 1;
+    }
+    return 0;
+}
+static int mock_write8(void *context, uint16_t port, uint8_t value) {
+    acpi_mock_t *m = (acpi_mock_t *)context;
+    if (!m || port != m->smi_port || value != m->smi_command) return 0;
+    ++m->smi_writes;
+    return 1;
+}
+static void mock_relax(void *context) {
+    acpi_mock_t *m = (acpi_mock_t *)context;
+    if (m) ++m->relax_calls;
+}
+
+static void test_soft_off_request(void) {
+    edi_acpi_power_info_t power = {
+        .pm1a_control_port = 0x0404u,
+        .pm1b_control_port = 0x0408u,
+        .smi_command_port = 0x00B2u,
+        .acpi_enable_command = 0xA1u,
+        .pm1_control_length = 2u,
+        .sleep_type_a = 5u,
+        .sleep_type_b = 3u,
+        .has_s5 = 1
+    };
+    acpi_mock_t mock = {
+        .port_a = 0x0404u, .port_b = 0x0408u,
+        .pm1a = 0x8001u, .pm1b = 0x4001u,
+        .smi_port = 0x00B2u, .smi_command = 0xA1u
+    };
+    edi_acpi_io_t io = {
+        .context = &mock, .read16 = mock_read16,
+        .write16 = mock_write16, .write8 = mock_write8,
+        .relax = mock_relax
+    };
+
+    assert(edi_acpi_request_soft_off(&power, &io, 8u));
+    assert(mock.written_a == (uint16_t)((0x8001u & ~0x1C00u) |
+                                        (5u << 10) | (1u << 13)));
+    assert(mock.written_b == (uint16_t)((0x4001u & ~0x1C00u) |
+                                        (3u << 10) | (1u << 13)));
+    assert(mock.smi_writes == 0);
+
+    /* If SCI_EN is clear, issue ACPI_ENABLE and poll only the bounded count. */
+    memset(&mock, 0, sizeof(mock));
+    mock.port_a = 0x0404u; mock.port_b = 0x0408u;
+    mock.pm1a = 0x8000u; mock.pm1b = 0x2000u;
+    mock.smi_port = 0x00B2u; mock.smi_command = 0xA1u;
+    mock.enable_after_reads = 2u;
+    assert(edi_acpi_request_soft_off(&power, &io, 8u));
+    assert(mock.smi_writes == 1);
+    assert(mock.written_a & (1u << 13));
+    assert(mock.written_b & (1u << 13));
+
+    /* A firmware that never sets SCI_EN must time out without PM1 writes. */
+    memset(&mock, 0, sizeof(mock));
+    mock.port_a = 0x0404u; mock.port_b = 0x0408u;
+    mock.smi_port = 0x00B2u; mock.smi_command = 0xA1u;
+    assert(!edi_acpi_request_soft_off(&power, &io, 3u));
+    assert(mock.smi_writes == 1);
+    assert(mock.relax_calls == 3u);
+    assert(mock.written_a == 0u && mock.written_b == 0u);
+
+    /* Missing ACPI_ENABLE metadata cannot be bypassed when SCI_EN is clear. */
+    memset(&mock, 0, sizeof(mock));
+    mock.port_a = 0x0404u; mock.port_b = 0x0408u;
+    power.smi_command_port = 0u;
+    assert(!edi_acpi_request_soft_off(&power, &io, 3u));
+    power.smi_command_port = 0x00B2u;
+
+    /* Invalid metadata and failed I/O callbacks never report success. */
+    edi_acpi_power_info_t invalid = power;
+    invalid.has_s5 = 0;
+    assert(!edi_acpi_request_soft_off(&invalid, &io, 3u));
+    invalid = power; invalid.pm1a_control_port = 0u;
+    assert(!edi_acpi_request_soft_off(&invalid, &io, 3u));
+    invalid = power; invalid.pm1_control_length = 1u;
+    assert(!edi_acpi_request_soft_off(&invalid, &io, 3u));
+
+    memset(&mock, 0, sizeof(mock));
+    mock.port_a = 0x0404u; mock.port_b = 0x0408u;
+    mock.pm1a = 1u; mock.pm1b = 1u;
+    mock.fail_write_port = 0x0408u;
+    assert(!edi_acpi_request_soft_off(&power, &io, 3u));
+    assert(mock.written_a == 0u);
+
+    memset(&mock, 0, sizeof(mock));
+    mock.port_a = 0x0404u; mock.port_b = 0x0408u;
+    mock.pm1a = 1u; mock.pm1b = 1u;
+    mock.fail_read_port = 0x0404u;
+    assert(!edi_acpi_request_soft_off(&power, &io, 3u));
+}
+
 int main(void) {
     make_tables();
     edi_acpi_info_t z;
@@ -177,8 +312,18 @@ int main(void) {
     assert(edi_acpi_discover(r, map, 0, &z));
     assert(!z.power.has_s5);
 
+    /* A valid FADT still exposes S5 even when the optional MADT is absent. */
+    make_tables();
+    hdr(x, "XSDT", 44u);
+    p64(x + 36u, 0x3000u);
+    fix(x, 44u);
+    assert(edi_acpi_discover(r, map, 0, &z));
+    assert(z.has_fadt && !z.has_madt && z.power.has_s5);
+    make_tables();
+
     r[8u]++;
     assert(!edi_acpi_discover(r, map, 0, &z));
-    puts("ACPI discovery and FADT/_S5_ tests passed");
+    test_soft_off_request();
+    puts("ACPI discovery, _S5_, and soft-off request tests passed");
     return 0;
 }

@@ -36,6 +36,7 @@ static size_t storage_count;
 static int power_confirm_action;
 static int power_message_visible;
 static const char *power_message;
+static edi_acpi_power_info_t acpi_power_info;
 static uint32_t storage_pci_config_read(void *context, uint8_t bus,
                                        uint8_t device, uint8_t function,
                                        uint8_t offset) {
@@ -281,6 +282,34 @@ static inline uint8_t inb(uint16_t port) {
 }
 static inline void outb(uint16_t port, uint8_t value) {
     __asm__ volatile ("outb %0, %1"::"a"(value),"Nd"(port));
+}
+static inline uint16_t inw(uint16_t port) {
+    uint16_t value;
+    __asm__ volatile ("inw %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+static inline void outw(uint16_t port, uint16_t value) {
+    __asm__ volatile ("outw %0, %1" :: "a"(value), "Nd"(port));
+}
+static int acpi_port_read16(void *context, uint16_t port, uint16_t *value) {
+    (void)context;
+    if (!value) return 0;
+    *value = inw(port);
+    return 1;
+}
+static int acpi_port_write16(void *context, uint16_t port, uint16_t value) {
+    (void)context;
+    outw(port, value);
+    return 1;
+}
+static int acpi_port_write8(void *context, uint16_t port, uint8_t value) {
+    (void)context;
+    outb(port, value);
+    return 1;
+}
+static void acpi_port_relax(void *context) {
+    (void)context;
+    __asm__ volatile ("pause");
 }
 static void serial_init(void) {
     outb(0x3F9, 0x00);
@@ -4117,7 +4146,22 @@ static void desktop_task(void *argument) {
                     power_message = "DISK FLUSH FAILED - ACTION BLOCKED";
                     power_message_visible = 1;
                 } else if (requested_action == 1) {
-                    power_message = "SAFE TO POWER OFF - USE POWER BUTTON";
+                    edi_acpi_io_t acpi_io = {
+                        .context = 0,
+                        .read16 = acpi_port_read16,
+                        .write16 = acpi_port_write16,
+                        .write8 = acpi_port_write8,
+                        .relax = acpi_port_relax
+                    };
+                    if (edi_acpi_request_soft_off(&acpi_power_info, &acpi_io,
+                                                  100000u)) {
+                        /* Give firmware a bounded opportunity to complete S5. */
+                        for (unsigned wait = 0; wait < 1000000u; ++wait)
+                            __asm__ volatile ("pause");
+                        power_message = "ACPI POWER-OFF REQUESTED - USE POWER BUTTON IF STILL ON";
+                    } else {
+                        power_message = "ACPI POWER-OFF UNAVAILABLE - USE POWER BUTTON";
+                    }
                     power_message_visible = 1;
                     redraw(fb, menu_open, active_app, mouse_x, mouse_y);
                     halt_forever();
@@ -4515,12 +4559,16 @@ void kmain(void) {
         const void *rsdp = rsdp_request.response->address;
         if (rsdp && edi_acpi_discover(rsdp, acpi_phys_map,
                                       (void *)(uintptr_t)hhdm->offset, &acpi)) {
+            acpi_power_info = acpi.power;
             boot_diag(acpi.used_xsdt ? "EDITEK ACPI: XSDT VALIDATED\r\n" : "EDITEK ACPI: RSDT VALIDATED\r\n");
-            boot_diag("EDITEK ACPI: MADT DISCOVERED\r\n");
+            boot_diag(acpi.has_madt
+                ? "EDITEK ACPI: MADT DISCOVERED\r\n"
+                : "EDITEK ACPI: MADT NOT PRESENT\r\n");
             boot_diag(acpi.has_fadt ? "EDITEK ACPI: FADT DISCOVERED\r\n" : "EDITEK ACPI: FADT NOT PRESENT\r\n");
             uint64_t tsc_hz = tsc_frequency_request.response
                 ? tsc_frequency_request.response->frequency : 0;
-            if (cpu_info.has_apic && edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
+            if (cpu_info.has_apic && acpi.has_madt &&
+                edi_apic_init(&acpi, &kernel_address_space, tsc_hz)) {
                 boot_diag("EDITEK APIC: LOCAL APIC ENABLED; IOAPIC INPUTS MASKED\r\n");
                 boot_diag("EDITEK APIC: PIC EXTINT FALLBACK READY; APIC TIMER CALIBRATION DEFERRED\r\n");
             } else {

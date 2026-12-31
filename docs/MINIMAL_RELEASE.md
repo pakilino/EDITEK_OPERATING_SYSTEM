@@ -169,7 +169,7 @@ The UI is now labelled **EDITEK UEFI INSTALLER**. It only accepts a writable FAT
 
 ## MVP-4 desktop essentials status (2026-12-30)
 
-**Partially implemented.** The Diagnostics app now reports detected CPU vendor/family/model and NX support, ATA PIO disk count, partition count, FAT32 volume count, EDITEKFS readiness, and PCI IDE/AHCI/NVMe detection with explicit driver limitations. The Settings app reports actual framebuffer resolution, framebuffer format, keyboard IRQ/polling state, and mouse detection; it does not expose nonfunctional adjustment controls. Host/static CI checks verify that these panels are populated from live kernel state. This does not yet complete MVP-4: confirmed shutdown/restart controls now flush writable disks and provide a safe halt/reset request, but ACPI soft-off and owner-validated keyboard/mouse operation remain outstanding.
+**Partially implemented.** The Diagnostics app now reports detected CPU vendor/family/model and NX support, ATA PIO disk count, partition count, FAT32 volume count, EDITEKFS readiness, and PCI IDE/AHCI/NVMe detection with explicit driver limitations. The Settings app reports actual framebuffer resolution, framebuffer format, keyboard IRQ/polling state, and mouse detection; it does not expose nonfunctional adjustment controls. Host/static CI checks verify that these panels are populated from live kernel state. This does not yet complete MVP-4: confirmed shutdown/restart controls flush writable disks; shutdown now attempts a bounded ACPI S5 request when validated legacy PM1 metadata is available and otherwise falls back to safe halt/manual power-off. Owner-validated keyboard/mouse and power behavior remain outstanding.
 
 - [#2552](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830742339) passed with static checks for live storage diagnostics.
 - [#2553](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830875754) and [#2554](https://github.com/pakilino/EDITEK_OPERATING_SYSTEM/actions/runs/52830882304) passed with CPU vendor/family/model and NX capability reporting in Diagnostics.
@@ -180,10 +180,10 @@ The UI is now labelled **EDITEK UEFI INSTALLER**. It only accepts a writable FAT
 
 The desktop now exposes confirmed **F8 Shutdown** and **F9 Restart** actions. Both actions first flush every writable physical ATA device. Read-only devices are skipped; a writable device with no flush callback or a failed flush blocks the transition and displays an error. The flush coordinator has host tests for empty device lists, read-only media, missing flush support, successful flush, failed flush, and attempting all writable devices.
 
-- Shutdown halts the CPU only after all writable disks flush successfully, and displays a clear instruction to use the physical power button. ACPI soft-off is not implemented yet, so this is a safe halt rather than automatic electrical power-off.
+- Shutdown flushes all writable disks, then attempts ACPI S5 when a valid static `_S5_` package and legacy PM1a control port are available. If SCI is disabled, it sends the FADT ACPI-enable command and polls SCI_EN with a strict bound before programming PM1b then PM1a. Missing/unsupported metadata, failed I/O, or an SCI-enable timeout falls back to a safe halt with a manual power-off instruction. A firmware that ignores the S5 request also falls back to a safe halt after a bounded wait.
 - Restart requests a reset through the legacy 8042 keyboard controller after successful storage flushing. If that reset path is unavailable, the system reports that it could not restart and remains safely halted/available for manual power-off.
 - Both actions require Enter confirmation and can be cancelled with Escape. The confirmation overlay captures keyboard input so other applications do not receive the confirmation keystrokes.
-- Host/static regression coverage is added in `tests/power_test.c` and `tests/boot_init_order_test.py`. CI/build success is not a substitute for owner testing of keyboard shortcuts, the controller reset path, or physical power behavior.
+- Host/static regression coverage includes `tests/power_test.c`, `tests/acpi_test.c`, and `tests/boot_init_order_test.py`. ACPI tests mock port I/O and verify bounded SCI enable, PM1 register values, and safe failure paths. CI/build success is not a substitute for owner testing of keyboard shortcuts, firmware S5 behavior, the controller reset path, or physical power behavior.
 
  
 ## ACPI shutdown groundwork update (2026-12-31)
@@ -191,3 +191,10 @@ The desktop now exposes confirmed **F8 Shutdown** and **F9 Restart** actions. Bo
 ACPI discovery now validates the FADT and referenced DSDT checksums, extracts static AML `_S5_` sleep-type values, and records bounded legacy PM1a/PM1b control ports plus the SMI command/ACPI-enable fields when present. Host tests cover malformed AML package lengths, supported integer encodings, missing DSDT, short FADT tables, and out-of-range I/O ports.
 
 This is discovery/parsing only. The kernel does not yet enable SCI or write PM1 sleep registers; extended Generic Address Structure (GAS) control registers are not supported. Automatic ACPI soft-off remains unavailable, and shutdown still uses the documented safe-halt/manual-power-off behavior.
+
+
+## ACPI S5 power-off implementation update (2026-12-31)
+
+The confirmed shutdown action now attempts ACPI S5 after every writable disk has flushed successfully. ACPI discovery validates the FADT and DSDT, parses a static AML `_S5_` package, and records legacy PM1a/PM1b control ports and the optional SMI ACPI-enable command. If SCI_EN is clear, the kernel issues the enable command and polls with a bounded loop. It then writes the SLP_TYP/SLP_EN fields to PM1b (when present) and PM1a. The I/O logic is isolated behind callbacks and host-tested without executing privileged instructions.
+
+If the required metadata is missing, the enable command is unavailable, an I/O callback fails, SCI_EN does not become set within the bound, or firmware does not power off after the request, EDITEK falls back to safe halt and instructs the user to use the physical power button. Legacy FADT System-I/O PM1 blocks are supported; extended GAS PM1 blocks are not. Actual S5 behavior remains unverified on physical hardware and must be tested by the owner on the target PC.

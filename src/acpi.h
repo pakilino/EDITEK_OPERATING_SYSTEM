@@ -21,4 +21,15 @@ typedef struct{uint64_t local_apic_address;uint32_t lapic_flags;uint32_t cpu_api
 int edi_acpi_discover(const void*,edi_acpi_map_fn,void*,edi_acpi_info_t*);
 /* Parse static AML _S5_ sleep types without executing AML bytecode. */
 int edi_acpi_parse_s5(const void*,size_t,uint8_t*,uint8_t*);
+typedef struct {
+    void *context;
+    int (*read16)(void *, uint16_t, uint16_t *);
+    int (*write16)(void *, uint16_t, uint16_t);
+    int (*write8)(void *, uint16_t, uint8_t);
+    void (*relax)(void *);
+} edi_acpi_io_t;
+/* Issue an ACPI S5 request through supplied I/O callbacks; never performs
+   privileged port I/O itself. poll_limit bounds SCI_EN activation polling. */
+int edi_acpi_request_soft_off(const edi_acpi_power_info_t *,
+                              const edi_acpi_io_t *, uint32_t poll_limit);
 #endif
