@@ -9,6 +9,7 @@ static void copy_entry(fat32_dirent_t *destination,
     destination->size = source->size;
     destination->directory_sector = source->directory_sector;
     destination->directory_offset = source->directory_offset;
+    destination->parent_cluster = source->parent_cluster;
 }
 
 static int ascii_name_equal(const char *left, const char *right) {
