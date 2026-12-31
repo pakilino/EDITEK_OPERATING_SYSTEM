@@ -49,7 +49,7 @@ int main(void) {
     assert(!editek_ahci_port_index_valid(3u, 0x05u, 1u));
     assert(editek_ahci_port_index_valid(3u, 0x05u, 2u));
     assert(!editek_ahci_port_index_valid(3u, 0x05u, 3u));
-    assert(editek_ahci_implemented_port_count(3u, 0x0fu) == 2u);
+    assert(editek_ahci_implemented_port_count(3u, 0x0fu) == 4u);
     puts("AHCI capability and port-discovery tests passed");
     return 0;
 }
