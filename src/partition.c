@@ -65,7 +65,9 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
         current_lba != header_lba || backup_lba >= disk->sector_count ||
         backup_lba == current_lba || first_usable > last_usable ||
         last_usable >= disk->sector_count ||
-        (header_lba == 1u && backup_lba != disk->sector_count - 1u) ||
+        (header_lba == 1u &&
+         (backup_lba != disk->sector_count - 1u ||
+          last_usable >= backup_lba)) ||
         (header_lba == disk->sector_count - 1u && backup_lba != 1u))
         return 0;
     for (unsigned i = 16; i < 20; ++i) header_copy[i] = 0;
