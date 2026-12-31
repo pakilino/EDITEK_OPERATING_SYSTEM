@@ -159,6 +159,18 @@ if "ACPI S5 TABLE / PM1" not in source or "acpi_power_info.has_s5" not in source
 if "FIRMWARE POWER-OFF IS NOT GUARANTEED" not in source:
     fail("Diagnostics must not promise firmware power-off from ACPI table discovery alone")
 
+# AHCI command submission must be able to ring PxCI through the real
+# kernel MMIO accessor. A mock-only test cannot catch an accessor range bug.
+port_writer_start = source.find("static int storage_ahci_port_write32(")
+port_writer_end = source.find("static void storage_ahci_relax(", port_writer_start)
+if port_writer_start < 0 or port_writer_end < 0:
+    fail("kernel is missing the AHCI port MMIO write accessor")
+port_writer = source[port_writer_start:port_writer_end]
+if "offset > EDI_AHCI_PORT_REG_CI" not in port_writer:
+    fail("AHCI port MMIO writer must permit the PxCI command-issue doorbell")
+if "offset > EDI_AHCI_PORT_REG_SERR" in port_writer:
+    fail("AHCI port MMIO writer must not reject PxCI above PxSERR")
+
 # AHCI DMA startup must establish controller-wide ownership before
 # allocating or programming OS DMA memory. Quiesce every implemented port,
 # clear/read back PCI bus mastering, then allocate/program, then enable it.
