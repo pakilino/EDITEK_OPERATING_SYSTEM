@@ -21,3 +21,91 @@ int edi_acpi_discover(const void*vp,edi_acpi_map_fn map,void*ctx,edi_acpi_info_t
  else if(q[0]==5&&n>=12)out->local_apic_address=u64(q+4);o+=n;}out->has_madt=1;}
  return out->has_madt;
 }
+
+/*
+ * Decode a bounded AML PkgLength. The encoded length includes the bytes used
+ * by PkgLength itself, as required by the AML package encoding.
+ */
+static int aml_package_length(const uint8_t *aml, size_t length,
+                              size_t offset, size_t *value,
+                              size_t *encoded) {
+    if (!aml || !value || !encoded || offset >= length) return 0;
+    uint8_t lead = aml[offset];
+    size_t follow = (size_t)(lead >> 6);
+    if (follow > 3u || follow > length - offset - 1u) return 0;
+
+    size_t result = follow ? (size_t)(lead & 0x0Fu)
+                           : (size_t)(lead & 0x3Fu);
+    for (size_t i = 0; i < follow; ++i)
+        result |= (size_t)aml[offset + 1u + i] << (4u + 8u * i);
+
+    *value = result;
+    *encoded = follow + 1u;
+    return result >= *encoded + 1u;
+}
+
+static int aml_integer(const uint8_t *aml, size_t end, size_t *offset,
+                       uint64_t *value) {
+    if (!aml || !offset || !value || *offset >= end) return 0;
+    uint8_t opcode = aml[(*offset)++];
+    if (opcode == 0x00u) { *value = 0u; return 1; } /* ZeroOp */
+    if (opcode == 0x01u) { *value = 1u; return 1; } /* OneOp */
+
+    size_t bytes = 0u;
+    if (opcode == 0x0Au) bytes = 1u;       /* BytePrefix */
+    else if (opcode == 0x0Bu) bytes = 2u;  /* WordPrefix */
+    else if (opcode == 0x0Cu) bytes = 4u;  /* DWordPrefix */
+    else if (opcode == 0x0Eu) bytes = 8u;  /* QWordPrefix */
+    else return 0;
+    if (bytes > end - *offset) return 0;
+
+    uint64_t result = 0u;
+    for (size_t i = 0; i < bytes; ++i)
+        result |= (uint64_t)aml[*offset + i] << (8u * i);
+    *offset += bytes;
+    *value = result;
+    return 1;
+}
+
+/*
+ * Extract the two static sleep-type integers from a DSDT AML NameOp
+ * declaration for _S5_. This deliberately does not execute AML methods.
+ */
+int edi_acpi_parse_s5(const void *aml_data, size_t length,
+                      uint8_t *sleep_type_a, uint8_t *sleep_type_b) {
+    const uint8_t *aml = (const uint8_t *)aml_data;
+    if (!aml || !length || !sleep_type_a || !sleep_type_b) return 0;
+
+    for (size_t i = 0; i < length; ++i) {
+        if (aml[i] != 0x08u) continue; /* NameOp */
+        size_t name = i + 1u;
+        if (name < length && aml[name] == 0x5Cu) ++name; /* RootChar */
+        if (name > length || length - name < 4u ||
+            !bytes_equal(aml + name, "_S5_", 4u))
+            continue;
+
+        size_t package = name + 4u;
+        if (package >= length || aml[package] != 0x12u) return 0;
+        ++package; /* PackageOp */
+        size_t package_size = 0u, package_length_bytes = 0u;
+        if (!aml_package_length(aml, length, package, &package_size,
+                                &package_length_bytes))
+            return 0;
+        if (package_size > length - package) return 0;
+        size_t package_end = package + package_size;
+        size_t element = package + package_length_bytes;
+        if (element >= package_end) return 0;
+        uint8_t count = aml[element++];
+        if (count < 2u) return 0;
+
+        uint64_t type_a = 0u, type_b = 0u;
+        if (!aml_integer(aml, package_end, &element, &type_a) ||
+            !aml_integer(aml, package_end, &element, &type_b) ||
+            type_a > 7u || type_b > 7u)
+            return 0;
+        *sleep_type_a = (uint8_t)type_a;
+        *sleep_type_b = (uint8_t)type_b;
+        return 1;
+    }
+    return 0;
+}
