@@ -541,11 +541,19 @@ static void test_capacity_and_version_rejection(block_device_t *device) {
     memset(&disk[2u + 13u][0],0,BLOCKDEV_SECTOR_SIZE);
     assert(editekfs_mount(device));
 
-    /* An empty node sector must be all zero; a lost magic word must not
-       silently free a slot whose remaining bytes still contain metadata. */
-    disk[2u + 13u][100u] = 0xA5u;
+    /* Clearing a live node's magic must not silently free its data slot. */
+    editekfs_node_t live_node={0};
+    live_node.type=2u; live_node.parent=0;
+    memcpy(live_node.name,"MAGIC.BIN",sizeof("MAGIC.BIN"));
+    assert(editekfs_write_node(13u,&live_node));
+    uint32_t saved_node_magic;
+    memcpy(&saved_node_magic,&disk[2u + 13u][0],sizeof(saved_node_magic));
+    memset(&disk[2u + 13u][0],0,sizeof(saved_node_magic));
     assert(!editekfs_mount(device));
-    disk[2u + 13u][100u] = 0u;
+    memcpy(&disk[2u + 13u][0],&saved_node_magic,sizeof(saved_node_magic));
+    assert(editekfs_mount(device));
+    editekfs_node_t empty_node={0};
+    assert(editekfs_write_node(13u,&empty_node));
     assert(editekfs_mount(device));
 }
 
