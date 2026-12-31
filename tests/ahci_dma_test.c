@@ -63,6 +63,7 @@ typedef struct {
     uint32_t registers[15];
     int hold_cr;
     int hold_fr;
+    int hold_ci;
     uint32_t fail_offset;
     unsigned relax_calls;
     int w1c_semantics;
@@ -102,7 +103,7 @@ static int port_mock_write(void *context, unsigned port, uint32_t offset,
             m->registers[offset/4u]&=~EDI_AHCI_PXCMD_FR;
     }
     if (offset==EDI_AHCI_PORT_REG_CI && (value&1u) &&
-        m->complete_identify) {
+        m->complete_identify && !m->hold_ci) {
         if (m->identify_resources) {
             editek_ahci_command_header_t *headers =
                 (editek_ahci_command_header_t *)m->identify_resources->command_list;
@@ -476,6 +477,23 @@ static void test_dma_read_write_flush(void) {
     ops.context=&mock;
     assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,1u,
              read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_SHORT_TRANSFER);
+
+    /* A timed-out command may still own the DMA buffer. The caller's
+       destination must stay untouched and slot zero must remain marked busy;
+       the block-device layer must fail closed rather than recycle the memory. */
+    mock=(port_mock_t){0};
+    mock.fail_offset=UINT32_MAX;
+    mock.w1c_semantics=1;
+    mock.hold_ci=1;
+    mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
+        EDI_AHCI_PXCMD_FRE|EDI_AHCI_PXCMD_FR|
+        EDI_AHCI_PXCMD_ST|EDI_AHCI_PXCMD_CR;
+    for(unsigned i=0;i<512u;i++) read_buffer[i]=0x7bu;
+    ops.context=&mock;
+    assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,1u,
+             read_buffer,0,4u)==EDI_AHCI_DMA_COMMAND_TIMEOUT);
+    assert(mock.registers[EDI_AHCI_PORT_REG_CI/4u]&1u);
+    for(unsigned i=0;i<512u;i++) assert(read_buffer[i]==0x7bu);
 
     assert(editek_ahci_dma_read_write(&ops,2u,&resources,0,9u,
              read_buffer,0,8u)==EDI_AHCI_DMA_COMMAND_INVALID);
