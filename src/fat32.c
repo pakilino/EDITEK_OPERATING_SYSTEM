@@ -1481,8 +1481,42 @@ static int fat32_delete_directory_recursive_internal(
     return fat32_delete_empty_directory(fs, directory);
 }
 
+static int fat32_directory_tree_can_delete(fat32_fs_t *fs,
+                                            const fat32_dirent_t *directory,
+                                            uint32_t depth) {
+    if (!fs || !directory || depth >= 8u ||
+        !(directory->attributes & 0x10u) ||
+        (directory->attributes & (0x01u | 0x08u)) ||
+        directory->first_cluster < 2u ||
+        directory->first_cluster > fs->max_cluster ||
+        directory->first_cluster == fs->root_cluster)
+        return 0;
+    size_t start = 0u;
+    for (;;) {
+        fat32_dirent_t entries[2];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(fs, directory->first_cluster, start,
+                                       entries, 2u, &count, &has_more))
+            return 0;
+        for (size_t i = 0u; i < count; ++i) {
+            if (entries[i].attributes & 0x10u) {
+                if (!fat32_directory_tree_can_delete(fs, &entries[i],
+                                                     depth + 1u))
+                    return 0;
+            } else if (entries[i].attributes & (0x01u | 0x08u)) {
+                return 0;
+            }
+        }
+        if (!has_more) return 1;
+        if (!count) return 0;
+        start += count;
+    }
+}
+
 int fat32_delete_directory_recursive(fat32_fs_t *fs,
                                      const fat32_dirent_t *directory) {
+    if (!fat32_directory_tree_can_delete(fs, directory, 0u)) return 0;
     return fat32_delete_directory_recursive_internal(fs, directory, 0u);
 }
 
