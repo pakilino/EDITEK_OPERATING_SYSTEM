@@ -27,7 +27,70 @@ static void ahci_test_invalidate(void *context, uint64_t address) {
 }
 
 
+typedef struct {
+    uint32_t registers[12];
+    int release_bios;
+    int fail_write;
+    unsigned relax_calls;
+} ahci_hba_mock_t;
+static uint32_t ahci_mock_read(void *context, uint32_t offset) {
+    ahci_hba_mock_t *m=context;
+    if ((offset & 3u) || offset/4u >= 12u) return UINT32_MAX;
+    return m->registers[offset/4u];
+}
+static int ahci_mock_write(void *context, uint32_t offset, uint32_t value) {
+    ahci_hba_mock_t *m=context;
+    if (m->fail_write || (offset & 3u) || offset/4u >= 12u) return 0;
+    m->registers[offset/4u]=value;
+    if (offset==EDI_AHCI_REG_BOHC && m->release_bios) {
+        m->registers[offset/4u] &= ~(EDI_AHCI_BOHC_BOS|EDI_AHCI_BOHC_BB);
+    }
+    return 1;
+}
+static void ahci_mock_relax(void *context) {
+    ((ahci_hba_mock_t *)context)->relax_calls++;
+}
+static void test_hba_prepare(void) {
+    ahci_hba_mock_t mock={0};
+    editek_ahci_mmio_ops_t ops={&mock,ahci_mock_read,ahci_mock_write,
+                                ahci_mock_relax};
+    mock.registers[EDI_AHCI_REG_GHC/4u]=EDI_AHCI_GHC_IE;
+    assert(editek_ahci_hba_prepare(&ops,8)==EDI_AHCI_HBA_PREPARE_OK);
+    assert((mock.registers[EDI_AHCI_REG_GHC/4u]&EDI_AHCI_GHC_AE)!=0);
+    assert((mock.registers[EDI_AHCI_REG_GHC/4u]&EDI_AHCI_GHC_IE)==0);
+
+    mock=(ahci_hba_mock_t){0};
+    ops.context=&mock;
+    mock.registers[EDI_AHCI_REG_CAP2/4u]=EDI_AHCI_CAP2_BOH;
+    mock.registers[EDI_AHCI_REG_BOHC/4u]=
+        EDI_AHCI_BOHC_BOS|EDI_AHCI_BOHC_BB;
+    mock.release_bios=1;
+    assert(editek_ahci_hba_prepare(&ops,8)==EDI_AHCI_HBA_PREPARE_OK);
+    assert((mock.registers[EDI_AHCI_REG_BOHC/4u]&EDI_AHCI_BOHC_OOS)!=0);
+    assert((mock.registers[EDI_AHCI_REG_BOHC/4u]&
+           (EDI_AHCI_BOHC_BOS|EDI_AHCI_BOHC_BB))==0);
+    assert((mock.registers[EDI_AHCI_REG_GHC/4u]&EDI_AHCI_GHC_AE)!=0);
+
+    mock=(ahci_hba_mock_t){0};
+    ops.context=&mock;
+    mock.registers[EDI_AHCI_REG_CAP2/4u]=EDI_AHCI_CAP2_BOH;
+    mock.registers[EDI_AHCI_REG_BOHC/4u]=EDI_AHCI_BOHC_BOS;
+    assert(editek_ahci_hba_prepare(&ops,3)==
+           EDI_AHCI_HBA_PREPARE_HANDOFF_TIMEOUT);
+    assert(mock.relax_calls==3);
+    assert(mock.registers[EDI_AHCI_REG_GHC/4u]==0);
+
+    mock=(ahci_hba_mock_t){0};
+    ops.context=&mock;
+    mock.fail_write=1;
+    assert(editek_ahci_hba_prepare(&ops,3)==
+           EDI_AHCI_HBA_PREPARE_ENABLE_FAILED);
+    assert(editek_ahci_hba_prepare(NULL,3)==EDI_AHCI_HBA_PREPARE_INVALID);
+    assert(editek_ahci_hba_prepare(&ops,0)==EDI_AHCI_HBA_PREPARE_INVALID);
+}
+
 int main(void) {
+    test_hba_prepare();
     ahci_test_memory_t memory = {0};
     for (unsigned i=0;i<8;i++) memory.physical[i]=0x500000u+(uint64_t)i*4096u;
     memory.used[0]=1;

@@ -138,6 +138,81 @@ _Static_assert(sizeof(editek_ahci_hba_regs_t) == EDI_AHCI_MMIO_MIN_SIZE,
 #define EDI_AHCI_GHC_IE (1u << 1)
 #define EDI_AHCI_GHC_AE (1u << 31)
 
+#define EDI_AHCI_REG_CAP2 0x24u
+#define EDI_AHCI_REG_BOHC 0x28u
+#define EDI_AHCI_CAP2_BOH (1u << 0)
+#define EDI_AHCI_BOHC_BOS (1u << 0)
+#define EDI_AHCI_BOHC_OOS (1u << 1)
+#define EDI_AHCI_BOHC_BB  (1u << 4)
+
+typedef uint32_t (*editek_ahci_mmio_read_fn)(void *context, uint32_t offset);
+typedef int (*editek_ahci_mmio_write_fn)(void *context, uint32_t offset,
+                                         uint32_t value);
+typedef void (*editek_ahci_relax_fn)(void *context);
+typedef struct {
+    void *context;
+    editek_ahci_mmio_read_fn read32;
+    editek_ahci_mmio_write_fn write32;
+    editek_ahci_relax_fn relax;
+} editek_ahci_mmio_ops_t;
+
+typedef enum {
+    EDI_AHCI_HBA_PREPARE_OK = 0,
+    EDI_AHCI_HBA_PREPARE_INVALID,
+    EDI_AHCI_HBA_PREPARE_HANDOFF_WRITE_FAILED,
+    EDI_AHCI_HBA_PREPARE_HANDOFF_TIMEOUT,
+    EDI_AHCI_HBA_PREPARE_ENABLE_FAILED
+} editek_ahci_hba_prepare_status_t;
+
+/* Transfer ownership only when CAP2 advertises BOH, then enable AHCI mode.
+   Polling is bounded. This deliberately does not reset the HBA, start ports,
+   enable PCI bus mastering, or allocate/start DMA. */
+static inline editek_ahci_hba_prepare_status_t editek_ahci_hba_prepare(
+    const editek_ahci_mmio_ops_t *ops, uint32_t poll_limit) {
+    if (!ops || !ops->read32 || !ops->write32 || !poll_limit)
+        return EDI_AHCI_HBA_PREPARE_INVALID;
+
+    uint32_t cap2 = ops->read32(ops->context, EDI_AHCI_REG_CAP2);
+    if (cap2 == UINT32_MAX)
+        return EDI_AHCI_HBA_PREPARE_INVALID;
+
+    if (cap2 & EDI_AHCI_CAP2_BOH) {
+        uint32_t bohc = ops->read32(ops->context, EDI_AHCI_REG_BOHC);
+        if (bohc == UINT32_MAX)
+            return EDI_AHCI_HBA_PREPARE_INVALID;
+        if (!(bohc & EDI_AHCI_BOHC_OOS) &&
+            !ops->write32(ops->context, EDI_AHCI_REG_BOHC,
+                          bohc | EDI_AHCI_BOHC_OOS))
+            return EDI_AHCI_HBA_PREPARE_HANDOFF_WRITE_FAILED;
+
+        unsigned released = 0;
+        for (uint32_t i = 0; i < poll_limit; ++i) {
+            bohc = ops->read32(ops->context, EDI_AHCI_REG_BOHC);
+            if (bohc == UINT32_MAX)
+                return EDI_AHCI_HBA_PREPARE_INVALID;
+            if (!(bohc & (EDI_AHCI_BOHC_BOS | EDI_AHCI_BOHC_BB))) {
+                released = 1;
+                break;
+            }
+            if (ops->relax) ops->relax(ops->context);
+        }
+        if (!released)
+            return EDI_AHCI_HBA_PREPARE_HANDOFF_TIMEOUT;
+    }
+
+    uint32_t ghc = ops->read32(ops->context, EDI_AHCI_REG_GHC);
+    if (ghc == UINT32_MAX)
+        return EDI_AHCI_HBA_PREPARE_INVALID;
+    uint32_t requested = (ghc | EDI_AHCI_GHC_AE) & ~EDI_AHCI_GHC_IE;
+    if (!ops->write32(ops->context, EDI_AHCI_REG_GHC, requested))
+        return EDI_AHCI_HBA_PREPARE_ENABLE_FAILED;
+    ghc = ops->read32(ops->context, EDI_AHCI_REG_GHC);
+    if (ghc == UINT32_MAX || !(ghc & EDI_AHCI_GHC_AE) ||
+        (ghc & EDI_AHCI_GHC_IE))
+        return EDI_AHCI_HBA_PREPARE_ENABLE_FAILED;
+    return EDI_AHCI_HBA_PREPARE_OK;
+}
+
 #define EDI_AHCI_PORT_SSTS_DET_MASK 0x0fu
 #define EDI_AHCI_PORT_SSTS_DET_PRESENT 0x03u
 #define EDI_AHCI_PORT_SSTS_IPM_MASK 0x0f00u
