@@ -93,6 +93,7 @@ int main(void) {
     for(unsigned i=0;i<8u*512u;i++)assert(read_buffer[i]==0x40u);
     for(unsigned i=8u*512u;i<10u*512u;i++)assert(read_buffer[i]==0x41u);
     mock.write_data_ok=1;
+    mock.expected_write=write_buffer;
     assert(blockdev_write(&device,200u,10u,write_buffer));
     assert(mock.command_count==4u);
     assert(mock.write_data_ok&&mock.expected_write_offset==sizeof(write_buffer));
