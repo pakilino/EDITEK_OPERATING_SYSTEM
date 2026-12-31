@@ -11,6 +11,7 @@
 #define TEST_SECTORS 128u
 #define TEST_DISK_SECTORS 256u
 static uint8_t disk[TEST_DISK_SECTORS][BLOCKDEV_SECTOR_SIZE];
+static uint8_t second_disk[TEST_DISK_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static uint64_t fail_write_lba = UINT64_MAX;
 
 #define EDITEK_TEST_SECTORS 128u
@@ -64,6 +65,29 @@ static int disk_write(block_device_t *device, uint64_t lba,
     return 1;
 }
 static int disk_flush(block_device_t *device) { (void)device; return 1; }
+
+static int second_disk_read(block_device_t *device, uint64_t lba,
+                            uint32_t count, void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= TEST_DISK_SECTORS ||
+        count > TEST_DISK_SECTORS - lba) return 0;
+    memcpy(buffer, &second_disk[lba][0],
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int second_disk_write(block_device_t *device, uint64_t lba,
+                             uint32_t count, const void *buffer) {
+    (void)device;
+    if (!buffer || !count || lba >= TEST_DISK_SECTORS ||
+        count > TEST_DISK_SECTORS - lba) return 0;
+    memcpy(&second_disk[lba][0], buffer,
+           (size_t)count * BLOCKDEV_SECTOR_SIZE);
+    return 1;
+}
+static int second_disk_flush(block_device_t *device) {
+    (void)device;
+    return 1;
+}
 
 static void make_volume(void);
 
@@ -960,6 +984,61 @@ static void test_uefi_installer(block_device_t *device) {
         assert(fat_entry_value(cluster) == 0u);
 }
 
+static void test_cross_volume_file_copy(block_device_t *source_device) {
+    make_volume();
+    memcpy(second_disk, disk, sizeof(disk));
+    block_device_t destination_device = {
+        "fat32-copy-destination", TEST_DISK_SECTORS,
+        second_disk_read, second_disk_write, second_disk_flush, 0
+    };
+    fat32_fs_t source_fs = {0}, destination_fs = {0};
+    fat32_dirent_t source_entries[4], destination_entries[4], copied;
+    size_t source_count = 0u, destination_count = 0u;
+    assert(fat32_mount(&source_fs, source_device));
+    assert(fat32_mount(&destination_fs, &destination_device));
+    assert(fat32_list_root(&source_fs, source_entries, 4u, &source_count));
+    assert(source_count == 1u);
+    assert(strcmp(source_entries[0].name, "APP.EDP") == 0);
+    assert(fat32_copy_file(&source_fs, &source_entries[0],
+                           &destination_fs, 0, "COPIED APP.EDP", &copied));
+    assert(copied.size == source_entries[0].size);
+    assert(copied.first_cluster >= 5u);
+
+    assert(fat32_list_root(&destination_fs, destination_entries, 4u,
+                           &destination_count));
+    assert(destination_count == 2u);
+    assert(find_named_entry(destination_entries, destination_count,
+                            "COPIED APP.EDP", &copied));
+    assert(copied.size == 700u);
+    uint8_t original_data[700], copied_data[700];
+    assert(fat32_read_file(&source_fs, &source_entries[0], 0u,
+                           original_data, sizeof(original_data)));
+    assert(fat32_read_file(&destination_fs, &copied, 0u,
+                           copied_data, sizeof(copied_data)));
+    assert(memcmp(original_data, copied_data, sizeof(original_data)) == 0);
+
+    /* Copying leaves the source intact; the caller performs move/delete. */
+    assert(fat32_list_root(&source_fs, source_entries, 4u, &source_count));
+    assert(source_count == 1u);
+    assert(strcmp(source_entries[0].name, "APP.EDP") == 0);
+
+    /* Read-only destinations are rejected without changing the source. */
+    block_device_t read_only = destination_device;
+    read_only.write = 0;
+    read_only.flush = 0;
+    fat32_fs_t read_only_fs = {0};
+    assert(fat32_mount(&read_only_fs, &read_only));
+    assert(!fat32_copy_file(&source_fs, &source_entries[0],
+                            &read_only_fs, 0, "READONLY COPY.TXT", &copied));
+    assert(fat32_list_root(&source_fs, source_entries, 4u, &source_count));
+    assert(source_count == 1u);
+
+    /* Move semantics are copy-success followed by deletion of the source. */
+    assert(fat32_delete_file(&source_fs, &source_entries[0]));
+    assert(fat32_list_root(&source_fs, source_entries, 4u, &source_count));
+    assert(source_count == 0u);
+}
+
 static void test_delete_file(block_device_t *device) {
     make_volume();
     fat32_fs_t fs = {0};
@@ -1695,6 +1774,7 @@ int main(void) {
     test_create_file_in_subdirectory(&device);
     test_create_long_directory(&device);
     test_create_directories(&device);
+    test_cross_volume_file_copy(&device);
     test_delete_file(&device);
     test_delete_lfn_file(&device);
     test_rename_entry(&device);

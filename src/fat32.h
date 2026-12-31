@@ -51,6 +51,11 @@ int fat32_write_file(fat32_fs_t *fs, const fat32_dirent_t *file,
                      const void *buffer, size_t length);
 /* Deletes only a regular writable file and releases its cluster chain. */
 int fat32_delete_file(fat32_fs_t *fs, const fat32_dirent_t *file);
+/* Copies a regular file between FAT32 volumes, allocating a fresh destination chain. */
+int fat32_copy_file(fat32_fs_t *source_fs, const fat32_dirent_t *source,
+                    fat32_fs_t *destination_fs,
+                    const fat32_dirent_t *destination_directory,
+                    const char *destination_name, fat32_dirent_t *created);
 /* Deletes an empty writable directory; non-empty and root directories are refused. */
 int fat32_delete_empty_directory(fat32_fs_t *fs,
                                  const fat32_dirent_t *directory);
