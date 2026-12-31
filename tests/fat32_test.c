@@ -979,75 +979,85 @@ static void test_uefi_installer(block_device_t *device) {
     assert(memcmp(recovered_fallback, existing_fallback_data,
                   sizeof(existing_fallback_data)) == 0);
 
-    /* A failed first data-cluster write removes the newly-created file. */
+    uint32_t free_before = 0u, free_after = 0u;
+    /* On failure, retain pre-existing EFI and BOOT directories while
+       removing only the EDITEK subdirectories created by this transaction. */
     make_volume();
     assert(fat32_mount(&fs, device));
+    assert(fat32_create_directory(&fs, 0, "EFI", &preexisting_efi));
+    assert(fat32_create_directory(&fs, 0, "BOOT", &preexisting_boot));
+    assert(fat32_count_free_clusters(&fs, &free_before));
+    fail_write_lba = 12u; /* First bootloader data-cluster allocation. */
+    assert(!editek_uefi_install(&fs, 1, &payload));
+    fail_write_lba = UINT64_MAX;
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
+    assert(fat32_list_root(&fs, root, 8u, &count));
+    assert(find_named_entry(root, count, "EFI", &efi));
+    assert(find_named_entry(root, count, "BOOT", &boot));
+    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
+    assert(!find_named_entry(files, count, "EDITEK", 0));
+    assert(!find_named_entry(files, count, "BOOT", 0));
+    assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u, &count));
+    assert(count == 0u);
+    assert(fat32_count_free_clusters(&fs, &free_after));
+    assert(free_after == free_before);
+
+    /* A failed first data-cluster write removes files and newly-created
+       directories without retaining installer-owned clusters. */
+    make_volume();
+    assert(fat32_mount(&fs, device));
+    assert(fat32_count_free_clusters(&fs, &free_before));
     fail_write_lba = 8u;
     payload.bootloader_data = bootloader;
     assert(!editek_uefi_install(&fs, 1, &payload));
     fail_write_lba = UINT64_MAX;
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
     assert(fat32_list_root(&fs, root, 8u, &count));
     assert(!find_named_entry(root, count, "limine.conf", 0));
-    assert(fat32_list_root(&fs, root, 8u, &count));
-    assert(find_named_entry(root, count, "EFI", &efi));
-    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
-    assert(find_named_entry(files, count, "EDITEK", &editek));
-    assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
-    assert(count == 0u);
+    assert(!find_named_entry(root, count, "EFI", 0));
+    assert(!find_named_entry(root, count, "BOOT", 0));
+    assert(fat32_count_free_clusters(&fs, &free_after));
+    assert(free_after == free_before);
 
-    /* A failed bootloader write leaves only the four created directories. */
+    /* A failed bootloader write also removes the four created directories. */
     make_volume();
     assert(fat32_mount(&fs, device));
-    uint32_t free_before = 0u, free_after = 0u;
     assert(fat32_count_free_clusters(&fs, &free_before));
     fail_write_lba = 10u;
     assert(!editek_uefi_install(&fs, 1, &payload));
     fail_write_lba = UINT64_MAX;
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
     assert(fat32_list_root(&fs, root, 8u, &count));
-    assert(find_named_entry(root, count, "EFI", &efi));
-    assert(find_named_entry(root, count, "BOOT", &boot));
-    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
-    assert(find_named_entry(files, count, "EDITEK", &editek));
-    assert(find_named_entry(files, count, "BOOT", &efi_boot));
-    assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
-    assert(count == 0u);
-    assert(fat32_list_directory(&fs, efi_boot.first_cluster, files, 8u, &count));
-    assert(count == 0u);
-    assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u, &count));
-    assert(count == 0u);
+    assert(!find_named_entry(root, count, "EFI", 0));
+    assert(!find_named_entry(root, count, "BOOT", 0));
     assert(fat32_count_free_clusters(&fs, &free_after));
-    assert(free_after + 4u == free_before);
+    assert(free_after == free_before);
 
-    /* If config writing fails, all copied files and their data clusters roll back. */
+    /* If config writing fails, copied files and created directories roll back. */
     make_volume();
     assert(fat32_mount(&fs, device));
-    free_before = 0u;
-    free_after = 0u;
     assert(fat32_count_free_clusters(&fs, &free_before));
     fail_write_lba = 13u;
     assert(!editek_uefi_install(&fs, 1, &payload));
     fail_write_lba = UINT64_MAX;
+    fs.mounted = 0;
+    assert(fat32_mount(&fs, device));
     assert(fat32_list_root(&fs, root, 8u, &count));
     assert(!find_named_entry(root, count, "limine.conf", 0));
-    assert(find_named_entry(root, count, "EFI", &efi));
-    assert(find_named_entry(root, count, "BOOT", &boot));
-    assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u, &count));
-    assert(find_named_entry(files, count, "EDITEK", &editek));
-    assert(find_named_entry(files, count, "BOOT", &efi_boot));
-    assert(fat32_list_directory(&fs, editek.first_cluster, files, 8u, &count));
-    assert(count == 0u);
-    assert(fat32_list_directory(&fs, efi_boot.first_cluster, files, 8u, &count));
-    assert(count == 0u);
-    assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u, &count));
-    assert(count == 0u);
+    assert(!find_named_entry(root, count, "EFI", 0));
+    assert(!find_named_entry(root, count, "BOOT", 0));
     assert(fat32_count_free_clusters(&fs, &free_after));
-    assert(free_after + 4u == free_before);
+    assert(free_after == free_before);
 
     /* Sweep write-failure positions across the installer transaction. The
        injected failure is one-shot so rollback itself can complete. */
-    for (long failure = 1; failure <= 48; ++failure) {
+    for (long failure = 1; failure <= 64; ++failure) {
         make_volume();
         assert(fat32_mount(&fs, device));
+        assert(fat32_count_free_clusters(&fs, &free_before));
         write_attempt_count = 0;
         fail_write_after = failure;
         int installed = editek_uefi_install(&fs, 1, &payload);
@@ -1058,40 +1068,11 @@ static void test_uefi_installer(block_device_t *device) {
         assert(fat32_mount(&fs, device));
         assert(fat32_list_root(&fs, root, 8u, &count));
         assert(!find_named_entry(root, count, "limine.conf", 0));
-        int have_efi = find_named_entry(root, count, "EFI", &efi);
-        int have_boot = find_named_entry(root, count, "BOOT", &boot);
-        uint32_t retained_directory_clusters =
-            (uint32_t)(have_efi == 1) + (uint32_t)(have_boot == 1);
-        if (have_efi) {
-            assert(fat32_list_directory(&fs, efi.first_cluster, files, 8u,
-                                        &count));
-            int have_editek = find_named_entry(files, count, "EDITEK", &editek);
-            int have_efi_boot = find_named_entry(files, count, "BOOT",
-                                                  &efi_boot);
-            retained_directory_clusters += (uint32_t)(have_editek == 1) +
-                                            (uint32_t)(have_efi_boot == 1);
-            if (have_editek) {
-                assert(fat32_list_directory(&fs, editek.first_cluster, files,
-                                            8u, &count));
-                assert(!find_named_entry(files, count, "BOOTX64.EFI", 0));
-            }
-            if (have_efi_boot) {
-                assert(fat32_list_directory(&fs, efi_boot.first_cluster, files,
-                                            8u, &count));
-                assert(!find_named_entry(files, count, "BOOTX64.EFI", 0));
-            }
-        }
-        if (have_boot) {
-            assert(fat32_list_directory(&fs, boot.first_cluster, files, 8u,
-                                        &count));
-            assert(!find_named_entry(files, count, "EDITEK-K.ELF", 0));
-        }
-        /* The transaction may retain only the empty directories it created.
-           No failed write position may leak a file/data cluster. */
+        assert(!find_named_entry(root, count, "EFI", 0));
+        assert(!find_named_entry(root, count, "BOOT", 0));
         uint32_t free_after_failure = 0u;
         assert(fat32_count_free_clusters(&fs, &free_after_failure));
-        assert(free_after_failure + retained_directory_clusters ==
-               free_before);
+        assert(free_after_failure == free_before);
     }
 }
 
