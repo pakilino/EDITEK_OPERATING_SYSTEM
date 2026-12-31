@@ -1667,17 +1667,215 @@ static int files_vfs_build_copy_name(const char *source_name,
     return 1;
 }
 
+static int files_vfs_tree_can_transfer(int node, uint32_t depth) {
+    const vfs_node_t *entry = vfs_get(node);
+    if (!entry || depth >= 8u || files_is_package_manifest_node(entry))
+        return 0;
+    if (entry->type == VFS_FILE)
+        return entry->size <= 16u * 1024u * 1024u;
+    if (entry->type != VFS_DIRECTORY) return 0;
+    size_t count = vfs_child_count(node);
+    for (size_t i = 0u; i < count; ++i) {
+        int child = vfs_child_at(node, i);
+        if (!files_vfs_tree_can_transfer(child, depth + 1u)) return 0;
+    }
+    return 1;
+}
+
+static int files_fat_tree_can_import(fat32_fs_t *volume,
+                                     const fat32_dirent_t *entry,
+                                     uint32_t depth) {
+    if (!volume || !entry || depth >= 8u ||
+        (entry->attributes & 0x08u) ||
+        entry->size > 16u * 1024u * 1024u)
+        return 0;
+    size_t name_length = 0u;
+    while (name_length <= VFS_NAME_MAX && entry->name[name_length])
+        ++name_length;
+    if (name_length > VFS_NAME_MAX) return 0;
+    if (!(entry->attributes & 0x10u)) return 1;
+
+    size_t start = 0u;
+    for (;;) {
+        fat32_dirent_t children[4];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(volume, entry->first_cluster, start,
+                                       children, 4u, &count, &has_more))
+            return 0;
+        for (size_t i = 0u; i < count; ++i)
+            if (!files_fat_tree_can_import(volume, &children[i], depth + 1u))
+                return 0;
+        if (!has_more) return 1;
+        if (!count) return 0;
+        start += count;
+    }
+}
+
+static void files_fat_remove_named(fat32_fs_t *volume,
+                                   uint32_t directory_cluster,
+                                   const char *name) {
+    size_t start = 0u;
+    for (size_t page = 0u; page < 4096u; ++page) {
+        fat32_dirent_t entries[4];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(volume, directory_cluster, start,
+                                       entries, 4u, &count, &has_more))
+            return;
+        for (size_t i = 0u; i < count; ++i) {
+            if (files_fat_names_equal(entries[i].name, name)) {
+                (void)fat32_delete_file(volume, &entries[i]);
+                return;
+            }
+        }
+        if (!has_more || !count) return;
+        start += count;
+    }
+}
+
+static int files_vfs_file_to_fat32(int source_node, fat32_fs_t *destination,
+                                   const fat32_dirent_t *parent,
+                                   const char *name) {
+    const vfs_node_t *source = vfs_get(source_node);
+    if (!source || source->type != VFS_FILE ||
+        files_is_package_manifest_node(source) ||
+        source->size > 16u * 1024u * 1024u)
+        return 0;
+    size_t source_size = source->size;
+    uint8_t *data = (uint8_t *)kmalloc(source_size ? source_size : 1u);
+    if (!data) return 0;
+    size_t bytes_read = 0u;
+    if (!vfs_read_file_data(source_node, 0u, data, source_size,
+                            &bytes_read) || bytes_read != source_size) {
+        kfree(data);
+        return 0;
+    }
+    fat32_dirent_t created;
+    int create_ok = fat32_create_file(destination, parent, name, &created);
+    if (!create_ok)
+        create_ok = fat32_create_file_lfn13(destination, parent, name,
+                                            &created);
+    if (!create_ok) {
+        kfree(data);
+        return 0;
+    }
+    if (!fat32_write_file(destination, &created, data, source_size)) {
+        files_fat_remove_named(destination, created.parent_cluster, name);
+        kfree(data);
+        return 0;
+    }
+    kfree(data);
+    return 1;
+}
+
+static int files_vfs_to_fat32_tree(int source_node, fat32_fs_t *destination,
+                                  const fat32_dirent_t *destination_parent,
+                                  const char *destination_name,
+                                  fat32_dirent_t *created,
+                                  uint32_t depth) {
+    const vfs_node_t *source = vfs_get(source_node);
+    if (!source || depth >= 8u || !created) return 0;
+    if (source->type == VFS_FILE)
+        return files_vfs_file_to_fat32(source_node, destination,
+                                       destination_parent,
+                                       destination_name);
+    if (source->type != VFS_DIRECTORY ||
+        !fat32_create_directory(destination, destination_parent,
+                                destination_name, created))
+        return 0;
+
+    size_t child_count = vfs_child_count(source_node);
+    for (size_t i = 0u; i < child_count; ++i) {
+        int child_node = vfs_child_at(source_node, i);
+        const vfs_node_t *child = vfs_get(child_node);
+        if (!child) goto vfs_to_fat_failed;
+        char child_name[VFS_NAME_MAX + 1u];
+        size_t length = 0u;
+        while (length < VFS_NAME_MAX && child->name[length]) {
+            child_name[length] = child->name[length];
+            ++length;
+        }
+        child_name[length] = 0;
+        if (child->type == VFS_DIRECTORY) {
+            fat32_dirent_t copied_directory;
+            if (!files_vfs_to_fat32_tree(child_node, destination, created,
+                                         child_name, &copied_directory,
+                                         depth + 1u))
+                goto vfs_to_fat_failed;
+        } else if (!files_vfs_file_to_fat32(child_node, destination,
+                                             created, child_name)) {
+            goto vfs_to_fat_failed;
+        }
+    }
+    return 1;
+
+vfs_to_fat_failed:
+    (void)fat32_delete_directory_recursive(destination, created);
+    return 0;
+}
+
+static int files_fat_file_to_vfs(fat32_fs_t *source_volume,
+                                 const fat32_dirent_t *source,
+                                 int destination_parent,
+                                 const char *name) {
+    if (source->size > 16u * 1024u * 1024u) return -1;
+    uint8_t *data = (uint8_t *)kmalloc(source->size ? source->size : 1u);
+    if (!data) return -1;
+    if (!fat32_read_file(source_volume, source, 0u, data, source->size)) {
+        kfree(data);
+        return -1;
+    }
+    int created = vfs_create_file_data(destination_parent, name, data,
+                                       source->size);
+    kfree(data);
+    return created;
+}
+
+static int files_fat_to_vfs_tree(fat32_fs_t *source_volume,
+                                 const fat32_dirent_t *source,
+                                 int destination_parent,
+                                 const char *destination_name,
+                                 uint32_t depth) {
+    if (!source_volume || !source || depth >= 8u ||
+        (source->attributes & 0x08u))
+        return -1;
+    if (!(source->attributes & 0x10u))
+        return files_fat_file_to_vfs(source_volume, source,
+                                     destination_parent, destination_name);
+
+    int destination_directory =
+        vfs_create_directory(destination_parent, destination_name);
+    if (destination_directory < 0) return -1;
+    size_t start = 0u;
+    for (;;) {
+        fat32_dirent_t children[4];
+        size_t count = 0u;
+        int has_more = 0;
+        if (!fat32_list_directory_page(source_volume, source->first_cluster,
+                                       start, children, 4u, &count, &has_more))
+            goto fat_to_vfs_failed;
+        for (size_t i = 0u; i < count; ++i) {
+            int copied = files_fat_to_vfs_tree(source_volume, &children[i],
+                destination_directory, children[i].name, depth + 1u);
+            if (copied < 0) goto fat_to_vfs_failed;
+        }
+        start += count;
+        if (!has_more) return destination_directory;
+        if (!count) goto fat_to_vfs_failed;
+    }
+
+fat_to_vfs_failed:
+    (void)vfs_delete_tree(destination_directory);
+    return -1;
+}
+
 static void files_paste_vfs_to_fat32(void) {
     int source_node = files_clipboard_node;
     const vfs_node_t *source = vfs_get(source_node);
-    if (source_node <= 0 || !source || source->type != VFS_FILE ||
-        files_is_package_manifest_node(source)) {
-        files_status = "SELECT A REGULAR EDITEK FILE TO PASTE";
-        return;
-    }
-    uint64_t source_size = source->size;
-    if (source_size > 16u * 1024u * 1024u) {
-        files_status = "CROSS-VOLUME COPY LIMIT IS 16 MIB";
+    if (source_node <= 0 || !source ||
+        !files_vfs_tree_can_transfer(source_node, 0u)) {
+        files_status = "SOURCE TREE TOO LARGE, TOO DEEP, OR PROTECTED";
         return;
     }
     char source_name[VFS_NAME_MAX + 1u];
@@ -1703,18 +1901,6 @@ static void files_paste_vfs_to_fat32(void) {
         files_status = "DESTINATION DIRECTORY HANDLE NOT FOUND";
         return;
     }
-    uint8_t *data = (uint8_t *)kmalloc(source_size ? (size_t)source_size : 1u);
-    if (!data) {
-        files_status = "COPY FAILED - NOT ENOUGH MEMORY";
-        return;
-    }
-    size_t bytes_read = 0u;
-    if (!vfs_read_file_data(source_node, 0u, data, (size_t)source_size,
-                            &bytes_read) || bytes_read != source_size) {
-        kfree(data);
-        files_status = "SOURCE FILE READ FAILED";
-        return;
-    }
 
     char copy_name[FAT32_NAME_MAX + 1u];
     int copied = 0;
@@ -1726,30 +1912,12 @@ static void files_paste_vfs_to_fat32(void) {
         if (exists < 0) break;
         if (exists) continue;
         fat32_dirent_t created;
-        if (!fat32_create_file_lfn13(destination_volume, parent_pointer,
-                                     copy_name, &created))
-            continue;
-        if (!fat32_write_file(destination_volume, &created, data,
-                              (size_t)source_size)) {
-            fat32_dirent_t page[32];
-            size_t count = 0u;
-            int more = 0;
-            size_t start = 0u;
-            while (fat32_list_directory_page(destination_volume,
-                files_fat_cluster_stack[files_fat_depth - 1u], start,
-                page, 32u, &count, &more)) {
-                for (size_t i = 0u; i < count; ++i)
-                    if (files_fat_names_equal(page[i].name, copy_name))
-                        (void)fat32_delete_file(destination_volume, &page[i]);
-                if (!more || !count) break;
-                start += count;
-            }
+        if (files_vfs_to_fat32_tree(source_node, destination_volume,
+                parent_pointer, copy_name, &created, 0u)) {
+            copied = 1;
             break;
         }
-        copied = 1;
-        break;
     }
-    kfree(data);
     if (!copied) {
         files_status = "COPY FAILED - CHECK DESTINATION SPACE OR NAME";
         return;
@@ -1769,39 +1937,21 @@ static void files_paste_vfs_to_fat32(void) {
             files_selected = (int)i;
             break;
         }
-    files_status = "EDITEK FILE COPIED TO FAT32";
+    files_status = "EDITEK FILE OR FOLDER COPIED TO FAT32";
 }
 
 static void files_paste_fat_to_vfs(void) {
     if (!files_fat_clipboard_valid ||
         files_fat_clipboard_volume >= storage_partition_count) {
-        files_status = "NO FAT32 CLIPBOARD FILE";
+        files_status = "NO FAT32 CLIPBOARD ITEM";
         return;
     }
     fat32_fs_t *source_volume =
         &fat32_volumes[files_fat_clipboard_volume];
     const fat32_dirent_t *source = &files_fat_clipboard_entry;
     if (!source_volume->mounted ||
-        (source->attributes & (0x08u | 0x10u))) {
-        files_status = "ONLY REGULAR FAT32 FILES CAN BE IMPORTED";
-        return;
-    }
-    if (files_fat_clipboard_cut && (source->attributes & 0x01u)) {
-        files_status = "READ ONLY FILE CANNOT BE MOVED";
-        return;
-    }
-    if (source->size > 16u * 1024u * 1024u) {
-        files_status = "CROSS-VOLUME COPY LIMIT IS 16 MIB";
-        return;
-    }
-    uint8_t *data = (uint8_t *)kmalloc(source->size ? (size_t)source->size : 1u);
-    if (!data) {
-        files_status = "IMPORT FAILED - NOT ENOUGH MEMORY";
-        return;
-    }
-    if (!fat32_read_file(source_volume, source, 0u, data, source->size)) {
-        kfree(data);
-        files_status = "FAT32 SOURCE READ FAILED";
+        !files_fat_tree_can_import(source_volume, source, 0u)) {
+        files_status = "FAT32 TREE HAS UNSUPPORTED NAME, SIZE, OR DEPTH";
         return;
     }
     char copy_name[VFS_NAME_MAX + 1u];
@@ -1810,24 +1960,27 @@ static void files_paste_fat_to_vfs(void) {
         if (!files_vfs_build_copy_name(source->name, attempt, copy_name))
             break;
         if (files_vfs_name_exists(copy_name)) continue;
-        created = vfs_create_file_data(files_directory, copy_name,
-                                       data, source->size);
+        created = files_fat_to_vfs_tree(source_volume, source,
+                                        files_directory, copy_name, 0u);
         if (created >= 0) break;
     }
-    kfree(data);
     if (created < 0) {
-        files_status = "IMPORT FAILED - NAME EXISTS OR STORAGE FULL";
+        files_status = "IMPORT FAILED - CHECK VFS SPACE OR NAME";
         return;
     }
-    if (files_fat_clipboard_cut &&
-        !fat32_delete_file(source_volume, &files_fat_clipboard_entry)) {
-        files_fat_clipboard_valid = 0;
-        files_status = "COPIED BUT SOURCE DELETE FAILED";
-        return;
+    if (files_fat_clipboard_cut) {
+        int removed = (source->attributes & 0x10u)
+            ? fat32_delete_directory_recursive(source_volume, source)
+            : fat32_delete_file(source_volume, source);
+        if (!removed) {
+            files_fat_clipboard_valid = 0;
+            files_status = "COPIED BUT SOURCE DELETE FAILED";
+            return;
+        }
     }
     files_fat_clipboard_valid = 0;
     files_clamp_selection();
-    files_status = "FAT32 FILE COPIED INTO EDITEKFS";
+    files_status = "FAT32 FILE OR FOLDER COPIED INTO EDITEKFS";
 }
 
 static void files_paste_fat_clipboard(void) {
