@@ -436,12 +436,14 @@ static void vfs_delete_tree_best_effort(int node) {
         int child = vfs_child_at(node, 0);
         const vfs_node_t *entry = vfs_get(child);
         if (!entry) break;
-        if (entry->type == VFS_DIRECTORY)
+        if (entry->type == VFS_DIRECTORY) {
             vfs_delete_tree_best_effort(child);
-        else
-            (void)vfs_delete(child);
+            if (vfs_get(child)) break;
+        } else if (!vfs_delete(child)) {
+            break;
+        }
     }
-    (void)vfs_delete(node);
+    if (vfs_child_count(node) == 0) (void)vfs_delete(node);
 }
 
 static int vfs_copy_node_recursive(int node, int new_parent,
