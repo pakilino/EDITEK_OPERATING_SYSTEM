@@ -175,7 +175,7 @@ int main(void) {
              "AHCI-TIMEOUT",&ops,1u,&timeout_resources,100u,
              EDI_AHCI_CMD_FLUSH_CACHE_EXT,1));
     mock=(blockdev_mock_t){0};
-    mock.resources=&resources;
+    mock.resources=&timeout_resources;
     mock.fail_offset=UINT32_MAX;
     mock.hold_ci=1;
     mock.registers[EDI_AHCI_PORT_REG_CMD/4u]=
