@@ -193,6 +193,10 @@ __attribute__((used, section(".limine_requests")))
 static volatile struct limine_executable_file_request executable_file_request = {
     .id = LIMINE_EXECUTABLE_FILE_REQUEST_ID, .revision = 0, .response = NULL
 };
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_firmware_type_request firmware_type_request = {
+    .id = LIMINE_FIRMWARE_TYPE_REQUEST_ID, .revision = 0, .response = NULL
+};
 static struct limine_internal_module installer_uefi_module = {
     .path = "../EFI/BOOT/BOOTX64.EFI",
     .string = "editek-uefi-bootloader",
@@ -310,6 +314,12 @@ static int kernel_storage_setup_requested(void) {
     return response &&
         editek_boot_mode_parse(response->cmdline) ==
             EDITEK_BOOT_MODE_STORAGE_SETUP;
+}
+
+static int kernel_uefi_firmware_active(void) {
+    struct limine_firmware_type_response *response =
+        firmware_type_request.response;
+    return response && response->firmware_type == LIMINE_FIRMWARE_TYPE_EFI64;
 }
 
 static void halt_forever(void) {
@@ -2745,7 +2755,8 @@ static void installer_make_guid(uint8_t guid[16], uint64_t *state) {
 }
 
 static int kernel_install_empty_disk(size_t disk_index) {
-    if (disk_index >= storage_count || !kernel_installer_modules_ready())
+    if (disk_index >= storage_count || !kernel_uefi_firmware_active() ||
+        !kernel_installer_modules_ready())
         return 0;
     block_device_t *disk = &storage_devices[disk_index];
     editek_install_layout_t layout;
@@ -4760,6 +4771,8 @@ static void desktop_task(void *argument) {
                     } else if (!storage_devices[installer_disk_selected].write ||
                                !storage_devices[installer_disk_selected].flush) {
                         installer_status="SELECTED DISK IS NOT SAFELY WRITABLE";
+                    } else if (!kernel_uefi_firmware_active()) {
+                        installer_status="BOOT THE INSTALLER ISO IN UEFI MODE";
                     } else if (!kernel_installer_modules_ready()) {
                         installer_status="INSTALLER PAYLOAD MODULES ARE UNAVAILABLE";
                     } else {
