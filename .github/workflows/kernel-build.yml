@@ -124,6 +124,10 @@ jobs:
       - name: Run install payload manifest and integrity tests
         run: make test-install-payload
 
+      - name: Run installer FAT32 formatting and recovery tests
+        run: make test-installer-filesystems
+
+
       - name: Build and validate native SDK Hello application package
         run: make sdk-hello
       - name: Build and validate native SDK Window Demo package

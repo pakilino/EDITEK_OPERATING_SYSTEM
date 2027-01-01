@@ -34,6 +34,39 @@ static int mock_flush(block_device_t *d) {
     mock_t *m=d->context; ++m->flushes;
     return !(m->fail_flush_at && m->flushes==m->fail_flush_at);
 }
+static void seed_sector(mock_t *m, uint64_t lba, uint8_t value) {
+    assert(m->used < SLOT_COUNT);
+    m->lba[m->used] = lba;
+    memset(m->data[m->used], value, 512u);
+    ++m->used;
+}
+static void seed_gpt_metadata(mock_t *m) {
+    seed_sector(m, 0u, 0xA0u);
+    seed_sector(m, 1u, 0xA1u);
+    for (uint64_t i = 0; i < 32u; ++i)
+        seed_sector(m, 2u + i, (uint8_t)(0x20u + i));
+    uint64_t backup_entries = TEST_SECTORS - 33u;
+    for (uint64_t i = 0; i < 32u; ++i)
+        seed_sector(m, backup_entries + i, (uint8_t)(0x60u + i));
+    seed_sector(m, TEST_SECTORS - 1u, 0xAFu);
+}
+static void assert_gpt_metadata_restored(mock_t *m) {
+    uint8_t sector[512];
+    assert(mock_read(&(block_device_t){.sector_count=TEST_SECTORS,.context=m,.read=mock_read}, 0u, 1u, sector));
+    for (size_t i = 0; i < sizeof(sector); ++i) assert(sector[i] == 0xA0u);
+    assert(mock_read(&(block_device_t){.sector_count=TEST_SECTORS,.context=m,.read=mock_read}, 1u, 1u, sector));
+    for (size_t i = 0; i < sizeof(sector); ++i) assert(sector[i] == 0xA1u);
+    for (uint64_t lba = 2u; lba < 34u; ++lba) {
+        assert(mock_read(&(block_device_t){.sector_count=TEST_SECTORS,.context=m,.read=mock_read}, lba, 1u, sector));
+        for (size_t i = 0; i < sizeof(sector); ++i) assert(sector[i] == (uint8_t)(0x20u + lba - 2u));
+    }
+    for (uint64_t i = 0; i < 32u; ++i) {
+        assert(mock_read(&(block_device_t){.sector_count=TEST_SECTORS,.context=m,.read=mock_read}, TEST_SECTORS - 33u + i, 1u, sector));
+        for (size_t j = 0; j < sizeof(sector); ++j) assert(sector[j] == (uint8_t)(0x60u + i));
+    }
+    assert(mock_read(&(block_device_t){.sector_count=TEST_SECTORS,.context=m,.read=mock_read}, TEST_SECTORS - 1u, 1u, sector));
+    for (size_t i = 0; i < sizeof(sector); ++i) assert(sector[i] == 0xAFu);
+}
 static void make_guids(uint8_t disk[16],uint8_t esp[16],uint8_t sys[16]) {
     memset(disk,0x11,16); memset(esp,0x22,16); memset(sys,0x33,16);
 }
@@ -69,16 +102,20 @@ static void test_reports_write_and_flush_failures(void) {
     for(int fail=1;fail<=5;++fail) {
         mock_t m={0}; block_device_t d={"mock-gpt",TEST_SECTORS,mock_read,mock_write,mock_flush,&m};
         editek_install_layout_t l; uint8_t dg[16],eg[16],sg[16]; make_guids(dg,eg,sg);
+        seed_gpt_metadata(&m);
         assert(editek_install_layout_plan(TEST_SECTORS,&l));
         m.fail_write_at=fail;
         assert(!editek_install_gpt_write(&d,&l,dg,eg,sg));
+        assert_gpt_metadata_restored(&m);
     }
     for(int fail=1;fail<=3;++fail) {
         mock_t m={0}; block_device_t d={"mock-gpt",TEST_SECTORS,mock_read,mock_write,mock_flush,&m};
         editek_install_layout_t l; uint8_t dg[16],eg[16],sg[16]; make_guids(dg,eg,sg);
+        seed_gpt_metadata(&m);
         assert(editek_install_layout_plan(TEST_SECTORS,&l));
         m.fail_flush_at=fail;
         assert(!editek_install_gpt_write(&d,&l,dg,eg,sg));
+        assert_gpt_metadata_restored(&m);
     }
 }
 int main(void) {
