@@ -336,7 +336,7 @@ test-installer-gpt:
 	rm -f /tmp/editek-install-gpt-test
 
 test-empty-disk-pipeline:
-	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/blockdev.c src/partition.c src/install_layout.c src/install_gpt.c src/fat32.c src/fat32_format.c src/editekfs.c src/install_filesystems.c src/vfs.c tests/empty_disk_pipeline_test.c -o /tmp/editek-empty-disk-pipeline-test
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/blockdev.c src/partition.c src/install_layout.c src/install_gpt.c src/fat32.c src/fat32_format.c src/editekfs.c src/install_filesystems.c src/uefi_installer.c src/vfs.c tests/empty_disk_pipeline_test.c -o /tmp/editek-empty-disk-pipeline-test
 	/tmp/editek-empty-disk-pipeline-test
 	rm -f /tmp/editek-empty-disk-pipeline-test
 
