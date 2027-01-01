@@ -33,7 +33,11 @@ def main():
             "timeout: 10\ndefault_entry: 1\n/Installer\n"
             "    protocol: limine\n"
             "    path: boot():/boot/EDITEK-K.ELF\n"
-            "    cmdline: editek.mode=storage-setup\n",
+            "    cmdline: editek.mode=storage-setup\n"
+            "/Recovery\n"
+            "    protocol: limine\n"
+            "    path: boot():/boot/EDITEK-K.ELF\n"
+            "    cmdline: editek.mode=live\n",
             encoding="utf-8")
         installed = root / "limine-installed.conf"
         installed.write_text(
