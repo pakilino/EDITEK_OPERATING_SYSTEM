@@ -227,7 +227,7 @@ static volatile struct limine_module_request installer_module_request = {
     .id = LIMINE_MODULE_REQUEST_ID,
     .revision = 1,
     .response = NULL,
-    .internal_module_count = 2,
+    .internal_module_count = 5,
     .internal_modules = installer_internal_modules
 };
 static struct limine_file *installer_kernel_file;
