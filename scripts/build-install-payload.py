@@ -6,6 +6,7 @@ kernel ELF, UEFI Limine loader, and Limine configuration. It is not a root
 filesystem image and does not claim to contain a complete userland.
 """
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -90,15 +91,18 @@ def build(args):
     }
     (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     archive = args.archive or out.with_suffix(".tar.gz")
-    with tarfile.open(archive, "w:gz", format=tarfile.PAX_FORMAT) as tar:
-        for path in sorted(out.rglob("*")):
-            if path.is_file():
-                info = tar.gettarinfo(str(path), arcname=str(path.relative_to(out)))
-                info.uid = info.gid = 0
-                info.uname = info.gname = ""
-                info.mtime = 0
-                with path.open("rb") as stream:
-                    tar.addfile(info, stream)
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    with archive.open("wb") as raw_archive:
+        with gzip.GzipFile(fileobj=raw_archive, mode="wb", mtime=0) as compressed:
+            with tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as tar:
+                for path in sorted(out.rglob("*")):
+                    if path.is_file():
+                        info = tar.gettarinfo(str(path), arcname=str(path.relative_to(out)))
+                        info.uid = info.gid = 0
+                        info.uname = info.gname = ""
+                        info.mtime = 0
+                        with path.open("rb") as stream:
+                            tar.addfile(info, stream)
     verify(out)
     print(f"Built and verified {out} ({archive})")
 
