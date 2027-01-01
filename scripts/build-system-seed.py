@@ -45,7 +45,7 @@ def validate_package(path, expected_id):
             executable_offset + executable_size != package_size):
         raise ValueError(f"{path}: invalid EDITEK package header or bounds")
     manifest = data[manifest_offset:executable_offset]
-    app_id = manifest[:32].split(b"\\0", 1)[0].decode("ascii", "strict")
+    app_id = manifest[:32].split(b"\0", 1)[0].decode("ascii", "strict")
     if app_id != expected_id:
         raise ValueError(f"{path}: expected app id {expected_id}, got {app_id}")
     executable = data[executable_offset:]
@@ -85,7 +85,7 @@ def build(args):
         "root_filesystem_included": False,
         "applications": entries,
     }
-    (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\\n", encoding="utf-8")
+    (out / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     archive = args.archive
     archive.parent.mkdir(parents=True, exist_ok=True)
     with archive.open("wb") as raw:
