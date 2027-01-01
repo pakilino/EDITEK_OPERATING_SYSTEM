@@ -150,12 +150,7 @@ jobs:
  
       - name: Build and verify installable boot-system payload
         run: |
-          python3 scripts/build-install-payload.py build \\
-            --kernel build/editek-kernel.elf \\
-            --bootloader limine-binary/BOOTX64.EFI \\
-            --config limine.conf \\
-            --output build/install-payload \\
-            --archive build/editek-install-payload-v1.tar.gz
+          python3 scripts/build-install-payload.py build --kernel build/editek-kernel.elf --bootloader limine-binary/BOOTX64.EFI --config limine.conf --output build/install-payload --archive build/editek-install-payload-v1.tar.gz
           python3 scripts/build-install-payload.py verify build/install-payload
 
       - name: Generate ISO SHA-256 checksum
