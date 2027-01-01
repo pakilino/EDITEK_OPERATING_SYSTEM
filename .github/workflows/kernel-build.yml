@@ -115,6 +115,9 @@ jobs:
       - name: Run native EDITEK package builder tests
         run: make test-edipack
 
+      - name: Run installer disk layout planner tests
+        run: make test-installer-layout
+
       - name: Run install payload manifest and integrity tests
         run: make test-install-payload
 
