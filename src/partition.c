@@ -139,6 +139,19 @@ int partition_is_efi_system_partition(const mbr_partition_t *partition) {
     return 1;
 }
 
+
+int partition_is_editek_system_volume(const mbr_partition_t *partition) {
+    /* Must match editek_install_system_type_guid in install_layout.c. */
+    static const uint8_t editek_system_guid[16] = {
+        0x49u, 0x44u, 0x45u, 0x7Du, 0x45u, 0x54u, 0x4Fu, 0x4Bu,
+        0x53u, 0x45u, 0x44u, 0x59u, 0x54u, 0x45u, 0x4Bu, 0x01u
+    };
+    if (!partition || !partition->is_gpt) return 0;
+    for (size_t i = 0; i < sizeof(editek_system_guid); ++i)
+        if (partition->gpt_type_guid[i] != editek_system_guid[i]) return 0;
+    return 1;
+}
+
 size_t partition_scan(block_device_t *disk,
                       mbr_partition_t *partitions, size_t capacity) {
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
