@@ -127,8 +127,6 @@ jobs:
       - name: Run installer FAT32 formatting and recovery tests
         run: make test-installer-filesystems
 
-      - name: Run installer two-partition filesystem preparation tests
-        run: make test-installer-filesystems
 
       - name: Build and validate native SDK Hello application package
         run: make sdk-hello
