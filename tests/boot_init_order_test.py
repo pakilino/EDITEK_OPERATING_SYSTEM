@@ -214,6 +214,32 @@ if ("A failed enable/read-back does not prove" not in source or
     "retain_dma_resources = 1;" not in source):
     fail("AHCI startup must verify bus mastering is disabled before releasing DMA buffers after an enable failure")
 
+
+# Installed systems must mount the GPT-typed EDITEK system volume first.
+# A random EDITEKFS data partition must not shadow the installed root volume.
+if "partition_is_editek_system_volume" not in source:
+    fail("kernel must recognize the project-reserved EDITEK system-volume GPT type")
+if "storage_partition_is_system_volume" not in source:
+    fail("kernel must retain EDITEK system-volume identity during disk discovery")
+if "storage_partition_is_system_volume[partition_index]" not in source:
+    fail("kernel must record the system-volume partition identity")
+if "int editek_root_partition_present = 0;" not in source:
+    fail("kernel must distinguish an absent root partition from a failed root mount")
+root_mount = source.find("if (editek_root_partition_present)")
+legacy_mount = source.find("EDITEK VFS: LEGACY DISK FILESYSTEM MOUNTED")
+if root_mount < 0 or legacy_mount < root_mount:
+    fail("typed EDITEK root volume must be considered before legacy data volumes")
+if "EDITEK ROOT ERROR: SYSTEM VOLUME FOUND BUT MOUNT FAILED" not in source:
+    fail("kernel must report a failed typed root mount instead of silently switching disks")
+if "if (!disk_vfs_ready && vfs_attach_storage(&view->device))" in source:
+    fail("kernel must not mount the first discovered EDITEKFS volume during disk enumeration")
+partition_source = (ROOT / "src" / "partition.c").read_text(encoding="utf-8")
+if "int partition_is_editek_system_volume(" not in partition_source:
+    fail("partition layer must expose EDITEK system-volume GPT identification")
+partition_test = (ROOT / "tests" / "partition_test.c").read_text(encoding="utf-8")
+if "test_editek_system_volume_identification" not in partition_test:
+    fail("partition tests must cover EDITEK system-volume GUID recognition")
+
 print("PASS: Limine exposes explicit live and storage setup startup choices")
 print("PASS: kernel requests and parses the selected boot mode")
 print("PASS: critical GDT/IDT, CPU, memory, scheduler, timer, and user-mode boot ordering")
