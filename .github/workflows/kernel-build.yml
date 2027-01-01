@@ -14,6 +14,9 @@ jobs:
   build-editek-os:
     name: Build kernel and bootable ISO
     runs-on: ubuntu-latest
+    env:
+      EDITEK_SB_KEY_B64: ${{ secrets.EDITEK_SB_KEY_B64 }}
+      EDITEK_SB_CERT_B64: ${{ secrets.EDITEK_SB_CERT_B64 }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -185,9 +188,6 @@ jobs:
 
       - name: Build signed Secure Boot ISO when owner signing secrets are configured
         if: ${{ env.EDITEK_SB_KEY_B64 != '' && env.EDITEK_SB_CERT_B64 != '' }}
-        env:
-          EDITEK_SB_KEY_B64: ${{ secrets.EDITEK_SB_KEY_B64 }}
-          EDITEK_SB_CERT_B64: ${{ secrets.EDITEK_SB_CERT_B64 }}
         run: |
           printf '%s' "$EDITEK_SB_KEY_B64" | base64 --decode > build/editek-secureboot.key
           printf '%s' "$EDITEK_SB_CERT_B64" | base64 --decode > build/editek-secureboot.crt
