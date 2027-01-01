@@ -100,7 +100,9 @@ static void test_failure_never_commits_valid_boot_sector(void) {
         block_device_t d = {"mock-fat32-fail", TEST_SECTORS, mock_read,
                             mock_write, mock_flush, m};
         m->fail_write = fail;
-        assert(!editek_fat32_format(&d, 0xED170002u));
+        int formatted = editek_fat32_format(&d, 0xED170002u);
+        if (formatted) fprintf(stderr, "unexpected format success at injected write %u (actual writes %u)\\n", fail, m->writes);
+        assert(!formatted);
         uint8_t boot[512] __attribute__((aligned(2)));
         assert(mock_read(&d, 0u, 1u, boot));
         assert(boot[510] != 0x55u || boot[511] != 0xAAu);
