@@ -124,6 +124,9 @@ jobs:
       - name: Run install payload manifest and integrity tests
         run: make test-install-payload
 
+      - name: Run native system seed tests
+        run: make test-system-seed
+
       - name: Run installer FAT32 formatting and recovery tests
         run: make test-installer-filesystems
 
@@ -134,6 +137,11 @@ jobs:
         run: make sdk-window-demo
       - name: Build and validate native EDITEK Notepad package
         run: make sdk-notepad
+
+      - name: Build and verify native application system seed
+        run: |
+          python3 scripts/build-system-seed.py build --hello build/HELLO.EDP --window-demo build/WINDOW_DEMO.EDP --notepad build/NOTEPAD.EDP --output build/system-seed --archive build/editek-system-seed-v1.tar.gz
+          python3 scripts/build-system-seed.py verify build/system-seed
 
       - name: Build freestanding kernel
         run: make
