@@ -46,6 +46,11 @@ typedef struct {
 } editek_package_view_t;
 
 typedef struct {
+    const void *bytes;
+    size_t size;
+} editek_package_seed_entry_t;
+
+typedef struct {
     int applications_directory;
     int application_directory;
     int executable_file;
@@ -62,6 +67,9 @@ uint64_t editek_package_checksum(const void *manifest, size_t manifest_size,
                                  size_t executable_size);
 int editek_package_validate(const void *package, size_t package_size,
                             editek_package_view_t *view);
+/* Installs a prevalidated batch onto an attached persistent EDITEKFS volume. */
+int editek_package_install_seed(const editek_package_seed_entry_t *entries,
+                                size_t entry_count);
 int editek_package_install(const void *package, size_t package_size,
                            editek_package_install_result_t *result);
 int editek_package_install_from_fat32(fat32_fs_t *filesystem,
