@@ -87,7 +87,7 @@ int main(void) {
         .context = &disk_memory
     };
     editek_install_layout_t layout;
-    partition_blockdev_t esp, system;
+    partition_blockdev_t esp_view, system_view;
     mbr_partition_t partitions[PARTITION_MAX_ENTRIES];
     uint8_t disk_guid[16], esp_guid[16], system_guid[16];
 
@@ -107,11 +107,11 @@ int main(void) {
     assert(partitions[0].start_lba == layout.esp_start_lba);
     assert(partitions[1].start_lba == layout.system_start_lba);
 
-    assert(partition_view_init(&esp, &disk, layout.esp_start_lba,
+    assert(partition_view_init(&esp_view, &disk, layout.esp_start_lba,
                                layout.esp_sector_count));
-    assert(partition_view_init(&system, &disk, layout.system_start_lba,
+    assert(partition_view_init(&system_view, &disk, layout.system_start_lba,
                                layout.system_sector_count));
-    assert(editek_install_filesystems_prepare(&esp.device, &system.device,
+    assert(editek_install_filesystems_prepare(&esp_view.device, &system_view.device,
                                                0x45444954u));
 
     fat32_fs_t esp_fs = {0};
