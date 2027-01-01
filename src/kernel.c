@@ -801,8 +801,8 @@ static int files_fat_clipboard_cut;
 static int disk_vfs_ready;
 static size_t disk_vfs_partition_index = EDITEK_MAX_PARTITIONS;
 
-/* Installer first selects a physical disk, then an existing EFI System
-   Partition on that same disk. It never silently picks another disk. */
+/* Installer selects one physical disk, previews a complete GPT layout, and
+   erases it only after the user confirms the full-disk installation. */
 static size_t installer_disk_selected;
 static size_t installer_disk_scroll;
 static int installer_disk_stage;
