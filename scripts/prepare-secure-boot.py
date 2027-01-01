@@ -92,7 +92,7 @@ def prepare(args):
         "note": "Unsigned output is integrity-prepared but cannot boot with firmware Secure Boot enabled."
     }
     (out / "EDITEK-SECURE-BOOT.json").write_text(
-        json.dumps(manifest, indent=2) + "\\n", encoding="utf-8")
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(manifest, indent=2))
 
 
