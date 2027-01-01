@@ -43,7 +43,7 @@ static int verify_one(block_device_t *d, uint64_t lba,
            memcmp(actual, expected, sizeof(actual)) == 0;
 }
 static void make_fsinfo(uint8_t sector[512], uint32_t free_clusters) {
-    format_zero(sector, 0, 512u);
+    format_zero(sector, 512u);
     put32(sector, 0x41615252u);
     put32(sector + 484u, 0x61417272u);
     put32(sector + 488u, free_clusters);
@@ -52,7 +52,7 @@ static void make_fsinfo(uint8_t sector[512], uint32_t free_clusters) {
 }
 static void make_boot(uint8_t sector[512], uint32_t total,
                       uint32_t fat_sectors, uint32_t volume_id) {
-    format_zero(sector, 0, 512u);
+    format_zero(sector, 512u);
     sector[0] = 0xEBu; sector[1] = 0x58u; sector[2] = 0x90u;
     format_copy(sector + 3u, "EDITEK  ", 8u);
     put16(sector + 11u, 512u);
@@ -134,7 +134,7 @@ int editek_fat32_format(block_device_t *partition, uint32_t volume_id) {
             return 0;
     }
 
-    format_zero(sector, 0, sizeof(sector));
+    format_zero(sector, sizeof(sector));
     put32(sector, 0x0FFFFFF8u);
     put32(sector + 4u, 0xFFFFFFFFu);
     put32(sector + 8u, 0x0FFFFFFFu);
@@ -147,7 +147,7 @@ int editek_fat32_format(block_device_t *partition, uint32_t volume_id) {
         if (!write_one(partition, first_data + i, zero)) return 0;
 
     /* FAT volume-label entry in the root directory. */
-    format_zero(sector, 0, sizeof(sector));
+    format_zero(sector, sizeof(sector));
     format_copy(sector, "EDITEK     ", 11u);
     sector[11] = 0x08u;
     if (!write_one(partition, first_data, sector)) return 0;
