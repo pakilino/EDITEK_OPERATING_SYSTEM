@@ -2799,9 +2799,13 @@ static int kernel_install_empty_disk(size_t disk_index) {
     if (!volume_id) volume_id = 1u;
 
     installer_status = "WRITING GPT PARTITION TABLE";
-    if (!editek_install_gpt_write(disk, &layout, disk_guid,
-                                  esp_guid, system_guid))
+    int gpt_result = editek_install_gpt_write(disk, &layout, disk_guid,
+                                               esp_guid, system_guid);
+    if (gpt_result != 1) {
+        if (gpt_result < 0)
+            boot_diag("EDITEK INSTALLER: GPT ROLLBACK COULD NOT BE VERIFIED - STOP\r\n");
         return 0;
+    }
 
     if (!partition_view_init(&esp_view, disk, layout.esp_start_lba,
                              layout.esp_sector_count) ||
