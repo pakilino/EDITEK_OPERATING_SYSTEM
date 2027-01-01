@@ -725,6 +725,7 @@ enum {
 };
 static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_is_esp[EDITEK_MAX_PARTITIONS];
+static uint8_t storage_partition_is_system_volume[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_fs_types[EDITEK_MAX_PARTITIONS];
 static fat32_fs_t fat32_volumes[EDITEK_MAX_PARTITIONS];
 static size_t fat32_volume_count;
@@ -5195,8 +5196,10 @@ void kmain(void) {
     disk_vfs_ready = 0;
     disk_vfs_partition_index = EDITEK_MAX_PARTITIONS;
     storage_partition_count = 0;
-    for (size_t i = 0; i < EDITEK_MAX_PARTITIONS; ++i)
+    for (size_t i = 0; i < EDITEK_MAX_PARTITIONS; ++i) {
         storage_partition_fs_types[i] = STORAGE_FS_UNKNOWN;
+        storage_partition_is_system_volume[i] = 0u;
+    }
     fat32_volume_count = 0;
     for (size_t i = 0; i < storage_count; ++i) {
         mbr_partition_t entries[PARTITION_MAX_ENTRIES];
@@ -5217,6 +5220,8 @@ void kmain(void) {
             storage_partition_types[partition_index] = entries[j].type;
             storage_partition_is_esp[partition_index] =
                 (uint8_t)partition_is_efi_system_partition(&entries[j]);
+            storage_partition_is_system_volume[partition_index] =
+                (uint8_t)partition_is_editek_system_volume(&entries[j]);
             storage_partition_fs_types[partition_index] = STORAGE_FS_UNKNOWN;
             ++storage_partition_count;
 
@@ -5229,18 +5234,45 @@ void kmain(void) {
             } else if (editekfs_is_v2(&view->device)) {
                 storage_partition_fs_types[partition_index] = STORAGE_FS_EDITEKFS_V2;
             }
-            if (!disk_vfs_ready && vfs_attach_storage(&view->device)) {
-                storage_partition_fs_types[partition_index] = STORAGE_FS_EDITEKFS_V2;
+        }
+    }
+    /* Prefer the explicitly typed EDITEK system partition, regardless of
+       disk enumeration order. Never silently mount another EDITEKFS volume
+       as the installed root when an EDITEK root partition is present but bad. */
+    int editek_root_partition_present = 0;
+    for (size_t i = 0; i < storage_partition_count; ++i)
+        if (storage_partition_is_system_volume[i])
+            editek_root_partition_present = 1;
+
+    if (editek_root_partition_present) {
+        for (size_t i = 0; i < storage_partition_count; ++i) {
+            if (!storage_partition_is_system_volume[i]) continue;
+            if (storage_partition_fs_types[i] != STORAGE_FS_EDITEKFS_V2)
+                continue;
+            if (vfs_attach_storage(&storage_partitions[i].device)) {
                 disk_vfs_ready = 1;
-                disk_vfs_partition_index = partition_index;
-                if (entries[j].type == 0xEEu)
-                    boot_diag("EDITEK PARTITION: GPT FOUND\r\n");
-                else
-                    boot_diag("EDITEK PARTITION: MBR FOUND\r\n");
-                boot_diag("EDITEK VFS: DISK FILESYSTEM MOUNTED\r\n");
+                disk_vfs_partition_index = i;
+                boot_diag("EDITEK ROOT: EDITEK SYSTEM VOLUME MOUNTED\r\n");
+                break;
+            }
+        }
+        if (!disk_vfs_ready)
+            boot_diag("EDITEK ROOT ERROR: SYSTEM VOLUME FOUND BUT MOUNT FAILED\r\n");
+    } else {
+        /* Preserve the legacy/live-desktop behavior when no typed install
+           volume exists; installed systems always take the explicit path. */
+        for (size_t i = 0; i < storage_partition_count; ++i) {
+            if (storage_partition_fs_types[i] != STORAGE_FS_EDITEKFS_V2)
+                continue;
+            if (vfs_attach_storage(&storage_partitions[i].device)) {
+                disk_vfs_ready = 1;
+                disk_vfs_partition_index = i;
+                boot_diag("EDITEK VFS: LEGACY DISK FILESYSTEM MOUNTED\r\n");
+                break;
             }
         }
     }
+
     if (fat32_volume_count)
         boot_diag("EDITEK STORAGE: FAT32 PACKAGE IMPORT SOURCE READY\r\n");
     if (!disk_vfs_ready)
