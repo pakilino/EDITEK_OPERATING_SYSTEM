@@ -162,10 +162,10 @@ int main(void) {
     uefi_pe[88] = 0x0Bu; uefi_pe[89] = 0x02u;
     uefi_pe[156] = 10u;
     static const char installed_config[] =
-        "timeout: 0\\ndefault_entry: 1\\n\\n/EDITEK OS\\n"
-        "    protocol: limine\\n"
-        "    path: boot():/boot/EDITEK-K.ELF\\n"
-        "    cmdline: editek.mode=live\\n";
+        "timeout: 0\ndefault_entry: 1\n\n/EDITEK OS\n"
+        "    protocol: limine\n"
+        "    path: boot():/boot/EDITEK-K.ELF\n"
+        "    cmdline: editek.mode=live\n";
     editek_uefi_install_payload_t boot_payload = {
         .kernel_data = kernel_elf,
         .kernel_size = sizeof(kernel_elf),
