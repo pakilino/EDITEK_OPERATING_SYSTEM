@@ -244,41 +244,53 @@ int editekfs_install(block_device_t *device) {
     bytes_zero(&node, sizeof(node));
     node.type = 1u; node.parent = -1;
     bytes_copy(node.name, "EDITEK", sizeof("EDITEK"));
-    if (!editekfs_write_node(0, &node)) return 0;
+    if (!editekfs_write_node(0, &node)) goto install_failed;
 
     bytes_zero(&node, sizeof(node));
     node.type = 1u; node.parent = 0;
     bytes_copy(node.name, "DOCUMENTS", sizeof("DOCUMENTS"));
-    if (!editekfs_write_node(1, &node)) return 0;
+    if (!editekfs_write_node(1, &node)) goto install_failed;
 
     bytes_zero(&node, sizeof(node));
     node.type = 2u; node.parent = 1;
     bytes_copy(node.name, "WELCOME.TXT", sizeof("WELCOME.TXT"));
     bytes_copy(node.content, "WELCOME TO EDITEK OS.", sizeof("WELCOME TO EDITEK OS."));
-    if (!editekfs_write_node(2, &node)) return 0;
+    if (!editekfs_write_node(2, &node)) goto install_failed;
 
     bytes_zero(&node, sizeof(node));
     node.type = 1u; node.parent = 0;
     bytes_copy(node.name, "SYSTEM", sizeof("SYSTEM"));
-    if (!editekfs_write_node(3, &node)) return 0;
+    if (!editekfs_write_node(3, &node)) goto install_failed;
 
     bytes_zero(&node, sizeof(node));
     node.type = 2u; node.parent = 3;
     bytes_copy(node.name, "README.TXT", sizeof("README.TXT"));
     bytes_copy(node.content, "EDITEK OS SYSTEM FILES.", sizeof("EDITEK OS SYSTEM FILES."));
-    if (!editekfs_write_node(4, &node)) return 0;
+    if (!editekfs_write_node(4, &node)) goto install_failed;
 
     bytes_zero(&node, sizeof(node));
     node.type = 1u; node.parent = 0;
     bytes_copy(node.name, "PICTURES", sizeof("PICTURES"));
-    if (!editekfs_write_node(5, &node)) return 0;
+    if (!editekfs_write_node(5, &node)) goto install_failed;
 
     bytes_zero(&node, sizeof(node));
     node.type = 2u; node.parent = 5;
     bytes_copy(node.name, "SAMPLE.TXT", sizeof("SAMPLE.TXT"));
     bytes_copy(node.content, "EDITEK FILE STORAGE IS READY.", sizeof("EDITEK FILE STORAGE IS READY."));
-    if (!editekfs_write_node(6, &node)) return 0;
+    if (!editekfs_write_node(6, &node)) goto install_failed;
     return 1;
+
+install_failed:
+    /* Do not leave a partially populated starter tree mountable. */
+    {
+        uint8_t invalid[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+        bytes_zero(invalid, sizeof(invalid));
+        (void)blockdev_write(device, FS_SUPER_LBA, 1u, invalid);
+        (void)blockdev_flush(device);
+        mounted_device = 0;
+        bytes_zero(&mounted_super, sizeof(mounted_super));
+    }
+    return 0;
 }
 
 int editekfs_read_node(unsigned node, editekfs_node_t *out) {
