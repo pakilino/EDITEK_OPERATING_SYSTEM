@@ -209,3 +209,4 @@ rollback:
             restored = 0;
         return restored ? 0 : -1;
     }
+}
