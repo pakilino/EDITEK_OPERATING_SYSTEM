@@ -26,8 +26,8 @@ def hashed_config(source, destination, kernel_hash):
     text = source.read_text(encoding="utf-8")
     target = "path: boot():/boot/EDITEK-K.ELF"
     replacement = target + "#" + kernel_hash
-    if text.count(target) != 1:
-        raise ValueError(f"{source}: expected exactly one EDITEK kernel path")
+    if text.count(target) < 1:
+        raise ValueError(f"{source}: no EDITEK kernel path found")
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(text.replace(target, replacement), encoding="utf-8")
 
