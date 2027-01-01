@@ -328,6 +328,34 @@ test-ahci-blockdev:
 	/tmp/editek-ahci-blockdev-test
 	rm -f /tmp/editek-ahci-blockdev-test
 
-.PHONY: test-install-payload
+.PHONY: test-installer-gpt
+
+test-installer-gpt:
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/blockdev.c src/partition.c src/install_layout.c src/install_gpt.c tests/install_gpt_test.c -o /tmp/editek-install-gpt-test
+	/tmp/editek-install-gpt-test
+	rm -f /tmp/editek-install-gpt-test
+
+.PHONY: test-installer-layout test-install-payload test-installer-filesystems
+
+test-installer-layout:
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/install_layout.c tests/install_layout_test.c -o /tmp/editek-install-layout-test
+	/tmp/editek-install-layout-test
+	rm -f /tmp/editek-install-layout-test
+
 test-install-payload:
 	python3 tests/install_payload_test.py
+
+.PHONY: test-installer-filesystems
+test-installer-filesystems:
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/blockdev.c src/fat32.c src/fat32_format.c tests/fat32_format_test.c -o /tmp/editek-fat32-format-test
+	/tmp/editek-fat32-format-test
+	rm -f /tmp/editek-fat32-format-test
+
+.PHONY: test-installer-filesystems
+test-installer-filesystems:
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/blockdev.c src/fat32.c src/fat32_format.c tests/fat32_format_test.c -o /tmp/editek-fat32-format-test
+	/tmp/editek-fat32-format-test
+	rm -f /tmp/editek-fat32-format-test
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/blockdev.c src/fat32.c src/fat32_format.c src/editekfs.c src/install_filesystems.c tests/install_filesystems_test.c -o /tmp/editek-install-filesystems-test
+	/tmp/editek-install-filesystems-test
+	rm -f /tmp/editek-install-filesystems-test

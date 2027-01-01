@@ -119,6 +119,7 @@ static uint8_t disk[MOCK_SECTORS][BLOCKDEV_SECTOR_SIZE];
 static int writes_before_failure = -1;
 static int reads_before_failure = -1;
 static int flushes_before_failure = -1;
+static int fail_write_once_after = -1;
 
 static int mock_read(block_device_t *device, uint64_t lba,
                      uint32_t count, void *buffer) {
@@ -138,6 +139,11 @@ static int mock_write(block_device_t *device, uint64_t lba,
     if (lba > MOCK_SECTORS || count > MOCK_SECTORS - lba) return 0;
     if (writes_before_failure == 0) return 0;
     if (writes_before_failure > 0) --writes_before_failure;
+    if (fail_write_once_after == 0) {
+        fail_write_once_after = -1;
+        return 0;
+    }
+    if (fail_write_once_after > 0) --fail_write_once_after;
     memcpy(&storage[lba][0], buffer, (size_t)count * BLOCKDEV_SECTOR_SIZE);
     return 1;
 }
@@ -147,6 +153,17 @@ static int mock_flush(block_device_t *device) {
     if (flushes_before_failure == 0) return 0;
     if (flushes_before_failure > 0) --flushes_before_failure;
     return 1;
+}
+
+static void test_install_failure_invalidates_superblock(block_device_t *device) {
+    memset(disk, 0xA5, sizeof(disk));
+    fail_write_once_after = 67; /* Fail while populating the starter tree. */
+    assert(!editekfs_install(device));
+    fail_write_once_after = -1;
+    for (size_t i = 0; i < BLOCKDEV_SECTOR_SIZE; ++i)
+        assert(disk[1][i] == 0u);
+    assert(!editekfs_mount(device));
+    memset(disk, 0, sizeof(disk));
 }
 
 static void test_inline_nodes_and_mount(block_device_t *device) {
@@ -703,6 +720,7 @@ int main(void) {
         "mock", MOCK_SECTORS, mock_read, mock_write, mock_flush, NULL
     };
     memset(disk, 0, sizeof(disk));
+    test_install_failure_invalidates_superblock(&device);
     test_inline_nodes_and_mount(&device);
     test_install_tree(&device);
     test_binary_multisector_roundtrip(&device);

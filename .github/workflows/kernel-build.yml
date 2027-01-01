@@ -115,8 +115,18 @@ jobs:
       - name: Run native EDITEK package builder tests
         run: make test-edipack
 
+      - name: Run installer GPT writer memory-disk tests
+        run: make test-installer-gpt
+
+      - name: Run installer disk layout planner tests
+        run: make test-installer-layout
+
       - name: Run install payload manifest and integrity tests
         run: make test-install-payload
+
+      - name: Run installer FAT32 formatting and recovery tests
+        run: make test-installer-filesystems
+
 
       - name: Build and validate native SDK Hello application package
         run: make sdk-hello
