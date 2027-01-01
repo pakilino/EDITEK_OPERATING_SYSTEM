@@ -118,6 +118,9 @@ jobs:
       - name: Run installer GPT writer memory-disk tests
         run: make test-installer-gpt
 
+      - name: Run installer-first full empty-disk acceptance checks
+        run: make test-empty-disk-install
+
       - name: Run installer disk layout planner tests
         run: make test-installer-layout
 
