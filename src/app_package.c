@@ -219,6 +219,60 @@ int editek_package_install(const void *package, size_t package_size,
     return 1;
 }
 
+
+int editek_package_install_seed(const editek_package_seed_entry_t *entries,
+                                size_t entry_count) {
+    if (!entries || !entry_count || entry_count > 16u ||
+        !vfs_storage_ready())
+        return 0;
+
+    editek_package_view_t views[16];
+    size_t required_nodes = 0;
+    int applications = find_child(vfs_root(), "APPLICATIONS");
+    if (applications < 0) ++required_nodes;
+    else {
+        const vfs_node_t *node = vfs_get(applications);
+        if (!node || node->type != VFS_DIRECTORY) return 0;
+    }
+
+    /* Validate the entire batch and its capacity before the first disk write. */
+    for (size_t i = 0; i < entry_count; ++i) {
+        if (!entries[i].bytes || !entries[i].size ||
+            !editek_package_validate(entries[i].bytes, entries[i].size,
+                                     &views[i]) ||
+            find_child(applications, views[i].manifest->app_id) >= 0)
+            return 0;
+        for (size_t j = 0; j < i; ++j) {
+            if (package_strings_equal(views[i].manifest->app_id,
+                                      views[j].manifest->app_id))
+                return 0;
+        }
+        required_nodes += 3u;
+    }
+
+    size_t free_nodes = 0;
+    for (int i = 0; i < (int)VFS_MAX_NODES; ++i)
+        if (!vfs_get(i)) ++free_nodes;
+    if (required_nodes > free_nodes) return 0;
+
+    size_t installed = 0;
+    for (; installed < entry_count; ++installed) {
+        if (!editek_package_install(entries[installed].bytes,
+                                    entries[installed].size, 0))
+            break;
+    }
+    if (installed == entry_count) return 1;
+
+    int rollback_ok = 1;
+    while (installed > 0) {
+        --installed;
+        if (!editek_package_uninstall(views[installed].manifest->app_id))
+            rollback_ok = 0;
+    }
+    (void)rollback_ok;
+    return 0;
+}
+
 int editek_package_uninstall(const char *app_id) {
     if (!app_id || !safe_component(app_id, EDI_PACKAGE_APP_ID_MAX + 1u,
                                    EDI_PACKAGE_APP_ID_MAX, 1))
