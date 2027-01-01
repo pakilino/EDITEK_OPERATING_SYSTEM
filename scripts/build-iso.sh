@@ -17,7 +17,14 @@ for asset in limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin BOOTX64.EFI; 
 done
 
 rm -rf "$ISO_ROOT"
-mkdir -p "$ISO_ROOT/boot" "$ISO_ROOT/EFI/BOOT"
+mkdir -p "$ISO_ROOT/boot" "$ISO_ROOT/EFI/BOOT" "$ISO_ROOT/applications"
+[[ -s build/HELLO.EDP && -s build/WINDOW_DEMO.EDP && -s build/NOTEPAD.EDP ]] || {
+    echo "Native application seed packages are missing; build SDK packages first." >&2
+    exit 1
+}
+cp build/HELLO.EDP "$ISO_ROOT/applications/HELLO.EDP"
+cp build/WINDOW_DEMO.EDP "$ISO_ROOT/applications/WINDOW_DEMO.EDP"
+cp build/NOTEPAD.EDP "$ISO_ROOT/applications/NOTEPAD.EDP" 
 cp "$KERNEL" "$ISO_ROOT/boot/editek-kernel.elf"
 cp "$KERNEL" "$ISO_ROOT/boot/EDITEK-K.ELF"
 cp limine.conf "$ISO_ROOT/limine.conf"
