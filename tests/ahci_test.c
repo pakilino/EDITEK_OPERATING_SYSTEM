@@ -59,6 +59,14 @@ static void test_hba_prepare(void) {
     assert((mock.registers[EDI_AHCI_REG_GHC/4u]&EDI_AHCI_GHC_AE)!=0);
     assert((mock.registers[EDI_AHCI_REG_GHC/4u]&EDI_AHCI_GHC_IE)==0);
 
+    /* Optional CAP2 may read as all ones on a controller without the
+       extended BIOS-handoff register. Standard AHCI enable must proceed. */
+    mock=(ahci_hba_mock_t){0};
+    ops.context=&mock;
+    mock.registers[EDI_AHCI_REG_CAP2/4u]=UINT32_MAX;
+    assert(editek_ahci_hba_prepare(&ops,8)==EDI_AHCI_HBA_PREPARE_OK);
+    assert((mock.registers[EDI_AHCI_REG_GHC/4u]&EDI_AHCI_GHC_AE)!=0);
+
     mock=(ahci_hba_mock_t){0};
     ops.context=&mock;
     mock.registers[EDI_AHCI_REG_CAP2/4u]=EDI_AHCI_CAP2_BOH;

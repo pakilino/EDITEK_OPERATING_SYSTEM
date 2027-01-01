@@ -42,6 +42,11 @@ typedef struct {
 } storage_controller_inventory_t;
 static storage_controller_inventory_t diagnostics_controllers;
 static size_t diagnostics_storage_device_count;
+static int diagnostics_ahci_hba_ready;
+static unsigned diagnostics_ahci_sata_port_count;
+static int diagnostics_ahci_dma_ready;
+static int diagnostics_ahci_identify_attempted;
+static int diagnostics_ahci_identify_success;
 static editek_cpu_info_t diagnostics_cpu;
 static int diagnostics_mouse_available;
 static block_device_t storage_devices[ATA_PIO_MAX_DEVICES + 32];
@@ -3259,7 +3264,20 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+(int)ww-224,y+52,"SECURE BOOT IS NOT SUPPORTED",muted,1);
         if (!storage_count) {
             draw_text(fb,x+20,y+92,"NO SUPPORTED PHYSICAL DISKS FOUND",muted,1);
-            draw_text(fb,x+20,y+126,"CHECK SATA/AHCI CONNECTIONS AND DRIVERS",muted,1);
+            draw_text(fb,x+20,y+120,
+                diagnostics_controllers.ahci_found ? "PCI AHCI CONTROLLER: FOUND" : "PCI AHCI CONTROLLER: NOT FOUND",muted,1);
+            draw_text(fb,x+20,y+144,
+                diagnostics_controllers.ahci_device_valid
+                    ? (diagnostics_ahci_hba_ready ? "AHCI HBA: INITIALIZED" : "AHCI HBA: INITIALIZATION FAILED")
+                    : "AHCI HBA: NOT AVAILABLE",muted,1);
+            draw_text(fb,x+20,y+168,
+                diagnostics_ahci_sata_port_count ? "SATA DEVICE LINK: DETECTED" : "SATA DEVICE LINK: NOT DETECTED",muted,1);
+            draw_text(fb,x+20,y+192,
+                diagnostics_ahci_dma_ready ? "AHCI DMA: READY" : "AHCI DMA: NOT READY",muted,1);
+            draw_text(fb,x+20,y+216,
+                !diagnostics_ahci_identify_attempted ? "DISK IDENTIFY: NOT REACHED" :
+                (diagnostics_ahci_identify_success ? "DISK IDENTIFY: PASSED" : "DISK IDENTIFY: FAILED"),muted,1);
+            draw_text(fb,x+20,y+250,"CHECK VIRTUALBOX SATA/AHCI CONTROLLER",muted,1);
         } else if (installer_migration_mode == 3) {
             draw_text(fb,x+20,y+82,"COPY LEGACY V1 TO NEW V2",white,1);
             draw_text(fb,x+20,y+104,"DESTINATION WILL BE FORMATTED",muted,1);
@@ -5073,11 +5091,13 @@ void kmain(void) {
                     ahci_hba_enabled =
                         editek_ahci_hba_prepare(&mmio_ops, 100000u) ==
                         EDI_AHCI_HBA_PREPARE_OK;
+                    diagnostics_ahci_hba_ready = ahci_hba_enabled;
                     if (ahci_hba_enabled) {
                         unsigned sata_count = 0;
                         uint32_t sata_mask = 0;
                         if (editek_ahci_scan_sata_ports(
                                 hba, &sata_mask, &sata_count)) {
+                            diagnostics_ahci_sata_port_count = sata_count;
                             boot_diag(sata_count
                                 ? "EDITEK AHCI: ACTIVE SATA PORTS DISCOVERED\r\n"
                                 : "EDITEK AHCI: NO ACTIVE SATA PORTS\r\n");
@@ -5221,9 +5241,11 @@ void kmain(void) {
                                 } else {
                                     boot_diag("EDITEK AHCI: DMA/FIS START FAILED - ATA FALLBACK\r\n");
                                 }
+                                diagnostics_ahci_dma_ready = fis_dma_active;
                                 if (fis_dma_active) {
                                     for (unsigned port = 0; port < 32u; ++port) {
                                         if (!(sata_mask & (1u << port))) continue;
+                                        diagnostics_ahci_identify_attempted = 1;
                                         editek_ahci_identify_status_t identify_status =
                                             editek_ahci_identify_device(
                                                 &port_ops, port,
@@ -5265,6 +5287,7 @@ void kmain(void) {
                                                         (uint8_t)(flush_command != 0 ||
                                                                   !cache_may_be_enabled);
                                                     ahci_port_identified[port] = 1u;
+                                                    diagnostics_ahci_identify_success = 1;
                                                     boot_diag("EDITEK AHCI: IDENTIFY PASSED - LBA48 BLOCK DEVICE READY\r\n");
                                                 } else {
                                                     boot_diag("EDITEK AHCI: UNSUPPORTED SECTOR SIZE OR LBA MODE\r\n");
