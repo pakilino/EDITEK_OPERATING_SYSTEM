@@ -181,17 +181,31 @@ int editek_install_gpt_write(block_device_t *disk,
     return 1;
 
 rollback:
-    /* Restore backup and primary tables, then the MBR. Restoration is
-       best-effort: if the device itself stops accepting writes/flushes, the
-       caller must report that disk metadata may need recovery and must not
-       proceed with formatting or payload installation. */
-    (void)blockdev_write(disk,backup_entries_lba,GPT_ENTRY_SECTORS,old_backup_entries);
-    (void)blockdev_write(disk,disk->sector_count-1u,1u,old_backup_header);
-    (void)blockdev_flush(disk);
-    (void)blockdev_write(disk,2u,GPT_ENTRY_SECTORS,old_primary_entries);
-    (void)blockdev_write(disk,1u,1u,old_primary_header);
-    (void)blockdev_flush(disk);
-    (void)blockdev_write(disk,0u,1u,old_mbr);
-    (void)blockdev_flush(disk);
-    return 0;
-}
+    /* Restore backup and primary tables, then the MBR. Never report a clean
+       rollback unless every write, flush, and readback verifies the snapshot. */
+    {
+        int restored = 1;
+        if (!blockdev_write(disk,backup_entries_lba,GPT_ENTRY_SECTORS,old_backup_entries))
+            restored = 0;
+        if (!blockdev_write(disk,disk->sector_count-1u,1u,old_backup_header))
+            restored = 0;
+        if (!blockdev_flush(disk)) restored = 0;
+        if (!blockdev_write(disk,2u,GPT_ENTRY_SECTORS,old_primary_entries))
+            restored = 0;
+        if (!blockdev_write(disk,1u,1u,old_primary_header))
+            restored = 0;
+        if (!blockdev_flush(disk)) restored = 0;
+        if (!blockdev_write(disk,0u,1u,old_mbr)) restored = 0;
+        if (!blockdev_flush(disk)) restored = 0;
+
+        if (!readback_equal(disk,0u,old_mbr) ||
+            !readback_equal(disk,1u,old_primary_header) ||
+            !readback_equal(disk,disk->sector_count-1u,old_backup_header))
+            restored = 0;
+        if (!blockdev_read(disk,2u,GPT_ENTRY_SECTORS,gpt_verify_work) ||
+            memcmp(gpt_verify_work,old_primary_entries,sizeof(old_primary_entries))!=0 ||
+            !blockdev_read(disk,backup_entries_lba,GPT_ENTRY_SECTORS,gpt_verify_work) ||
+            memcmp(gpt_verify_work,old_backup_entries,sizeof(old_backup_entries))!=0)
+            restored = 0;
+        return restored ? 0 : -1;
+    }
