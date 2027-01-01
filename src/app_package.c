@@ -4,6 +4,9 @@
 #include "heap.h"
 #include "vfs.h"
 
+/* Implemented by the kernel diagnostics console; tests provide a stub. */
+extern void boot_diag(const char *message);
+
 static void package_zero(void *memory, size_t size) {
     uint8_t *bytes = (uint8_t *)memory;
     for (size_t i = 0; i < size; ++i) bytes[i] = 0;
@@ -269,7 +272,9 @@ int editek_package_install_seed(const editek_package_seed_entry_t *entries,
         if (!editek_package_uninstall(views[installed].manifest->app_id))
             rollback_ok = 0;
     }
-    (void)rollback_ok;
+    if (!rollback_ok) {
+        boot_diag("EDITEK PACKAGE SEED ERROR: ROLLBACK FAILED; SYSTEM VOLUME MAY CONTAIN PARTIAL APPLICATION SEED\r\n");
+    }
     return 0;
 }
 
