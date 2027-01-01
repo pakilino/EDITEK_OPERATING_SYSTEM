@@ -84,10 +84,10 @@ for token in (
         fail(f"boot failure path does not halt after failed step: {token}")
 
 limine_config = (ROOT / "limine.conf").read_text(encoding="utf-8")
-live_entry = "/EDITEK OS - Live Desktop"
-storage_entry = "/EDITEK OS - UEFI Installer"
-if live_entry not in limine_config or storage_entry not in limine_config:
-    fail("Limine must expose both live desktop and storage setup choices")
+storage_entry = "/EDITEK OS Installer"
+live_entry = "/EDITEK OS - Live Desktop (Recovery)"
+if storage_entry not in limine_config or live_entry not in limine_config:
+    fail("Limine must expose installer-first and live recovery choices")
 if "cmdline: editek.mode=live" not in limine_config:
     fail("live desktop entry is missing its explicit boot mode")
 if "cmdline: editek.mode=storage-setup" not in limine_config:
@@ -101,8 +101,8 @@ if 'cp "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI"' not in iso_bu
     fail("ISO builder must include the UEFI executable requested by the installer")
 if 'cp limine.conf "$ISO_ROOT/limine.conf"' not in iso_builder:
     fail("ISO builder must include the Limine configuration requested by the installer")
-if limine_config.index(live_entry) > limine_config.index(storage_entry):
-    fail("live desktop must remain the first/default Limine entry")
+if limine_config.index(storage_entry) > limine_config.index(live_entry):
+    fail("installer must appear before the optional live desktop entry")
 if "LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID" not in source:
     fail("kernel must request the Limine executable command line")
 if "LIMINE_MODULE_REQUEST_ID" not in source:
@@ -141,8 +141,8 @@ if "SECURE BOOT IS NOT SUPPORTED" not in source:
     fail("installer must disclose that Secure Boot is unsupported")
 if "CONFIRM TO FORMAT SELECTED PARTITION" in source:
     fail("normal installer must not format arbitrary partitions")
-if "default_entry: 1" not in limine_config or "timeout: 5" not in limine_config:
-    fail("Limine must default to the live entry with a visible selection timeout")
+if "default_entry: 1" not in limine_config or "timeout: 10" not in limine_config:
+    fail("Limine must default to the installer and allow time for boot selection")
 if "if (kernel_storage_setup_requested())" not in source or "open_app_window(fb,5)" not in source:
     fail("storage setup boot mode must automatically open the storage setup app")
 if "} else if(app==2) {" not in source or "DISPLAY MODE IS SET BY THE BOOT FIRMWARE" not in source:
