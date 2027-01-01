@@ -401,10 +401,38 @@ static void test_fat32_install_persists_to_editekfs(void) {
     assert(!editek_package_get_manifest("calculator", &manifest));
 }
 
+
+static void test_seed_batch_requires_persistent_storage_and_preflights(void) {
+    uint8_t package[512];
+    size_t package_size = make_package(package, sizeof(package));
+    editek_package_seed_entry_t entry = {package, package_size};
+    memset(storage_test_disk, 0, sizeof(storage_test_disk));
+    block_device_t internal = {
+        "editekfs-seed-test", STORAGE_TEST_SECTORS,
+        storage_disk_read, storage_disk_write, storage_disk_flush, NULL
+    };
+    assert(editekfs_install(&internal));
+    vfs_init();
+    assert(!editek_package_install_seed(&entry, 1u));
+    assert(vfs_attach_storage(&internal));
+
+    editek_package_seed_entry_t duplicate[2] = {entry, entry};
+    assert(!editek_package_install_seed(duplicate, 2u));
+    assert(vfs_find_path("/APPLICATIONS") == -1);
+
+    assert(editek_package_install_seed(&entry, 1u));
+    vfs_init();
+    assert(vfs_attach_storage(&internal));
+    editek_package_manifest_t manifest;
+    assert(editek_package_get_manifest("calculator", &manifest));
+    assert(vfs_find_path("/APPLICATIONS/calculator/CALCULATOR.EDX") >= 0);
+}
+
 int main(void) {
     test_package_validation_and_rejection();
     test_install_get_manifest_and_uninstall();
     test_install_from_fat32();
     test_fat32_install_persists_to_editekfs();
+    test_seed_batch_requires_persistent_storage_and_preflights();
     return 0;
 }
