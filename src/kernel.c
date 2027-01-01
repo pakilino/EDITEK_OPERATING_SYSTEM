@@ -2531,6 +2531,10 @@ static int open_app_window(struct limine_framebuffer *fb, int app) {
             ? fb->width - 20u : (app == 6 ? 560u : 500u);
         uint32_t height = fb->height < (app == 6 ? 380u : 360u)
             ? fb->height - 20u : (app == 6 ? 320u : 300u);
+        if (app == 5 && installer_boot_mode) {
+            width = (uint32_t)fb->width;
+            height = (uint32_t)fb->height;
+        }
         if (width < 100) width = fb->width;
         if (height < 80) height = fb->height;
         uint32_t max_x = fb->width > width ? fb->width - width : 0;
@@ -3509,6 +3513,14 @@ static void draw_desktop_context_menu(struct limine_framebuffer *fb) {
 }
 
 static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
+    if (installer_boot_mode) {
+        volatile uint32_t *pixels = (volatile uint32_t *)fb->address;
+        rect(pixels, fb->pitch / 4u, fb->width, fb->height,
+             0, 0, fb->width, fb->height, rgb(fb, 10, 22, 43));
+        draw_app_window(fb, 5);
+        draw_cursor(fb, mx, my);
+        return;
+    }
     desktop(fb, app);
     uint32_t last_z = 0;
     for (size_t pass = 0; pass < EDI_WM_MAX_WINDOWS; ++pass) {
@@ -4230,7 +4242,8 @@ static void desktop_task(void *argument) {
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
     diagnostics_mouse_available = mouse_available;
     kernel_installer_modules_init();
-    if (kernel_storage_setup_requested()) {
+    installer_boot_mode = kernel_storage_setup_requested();
+    if (installer_boot_mode) {
         if (kernel_installer_modules_ready())
             boot_diag("EDITEK INSTALLER: UEFI BOOT FILES AVAILABLE\r\n");
         else
