@@ -229,6 +229,17 @@ jobs:
             build/editek-kernel.elf
           if-no-files-found: error
 
+      - name: Upload signed EDITEK Secure Boot ISO and public certificate
+        if: ${{ hashFiles('build/editek-os-x86_64-secureboot.iso') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: editek-os-x86_64-secureboot
+          path: |
+            build/editek-os-x86_64-secureboot.iso
+            build/editek-os-x86_64-secureboot.iso.sha256
+            build/EDITEK-SecureBoot.cer
+          if-no-files-found: error
+
       - name: Upload native EDITEK Hello application package
         uses: actions/upload-artifact@v4
         with:
