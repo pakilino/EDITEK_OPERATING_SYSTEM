@@ -4,6 +4,9 @@
 #include "heap.h"
 #include "vfs.h"
 
+/* Implemented by the kernel diagnostics console; tests provide a stub. */
+extern void boot_diag(const char *message);
+
 static void package_zero(void *memory, size_t size) {
     uint8_t *bytes = (uint8_t *)memory;
     for (size_t i = 0; i < size; ++i) bytes[i] = 0;
