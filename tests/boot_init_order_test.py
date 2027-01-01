@@ -158,8 +158,8 @@ if "if (installer_boot_mode)" not in source or "draw_app_window(fb, 5);" not in 
     fail("installer boot must render its own full-screen UI instead of the desktop")
 if "default_entry: 1" not in limine_config or "timeout: 10" not in limine_config:
     fail("Limine must default to the installer and allow time for boot selection")
-if "if (kernel_storage_setup_requested())" not in source or "open_app_window(fb,5)" not in source:
-    fail("storage setup boot mode must automatically open the storage setup app")
+if "installer_boot_mode = kernel_storage_setup_requested();" not in source or "if (installer_boot_mode)" not in source or "open_app_window(fb,5)" not in source:
+    fail("storage setup boot mode must automatically open the installer-only interface")
 if "} else if(app==2) {" not in source or "DISPLAY MODE IS SET BY THE BOOT FIRMWARE" not in source:
     fail("Settings must describe the real display mode without offering fake controls")
 for setting in (
