@@ -2,7 +2,6 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <string.h>
 
 #define FAT32_FMT_SECTOR_SIZE 512u
 #define FAT32_FMT_RESERVED 32u
@@ -11,6 +10,16 @@
 #define FAT32_FMT_ROOT_CLUSTER 2u
 #define FAT32_FMT_MIN_CLUSTERS 65525u
 #define FAT32_FMT_MAX_CLUSTERS 0x0FFFFFF5u
+
+static void format_zero(void *destination, size_t size) {
+    uint8_t *bytes = (uint8_t *)destination;
+    for (size_t i = 0; i < size; ++i) bytes[i] = 0;
+}
+static void format_copy(void *destination, const void *source, size_t size) {
+    uint8_t *out = (uint8_t *)destination;
+    const uint8_t *in = (const uint8_t *)source;
+    for (size_t i = 0; i < size; ++i) out[i] = in[i];
+}
 
 static void put16(uint8_t *p, uint16_t v) {
     p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8);
@@ -34,7 +43,7 @@ static int verify_one(block_device_t *d, uint64_t lba,
            memcmp(actual, expected, sizeof(actual)) == 0;
 }
 static void make_fsinfo(uint8_t sector[512], uint32_t free_clusters) {
-    memset(sector, 0, 512u);
+    format_zero(sector, 0, 512u);
     put32(sector, 0x41615252u);
     put32(sector + 484u, 0x61417272u);
     put32(sector + 488u, free_clusters);
@@ -43,9 +52,9 @@ static void make_fsinfo(uint8_t sector[512], uint32_t free_clusters) {
 }
 static void make_boot(uint8_t sector[512], uint32_t total,
                       uint32_t fat_sectors, uint32_t volume_id) {
-    memset(sector, 0, 512u);
+    format_zero(sector, 0, 512u);
     sector[0] = 0xEBu; sector[1] = 0x58u; sector[2] = 0x90u;
-    memcpy(sector + 3u, "EDITEK  ", 8u);
+    format_copy(sector + 3u, "EDITEK  ", 8u);
     put16(sector + 11u, 512u);
     sector[13] = FAT32_FMT_SPC;
     put16(sector + 14u, FAT32_FMT_RESERVED);
@@ -67,8 +76,8 @@ static void make_boot(uint8_t sector[512], uint32_t total,
     sector[64] = 0x80u;
     sector[66] = 0x29u;
     put32(sector + 67u, volume_id);
-    memcpy(sector + 71u, "EDITEK     ", 11u);
-    memcpy(sector + 82u, "FAT32   ", 8u);
+    format_copy(sector + 71u, "EDITEK     ", 11u);
+    format_copy(sector + 82u, "FAT32   ", 8u);
     sector[510] = 0x55u; sector[511] = 0xAAu;
 }
 static int compute_geometry(uint64_t sectors, uint32_t *fat_sectors,
@@ -125,7 +134,7 @@ int editek_fat32_format(block_device_t *partition, uint32_t volume_id) {
             return 0;
     }
 
-    memset(sector, 0, sizeof(sector));
+    format_zero(sector, 0, sizeof(sector));
     put32(sector, 0x0FFFFFF8u);
     put32(sector + 4u, 0xFFFFFFFFu);
     put32(sector + 8u, 0x0FFFFFFFu);
@@ -138,8 +147,8 @@ int editek_fat32_format(block_device_t *partition, uint32_t volume_id) {
         if (!write_one(partition, first_data + i, zero)) return 0;
 
     /* FAT volume-label entry in the root directory. */
-    memset(sector, 0, sizeof(sector));
-    memcpy(sector, "EDITEK     ", 11u);
+    format_zero(sector, 0, sizeof(sector));
+    format_copy(sector, "EDITEK     ", 11u);
     sector[11] = 0x08u;
     if (!write_one(partition, first_data, sector)) return 0;
 
