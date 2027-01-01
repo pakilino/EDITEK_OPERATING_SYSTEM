@@ -30,6 +30,8 @@ size_t partition_scan(block_device_t *disk,
                       mbr_partition_t *partitions, size_t capacity);
 /* True only for an MBR type 0xEF or the GPT EFI System Partition GUID. */
 int partition_is_efi_system_partition(const mbr_partition_t *partition);
+/* True only for the project-reserved EDITEK system-volume GPT type GUID. */
+int partition_is_editek_system_volume(const mbr_partition_t *partition);
 
 /* Reads validated primary MBR entries and bounded EBR logical partitions. */
 size_t partition_scan_mbr(block_device_t *disk,

@@ -84,10 +84,10 @@ for token in (
         fail(f"boot failure path does not halt after failed step: {token}")
 
 limine_config = (ROOT / "limine.conf").read_text(encoding="utf-8")
-live_entry = "/EDITEK OS - Live Desktop"
-storage_entry = "/EDITEK OS - UEFI Installer"
-if live_entry not in limine_config or storage_entry not in limine_config:
-    fail("Limine must expose both live desktop and storage setup choices")
+storage_entry = "/EDITEK OS Installer"
+live_entry = "/EDITEK OS - Live Desktop (Recovery)"
+if storage_entry not in limine_config or live_entry not in limine_config:
+    fail("Limine must expose installer-first and live recovery choices")
 if "cmdline: editek.mode=live" not in limine_config:
     fail("live desktop entry is missing its explicit boot mode")
 if "cmdline: editek.mode=storage-setup" not in limine_config:
@@ -100,9 +100,14 @@ if 'cp "$KERNEL" "$ISO_ROOT/boot/EDITEK-K.ELF"' not in iso_builder:
 if 'cp "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI"' not in iso_builder:
     fail("ISO builder must include the UEFI executable requested by the installer")
 if 'cp limine.conf "$ISO_ROOT/limine.conf"' not in iso_builder:
-    fail("ISO builder must include the Limine configuration requested by the installer")
-if limine_config.index(live_entry) > limine_config.index(storage_entry):
-    fail("live desktop must remain the first/default Limine entry")
+    fail("ISO builder must include the installer Limine configuration")
+if 'cp limine-installed.conf "$ISO_ROOT/limine-installed.conf"' not in iso_builder:
+    fail("ISO builder must include the installed-system Limine configuration")
+installed_config = (ROOT / "limine-installed.conf").read_text(encoding="utf-8")
+if "cmdline: editek.mode=live" not in installed_config or "storage-setup" in installed_config:
+    fail("installed disk must boot the normal desktop, not reopen the installer")
+if limine_config.index(storage_entry) > limine_config.index(live_entry):
+    fail("installer must appear before the optional live desktop entry")
 if "LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID" not in source:
     fail("kernel must request the Limine executable command line")
 if "LIMINE_MODULE_REQUEST_ID" not in source:
@@ -117,24 +122,50 @@ for module_token in (
 ):
     if module_token not in source:
         fail(f"installer module request is missing: {module_token}")
+if ".internal_module_count = 6" not in source:
+    fail("Limine must advertise all six installer internal modules")
+if '"../limine-installed.conf"' not in source or '"editek-installed-limine-config"' not in source:
+    fail("installer must load the installed-system boot configuration separately")
 if "kernel_installer_modules_ready()" not in source:
     fail("storage setup must report whether its boot source files were loaded")
-if "editek_uefi_install(&fat32_volumes[index], 1, &payload)" not in source:
-    fail("installer must copy boot files to the selected mounted ESP")
-if "!storage_partition_is_esp[installer_selected]" not in source:
-    fail("installer must refuse non-ESP partitions")
-if "CONFIRM UEFI FILE COPY - NO FORMAT" not in source:
-    fail("normal installer confirmation must be non-destructive")
-if 'installer_status="FILES VERIFIED - TRY EFI/BOOT FALLBACK OR ADD EFI/EDITEK ENTRY";' not in source:
-    fail("successful UEFI copy must explain the fallback and manual boot-entry paths")
+if "installer_disk_selected" not in source or "kernel_install_empty_disk(installer_disk_selected)" not in source:
+    fail("installer must install to the explicitly selected physical disk")
+for install_step in (
+    "editek_install_layout_plan(disk->sector_count, &layout)",
+    "editek_install_gpt_write(disk, &layout, disk_guid,",
+    "if (gpt_result != 1)",
+    "GPT ROLLBACK COULD NOT BE VERIFIED",
+    "editek_install_filesystems_prepare(&esp_view.device,",
+    "vfs_attach_storage(&system_view.device)",
+    "editek_package_install_seed(seed, 3u)",
+    "editek_uefi_install(&esp_fs, 1, &boot_payload)",
+):
+    if install_step not in source:
+        fail(f"full-disk installer is missing a required stage: {install_step}")
+if "CONFIRM ERASE AND INSTALL ON SELECTED DISK" not in source:
+    fail("installer must require explicit confirmation before erasing the selected disk")
+if "ALL EXISTING PARTITIONS AND FILES WILL BE DESTROYED" not in source:
+    fail("installer must clearly disclose the destructive disk operation")
+if 'installer_status="INSTALL COMPLETE - RESTART AND SELECT THE EDITEK DRIVE";' not in source:
+    fail("successful install must report the installed-drive restart step")
+if "SELECT THE PHYSICAL DISK FOR EDITEK OS" not in source:
+    fail("installer must show the physical disk selection step")
 if "SECURE BOOT IS NOT SUPPORTED" not in source:
     fail("installer must disclose that Secure Boot is unsupported")
-if "CONFIRM TO FORMAT SELECTED PARTITION" in source:
-    fail("normal installer must not format arbitrary partitions")
-if "default_entry: 1" not in limine_config or "timeout: 5" not in limine_config:
-    fail("Limine must default to the live entry with a visible selection timeout")
-if "if (kernel_storage_setup_requested())" not in source or "open_app_window(fb,5)" not in source:
-    fail("storage setup boot mode must automatically open the storage setup app")
+if "UEFI INSTALL ONLY - SECURE BOOT UNSUPPORTED" not in source:
+    fail("installer must disclose UEFI-only installation support")
+if "LIMINE_FIRMWARE_TYPE_REQUEST_ID" not in source or "LIMINE_FIRMWARE_TYPE_EFI64" not in source:
+    fail("installer must detect and require x86-64 UEFI firmware")
+if "BOOT THE INSTALLER ISO IN UEFI MODE" not in source:
+    fail("installer must explain when the ISO was booted in legacy BIOS mode")
+if "installer_boot_mode = kernel_storage_setup_requested();" not in source:
+    fail("installer boot mode must be separated from normal desktop boot")
+if "if (installer_boot_mode)" not in source or "draw_app_window(fb, 5);" not in source:
+    fail("installer boot must render its own full-screen UI instead of the desktop")
+if "default_entry: 1" not in limine_config or "timeout: 10" not in limine_config:
+    fail("Limine must default to the installer and allow time for boot selection")
+if "installer_boot_mode = kernel_storage_setup_requested();" not in source or "if (installer_boot_mode)" not in source or "open_app_window(fb,5)" not in source:
+    fail("storage setup boot mode must automatically open the installer-only interface")
 if "} else if(app==2) {" not in source or "DISPLAY MODE IS SET BY THE BOOT FIRMWARE" not in source:
     fail("Settings must describe the real display mode without offering fake controls")
 for setting in (
@@ -203,6 +234,32 @@ if ("A failed enable/read-back does not prove" not in source or
     "if (!editek_pci_disable_bus_master(" not in source or
     "retain_dma_resources = 1;" not in source):
     fail("AHCI startup must verify bus mastering is disabled before releasing DMA buffers after an enable failure")
+
+
+# Installed systems must mount the GPT-typed EDITEK system volume first.
+# A random EDITEKFS data partition must not shadow the installed root volume.
+if "partition_is_editek_system_volume" not in source:
+    fail("kernel must recognize the project-reserved EDITEK system-volume GPT type")
+if "storage_partition_is_system_volume" not in source:
+    fail("kernel must retain EDITEK system-volume identity during disk discovery")
+if "storage_partition_is_system_volume[partition_index]" not in source:
+    fail("kernel must record the system-volume partition identity")
+if "int editek_root_partition_present = 0;" not in source:
+    fail("kernel must distinguish an absent root partition from a failed root mount")
+root_mount = source.find("if (editek_root_partition_present)")
+legacy_mount = source.find("EDITEK VFS: LEGACY DISK FILESYSTEM MOUNTED")
+if root_mount < 0 or legacy_mount < root_mount:
+    fail("typed EDITEK root volume must be considered before legacy data volumes")
+if "EDITEK ROOT ERROR: SYSTEM VOLUME FOUND BUT MOUNT FAILED" not in source:
+    fail("kernel must report a failed typed root mount instead of silently switching disks")
+if "if (!disk_vfs_ready && vfs_attach_storage(&view->device))" in source:
+    fail("kernel must not mount the first discovered EDITEKFS volume during disk enumeration")
+partition_source = (ROOT / "src" / "partition.c").read_text(encoding="utf-8")
+if "int partition_is_editek_system_volume(" not in partition_source:
+    fail("partition layer must expose EDITEK system-volume GPT identification")
+partition_test = (ROOT / "tests" / "partition_test.c").read_text(encoding="utf-8")
+if "test_editek_system_volume_identification" not in partition_test:
+    fail("partition tests must cover EDITEK system-volume GUID recognition")
 
 print("PASS: Limine exposes explicit live and storage setup startup choices")
 print("PASS: kernel requests and parses the selected boot mode")
