@@ -329,5 +329,5 @@ test-ahci-blockdev:
 	rm -f /tmp/editek-ahci-blockdev-test
 
 .PHONY: test-install-payload
-test-install-payload:
+test-installer-layout:\n\t$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/install_layout.c tests/install_layout_test.c -o /tmp/editek-install-layout-test\n\t/tmp/editek-install-layout-test\n\trm -f /tmp/editek-install-layout-test\n\ntest-install-payload:
 	python3 tests/install_payload_test.py
