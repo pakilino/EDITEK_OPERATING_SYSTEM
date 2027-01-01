@@ -100,7 +100,12 @@ if 'cp "$KERNEL" "$ISO_ROOT/boot/EDITEK-K.ELF"' not in iso_builder:
 if 'cp "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/BOOTX64.EFI"' not in iso_builder:
     fail("ISO builder must include the UEFI executable requested by the installer")
 if 'cp limine.conf "$ISO_ROOT/limine.conf"' not in iso_builder:
-    fail("ISO builder must include the Limine configuration requested by the installer")
+    fail("ISO builder must include the installer Limine configuration")
+if 'cp limine-installed.conf "$ISO_ROOT/limine-installed.conf"' not in iso_builder:
+    fail("ISO builder must include the installed-system Limine configuration")
+installed_config = (ROOT / "limine-installed.conf").read_text(encoding="utf-8")
+if "cmdline: editek.mode=live" not in installed_config or "storage-setup" in installed_config:
+    fail("installed disk must boot the normal desktop, not reopen the installer")
 if limine_config.index(storage_entry) > limine_config.index(live_entry):
     fail("installer must appear before the optional live desktop entry")
 if "LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID" not in source:
@@ -117,8 +122,10 @@ for module_token in (
 ):
     if module_token not in source:
         fail(f"installer module request is missing: {module_token}")
-if ".internal_module_count = 5" not in source:
-    fail("Limine must advertise all five installer internal modules")
+if ".internal_module_count = 6" not in source:
+    fail("Limine must advertise all six installer internal modules")
+if '"../limine-installed.conf"' not in source or '"editek-installed-limine-config"' not in source:
+    fail("installer must load the installed-system boot configuration separately")
 if "kernel_installer_modules_ready()" not in source:
     fail("storage setup must report whether its boot source files were loaded")
 if "editek_uefi_install(&fat32_volumes[index], 1, &payload)" not in source:
