@@ -57,7 +57,7 @@ static int guid_valid(const uint8_t guid[16]) {
     return any!=0;
 }
 static int guid_equal(const uint8_t a[16], const uint8_t b[16]) {
-    return gpt_equal(a,b,16u)==0;
+    return gpt_equal(a,b,16u);
 }
 static void set_name(uint8_t *entry, const char *name) {
     size_t i=0;
@@ -72,7 +72,7 @@ static void make_header(uint8_t sector[BLOCKDEV_SECTOR_SIZE],
                         uint64_t first_usable, uint64_t last_usable,
                         const uint8_t disk_guid[16], uint64_t entries_lba,
                         uint32_t entries_crc) {
-    gpt_zero(sector,0,BLOCKDEV_SECTOR_SIZE);
+    gpt_zero(sector, BLOCKDEV_SECTOR_SIZE);
     gpt_copy(sector,"EFI PART",8u);
     put_le32(sector+8u,0x00010000u);
     put_le32(sector+12u,GPT_HEADER_SIZE);
@@ -91,7 +91,7 @@ static int readback_equal(block_device_t *disk, uint64_t lba,
                            const uint8_t expected[BLOCKDEV_SECTOR_SIZE]) {
     uint8_t actual[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
     return blockdev_read(disk,lba,1u,actual) &&
-           gpt_equal(actual,expected,BLOCKDEV_SECTOR_SIZE)==0;
+           gpt_equal(actual,expected,BLOCKDEV_SECTOR_SIZE);
 }
 
 int editek_install_gpt_write(block_device_t *disk,
@@ -110,7 +110,7 @@ int editek_install_gpt_write(block_device_t *disk,
     if (!disk || !layout || !disk->read || !disk->write || !disk->flush ||
         disk->sector_count != layout->disk_sector_count ||
         !editek_install_layout_plan(disk->sector_count,&expected) ||
-        gpt_equal(layout,&expected,sizeof(expected))!=0 ||
+        !gpt_equal(layout,&expected,sizeof(expected)) ||
         !guid_valid(disk_guid) || !guid_valid(esp_unique_guid) ||
         !guid_valid(system_unique_guid) ||
         guid_equal(disk_guid,esp_unique_guid) ||
@@ -130,7 +130,7 @@ int editek_install_gpt_write(block_device_t *disk,
         system_last > layout->last_usable_lba)
         return 0;
 
-    gpt_zero(gpt_entries_work,0,sizeof(gpt_entries_work));
+    gpt_zero(gpt_entries_work, sizeof(gpt_entries_work));
     gpt_copy(gpt_entries_work,editek_install_esp_type_guid,16u);
     gpt_copy(gpt_entries_work+16u,esp_unique_guid,16u);
     put_le64(gpt_entries_work+32u,layout->esp_start_lba);
@@ -170,7 +170,7 @@ int editek_install_gpt_write(block_device_t *disk,
         !blockdev_flush(disk))
         goto rollback;
 
-    gpt_zero(mbr,0,sizeof(mbr));
+    gpt_zero(mbr, sizeof(mbr));
     mbr[446u+1u]=0x00u;
     mbr[446u+4u]=0xEEu;
     put_le32(mbr+446u+8u,1u);
@@ -188,9 +188,9 @@ int editek_install_gpt_write(block_device_t *disk,
         goto rollback;
     {
         if (!blockdev_read(disk,2u,GPT_ENTRY_SECTORS,gpt_verify_work) ||
-            gpt_equal(gpt_verify_work,gpt_entries_work,sizeof(gpt_entries_work))!=0 ||
+            !gpt_equal(gpt_verify_work,gpt_entries_work,sizeof(gpt_entries_work)) ||
             !blockdev_read(disk,backup_entries_lba,GPT_ENTRY_SECTORS,gpt_verify_work) ||
-            gpt_equal(gpt_verify_work,gpt_entries_work,sizeof(gpt_entries_work))!=0)
+            !gpt_equal(gpt_verify_work,gpt_entries_work,sizeof(gpt_entries_work)))
             goto rollback;
     }
     return 1;
@@ -218,9 +218,9 @@ rollback:
             !readback_equal(disk,disk->sector_count-1u,old_backup_header))
             restored = 0;
         if (!blockdev_read(disk,2u,GPT_ENTRY_SECTORS,gpt_verify_work) ||
-            gpt_equal(gpt_verify_work,old_primary_entries,sizeof(old_primary_entries))!=0 ||
+            !gpt_equal(gpt_verify_work,old_primary_entries,sizeof(old_primary_entries)) ||
             !blockdev_read(disk,backup_entries_lba,GPT_ENTRY_SECTORS,gpt_verify_work) ||
-            gpt_equal(gpt_verify_work,old_backup_entries,sizeof(old_backup_entries))!=0)
+            !gpt_equal(gpt_verify_work,old_backup_entries,sizeof(old_backup_entries)))
             restored = 0;
         return restored ? 0 : -1;
     }
