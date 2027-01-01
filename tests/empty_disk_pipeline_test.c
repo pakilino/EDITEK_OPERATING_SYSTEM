@@ -87,7 +87,7 @@ int main(void) {
         .context = &disk_memory
     };
     editek_install_layout_t layout;
-    partition_blockdev_t esp, system;
+    partition_blockdev_t esp_view, system_view;
     mbr_partition_t partitions[PARTITION_MAX_ENTRIES];
     uint8_t disk_guid[16], esp_guid[16], system_guid[16];
 
@@ -107,27 +107,27 @@ int main(void) {
     assert(partitions[0].start_lba == layout.esp_start_lba);
     assert(partitions[1].start_lba == layout.system_start_lba);
 
-    assert(partition_view_init(&esp, &disk, layout.esp_start_lba,
+    assert(partition_view_init(&esp_view, &disk, layout.esp_start_lba,
                                layout.esp_sector_count));
-    assert(partition_view_init(&system, &disk, layout.system_start_lba,
+    assert(partition_view_init(&system_view, &disk, layout.system_start_lba,
                                layout.system_sector_count));
-    assert(editek_install_filesystems_prepare(&esp.device, &system.device,
+    assert(editek_install_filesystems_prepare(&esp_view.device, &system_view.device,
                                                0x45444954u));
 
     fat32_fs_t esp_fs = {0};
-    assert(fat32_mount(&esp_fs, &esp.device));
+    assert(fat32_mount(&esp_fs, &esp_view.device));
     assert(esp_fs.mounted);
 
     /* A fresh VFS mount must see the formatted, persistent EDITEK root. */
     vfs_init();
-    assert(vfs_attach_storage(&system.device));
+    assert(vfs_attach_storage(&system_view.device));
     assert(vfs_storage_ready());
     assert(vfs_find_path("/DOCUMENTS") >= 0);
     assert(vfs_find_path("/DOCUMENTS/WELCOME.TXT") >= 0);
     assert(vfs_find_path("/SYSTEM/README.TXT") >= 0);
 
     vfs_init();
-    assert(vfs_attach_storage(&system.device));
+    assert(vfs_attach_storage(&system_view.device));
     assert(vfs_find_path("/DOCUMENTS/WELCOME.TXT") >= 0);
     assert(vfs_find_path("/SYSTEM/README.TXT") >= 0);
 
