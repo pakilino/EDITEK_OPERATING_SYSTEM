@@ -7,7 +7,9 @@
 
 /* Writes GPT metadata only. It does not format partitions or copy files.
    GUID arguments are 16-byte GPT on-disk byte sequences and must be nonzero
-   and unique. This API is not yet connected to the interactive installer. */
+   and unique. On a reported write/flush/readback failure it best-effort
+   restores the previous MBR and GPT metadata. Still not connected to the
+   interactive installer; never use without a separately confirmed target. */
 int editek_install_gpt_write(block_device_t *disk,
                              const editek_install_layout_t *layout,
                              const uint8_t disk_guid[16],
