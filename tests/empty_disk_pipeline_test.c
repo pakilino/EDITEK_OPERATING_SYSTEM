@@ -115,19 +115,19 @@ int main(void) {
                                                0x45444954u));
 
     fat32_fs_t esp_fs = {0};
-    assert(fat32_mount(&esp_fs, &esp.device));
+    assert(fat32_mount(&esp_fs, &esp_view.device));
     assert(esp_fs.mounted);
 
     /* A fresh VFS mount must see the formatted, persistent EDITEK root. */
     vfs_init();
-    assert(vfs_attach_storage(&system.device));
+    assert(vfs_attach_storage(&system_view.device));
     assert(vfs_storage_ready());
     assert(vfs_find_path("/DOCUMENTS") >= 0);
     assert(vfs_find_path("/DOCUMENTS/WELCOME.TXT") >= 0);
     assert(vfs_find_path("/SYSTEM/README.TXT") >= 0);
 
     vfs_init();
-    assert(vfs_attach_storage(&system.device));
+    assert(vfs_attach_storage(&system_view.device));
     assert(vfs_find_path("/DOCUMENTS/WELCOME.TXT") >= 0);
     assert(vfs_find_path("/SYSTEM/README.TXT") >= 0);
 
