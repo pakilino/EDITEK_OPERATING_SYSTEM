@@ -121,6 +121,9 @@ jobs:
       - name: Run installer-first full empty-disk acceptance checks
         run: make test-empty-disk-install
 
+      - name: Run full GPT and filesystem empty-disk memory integration test
+        run: make test-empty-disk-pipeline
+
       - name: Run installer disk layout planner tests
         run: make test-installer-layout
 
