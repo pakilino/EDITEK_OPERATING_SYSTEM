@@ -202,21 +202,37 @@ int editekfs_format(block_device_t *device) {
         !device->write || !device->flush) return 0;
 
     uint8_t sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+    uint8_t super_sector[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
     bytes_zero(sector, sizeof(sector));
-    fs_super_t *super = (fs_super_t *)sector;
+
+    /* Invalidate the old superblock before clearing node sectors. This makes
+       an interrupted format fail closed instead of exposing a mixed tree. */
+    if (!blockdev_write(device, FS_SUPER_LBA, 1, sector) ||
+        !blockdev_flush(device))
+        return 0;
+
+    for (unsigned i = 0; i < EDITEKFS_MAX_NODES; ++i)
+        if (!blockdev_write(device, FS_NODE_LBA + i, 1, sector)) return 0;
+    if (!blockdev_flush(device)) return 0;
+
+    fs_super_t *super = (fs_super_t *)super_sector;
+    bytes_zero(super_sector, sizeof(super_sector));
     bytes_copy(super->magic, FS_SUPER_MAGIC, 8);
     super->version = EDITEKFS_VERSION;
     super->node_count = EDITEKFS_MAX_NODES;
     super->device_sectors = device->sector_count;
     super->data_start_lba = FS_DATA_LBA;
     super->data_sector_count = device->sector_count - FS_DATA_LBA;
-    if (!blockdev_write(device, FS_SUPER_LBA, 1, sector)) return 0;
-    bytes_copy(&mounted_super, super, sizeof(mounted_super));
 
-    bytes_zero(sector, sizeof(sector));
-    for (unsigned i = 0; i < EDITEKFS_MAX_NODES; ++i)
-        if (!blockdev_write(device, FS_NODE_LBA + i, 1, sector)) return 0;
-    if (!blockdev_flush(device)) return 0;
+    /* The superblock is the format commit record and is written last. */
+    if (!blockdev_write(device, FS_SUPER_LBA, 1, super_sector) ||
+        !blockdev_flush(device)) {
+        bytes_zero(sector, sizeof(sector));
+        (void)blockdev_write(device, FS_SUPER_LBA, 1, sector);
+        (void)blockdev_flush(device);
+        return 0;
+    }
+    bytes_copy(&mounted_super, super, sizeof(mounted_super));
     mounted_device = device;
     return 1;
 }
