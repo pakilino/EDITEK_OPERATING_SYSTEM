@@ -328,6 +328,13 @@ test-ahci-blockdev:
 	/tmp/editek-ahci-blockdev-test
 	rm -f /tmp/editek-ahci-blockdev-test
 
+.PHONY: test-installer-gpt
+
+test-installer-gpt:
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/blockdev.c src/partition.c src/install_layout.c src/install_gpt.c tests/install_gpt_test.c -o /tmp/editek-install-gpt-test
+	/tmp/editek-install-gpt-test
+	rm -f /tmp/editek-install-gpt-test
+
 .PHONY: test-installer-layout test-install-payload
 
 test-installer-layout:
