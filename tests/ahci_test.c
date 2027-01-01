@@ -91,8 +91,8 @@ static void test_hba_prepare(void) {
 
 static void test_sata_port_scan(void) {
     editek_ahci_hba_regs_t hba={0};
-    hba.capabilities=3u; /* Four ports are addressable. */
-    hba.ports_implemented=0x0fu;
+    hba.capabilities=4u; /* Five ports are addressable. */
+    hba.ports_implemented=0x1fu;
     hba.ports[0].sata_status=0x00000103u;
     hba.ports[0].signature=EDI_AHCI_SIG_SATA;
     hba.ports[1].sata_status=0x00000103u;
@@ -101,10 +101,12 @@ static void test_sata_port_scan(void) {
     hba.ports[2].signature=EDI_AHCI_SIG_SATA;
     hba.ports[3].sata_status=0x00000103u;
     hba.ports[3].signature=EDI_AHCI_SIG_SATA;
+    hba.ports[4].sata_status=0x00000203u; /* Attached, Partial power state. */
+    hba.ports[4].signature=EDI_AHCI_SIG_SATA;
     uint32_t mask=0;
     unsigned count=0;
     assert(editek_ahci_scan_sata_ports(&hba,&mask,&count));
-    assert(mask==0x09u && count==2u);
+    assert(mask==0x19u && count==3u);
     hba.capabilities=UINT32_MAX;
     mask=0x55u; count=7u;
     assert(!editek_ahci_scan_sata_ports(&hba,&mask,&count));

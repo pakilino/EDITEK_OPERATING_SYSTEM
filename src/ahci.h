@@ -231,13 +231,16 @@ typedef enum {
     EDI_AHCI_DEVICE_UNKNOWN
 } editek_ahci_device_type_t;
 
-/* A usable SATA link requires DET=3 (device present/communication) and
-   IPM=1 (active). A detected signature without an active link is ignored. */
+/* A SATA device is attached when DET=3. Firmware and virtual AHCI
+   controllers may leave the link in Partial or Slumber before the first
+   command; those are valid low-power states and must not hide the disk from
+   the installer. The command engine wakes the link when I/O is issued. */
 static inline int editek_ahci_port_link_active(uint32_t sata_status) {
-    return (sata_status & EDI_AHCI_PORT_SSTS_DET_MASK) ==
-               EDI_AHCI_PORT_SSTS_DET_PRESENT &&
-           (sata_status & EDI_AHCI_PORT_SSTS_IPM_MASK) ==
-               EDI_AHCI_PORT_SSTS_IPM_ACTIVE;
+    uint32_t det = sata_status & EDI_AHCI_PORT_SSTS_DET_MASK;
+    uint32_t ipm = sata_status & EDI_AHCI_PORT_SSTS_IPM_MASK;
+    return det == EDI_AHCI_PORT_SSTS_DET_PRESENT &&
+           (ipm == EDI_AHCI_PORT_SSTS_IPM_ACTIVE ||
+            ipm == 0x0200u || ipm == 0x0600u);
 }
 
 static inline editek_ahci_device_type_t editek_ahci_port_device_type(
