@@ -7,7 +7,8 @@
 /* Destructively prepares the two new partitions described by the Phase 2
  * layout: FAT32 on the EFI System Partition and EDITEKFS on the system
  * partition. Caller must have confirmed the exact physical disk and both
- * partition ranges. This API is not wired to the interactive installer.
+ * partition ranges. The interactive installer calls this only after the
+ * user confirms the selected physical disk for a complete installation.
  */
 int editek_install_filesystems_prepare(block_device_t *esp_partition,
                                        block_device_t *system_partition,
