@@ -269,7 +269,9 @@ int editek_package_install_seed(const editek_package_seed_entry_t *entries,
         if (!editek_package_uninstall(views[installed].manifest->app_id))
             rollback_ok = 0;
     }
-    (void)rollback_ok;
+    if (!rollback_ok) {
+        boot_diag("EDITEK PACKAGE SEED ERROR: ROLLBACK FAILED; SYSTEM VOLUME MAY CONTAIN PARTIAL APPLICATION SEED\r\n");
+    }
     return 0;
 }
 
