@@ -359,3 +359,8 @@ test-installer-filesystems:
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/blockdev.c src/fat32.c src/fat32_format.c src/editekfs.c src/install_filesystems.c tests/install_filesystems_test.c -o /tmp/editek-install-filesystems-test
 	/tmp/editek-install-filesystems-test
 	rm -f /tmp/editek-install-filesystems-test
+
+
+.PHONY: test-system-seed
+test-system-seed:
+	python3 tests/system_seed_test.py
