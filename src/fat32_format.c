@@ -153,9 +153,14 @@ int editek_fat32_format(block_device_t *partition, uint32_t volume_id) {
         !blockdev_flush(partition))
         return 0;
 
-    /* Primary boot sector is the commit point: write it last. */
-    if (!write_one(partition, 0u, boot) || !blockdev_flush(partition))
+    /* Primary boot sector is the commit point: write it last. If the commit
+       write/flush reports failure, make a best-effort attempt to invalidate it
+       again so callers do not mistake an uncertain format for a valid volume. */
+    if (!write_one(partition, 0u, boot) || !blockdev_flush(partition)) {
+        (void)write_one(partition, 0u, zero);
+        (void)blockdev_flush(partition);
         return 0;
+    }
 
     if (!verify_one(partition, 0u, boot) ||
         !verify_one(partition, 1u, fsinfo) ||
