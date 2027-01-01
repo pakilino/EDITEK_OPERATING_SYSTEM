@@ -94,7 +94,7 @@ static void test_rejects_small_and_missing_flush_without_writes(void) {
 static void test_failure_never_commits_valid_boot_sector(void) {
     for (unsigned fail_index = 0u; fail_index < 10u; ++fail_index) {
         unsigned fail = fail_index < 8u ? fail_index + 1u :
-                        (fail_index == 8u ? 2061u : 2062u);
+                        (fail_index == 8u ? 2059u : 2060u);
         mock_t *m = calloc(1, sizeof(*m));
         assert(m);
         block_device_t d = {"mock-fat32-fail", TEST_SECTORS, mock_read,
