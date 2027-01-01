@@ -118,16 +118,16 @@ int editek_install_gpt_write(block_device_t *disk,
     memset(gpt_entries_work,0,sizeof(gpt_entries_work));
     memcpy(gpt_entries_work,editek_install_esp_type_guid,16u);
     memcpy(gpt_entries_work+16u,esp_unique_guid,16u);
-    put_le64(entries+32u,layout->esp_start_lba);
-    put_le64(entries+40u,esp_last);
-    set_name(entries,"EDITEK EFI");
-    uint8_t *system=entries+GPT_ENTRY_SIZE;
+    put_le64(gpt_entries_work+32u,layout->esp_start_lba);
+    put_le64(gpt_entries_work+40u,esp_last);
+    set_name(gpt_entries_work,"EDITEK EFI");
+    uint8_t *system=gpt_entries_work+GPT_ENTRY_SIZE;
     memcpy(system,editek_install_system_type_guid,16u);
     memcpy(system+16u,system_unique_guid,16u);
     put_le64(system+32u,layout->system_start_lba);
     put_le64(system+40u,system_last);
     set_name(system,"EDITEK SYSTEM");
-    entries_crc=crc32_bytes(gpt_entries_work,sizeof(entries));
+    entries_crc=crc32_bytes(gpt_entries_work,sizeof(gpt_entries_work));
 
     backup_entries_lba=disk->sector_count-1u-GPT_ENTRY_SECTORS;
     make_header(primary_header,1u,disk->sector_count-1u,
@@ -150,7 +150,7 @@ int editek_install_gpt_write(block_device_t *disk,
     if (!blockdev_write(disk,backup_entries_lba,GPT_ENTRY_SECTORS,gpt_entries_work) ||
         !blockdev_write(disk,disk->sector_count-1u,1u,backup_header) ||
         !blockdev_flush(disk) ||
-        !blockdev_write(disk,2u,GPT_ENTRY_SECTORS,entries) ||
+        !blockdev_write(disk,2u,GPT_ENTRY_SECTORS,gpt_entries_work) ||
         !blockdev_write(disk,1u,1u,primary_header) ||
         !blockdev_flush(disk))
         goto rollback;
@@ -172,11 +172,10 @@ int editek_install_gpt_write(block_device_t *disk,
         !readback_equal(disk,disk->sector_count-1u,backup_header))
         goto rollback;
     {
-        uint8_t verify[GPT_ENTRY_BYTES] __attribute__((aligned(2)));
-        if (!blockdev_read(disk,2u,GPT_ENTRY_SECTORS,verify) ||
-            memcmp(gpt_verify_work,gpt_entries_work,sizeof(entries))!=0 ||
-            !blockdev_read(disk,backup_entries_lba,GPT_ENTRY_SECTORS,verify) ||
-            memcmp(verify,entries,sizeof(entries))!=0)
+        if (!blockdev_read(disk,2u,GPT_ENTRY_SECTORS,gpt_verify_work) ||
+            memcmp(gpt_verify_work,gpt_entries_work,sizeof(gpt_entries_work))!=0 ||
+            !blockdev_read(disk,backup_entries_lba,GPT_ENTRY_SECTORS,gpt_verify_work) ||
+            memcmp(gpt_verify_work,gpt_entries_work,sizeof(gpt_entries_work))!=0)
             goto rollback;
     }
     return 1;
