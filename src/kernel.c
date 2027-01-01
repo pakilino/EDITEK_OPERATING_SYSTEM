@@ -200,6 +200,11 @@ static struct limine_internal_module installer_config_module = {
     .string = "editek-limine-config",
     .flags = 0
 };
+static struct limine_internal_module installer_installed_config_module = {
+    .path = "../limine-installed.conf",
+    .string = "editek-installed-limine-config",
+    .flags = 0
+};
 static struct limine_internal_module installer_hello_module = {
     .path = "../applications/HELLO.EDP",
     .string = "editek-app-hello",
@@ -218,6 +223,7 @@ static struct limine_internal_module installer_notepad_module = {
 static struct limine_internal_module *installer_internal_modules[] = {
     &installer_uefi_module,
     &installer_config_module,
+    &installer_installed_config_module,
     &installer_hello_module,
     &installer_window_demo_module,
     &installer_notepad_module
@@ -227,12 +233,13 @@ static volatile struct limine_module_request installer_module_request = {
     .id = LIMINE_MODULE_REQUEST_ID,
     .revision = 1,
     .response = NULL,
-    .internal_module_count = 5,
+    .internal_module_count = 6,
     .internal_modules = installer_internal_modules
 };
 static struct limine_file *installer_kernel_file;
 static struct limine_file *installer_uefi_bootloader_file;
 static struct limine_file *installer_limine_config_file;
+static struct limine_file *installer_installed_limine_config_file;
 static struct limine_file *installer_app_hello_file;
 static struct limine_file *installer_app_window_demo_file;
 static struct limine_file *installer_app_notepad_file;
@@ -275,6 +282,8 @@ static void kernel_installer_modules_init(void) {
         kernel_find_installer_module("editek-uefi-bootloader");
     installer_limine_config_file =
         kernel_find_installer_module("editek-limine-config");
+    installer_installed_limine_config_file =
+        kernel_find_installer_module("editek-installed-limine-config");
     installer_app_hello_file =
         kernel_find_installer_module("editek-app-hello");
     installer_app_window_demo_file =
@@ -287,6 +296,7 @@ static int kernel_installer_modules_ready(void) {
     return installer_kernel_file && installer_kernel_file->address &&
            installer_kernel_file->size &&
            installer_uefi_bootloader_file && installer_limine_config_file &&
+           installer_installed_limine_config_file &&
            installer_app_hello_file && installer_app_window_demo_file &&
            installer_app_notepad_file;
 }
