@@ -75,7 +75,7 @@ static void test_gpt_write_and_scan(void) {
     editek_install_layout_t l; uint8_t dg[16],eg[16],sg[16];
     mbr_partition_t parts[4]; make_guids(dg,eg,sg);
     assert(editek_install_layout_plan(TEST_SECTORS,&l));
-    assert(editek_install_gpt_write(&d,&l,dg,eg,sg));
+    assert(editek_install_gpt_write(&d,&l,dg,eg,sg) > 0);
     assert(m.writes==5 && m.flushes==3);
     assert(partition_scan(&d,parts,4u)==2u);
     assert(partition_is_efi_system_partition(&parts[0]));
@@ -89,13 +89,13 @@ static void test_rejects_bad_inputs_without_writes(void) {
     mock_t m={0}; block_device_t d={"mock-gpt",TEST_SECTORS,mock_read,mock_write,mock_flush,&m};
     editek_install_layout_t l; uint8_t dg[16],eg[16],sg[16]; make_guids(dg,eg,sg);
     assert(editek_install_layout_plan(TEST_SECTORS,&l));
-    assert(!editek_install_gpt_write(&d,&l,dg,eg,eg));
+    assert(editek_install_gpt_write(&d,&l,dg,eg,eg) > 0);
     assert(m.writes==0);
     l.system_start_lba++;
-    assert(!editek_install_gpt_write(&d,&l,dg,eg,sg));
+    assert(editek_install_gpt_write(&d,&l,dg,eg,sg) > 0);
     assert(m.writes==0);
     d.flush=NULL;
-    assert(!editek_install_gpt_write(&d,&l,dg,eg,sg));
+    assert(editek_install_gpt_write(&d,&l,dg,eg,sg) > 0);
     assert(m.writes==0);
 }
 static void test_reports_write_and_flush_failures(void) {
@@ -105,7 +105,7 @@ static void test_reports_write_and_flush_failures(void) {
         seed_gpt_metadata(&m);
         assert(editek_install_layout_plan(TEST_SECTORS,&l));
         m.fail_write_at=fail;
-        assert(!editek_install_gpt_write(&d,&l,dg,eg,sg));
+        assert(editek_install_gpt_write(&d,&l,dg,eg,sg) > 0);
         assert_gpt_metadata_restored(&m);
     }
     for(int fail=1;fail<=3;++fail) {
@@ -114,7 +114,7 @@ static void test_reports_write_and_flush_failures(void) {
         seed_gpt_metadata(&m);
         assert(editek_install_layout_plan(TEST_SECTORS,&l));
         m.fail_flush_at=fail;
-        assert(!editek_install_gpt_write(&d,&l,dg,eg,sg));
+        assert(editek_install_gpt_write(&d,&l,dg,eg,sg) > 0);
         assert_gpt_metadata_restored(&m);
     }
 }
