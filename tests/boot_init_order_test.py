@@ -154,6 +154,10 @@ if "SECURE BOOT IS NOT SUPPORTED" not in source:
     fail("installer must disclose that Secure Boot is unsupported")
 if "UEFI INSTALL ONLY - SECURE BOOT UNSUPPORTED" not in source:
     fail("installer must disclose UEFI-only installation support")
+if "LIMINE_FIRMWARE_TYPE_REQUEST_ID" not in source or "LIMINE_FIRMWARE_TYPE_EFI64" not in source:
+    fail("installer must detect and require x86-64 UEFI firmware")
+if "BOOT THE INSTALLER ISO IN UEFI MODE" not in source:
+    fail("installer must explain when the ISO was booted in legacy BIOS mode")
 if "installer_boot_mode = kernel_storage_setup_requested();" not in source:
     fail("installer boot mode must be separated from normal desktop boot")
 if "if (installer_boot_mode)" not in source or "draw_app_window(fb, 5);" not in source:
