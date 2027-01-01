@@ -117,6 +117,8 @@ for module_token in (
 ):
     if module_token not in source:
         fail(f"installer module request is missing: {module_token}")
+if ".internal_module_count = 5" not in source:
+    fail("Limine must advertise all five installer internal modules")
 if "kernel_installer_modules_ready()" not in source:
     fail("storage setup must report whether its boot source files were loaded")
 if "editek_uefi_install(&fat32_volumes[index], 1, &payload)" not in source:
