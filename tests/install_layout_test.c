@@ -9,7 +9,7 @@ static void test_layout_boundaries(void) {
     const uint64_t minimum =
         EDITEK_INSTALL_ALIGNMENT_SECTORS +
         EDITEK_INSTALL_ESP_SECTORS +
-        EDITEK_INSTALL_MIN_SYSTEM_SECTORS + 34u;
+        EDITEK_INSTALL_MIN_SYSTEM_SECTORS + 33u;
     memset(&layout, 0xA5, sizeof(layout));
     assert(!editek_install_layout_plan(minimum - 1u, &layout));
     for (size_t i = 0; i < sizeof(layout); ++i)
