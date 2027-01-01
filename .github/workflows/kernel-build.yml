@@ -26,6 +26,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang lld llvm make gcc xorriso curl sbsigntool openssl
 
+      - name: Run Secure Boot preparation regression tests
+        run: python3 tests/secure_boot_prepare_test.py
+
       - name: Run window manager lifecycle and geometry tests
         run: make test-window-manager
       - name: Run application window manager tests
