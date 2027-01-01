@@ -200,9 +200,27 @@ static struct limine_internal_module installer_config_module = {
     .string = "editek-limine-config",
     .flags = 0
 };
+static struct limine_internal_module installer_hello_module = {
+    .path = "../applications/HELLO.EDP",
+    .string = "editek-app-hello",
+    .flags = 0
+};
+static struct limine_internal_module installer_window_demo_module = {
+    .path = "../applications/WINDOW_DEMO.EDP",
+    .string = "editek-app-window-demo",
+    .flags = 0
+};
+static struct limine_internal_module installer_notepad_module = {
+    .path = "../applications/NOTEPAD.EDP",
+    .string = "editek-app-notepad",
+    .flags = 0
+};
 static struct limine_internal_module *installer_internal_modules[] = {
     &installer_uefi_module,
-    &installer_config_module
+    &installer_config_module,
+    &installer_hello_module,
+    &installer_window_demo_module,
+    &installer_notepad_module
 };
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_module_request installer_module_request = {
@@ -215,6 +233,9 @@ static volatile struct limine_module_request installer_module_request = {
 static struct limine_file *installer_kernel_file;
 static struct limine_file *installer_uefi_bootloader_file;
 static struct limine_file *installer_limine_config_file;
+static struct limine_file *installer_app_hello_file;
+static struct limine_file *installer_app_window_demo_file;
+static struct limine_file *installer_app_notepad_file;
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
@@ -254,12 +275,20 @@ static void kernel_installer_modules_init(void) {
         kernel_find_installer_module("editek-uefi-bootloader");
     installer_limine_config_file =
         kernel_find_installer_module("editek-limine-config");
+    installer_app_hello_file =
+        kernel_find_installer_module("editek-app-hello");
+    installer_app_window_demo_file =
+        kernel_find_installer_module("editek-app-window-demo");
+    installer_app_notepad_file =
+        kernel_find_installer_module("editek-app-notepad");
 }
 
 static int kernel_installer_modules_ready(void) {
     return installer_kernel_file && installer_kernel_file->address &&
            installer_kernel_file->size &&
-           installer_uefi_bootloader_file && installer_limine_config_file;
+           installer_uefi_bootloader_file && installer_limine_config_file &&
+           installer_app_hello_file && installer_app_window_demo_file &&
+           installer_app_notepad_file;
 }
 
 static int kernel_storage_setup_requested(void) {
