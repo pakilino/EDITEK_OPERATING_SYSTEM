@@ -7,10 +7,16 @@
 #include "editekfs.h"
 #include "vfs.h"
 #include "uefi_installer.h"
+#include "app_package.h"
+#include "executable_format.h"
+#include "elf_loader.h"
+#include "paging.h"
+#include "heap.h"
 
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define TEST_DISK_SECTORS 1181729u
@@ -28,6 +34,77 @@ typedef struct {
 } mock_disk_t;
 
 void boot_diag(const char *message) { (void)message; }
+
+void *kmalloc(size_t size) { return malloc(size); }
+void kfree(void *pointer) { free(pointer); }
+
+static size_t make_executable(uint8_t *image, size_t capacity) {
+    const size_t payload_offset = 112u;
+    const size_t image_size = payload_offset + 16u;
+    assert(capacity >= image_size);
+    memset(image, 0, image_size);
+    editek_executable_header_t *header =
+        (editek_executable_header_t *)image;
+    memcpy(header->magic, EDI_EXECUTABLE_MAGIC, 8u);
+    header->version = EDI_EXECUTABLE_VERSION;
+    header->architecture = EDI_EXECUTABLE_ARCH_X86_64;
+    header->header_size = sizeof(*header);
+    header->segment_count = 1u;
+    header->entry = 0x400000u;
+    header->image_size = image_size;
+    header->segment_table_offset = sizeof(*header);
+    header->payload_offset = payload_offset;
+    editek_executable_segment_t *segment =
+        (editek_executable_segment_t *)(image + sizeof(*header));
+    segment->virtual_address = 0x400000u;
+    segment->file_offset = payload_offset;
+    segment->file_size = 16u;
+    segment->memory_size = VMM_PAGE_SIZE;
+    segment->flags = EDI_EXECUTABLE_FLAG_READ | EDI_EXECUTABLE_FLAG_EXEC;
+    segment->alignment = EDI_EXECUTABLE_PAGE_SIZE;
+    for (unsigned i = 0; i < 16u; ++i)
+        image[payload_offset + i] = (uint8_t)(0x40u + i);
+    header->checksum = editek_executable_checksum(image, image_size);
+    return image_size;
+}
+
+static size_t make_package(uint8_t *package, size_t capacity,
+                           const char *app_id, const char *display_name,
+                           const char *executable_name) {
+    uint8_t executable[256];
+    size_t executable_size = make_executable(executable, sizeof(executable));
+    size_t manifest_offset = sizeof(editek_package_header_t);
+    size_t executable_offset = manifest_offset +
+                               sizeof(editek_package_manifest_t);
+    size_t package_size = executable_offset + executable_size;
+    assert(capacity >= package_size);
+    memset(package, 0, package_size);
+    editek_package_header_t *header =
+        (editek_package_header_t *)package;
+    memcpy(header->magic, EDI_PACKAGE_MAGIC, 8u);
+    header->version = EDI_PACKAGE_VERSION;
+    header->architecture = EDI_PACKAGE_ARCH_X86_64;
+    header->header_size = sizeof(*header);
+    header->manifest_size = sizeof(editek_package_manifest_t);
+    header->manifest_offset = manifest_offset;
+    header->executable_offset = executable_offset;
+    header->executable_size = executable_size;
+    header->package_size = package_size;
+    editek_package_manifest_t *manifest =
+        (editek_package_manifest_t *)(package + manifest_offset);
+    snprintf(manifest->app_id, sizeof(manifest->app_id), "%s", app_id);
+    snprintf(manifest->display_name, sizeof(manifest->display_name), "%s",
+             display_name);
+    memcpy(manifest->version, "1.0.0", sizeof("1.0.0"));
+    snprintf(manifest->executable_name, sizeof(manifest->executable_name),
+             "%s", executable_name);
+    manifest->flags = EDI_PROCESS_CAP_ALL;
+    memcpy(package + executable_offset, executable, executable_size);
+    header->checksum = editek_package_checksum(
+        manifest, sizeof(*manifest), package + executable_offset,
+        executable_size);
+    return package_size;
+}
 
 static mock_sector_t *find_sector(mock_disk_t *disk, uint64_t lba,
                                   int create) {
@@ -195,6 +272,25 @@ int main(void) {
     vfs_init();
     assert(vfs_attach_storage(&system_view.device));
     assert(vfs_storage_ready());
+    uint8_t hello_package[512], window_package[512], notepad_package[512];
+    size_t hello_size = make_package(hello_package, sizeof(hello_package),
+                                     "hello", "EDITEK Hello", "HELLO.EDX");
+    size_t window_size = make_package(window_package, sizeof(window_package),
+                                      "window-demo", "EDITEK Window Demo",
+                                      "WINDOW.EDX");
+    size_t notepad_size = make_package(notepad_package, sizeof(notepad_package),
+                                       "notepad", "EDITEK Notepad",
+                                       "NOTEPAD.EDX");
+    editek_package_seed_entry_t seed[3] = {
+        {hello_package, hello_size},
+        {window_package, window_size},
+        {notepad_package, notepad_size}
+    };
+    assert(editek_package_install_seed(seed, 3u));
+    editek_package_manifest_t app_manifest;
+    assert(editek_package_get_manifest("hello", &app_manifest));
+    assert(editek_package_get_manifest("window-demo", &app_manifest));
+    assert(editek_package_get_manifest("notepad", &app_manifest));
     assert(vfs_find_path("/DOCUMENTS") >= 0);
     assert(vfs_find_path("/DOCUMENTS/WELCOME.TXT") >= 0);
     assert(vfs_find_path("/SYSTEM/README.TXT") >= 0);
@@ -203,6 +299,12 @@ int main(void) {
     assert(vfs_attach_storage(&system_view.device));
     assert(vfs_find_path("/DOCUMENTS/WELCOME.TXT") >= 0);
     assert(vfs_find_path("/SYSTEM/README.TXT") >= 0);
+    assert(editek_package_get_manifest("hello", &app_manifest));
+    assert(editek_package_get_manifest("window-demo", &app_manifest));
+    assert(editek_package_get_manifest("notepad", &app_manifest));
+    assert(vfs_find_path("/APPLICATIONS/hello/HELLO.EDX") >= 0);
+    assert(vfs_find_path("/APPLICATIONS/window-demo/WINDOW.EDX") >= 0);
+    assert(vfs_find_path("/APPLICATIONS/notepad/NOTEPAD.EDX") >= 0);
 
     assert(disk_memory.flush_count >= 5u);
     puts("EDITEK EMPTY-DISK MEMORY INSTALL PIPELINE TEST: PASS");
