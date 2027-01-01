@@ -133,6 +133,8 @@ if "installer_disk_selected" not in source or "kernel_install_empty_disk(install
 for install_step in (
     "editek_install_layout_plan(disk->sector_count, &layout)",
     "editek_install_gpt_write(disk, &layout, disk_guid,",
+    "if (gpt_result != 1)",
+    "GPT ROLLBACK COULD NOT BE VERIFIED",
     "editek_install_filesystems_prepare(&esp_view.device,",
     "vfs_attach_storage(&system_view.device)",
     "editek_package_install_seed(seed, 3u)",
