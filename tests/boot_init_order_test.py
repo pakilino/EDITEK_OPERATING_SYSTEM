@@ -115,9 +115,9 @@ if "LIMINE_MODULE_REQUEST_ID" not in source:
 if "LIMINE_EXECUTABLE_FILE_REQUEST_ID" not in source:
     fail("installer must retrieve the running kernel executable file")
 for module_token in (
-    '"../EFI/BOOT/BOOTX64.EFI"',
+    '"../EFI/EDITEK/BOOTX64.EFI"',
     '"../limine.conf"',
-    '"editek-uefi-bootloader"',
+    '"editek-uefi-installed-bootloader"',
     '"editek-limine-config"',
 ):
     if module_token not in source:
