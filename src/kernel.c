@@ -198,8 +198,8 @@ static volatile struct limine_firmware_type_request firmware_type_request = {
     .id = LIMINE_FIRMWARE_TYPE_REQUEST_ID, .revision = 0, .response = NULL
 };
 static struct limine_internal_module installer_uefi_module = {
-    .path = "../EFI/BOOT/BOOTX64.EFI",
-    .string = "editek-uefi-bootloader",
+    .path = "../EFI/EDITEK/BOOTX64.EFI",
+    .string = "editek-uefi-installed-bootloader",
     .flags = 0
 };
 static struct limine_internal_module installer_config_module = {
@@ -286,7 +286,7 @@ static void kernel_installer_modules_init(void) {
         executable_file_request.response;
     installer_kernel_file = executable ? executable->executable_file : NULL;
     installer_uefi_bootloader_file =
-        kernel_find_installer_module("editek-uefi-bootloader");
+        kernel_find_installer_module("editek-uefi-installed-bootloader");
     installer_limine_config_file =
         kernel_find_installer_module("editek-limine-config");
     installer_installed_limine_config_file =
@@ -3256,7 +3256,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                   "FIRMWARE POWER-OFF IS NOT GUARANTEED",muted,1);
     } else if(app==5) {
         draw_text(fb,x+20,y+52,"EDITEK OS INSTALLER",white,1);
-        draw_text(fb,x+(int)ww-224,y+52,"SECURE BOOT IS NOT SUPPORTED",muted,1);
+        draw_text(fb,x+(int)ww-224,y+52,"SECURE BOOT STATUS: CHECK UEFI",muted,1);
         if (!storage_count) {
             draw_text(fb,x+20,y+92,"NO SUPPORTED PHYSICAL DISKS FOUND",muted,1);
             draw_text(fb,x+20,y+126,"CHECK SATA/AHCI CONNECTIONS AND DRIVERS",muted,1);
@@ -3335,7 +3335,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+112,y+160,capacity,white,1);
             }
             draw_text(fb,x+20,y+194,"NEW GPT + 512 MB EFI + EDITEK SYSTEM VOLUME",muted,1);
-            draw_text(fb,x+20,y+222,"UEFI INSTALL ONLY - SECURE BOOT UNSUPPORTED",muted,1);
+            draw_text(fb,x+20,y+222,"UEFI INSTALL ONLY - SECURE BOOT VIA SIGNED LIMINE",muted,1);
             draw_text(fb,x+20,y+244,"ENTER ERASE AND INSTALL  BACKSPACE CANCEL",white,1);
         } else {
             draw_text(fb,x+20,y+82,"STEP 2 - REVIEW EMPTY-DISK INSTALL PLAN",white,1);

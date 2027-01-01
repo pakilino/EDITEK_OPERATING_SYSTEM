@@ -14,6 +14,9 @@ jobs:
   build-editek-os:
     name: Build kernel and bootable ISO
     runs-on: ubuntu-latest
+    env:
+      EDITEK_SB_KEY_B64: ${{ secrets.EDITEK_SB_KEY_B64 }}
+      EDITEK_SB_CERT_B64: ${{ secrets.EDITEK_SB_CERT_B64 }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -21,7 +24,10 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld llvm make gcc xorriso curl
+          sudo apt-get install -y clang lld llvm make gcc xorriso curl sbsigntool openssl
+
+      - name: Run Secure Boot preparation regression tests
+        run: python3 tests/secure_boot_prepare_test.py
 
       - name: Run window manager lifecycle and geometry tests
         run: make test-window-manager
@@ -169,8 +175,41 @@ jobs:
           test -s limine-binary/limine-uefi-cd.bin
           test -s limine-binary/BOOTX64.EFI
 
+      - name: Validate Limine Secure Boot config enrollment
+        run: |
+          python3 scripts/prepare-secure-boot.py \
+            --limine limine-binary/limine \
+            --bootloader limine-binary/BOOTX64.EFI \
+            --kernel build/editek-kernel.elf \
+            --installer-config limine.conf \
+            --installed-config limine-installed.conf \
+            --output build/secureboot-prepared-unsigned
+          python3 -c 'import json,pathlib; p=pathlib.Path("build/secureboot-prepared-unsigned/EDITEK-SECURE-BOOT.json"); d=json.loads(p.read_text()); assert d["signed"] is False; assert len(d["kernel_blake2b"]) == 128; assert (pathlib.Path("build/secureboot-prepared-unsigned/EFI/BOOT/BOOTX64.EFI")).is_file(); assert (pathlib.Path("build/secureboot-prepared-unsigned/EFI/EDITEK/BOOTX64.EFI")).is_file()'
+
       - name: Create BIOS and UEFI bootable ISO
         run: bash scripts/build-iso.sh
+
+      - name: Build signed Secure Boot ISO when owner signing secrets are configured
+        if: ${{ env.EDITEK_SB_KEY_B64 != '' && env.EDITEK_SB_CERT_B64 != '' }}
+        run: |
+          printf '%s' "$EDITEK_SB_KEY_B64" | base64 --decode > build/editek-secureboot.key
+          printf '%s' "$EDITEK_SB_CERT_B64" | base64 --decode > build/editek-secureboot.crt
+          chmod 600 build/editek-secureboot.key
+          python3 scripts/prepare-secure-boot.py \
+            --limine limine-binary/limine \
+            --bootloader limine-binary/BOOTX64.EFI \
+            --kernel build/editek-kernel.elf \
+            --installer-config limine.conf \
+            --installed-config limine-installed.conf \
+            --output build/secureboot-prepared \
+            --key build/editek-secureboot.key \
+            --cert build/editek-secureboot.crt
+          EDITEK_SECURE_BOOT_PREPARED_DIR=build/secureboot-prepared bash scripts/build-iso.sh
+          cp build/editek-os-x86_64.iso build/editek-os-x86_64-secureboot.iso
+          sha256sum build/editek-os-x86_64-secureboot.iso > build/editek-os-x86_64-secureboot.iso.sha256
+          openssl x509 -in build/editek-secureboot.crt -outform DER -out build/EDITEK-SecureBoot.cer
+          rm -f build/editek-secureboot.key build/editek-secureboot.crt
+
  
       - name: Build and verify installable boot-system payload
         run: |
@@ -188,6 +227,17 @@ jobs:
             build/editek-os-x86_64.iso
             build/editek-os-x86_64.iso.sha256
             build/editek-kernel.elf
+          if-no-files-found: error
+
+      - name: Upload signed EDITEK Secure Boot ISO and public certificate
+        if: ${{ hashFiles('build/editek-os-x86_64-secureboot.iso') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: editek-os-x86_64-secureboot
+          path: |
+            build/editek-os-x86_64-secureboot.iso
+            build/editek-os-x86_64-secureboot.iso.sha256
+            build/EDITEK-SecureBoot.cer
           if-no-files-found: error
 
       - name: Upload native EDITEK Hello application package

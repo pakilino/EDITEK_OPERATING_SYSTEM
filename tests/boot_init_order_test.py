@@ -115,9 +115,9 @@ if "LIMINE_MODULE_REQUEST_ID" not in source:
 if "LIMINE_EXECUTABLE_FILE_REQUEST_ID" not in source:
     fail("installer must retrieve the running kernel executable file")
 for module_token in (
-    '"../EFI/BOOT/BOOTX64.EFI"',
+    '"../EFI/EDITEK/BOOTX64.EFI"',
     '"../limine.conf"',
-    '"editek-uefi-bootloader"',
+    '"editek-uefi-installed-bootloader"',
     '"editek-limine-config"',
 ):
     if module_token not in source:
@@ -150,9 +150,9 @@ if 'installer_status="INSTALL COMPLETE - RESTART AND SELECT THE EDITEK DRIVE";' 
     fail("successful install must report the installed-drive restart step")
 if "SELECT THE PHYSICAL DISK FOR EDITEK OS" not in source:
     fail("installer must show the physical disk selection step")
-if "SECURE BOOT IS NOT SUPPORTED" not in source:
-    fail("installer must disclose that Secure Boot is unsupported")
-if "UEFI INSTALL ONLY - SECURE BOOT UNSUPPORTED" not in source:
+if "SECURE BOOT STATUS: CHECK UEFI" not in source:
+    fail("installer must direct users to the firmware for Secure Boot status")
+if "UEFI INSTALL ONLY" not in source:
     fail("installer must disclose UEFI-only installation support")
 if "LIMINE_FIRMWARE_TYPE_REQUEST_ID" not in source or "LIMINE_FIRMWARE_TYPE_EFI64" not in source:
     fail("installer must detect and require x86-64 UEFI firmware")
