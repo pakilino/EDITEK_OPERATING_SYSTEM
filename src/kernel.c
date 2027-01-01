@@ -3335,7 +3335,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+112,y+160,capacity,white,1);
             }
             draw_text(fb,x+20,y+194,"NEW GPT + 512 MB EFI + EDITEK SYSTEM VOLUME",muted,1);
-            draw_text(fb,x+20,y+222,"UEFI INSTALL ONLY - SECURE BOOT UNSUPPORTED",muted,1);
+            draw_text(fb,x+20,y+222,"UEFI INSTALL ONLY - SECURE BOOT VIA SIGNED LIMINE",muted,1);
             draw_text(fb,x+20,y+244,"ENTER ERASE AND INSTALL  BACKSPACE CANCEL",white,1);
         } else {
             draw_text(fb,x+20,y+82,"STEP 2 - REVIEW EMPTY-DISK INSTALL PLAN",white,1);
