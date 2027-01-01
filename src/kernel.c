@@ -43,6 +43,7 @@ typedef struct {
 static storage_controller_inventory_t diagnostics_controllers;
 static size_t diagnostics_storage_device_count;
 static int diagnostics_ahci_hba_ready;
+static editek_ahci_hba_prepare_status_t diagnostics_ahci_prepare_status = EDI_AHCI_HBA_PREPARE_INVALID;
 static unsigned diagnostics_ahci_sata_port_count;
 static int diagnostics_ahci_dma_ready;
 static int diagnostics_ahci_identify_attempted;
@@ -3271,13 +3272,22 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                     ? (diagnostics_ahci_hba_ready ? "AHCI HBA: INITIALIZED" : "AHCI HBA: INITIALIZATION FAILED")
                     : "AHCI HBA: NOT AVAILABLE",muted,1);
             draw_text(fb,x+20,y+168,
-                diagnostics_ahci_sata_port_count ? "SATA DEVICE LINK: DETECTED" : "SATA DEVICE LINK: NOT DETECTED",muted,1);
+                diagnostics_ahci_prepare_status == EDI_AHCI_HBA_PREPARE_HANDOFF_TIMEOUT
+                    ? "AHCI ERROR: BIOS OWNERSHIP HANDOFF TIMEOUT" :
+                (diagnostics_ahci_prepare_status == EDI_AHCI_HBA_PREPARE_HANDOFF_WRITE_FAILED
+                    ? "AHCI ERROR: OWNERSHIP REQUEST FAILED" :
+                (diagnostics_ahci_prepare_status == EDI_AHCI_HBA_PREPARE_ENABLE_FAILED
+                    ? "AHCI ERROR: AHCI MODE ENABLE FAILED" :
+                (diagnostics_ahci_prepare_status == EDI_AHCI_HBA_PREPARE_INVALID
+                    ? "AHCI ERROR: INVALID MMIO REGISTER READ" : "AHCI ERROR: NONE"))),muted,1);
             draw_text(fb,x+20,y+192,
-                diagnostics_ahci_dma_ready ? "AHCI DMA: READY" : "AHCI DMA: NOT READY",muted,1);
+                diagnostics_ahci_sata_port_count ? "SATA DEVICE LINK: DETECTED" : "SATA DEVICE LINK: NOT DETECTED",muted,1);
             draw_text(fb,x+20,y+216,
+                diagnostics_ahci_dma_ready ? "AHCI DMA: READY" : "AHCI DMA: NOT READY",muted,1);
+            draw_text(fb,x+20,y+240,
                 !diagnostics_ahci_identify_attempted ? "DISK IDENTIFY: NOT REACHED" :
                 (diagnostics_ahci_identify_success ? "DISK IDENTIFY: PASSED" : "DISK IDENTIFY: FAILED"),muted,1);
-            draw_text(fb,x+20,y+250,"CHECK VIRTUALBOX SATA/AHCI CONTROLLER",muted,1);
+            draw_text(fb,x+20,y+274,"CHECK VIRTUALBOX SATA/AHCI CONTROLLER",muted,1);
         } else if (installer_migration_mode == 3) {
             draw_text(fb,x+20,y+82,"COPY LEGACY V1 TO NEW V2",white,1);
             draw_text(fb,x+20,y+104,"DESTINATION WILL BE FORMATTED",muted,1);
@@ -5088,9 +5098,15 @@ void kmain(void) {
                         .write32 = storage_ahci_mmio_write32,
                         .relax = storage_ahci_relax
                     };
+                    /* AHCI BIOS/OS ownership handoff may legally take up to
+                       two seconds. 100k PAUSE iterations were far too short on
+                       modern CPUs and caused VirtualBox to fail before ports
+                       could be scanned. Keep the wait bounded but long enough
+                       for firmware to release the controller. */
+                    diagnostics_ahci_prepare_status =
+                        editek_ahci_hba_prepare(&mmio_ops, 1000000000u);
                     ahci_hba_enabled =
-                        editek_ahci_hba_prepare(&mmio_ops, 100000u) ==
-                        EDI_AHCI_HBA_PREPARE_OK;
+                        diagnostics_ahci_prepare_status == EDI_AHCI_HBA_PREPARE_OK;
                     diagnostics_ahci_hba_ready = ahci_hba_enabled;
                     if (ahci_hba_enabled) {
                         unsigned sata_count = 0;
