@@ -69,10 +69,11 @@ static void test_format_mount_and_contents(void) {
     fat32_fs_t fs;
     assert(editek_fat32_format(&d, 0xED170001u));
     assert(m->flushes >= 2u);
-    assert(mock_read(&d, 0u, 1u, m->data[0]));
-    assert(m->data[0][510] == 0x55u && m->data[0][511] == 0xAAu);
-    assert(le32(m->data[0] + 32u) == TEST_SECTORS);
-    assert(le32(m->data[0] + 36u) > 0u);
+    uint8_t boot[512] __attribute__((aligned(2)));
+    assert(mock_read(&d, 0u, 1u, boot));
+    assert(boot[510] == 0x55u && boot[511] == 0xAAu);
+    assert(le32(boot + 32u) == TEST_SECTORS);
+    assert(le32(boot + 36u) > 0u);
     assert(fat32_mount(&fs, &d));
     assert(fs.root_cluster == 2u && fs.fat_count == 2u);
     free(m);
