@@ -17,6 +17,8 @@ static uint8_t old_backup_entries[GPT_ENTRY_BYTES] __attribute__((aligned(2)));
 static uint8_t old_mbr[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
 static uint8_t old_primary_header[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
 static uint8_t old_backup_header[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+static uint8_t gpt_entries_work[GPT_ENTRY_BYTES] __attribute__((aligned(2)));
+static uint8_t gpt_verify_work[GPT_ENTRY_BYTES] __attribute__((aligned(2)));
 
 static void put_le32(uint8_t *p, uint32_t v) {
     p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8); p[2]=(uint8_t)(v>>16); p[3]=(uint8_t)(v>>24);
@@ -82,7 +84,6 @@ int editek_install_gpt_write(block_device_t *disk,
                              const uint8_t disk_guid[16],
                              const uint8_t esp_unique_guid[16],
                              const uint8_t system_unique_guid[16]) {
-    uint8_t entries[GPT_ENTRY_BYTES] __attribute__((aligned(2)));
     uint8_t primary_header[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
     uint8_t backup_header[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
     uint8_t mbr[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
@@ -114,9 +115,9 @@ int editek_install_gpt_write(block_device_t *disk,
         system_last > layout->last_usable_lba)
         return 0;
 
-    memset(entries,0,sizeof(entries));
-    memcpy(entries,editek_install_esp_type_guid,16u);
-    memcpy(entries+16u,esp_unique_guid,16u);
+    memset(gpt_entries_work,0,sizeof(gpt_entries_work));
+    memcpy(gpt_entries_work,editek_install_esp_type_guid,16u);
+    memcpy(gpt_entries_work+16u,esp_unique_guid,16u);
     put_le64(entries+32u,layout->esp_start_lba);
     put_le64(entries+40u,esp_last);
     set_name(entries,"EDITEK EFI");
@@ -126,7 +127,7 @@ int editek_install_gpt_write(block_device_t *disk,
     put_le64(system+32u,layout->system_start_lba);
     put_le64(system+40u,system_last);
     set_name(system,"EDITEK SYSTEM");
-    entries_crc=crc32_bytes(entries,sizeof(entries));
+    entries_crc=crc32_bytes(gpt_entries_work,sizeof(entries));
 
     backup_entries_lba=disk->sector_count-1u-GPT_ENTRY_SECTORS;
     make_header(primary_header,1u,disk->sector_count-1u,
@@ -146,7 +147,7 @@ int editek_install_gpt_write(block_device_t *disk,
         return 0;
 
     /* Commit backup metadata first, then primary metadata, protective MBR last. */
-    if (!blockdev_write(disk,backup_entries_lba,GPT_ENTRY_SECTORS,entries) ||
+    if (!blockdev_write(disk,backup_entries_lba,GPT_ENTRY_SECTORS,gpt_entries_work) ||
         !blockdev_write(disk,disk->sector_count-1u,1u,backup_header) ||
         !blockdev_flush(disk) ||
         !blockdev_write(disk,2u,GPT_ENTRY_SECTORS,entries) ||
@@ -173,7 +174,7 @@ int editek_install_gpt_write(block_device_t *disk,
     {
         uint8_t verify[GPT_ENTRY_BYTES] __attribute__((aligned(2)));
         if (!blockdev_read(disk,2u,GPT_ENTRY_SECTORS,verify) ||
-            memcmp(verify,entries,sizeof(entries))!=0 ||
+            memcmp(gpt_verify_work,gpt_entries_work,sizeof(entries))!=0 ||
             !blockdev_read(disk,backup_entries_lba,GPT_ENTRY_SECTORS,verify) ||
             memcmp(verify,entries,sizeof(entries))!=0)
             goto rollback;
