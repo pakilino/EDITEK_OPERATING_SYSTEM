@@ -115,12 +115,33 @@ jobs:
       - name: Run native EDITEK package builder tests
         run: make test-edipack
 
+      - name: Run installer GPT writer memory-disk tests
+        run: make test-installer-gpt
+
+      - name: Run installer disk layout planner tests
+        run: make test-installer-layout
+
+      - name: Run install payload manifest and integrity tests
+        run: make test-install-payload
+
+      - name: Run native system seed tests
+        run: make test-system-seed
+
+      - name: Run installer FAT32 formatting and recovery tests
+        run: make test-installer-filesystems
+
+
       - name: Build and validate native SDK Hello application package
         run: make sdk-hello
       - name: Build and validate native SDK Window Demo package
         run: make sdk-window-demo
       - name: Build and validate native EDITEK Notepad package
         run: make sdk-notepad
+
+      - name: Build and verify native application system seed
+        run: |
+          python3 scripts/build-system-seed.py build --hello build/HELLO.EDP --window-demo build/WINDOW_DEMO.EDP --notepad build/NOTEPAD.EDP --output build/system-seed --archive build/editek-system-seed-v1.tar.gz
+          python3 scripts/build-system-seed.py verify build/system-seed
 
       - name: Build freestanding kernel
         run: make
@@ -145,6 +166,11 @@ jobs:
       - name: Create BIOS and UEFI bootable ISO
         run: bash scripts/build-iso.sh
  
+      - name: Build and verify installable boot-system payload
+        run: |
+          python3 scripts/build-install-payload.py build --kernel build/editek-kernel.elf --bootloader limine-binary/BOOTX64.EFI --config limine.conf --output build/install-payload --archive build/editek-install-payload-v1.tar.gz
+          python3 scripts/build-install-payload.py verify build/install-payload
+
       - name: Generate ISO SHA-256 checksum
         run: sha256sum build/editek-os-x86_64.iso > build/editek-os-x86_64.iso.sha256
 
@@ -186,4 +212,13 @@ jobs:
             build/notepad.elf
             build/NOTEPAD.EDX
             build/NOTEPAD.EDP
+          if-no-files-found: error
+
+      - name: Upload EDITEK install payload
+        uses: actions/upload-artifact@v4
+        with:
+          name: editek-install-payload-v1
+          path: |
+            build/editek-install-payload-v1.tar.gz
+            build/install-payload/EDITEK-PAYLOAD.json
           if-no-files-found: error

@@ -12,6 +12,9 @@
 #include "partition.h"
 #include "fat32.h"
 #include "uefi_installer.h"
+#include "install_layout.h"
+#include "install_gpt.h"
+#include "install_filesystems.h"
 #include "scheduler.h"
 #include "cpu.h"
 #include "paging.h"
@@ -190,6 +193,10 @@ __attribute__((used, section(".limine_requests")))
 static volatile struct limine_executable_file_request executable_file_request = {
     .id = LIMINE_EXECUTABLE_FILE_REQUEST_ID, .revision = 0, .response = NULL
 };
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_firmware_type_request firmware_type_request = {
+    .id = LIMINE_FIRMWARE_TYPE_REQUEST_ID, .revision = 0, .response = NULL
+};
 static struct limine_internal_module installer_uefi_module = {
     .path = "../EFI/BOOT/BOOTX64.EFI",
     .string = "editek-uefi-bootloader",
@@ -200,21 +207,49 @@ static struct limine_internal_module installer_config_module = {
     .string = "editek-limine-config",
     .flags = 0
 };
+static struct limine_internal_module installer_installed_config_module = {
+    .path = "../limine-installed.conf",
+    .string = "editek-installed-limine-config",
+    .flags = 0
+};
+static struct limine_internal_module installer_hello_module = {
+    .path = "../applications/HELLO.EDP",
+    .string = "editek-app-hello",
+    .flags = 0
+};
+static struct limine_internal_module installer_window_demo_module = {
+    .path = "../applications/WINDOW_DEMO.EDP",
+    .string = "editek-app-window-demo",
+    .flags = 0
+};
+static struct limine_internal_module installer_notepad_module = {
+    .path = "../applications/NOTEPAD.EDP",
+    .string = "editek-app-notepad",
+    .flags = 0
+};
 static struct limine_internal_module *installer_internal_modules[] = {
     &installer_uefi_module,
-    &installer_config_module
+    &installer_config_module,
+    &installer_installed_config_module,
+    &installer_hello_module,
+    &installer_window_demo_module,
+    &installer_notepad_module
 };
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_module_request installer_module_request = {
     .id = LIMINE_MODULE_REQUEST_ID,
     .revision = 1,
     .response = NULL,
-    .internal_module_count = 2,
+    .internal_module_count = 6,
     .internal_modules = installer_internal_modules
 };
 static struct limine_file *installer_kernel_file;
 static struct limine_file *installer_uefi_bootloader_file;
 static struct limine_file *installer_limine_config_file;
+static struct limine_file *installer_installed_limine_config_file;
+static struct limine_file *installer_app_hello_file;
+static struct limine_file *installer_app_window_demo_file;
+static struct limine_file *installer_app_notepad_file;
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
@@ -254,12 +289,23 @@ static void kernel_installer_modules_init(void) {
         kernel_find_installer_module("editek-uefi-bootloader");
     installer_limine_config_file =
         kernel_find_installer_module("editek-limine-config");
+    installer_installed_limine_config_file =
+        kernel_find_installer_module("editek-installed-limine-config");
+    installer_app_hello_file =
+        kernel_find_installer_module("editek-app-hello");
+    installer_app_window_demo_file =
+        kernel_find_installer_module("editek-app-window-demo");
+    installer_app_notepad_file =
+        kernel_find_installer_module("editek-app-notepad");
 }
 
 static int kernel_installer_modules_ready(void) {
     return installer_kernel_file && installer_kernel_file->address &&
            installer_kernel_file->size &&
-           installer_uefi_bootloader_file && installer_limine_config_file;
+           installer_uefi_bootloader_file && installer_limine_config_file &&
+           installer_installed_limine_config_file &&
+           installer_app_hello_file && installer_app_window_demo_file &&
+           installer_app_notepad_file;
 }
 
 static int kernel_storage_setup_requested(void) {
@@ -268,6 +314,12 @@ static int kernel_storage_setup_requested(void) {
     return response &&
         editek_boot_mode_parse(response->cmdline) ==
             EDITEK_BOOT_MODE_STORAGE_SETUP;
+}
+
+static int kernel_uefi_firmware_active(void) {
+    struct limine_firmware_type_response *response =
+        firmware_type_request.response;
+    return response && response->firmware_type == LIMINE_FIRMWARE_TYPE_EFI64;
 }
 
 static void halt_forever(void) {
@@ -725,6 +777,7 @@ enum {
 };
 static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_is_esp[EDITEK_MAX_PARTITIONS];
+static uint8_t storage_partition_is_system_volume[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_fs_types[EDITEK_MAX_PARTITIONS];
 static fat32_fs_t fat32_volumes[EDITEK_MAX_PARTITIONS];
 static size_t fat32_volume_count;
@@ -752,27 +805,8 @@ static size_t disk_vfs_partition_index = EDITEK_MAX_PARTITIONS;
    Partition on that same disk. It never silently picks another disk. */
 static size_t installer_disk_selected;
 static size_t installer_disk_scroll;
-static size_t installer_disk_partition_indices[EDITEK_MAX_PARTITIONS];
-static size_t installer_disk_partition_count;
 static int installer_disk_stage;
-
-static void installer_rebuild_disk_partitions(void) {
-    installer_disk_partition_count = 0u;
-    if (installer_disk_selected >= storage_count) return;
-    block_device_t *selected_disk = &storage_devices[installer_disk_selected];
-    for (size_t i = 0; i < storage_partition_count; ++i) {
-        if (storage_partitions[i].parent == selected_disk &&
-            installer_disk_partition_count < EDITEK_MAX_PARTITIONS)
-            installer_disk_partition_indices[installer_disk_partition_count++] = i;
-    }
-}
-
-static size_t installer_target_partition_index(void) {
-    if (installer_selected < 0 ||
-        (size_t)installer_selected >= installer_disk_partition_count)
-        return EDITEK_MAX_PARTITIONS;
-    return installer_disk_partition_indices[installer_selected];
-}
+static int installer_boot_mode;
 
 static void files_clamp_selection(void);
 static void files_begin_input(int mode, const char *initial) {
@@ -2507,6 +2541,10 @@ static int open_app_window(struct limine_framebuffer *fb, int app) {
             ? fb->width - 20u : (app == 6 ? 560u : 500u);
         uint32_t height = fb->height < (app == 6 ? 380u : 360u)
             ? fb->height - 20u : (app == 6 ? 320u : 300u);
+        if (app == 5 && installer_boot_mode) {
+            width = (uint32_t)fb->width;
+            height = (uint32_t)fb->height;
+        }
         if (width < 100) width = fb->width;
         if (height < 80) height = fb->height;
         uint32_t max_x = fb->width > width ? fb->width - width : 0;
@@ -2545,7 +2583,6 @@ static void reset_app_window_state(int app) {
         installer_disk_stage = 0;
         installer_disk_selected = 0u;
         installer_disk_scroll = 0u;
-        installer_disk_partition_count = 0u;
         installer_selected = 0;
         edi_installer_flow_reset(&desktop_app_state[5].installer.flow);
         installer_status = storage_count
@@ -2698,29 +2735,144 @@ static const char *storage_partition_fs_name(size_t index) {
     }
 }
 
-static int kernel_install_uefi_partition(size_t index) {
-    if (index >= storage_partition_count ||
-        !storage_partition_is_esp[index] ||
-        storage_partition_fs_types[index] != STORAGE_FS_FAT32 ||
-        !fat32_volumes[index].mounted ||
-        !fat32_volumes[index].device ||
-        !fat32_volumes[index].device->write ||
-        !fat32_volumes[index].device->flush ||
+static uint64_t installer_guid_next(uint64_t *state) {
+    uint64_t value = *state;
+    value ^= value >> 12;
+    value ^= value << 25;
+    value ^= value >> 27;
+    *state = value;
+    return value * 2685821657736338717ULL;
+}
+
+static void installer_make_guid(uint8_t guid[16], uint64_t *state) {
+    for (size_t i = 0; i < 16u; i += 8u) {
+        uint64_t value = installer_guid_next(state);
+        for (size_t j = 0; j < 8u; ++j)
+            guid[i + j] = (uint8_t)(value >> (j * 8u));
+    }
+    guid[7] = (uint8_t)((guid[7] & 0x0Fu) | 0x40u);
+    guid[8] = (uint8_t)((guid[8] & 0x3Fu) | 0x80u);
+}
+
+static int kernel_install_empty_disk(size_t disk_index) {
+    if (disk_index >= storage_count || !kernel_uefi_firmware_active() ||
         !kernel_installer_modules_ready())
         return 0;
-    if (installer_kernel_file->size > 0xFFFFFFFFu ||
-        installer_uefi_bootloader_file->size > 0xFFFFFFFFu ||
-        installer_limine_config_file->size > 0xFFFFFFFFu)
+    block_device_t *disk = &storage_devices[disk_index];
+    editek_install_layout_t layout;
+    partition_blockdev_t esp_view, system_view;
+    fat32_fs_t esp_fs;
+    uint8_t disk_guid[16], esp_guid[16], system_guid[16];
+    uint32_t volume_id;
+    uint32_t tsc_low, tsc_high;
+
+    /* Complete every non-destructive validation before changing the disk. */
+    if (!disk->read || !disk->write || !disk->flush ||
+        !editek_install_layout_plan(disk->sector_count, &layout) ||
+        !installer_kernel_file || !installer_kernel_file->address ||
+        !installer_kernel_file->size ||
+        !installer_uefi_bootloader_file || !installer_uefi_bootloader_file->address ||
+        !installer_uefi_bootloader_file->size ||
+        !installer_installed_limine_config_file ||
+        !installer_installed_limine_config_file->address ||
+        !installer_installed_limine_config_file->size ||
+        !installer_app_hello_file || !installer_app_hello_file->address ||
+        !installer_app_hello_file->size ||
+        !installer_app_window_demo_file || !installer_app_window_demo_file->address ||
+        !installer_app_window_demo_file->size ||
+        !installer_app_notepad_file || !installer_app_notepad_file->address ||
+        !installer_app_notepad_file->size ||
+        installer_kernel_file->size > SIZE_MAX ||
+        installer_uefi_bootloader_file->size > SIZE_MAX ||
+        installer_installed_limine_config_file->size > SIZE_MAX ||
+        installer_app_hello_file->size > SIZE_MAX ||
+        installer_app_window_demo_file->size > SIZE_MAX ||
+        installer_app_notepad_file->size > SIZE_MAX)
         return 0;
-    editek_uefi_install_payload_t payload = {
+
+    editek_package_view_t hello_view, window_view, notepad_view;
+    if (!editek_package_validate(installer_app_hello_file->address,
+            (size_t)installer_app_hello_file->size, &hello_view) ||
+        !editek_package_validate(installer_app_window_demo_file->address,
+            (size_t)installer_app_window_demo_file->size, &window_view) ||
+        !editek_package_validate(installer_app_notepad_file->address,
+            (size_t)installer_app_notepad_file->size, &notepad_view))
+        return 0;
+
+    __asm__ volatile ("rdtsc" : "=a"(tsc_low), "=d"(tsc_high));
+    uint64_t guid_state = ((uint64_t)tsc_high << 32) | tsc_low;
+    guid_state ^= disk->sector_count ^ (uint64_t)(uintptr_t)disk;
+    if (!guid_state) guid_state = 0x9E3779B97F4A7C15ULL;
+    installer_make_guid(disk_guid, &guid_state);
+    installer_make_guid(esp_guid, &guid_state);
+    installer_make_guid(system_guid, &guid_state);
+    volume_id = (uint32_t)installer_guid_next(&guid_state);
+    if (!volume_id) volume_id = 1u;
+
+    installer_status = "WRITING GPT PARTITION TABLE";
+    int gpt_result = editek_install_gpt_write(disk, &layout, disk_guid,
+                                               esp_guid, system_guid);
+    if (gpt_result != 1) {
+        if (gpt_result < 0)
+            boot_diag("EDITEK INSTALLER: GPT ROLLBACK COULD NOT BE VERIFIED - STOP\r\n");
+        return 0;
+    }
+
+    if (!partition_view_init(&esp_view, disk, layout.esp_start_lba,
+                             layout.esp_sector_count) ||
+        !partition_view_init(&system_view, disk, layout.system_start_lba,
+                             layout.system_sector_count))
+        return 0;
+
+    installer_status = "FORMATTING EFI AND EDITEK SYSTEM VOLUMES";
+    if (!editek_install_filesystems_prepare(&esp_view.device,
+            &system_view.device, volume_id))
+        return 0;
+    if (!fat32_mount(&esp_fs, &esp_view.device) ||
+        !esp_fs.mounted || !esp_fs.device ||
+        !esp_fs.device->write || !esp_fs.device->flush)
+        return 0;
+
+    installer_status = "INSTALLING EDITEK SYSTEM APPLICATIONS";
+    vfs_init();
+    if (!vfs_attach_storage(&system_view.device))
+        return 0;
+    editek_package_seed_entry_t seed[3] = {
+        {installer_app_hello_file->address,
+         (size_t)installer_app_hello_file->size},
+        {installer_app_window_demo_file->address,
+         (size_t)installer_app_window_demo_file->size},
+        {installer_app_notepad_file->address,
+         (size_t)installer_app_notepad_file->size}
+    };
+    if (!editek_package_install_seed(seed, 3u))
+        return 0;
+
+    installer_status = "INSTALLING UEFI BOOT FILES";
+    editek_uefi_install_payload_t boot_payload = {
         .kernel_data = installer_kernel_file->address,
         .kernel_size = (size_t)installer_kernel_file->size,
         .bootloader_data = installer_uefi_bootloader_file->address,
         .bootloader_size = (size_t)installer_uefi_bootloader_file->size,
-        .config_data = installer_limine_config_file->address,
-        .config_size = (size_t)installer_limine_config_file->size
+        .config_data = installer_installed_limine_config_file->address,
+        .config_size = (size_t)installer_installed_limine_config_file->size
     };
-    return editek_uefi_install(&fat32_volumes[index], 1, &payload);
+    if (!editek_uefi_install(&esp_fs, 1, &boot_payload) ||
+        !blockdev_flush(disk) || !blockdev_flush(&system_view.device))
+        return 0;
+
+    /* Re-read the installed manifests through the persistent VFS before
+       reporting success. The next boot discovers the typed GPT root volume. */
+    editek_package_manifest_t verify_manifest;
+    if (!editek_package_get_manifest(hello_view.manifest->app_id,
+                                     &verify_manifest) ||
+        !editek_package_get_manifest(window_view.manifest->app_id,
+                                     &verify_manifest) ||
+        !editek_package_get_manifest(notepad_view.manifest->app_id,
+                                     &verify_manifest))
+        return 0;
+
+    return 1;
 }
 
 static void draw_partition_details(struct limine_framebuffer *fb,
@@ -3171,47 +3323,35 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
             draw_text(fb,x+20,y+(int)wh-30,
                 "NO DISK IS ERASED OR FORMATTED BY THIS STEP",muted,1);
         } else if (installer_confirm) {
-            size_t target=installer_target_partition_index();
-            draw_text(fb,x+20,y+82,"CONFIRM UEFI BOOT FILE INSTALLATION",white,1);
-            draw_text(fb,x+20,y+108,"EXISTING PARTITIONS AND FILES WILL BE PRESERVED",muted,1);
+            draw_text(fb,x+20,y+82,"FINAL CONFIRMATION - ERASE ENTIRE DISK",white,1);
+            draw_text(fb,x+20,y+108,"ALL EXISTING PARTITIONS AND FILES WILL BE DESTROYED",muted,1);
             if (installer_disk_selected<storage_count) {
                 draw_text(fb,x+20,y+136,"TARGET DISK",muted,1);
                 draw_text(fb,x+112,y+136,storage_devices[installer_disk_selected].name
                     ? storage_devices[installer_disk_selected].name : "UNKNOWN",white,1);
+                char capacity[24];
+                format_u64_decimal(storage_devices[installer_disk_selected].sector_count/2048u,capacity);
+                draw_text(fb,x+20,y+160,"CAPACITY MB",muted,1);
+                draw_text(fb,x+112,y+160,capacity,white,1);
             }
-            if (target<storage_partition_count)
-                draw_partition_details(fb,x+20,y+160,target);
-            draw_text(fb,x+20,y+222,"ENTER INSTALL BOOT FILES  ESC CANCEL",muted,1);
-            draw_text(fb,x+20,y+244,"NO PARTITION TABLE CHANGES",muted,1);
+            draw_text(fb,x+20,y+194,"NEW GPT + 512 MB EFI + EDITEK SYSTEM VOLUME",muted,1);
+            draw_text(fb,x+20,y+222,"UEFI INSTALL ONLY - SECURE BOOT UNSUPPORTED",muted,1);
+            draw_text(fb,x+20,y+244,"ENTER ERASE AND INSTALL  BACKSPACE CANCEL",white,1);
         } else {
-            draw_text(fb,x+20,y+82,"STEP 2 - SELECT AN EXISTING EFI SYSTEM PARTITION",white,1);
-            if (!installer_disk_partition_count) {
-                draw_text(fb,x+20,y+120,"NO PARTITIONS FOUND ON THIS DISK",muted,1);
-                draw_text(fb,x+20,y+148,"BACKSPACE RETURNS TO DISK SELECTION",muted,1);
-            } else {
-                size_t visible=installer_disk_partition_count<EDI_INSTALLER_FLOW_VISIBLE_ROWS
-                    ? installer_disk_partition_count:EDI_INSTALLER_FLOW_VISIBLE_ROWS;
-                size_t first=edi_installer_flow_first_visible(
-                    &desktop_app_state[5].installer.flow,installer_disk_partition_count);
-                for(size_t row=0;row<visible;++row) {
-                    size_t local=first+row;
-                    size_t index=installer_disk_partition_indices[local];
-                    int row_y=y+112+(int)row*28;
-                    if((int)local==installer_selected)
-                        rect(p,pitch,w,h,x+16,row_y-3,ww-32,24,pale);
-                    char number[21];
-                    format_u64_decimal((uint64_t)local+1u,number);
-                    draw_text(fb,x+28,row_y,"PARTITION",local==(size_t)installer_selected?white:muted,1);
-                    draw_text(fb,x+112,row_y,number,local==(size_t)installer_selected?white:muted,1);
-                    draw_text(fb,x+(int)ww-230,row_y,storage_partition_fs_name(index),muted,1);
-                    draw_text(fb,x+(int)ww-110,row_y,storage_partition_is_esp[index]?"EFI":"DATA",muted,1);
-                }
-                size_t target=installer_target_partition_index();
-                if(target<storage_partition_count)
-                    draw_partition_details(fb,x+20,y+204,target);
+            draw_text(fb,x+20,y+82,"STEP 2 - REVIEW EMPTY-DISK INSTALL PLAN",white,1);
+            if (installer_disk_selected<storage_count) {
+                char capacity[24];
+                format_u64_decimal(storage_devices[installer_disk_selected].sector_count/2048u,capacity);
+                draw_text(fb,x+20,y+116,"TARGET DISK",muted,1);
+                draw_text(fb,x+112,y+116,storage_devices[installer_disk_selected].name
+                    ? storage_devices[installer_disk_selected].name : "UNKNOWN",white,1);
+                draw_text(fb,x+20,y+140,"CAPACITY MB",muted,1);
+                draw_text(fb,x+112,y+140,capacity,white,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,"UP/DOWN SELECT PARTITION  ENTER CONTINUE",muted,1);
-            draw_text(fb,x+20,y+(int)wh-30,"ONLY AN EXISTING WRITABLE FAT32 EFI PARTITION IS SUPPORTED",muted,1);
+            draw_text(fb,x+20,y+176,"PARTITION 1: 512 MB EFI SYSTEM (FAT32)",muted,1);
+            draw_text(fb,x+20,y+198,"PARTITION 2: EDITEK SYSTEM (EDITEKFS)",muted,1);
+            draw_text(fb,x+20,y+220,"EXISTING PARTITION TABLE AND FILES WILL BE ERASED",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,"ENTER REVIEW FINAL WARNING  BACKSPACE GO BACK",white,1);
         }
         draw_text(fb,x+20,y+(int)wh-12,installer_status,muted,1);
     } else if(app==6) {
@@ -3388,6 +3528,14 @@ static void draw_desktop_context_menu(struct limine_framebuffer *fb) {
 }
 
 static void redraw(struct limine_framebuffer *fb,int menu_open,int app,int mx,int my) {
+    if (installer_boot_mode) {
+        volatile uint32_t *pixels = (volatile uint32_t *)fb->address;
+        rect(pixels, fb->pitch / 4u, fb->width, fb->height,
+             0, 0, fb->width, fb->height, rgb(fb, 10, 22, 43));
+        draw_app_window(fb, 5);
+        draw_cursor(fb, mx, my);
+        return;
+    }
     desktop(fb, app);
     uint32_t last_z = 0;
     for (size_t pass = 0; pass < EDI_WM_MAX_WINDOWS; ++pass) {
@@ -4109,7 +4257,8 @@ static void desktop_task(void *argument) {
     int menu_open=0, active_app=0, mouse_available=mouse_init(), packet_index=0;
     diagnostics_mouse_available = mouse_available;
     kernel_installer_modules_init();
-    if (kernel_storage_setup_requested()) {
+    installer_boot_mode = kernel_storage_setup_requested();
+    if (installer_boot_mode) {
         if (kernel_installer_modules_ready())
             boot_diag("EDITEK INSTALLER: UEFI BOOT FILES AVAILABLE\r\n");
         else
@@ -4606,56 +4755,43 @@ static void desktop_task(void *argument) {
                 if (key==0x50 && installer_disk_selected+1u<storage_count) ++installer_disk_selected;
                 if (key==0x1C) {
                     installer_disk_stage=1;
-                    installer_rebuild_disk_partitions();
-                    edi_installer_flow_reset(&desktop_app_state[5].installer.flow);
-                    installer_status=installer_disk_partition_count
-                        ? "SELECT AN EFI SYSTEM PARTITION ON THIS DISK"
-                        : "NO PARTITIONS FOUND - BACKSPACE TO CHOOSE ANOTHER DISK";
+                    installer_status="REVIEW GPT LAYOUT - EXISTING DISK CONTENTS WILL BE ERASED";
                 }
             } else if (!installer_confirm && installer_disk_stage==1) {
                 if (key==0x0E) {
                     installer_disk_stage=0;
-                    installer_disk_partition_count=0u;
                     installer_status="SELECT THE PHYSICAL DISK FOR EDITEK OS";
-                }
-                if (key==0x48)
-                    edi_installer_flow_move(&desktop_app_state[5].installer.flow,
-                                            installer_disk_partition_count,-1);
-                if (key==0x50)
-                    edi_installer_flow_move(&desktop_app_state[5].installer.flow,
-                                            installer_disk_partition_count,1);
-                if (key==0x32) {
-                    edi_installer_flow_begin(&desktop_app_state[5].installer.flow);
-                    installer_status="SELECT A LEGACY V1 SOURCE";
-                }
-                if (key==0x1C) {
-                    size_t target=installer_target_partition_index();
-                    if(target>=storage_partition_count ||
-                       !storage_partition_is_esp[target] ||
-                       storage_partition_fs_types[target]!=STORAGE_FS_FAT32 ||
-                       !fat32_volumes[target].mounted ||
-                       !storage_partitions[target].device.write ||
-                       !storage_partitions[target].device.flush) {
-                        installer_status="CHOOSE A WRITABLE, MOUNTED FAT32 EFI PARTITION";
-                    } else if(!kernel_installer_modules_ready()) {
-                        installer_status="INSTALLER BOOT MODULES ARE UNAVAILABLE";
+                } else if (key==0x1C) {
+                    editek_install_layout_t preview;
+                    if (installer_disk_selected>=storage_count ||
+                        !editek_install_layout_plan(
+                            storage_devices[installer_disk_selected].sector_count,
+                            &preview)) {
+                        installer_status="SELECTED DISK IS TOO SMALL OR UNSUPPORTED";
+                    } else if (!storage_devices[installer_disk_selected].write ||
+                               !storage_devices[installer_disk_selected].flush) {
+                        installer_status="SELECTED DISK IS NOT SAFELY WRITABLE";
+                    } else if (!kernel_uefi_firmware_active()) {
+                        installer_status="BOOT THE INSTALLER ISO IN UEFI MODE";
+                    } else if (!kernel_installer_modules_ready()) {
+                        installer_status="INSTALLER PAYLOAD MODULES ARE UNAVAILABLE";
                     } else {
                         installer_confirm=1;
-                        installer_status="CONFIRM INSTALL TO SELECTED DISK";
+                        installer_status="CONFIRM ERASE AND INSTALL ON SELECTED DISK";
                     }
                 }
+            } else if (installer_confirm && key==0x0E) {
+                installer_confirm=0;
+                installer_status="INSTALL CANCELLED - DISK NOT MODIFIED";
             } else if (installer_confirm && key==0x1C) {
-                size_t target=installer_target_partition_index();
-                if(target<storage_partition_count) {
-                    installer_status="INSTALLING AND VERIFYING UEFI BOOT FILES";
-                    if(kernel_install_uefi_partition(target)) {
-                        installer_status="UEFI BOOT FILES INSTALLED - REBOOT AND SELECT EDITEK";
-                        boot_diag("EDITEK INSTALLER: UEFI BOOT FILES INSTALLED\r\n");
-                    } else {
-                        installer_status="INSTALL FAILED - EXISTING FILES PRESERVED";
-                        boot_diag("EDITEK INSTALLER: UEFI INSTALL FAILED\r\n");
-                    }
-                } else installer_status="INVALID INSTALL PARTITION - NOTHING WRITTEN";
+                installer_status="STARTING FULL EDITEK OS INSTALLATION";
+                if (kernel_install_empty_disk(installer_disk_selected)) {
+                    installer_status="INSTALL COMPLETE - RESTART AND SELECT THE EDITEK DRIVE";
+                    boot_diag("EDITEK INSTALLER: COMPLETE SYSTEM INSTALLED\r\n");
+                } else {
+                    installer_status="INSTALL FAILED - DO NOT REBOOT FROM THIS DISK";
+                    boot_diag("EDITEK INSTALLER: FULL DISK INSTALL FAILED\r\n");
+                }
                 installer_confirm=0;
             }
         }
@@ -5195,8 +5331,10 @@ void kmain(void) {
     disk_vfs_ready = 0;
     disk_vfs_partition_index = EDITEK_MAX_PARTITIONS;
     storage_partition_count = 0;
-    for (size_t i = 0; i < EDITEK_MAX_PARTITIONS; ++i)
+    for (size_t i = 0; i < EDITEK_MAX_PARTITIONS; ++i) {
         storage_partition_fs_types[i] = STORAGE_FS_UNKNOWN;
+        storage_partition_is_system_volume[i] = 0u;
+    }
     fat32_volume_count = 0;
     for (size_t i = 0; i < storage_count; ++i) {
         mbr_partition_t entries[PARTITION_MAX_ENTRIES];
@@ -5217,6 +5355,8 @@ void kmain(void) {
             storage_partition_types[partition_index] = entries[j].type;
             storage_partition_is_esp[partition_index] =
                 (uint8_t)partition_is_efi_system_partition(&entries[j]);
+            storage_partition_is_system_volume[partition_index] =
+                (uint8_t)partition_is_editek_system_volume(&entries[j]);
             storage_partition_fs_types[partition_index] = STORAGE_FS_UNKNOWN;
             ++storage_partition_count;
 
@@ -5229,18 +5369,45 @@ void kmain(void) {
             } else if (editekfs_is_v2(&view->device)) {
                 storage_partition_fs_types[partition_index] = STORAGE_FS_EDITEKFS_V2;
             }
-            if (!disk_vfs_ready && vfs_attach_storage(&view->device)) {
-                storage_partition_fs_types[partition_index] = STORAGE_FS_EDITEKFS_V2;
+        }
+    }
+    /* Prefer the explicitly typed EDITEK system partition, regardless of
+       disk enumeration order. Never silently mount another EDITEKFS volume
+       as the installed root when an EDITEK root partition is present but bad. */
+    int editek_root_partition_present = 0;
+    for (size_t i = 0; i < storage_partition_count; ++i)
+        if (storage_partition_is_system_volume[i])
+            editek_root_partition_present = 1;
+
+    if (editek_root_partition_present) {
+        for (size_t i = 0; i < storage_partition_count; ++i) {
+            if (!storage_partition_is_system_volume[i]) continue;
+            if (storage_partition_fs_types[i] != STORAGE_FS_EDITEKFS_V2)
+                continue;
+            if (vfs_attach_storage(&storage_partitions[i].device)) {
                 disk_vfs_ready = 1;
-                disk_vfs_partition_index = partition_index;
-                if (entries[j].type == 0xEEu)
-                    boot_diag("EDITEK PARTITION: GPT FOUND\r\n");
-                else
-                    boot_diag("EDITEK PARTITION: MBR FOUND\r\n");
-                boot_diag("EDITEK VFS: DISK FILESYSTEM MOUNTED\r\n");
+                disk_vfs_partition_index = i;
+                boot_diag("EDITEK ROOT: EDITEK SYSTEM VOLUME MOUNTED\r\n");
+                break;
+            }
+        }
+        if (!disk_vfs_ready)
+            boot_diag("EDITEK ROOT ERROR: SYSTEM VOLUME FOUND BUT MOUNT FAILED\r\n");
+    } else {
+        /* Preserve the legacy/live-desktop behavior when no typed install
+           volume exists; installed systems always take the explicit path. */
+        for (size_t i = 0; i < storage_partition_count; ++i) {
+            if (storage_partition_fs_types[i] != STORAGE_FS_EDITEKFS_V2)
+                continue;
+            if (vfs_attach_storage(&storage_partitions[i].device)) {
+                disk_vfs_ready = 1;
+                disk_vfs_partition_index = i;
+                boot_diag("EDITEK VFS: LEGACY DISK FILESYSTEM MOUNTED\r\n");
+                break;
             }
         }
     }
+
     if (fat32_volume_count)
         boot_diag("EDITEK STORAGE: FAT32 PACKAGE IMPORT SOURCE READY\r\n");
     if (!disk_vfs_ready)
