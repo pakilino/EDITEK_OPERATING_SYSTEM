@@ -77,6 +77,25 @@ static int sparse_flush(block_device_t *device) {
     return 1;
 }
 
+
+static void test_editek_system_volume_identification(void) {
+    mbr_partition_t partition = {0};
+    static const uint8_t system_guid[16] = {
+        0x49u, 0x44u, 0x45u, 0x7Du, 0x45u, 0x54u, 0x4Fu, 0x4Bu,
+        0x53u, 0x45u, 0x44u, 0x59u, 0x54u, 0x45u, 0x4Bu, 0x01u
+    };
+    memcpy(partition.gpt_type_guid, system_guid, sizeof(system_guid));
+    assert(!partition_is_editek_system_volume(&partition));
+    partition.is_gpt = 1u;
+    assert(partition_is_editek_system_volume(&partition));
+    partition.gpt_type_guid[15] ^= 0x01u;
+    assert(!partition_is_editek_system_volume(&partition));
+    partition.gpt_type_guid[15] ^= 0x01u;
+    partition.is_gpt = 0u;
+    partition.type = 0x83u;
+    assert(!partition_is_editek_system_volume(&partition));
+}
+
 static void test_efi_system_partition_identification(void) {
     block_device_t diskdev = {"mock", SECTORS, read_disk, write_disk, flush_disk, 0};
     mbr_partition_t entries[4];
@@ -197,6 +216,7 @@ static void test_gpt_64bit_partition_offsets(void) {
 }
 
 int main(void) {
+    test_editek_system_volume_identification();
     block_device_t diskdev = {"mock", SECTORS, read_disk, write_disk, flush_disk, 0};
     mbr_partition_t entries[PARTITION_MAX_ENTRIES];
     partition_blockdev_t view;
