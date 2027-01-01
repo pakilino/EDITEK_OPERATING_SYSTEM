@@ -3256,7 +3256,7 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                   "FIRMWARE POWER-OFF IS NOT GUARANTEED",muted,1);
     } else if(app==5) {
         draw_text(fb,x+20,y+52,"EDITEK OS INSTALLER",white,1);
-        draw_text(fb,x+(int)ww-224,y+52,"SECURE BOOT IS NOT SUPPORTED",muted,1);
+        draw_text(fb,x+(int)ww-224,y+52,"SECURE BOOT NEEDS EDITEK KEY ENROLLED",muted,1);
         if (!storage_count) {
             draw_text(fb,x+20,y+92,"NO SUPPORTED PHYSICAL DISKS FOUND",muted,1);
             draw_text(fb,x+20,y+126,"CHECK SATA/AHCI CONNECTIONS AND DRIVERS",muted,1);
