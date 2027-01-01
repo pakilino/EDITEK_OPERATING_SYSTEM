@@ -20,6 +20,12 @@ static void format_copy(void *destination, const void *source, size_t size) {
     const uint8_t *in = (const uint8_t *)source;
     for (size_t i = 0; i < size; ++i) out[i] = in[i];
 }
+static int format_equal(const void *left, const void *right, size_t size) {
+    const uint8_t *a = (const uint8_t *)left;
+    const uint8_t *b = (const uint8_t *)right;
+    for (size_t i = 0; i < size; ++i) if (a[i] != b[i]) return 0;
+    return 1;
+}
 
 static void put16(uint8_t *p, uint16_t v) {
     p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8);
@@ -40,7 +46,7 @@ static int verify_one(block_device_t *d, uint64_t lba,
                       const uint8_t expected[FAT32_FMT_SECTOR_SIZE]) {
     uint8_t actual[FAT32_FMT_SECTOR_SIZE] __attribute__((aligned(2)));
     return blockdev_read(d, lba, 1u, actual) &&
-           memcmp(actual, expected, sizeof(actual)) == 0;
+           format_equal(actual, expected, sizeof(actual));
 }
 static void make_fsinfo(uint8_t sector[512], uint32_t free_clusters) {
     format_zero(sector, 512u);
@@ -187,7 +193,7 @@ int editek_fat32_format(block_device_t *partition, uint32_t volume_id) {
         get32(sector + 4u) != 0xFFFFFFFFu ||
         get32(sector + 8u) != 0x0FFFFFFFu ||
         !blockdev_read(partition, first_data, 1u, sector) ||
-        memcmp(sector, "EDITEK     ", 11u) != 0 || sector[11] != 0x08u)
+        !format_equal(sector, "EDITEK     ", 11u) || sector[11] != 0x08u)
         return 0;
 
     return 1;
