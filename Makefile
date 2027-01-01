@@ -327,3 +327,7 @@ test-ahci-blockdev:
 	$(CC) -std=c11 -Wall -Wextra -Werror -I src src/blockdev.c src/partition.c src/fat32.c src/ahci_dma.c src/ahci_blockdev.c tests/ahci_blockdev_test.c -o /tmp/editek-ahci-blockdev-test
 	/tmp/editek-ahci-blockdev-test
 	rm -f /tmp/editek-ahci-blockdev-test
+
+.PHONY: test-install-payload
+test-install-payload:
+	python3 tests/install_payload_test.py
