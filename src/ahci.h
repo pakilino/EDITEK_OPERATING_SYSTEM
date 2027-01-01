@@ -172,11 +172,14 @@ static inline editek_ahci_hba_prepare_status_t editek_ahci_hba_prepare(
     if (!ops || !ops->read32 || !ops->write32 || !poll_limit)
         return EDI_AHCI_HBA_PREPARE_INVALID;
 
+    /* CAP2/BOHC are optional AHCI extensions. Some otherwise usable
+       emulated controllers return all ones for an unimplemented CAP2
+       register. The kernel was entered through the firmware boot path, so
+       absence of BOH must not prevent enabling the standard AHCI interface.
+       Still validate the mandatory GHC register below before changing it. */
     uint32_t cap2 = ops->read32(ops->context, EDI_AHCI_REG_CAP2);
-    if (cap2 == UINT32_MAX)
-        return EDI_AHCI_HBA_PREPARE_INVALID;
 
-    if (cap2 & EDI_AHCI_CAP2_BOH) {
+    if (cap2 != UINT32_MAX && (cap2 & EDI_AHCI_CAP2_BOH)) {
         uint32_t bohc = ops->read32(ops->context, EDI_AHCI_REG_BOHC);
         if (bohc == UINT32_MAX)
             return EDI_AHCI_HBA_PREPARE_INVALID;
