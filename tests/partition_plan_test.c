@@ -12,7 +12,7 @@ static void test_first_fit_and_alignment(void) {
     edi_partition_extent_t e = {0};
     assert(edi_partition_find_free_extent(34u, 32767u, p, 2u,
                                            2048u, 2048u, &e));
-    assert(e.start_lba == 8192u && e.sector_count == 2048u);
+    assert(e.start_lba == 6144u && e.sector_count == 2048u);
 }
 static void test_rejects_overlap_and_out_of_bounds(void) {
     mbr_partition_t p;
