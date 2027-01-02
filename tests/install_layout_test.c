@@ -98,6 +98,26 @@ static void test_first_fit_partition_planning(void) {
                                               2048u, 2048u, &result));
 }
 
+
+static void test_reject_corrupt_partition_map(void) {
+    const editek_partition_extent_t overlapping[] = {
+        {4096u, 4096u}, {6144u, 2048u}
+    };
+    const editek_partition_extent_t out_of_bounds[] = {
+        {32730u, 16u}
+    };
+    editek_partition_extent_t result = {123u, 456u};
+
+    assert(!editek_partition_extent_valid(34u, 32734u, overlapping, 2u,
+                                          12288u, 2048u));
+    assert(!editek_partition_find_free_extent(34u, 32734u, overlapping, 2u,
+                                              2048u, 2048u, &result));
+    assert(result.start_lba == 123u && result.sector_count == 456u);
+    assert(!editek_partition_find_free_extent(34u, 32734u, out_of_bounds, 1u,
+                                              2048u, 2048u, &result));
+    assert(result.start_lba == 123u && result.sector_count == 456u);
+}
+
 int main(void) {
     test_layout_boundaries();
     test_alignment_and_bounds();
@@ -105,6 +125,7 @@ int main(void) {
     test_type_guids();
     test_partition_extent_validation();
     test_first_fit_partition_planning();
+    test_reject_corrupt_partition_map();
     puts("EDITEK INSTALL LAYOUT PLANNER TEST: PASS");
     return 0;
 }
