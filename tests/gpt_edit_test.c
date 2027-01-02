@@ -34,9 +34,9 @@ static void init_gpt(block_device_t*d){
  /* An existing unrelated partition in slot 0. */
  memset(e,0x11,16);memset(e+16,0x22,16);p64(e+32,2048);p64(e+40,4095);
  uint32_t ec=crc32(e,ARRAY_BYTES);
- memcpy(&disk_bytes[SECTORS-ARRAY_SECTORS-0][0],e,ARRAY_BYTES);
+ memcpy(&disk_bytes[SECTORS-ARRAY_SECTORS-1][0],e,ARRAY_BYTES);
  make_header(disk_bytes[1],1,SECTORS-1,2,ec);
- make_header(disk_bytes[SECTORS-1],SECTORS-1,1,SECTORS-ARRAY_SECTORS,ec);
+ make_header(disk_bytes[SECTORS-1],SECTORS-1,1,SECTORS-ARRAY_SECTORS-1,ec);
  *d=(block_device_t){.name="mock",.sector_count=SECTORS,.read=mem_read,.write=mem_write,.flush=mem_flush};
 }
 static int entry_used(size_t i){uint8_t v=0;for(size_t j=0;j<16;j++)v|=disk_bytes[2][i*128+j];return v!=0;}
