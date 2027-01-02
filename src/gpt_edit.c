@@ -61,8 +61,8 @@ static int load_gpt(block_device_t*d,uint64_t*first,uint64_t*last){
  uint8_t sig[8]={'E','F','I',' ','P','A','R','T'};
  if(!d||!d->read||!d->write||!d->flush||d->sector_count<68u||
     !blockdev_read(d,0,1,old_mbr)||old_mbr[510]!=0x55||old_mbr[511]!=0xAA||
-    !blockdev_read(d,1,1,old_ph)||!eq(old_ph,sig,8)||rd32(old_ph+12)<92||
-    rd32(old_ph+12)>512)return 0;
+    !blockdev_read(d,1,1,old_ph)||!eq(old_ph,sig,8)||
+    rd32(old_ph+12)!=GPT_HEADER_BYTES)return 0;
  uint32_t hsz=rd32(old_ph+12),hcrc=rd32(old_ph+16);wr32(old_ph+16,0);
  if (crc32(old_ph, hsz) != hcrc) return 0;
  wr32(old_ph + 16, hcrc);
@@ -77,7 +77,10 @@ static int load_gpt(block_device_t*d,uint64_t*first,uint64_t*last){
     !blockdev_read(d,disk_last,1,old_bh)||!eq(old_bh,sig,8)||
     rd64(old_bh+24)!=disk_last||rd64(old_bh+32)!=1||
     rd64(old_bh+72)!=disk_last-GPT_ARRAY_SECTORS||
-    rd32(old_bh+12)<92||rd32(old_bh+12)>512)return 0;
+    rd32(old_bh+12)!=GPT_HEADER_BYTES||
+    rd64(old_bh+40)!=*first||rd64(old_bh+48)!=*last||
+    !eq(old_bh+56,old_ph+56,16)||
+    rd32(old_bh+88)!=rd32(old_ph+88))return 0;
  uint32_t backup_hsz=rd32(old_bh+12), backup_crc=rd32(old_bh+16);
  wr32(old_bh+16,0);
  if(crc32(old_bh,backup_hsz)!=backup_crc)return 0;
