@@ -389,6 +389,39 @@ static int gpt_edit_commit(block_device_t *disk,
     return 1;
 }
 
+
+int editek_gpt_find_free_extent(block_device_t *disk,
+                                uint64_t minimum_sectors,
+                                uint64_t alignment_sectors,
+                                editek_partition_extent_t *result) {
+    uint8_t primary_header[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+    uint8_t backup_header[BLOCKDEV_SECTOR_SIZE] __attribute__((aligned(2)));
+    editek_partition_extent_t occupied[GPT_ENTRY_COUNT];
+    size_t count = 0;
+    editek_partition_extent_t candidate;
+    if (!result || !minimum_sectors || !alignment_sectors ||
+        !gpt_edit_load(disk, primary_header, backup_header))
+        return 0;
+    for (uint32_t i = 0; i < GPT_ENTRY_COUNT; ++i) {
+        const uint8_t *entry = gpt_entries_work + (size_t)i * GPT_ENTRY_SIZE;
+        if (guid_is_zero(entry)) continue;
+        uint64_t start = get_le64(entry + 32u);
+        uint64_t last = get_le64(entry + 40u);
+        if (last < start) return 0;
+        occupied[count].start_lba = start;
+        occupied[count].sector_count = last - start + 1u;
+        ++count;
+    }
+    if (!editek_partition_find_free_extent(
+            get_le64(primary_header + 40u),
+            get_le64(primary_header + 48u),
+            occupied, count, minimum_sectors, alignment_sectors,
+            &candidate))
+        return 0;
+    *result = candidate;
+    return 1;
+}
+
 int editek_gpt_create_partition(block_device_t *disk,
                                 const uint8_t type_guid[16],
                                 const uint8_t unique_guid[16],
