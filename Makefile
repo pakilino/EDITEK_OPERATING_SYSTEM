@@ -374,6 +374,7 @@ test-partition-plan:
 	rm -f /tmp/editek-partition-plan-test
 
 .PHONY: test-gpt-edit
+# Exercises GPT primary/backup metadata edits against a disposable memory disk.
 test-gpt-edit:
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/gpt_edit.c src/blockdev.c tests/gpt_edit_test.c -o /tmp/editek-gpt-edit-test
 	/tmp/editek-gpt-edit-test
