@@ -3492,9 +3492,65 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+(int)ww-156,row_y,capacity,muted,1);
                 draw_text(fb,x+(int)ww-92,row_y,"MB",muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,"UP/DOWN SELECT DISK  ENTER CONTINUE",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,"UP/DOWN SELECT DISK  ENTER VIEW PARTITIONS",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,
                 "NO DISK IS ERASED OR FORMATTED BY THIS STEP",muted,1);
+        } else if (installer_disk_stage == 1) {
+            draw_text(fb,x+20,y+82,"STEP 2 - WHERE DO YOU WANT TO INSTALL EDITEK OS?",white,1);
+            if (installer_disk_selected < storage_count) {
+                const char *disk_name=storage_devices[installer_disk_selected].name
+                    ? storage_devices[installer_disk_selected].name : "UNKNOWN DISK";
+                draw_text(fb,x+20,y+106,"DRIVE",muted,1);
+                draw_text(fb,x+76,y+106,disk_name,white,1);
+                size_t count=files_disk_partition_count(installer_disk_selected);
+                size_t visible=count<EDI_INSTALLER_FLOW_VISIBLE_ROWS
+                    ? count : EDI_INSTALLER_FLOW_VISIBLE_ROWS;
+                if (installer_selected<0 || (size_t)installer_selected>=count)
+                    installer_selected=count ? 0 : -1;
+                size_t selected_row=installer_selected<0 ? 0u : (size_t)installer_selected;
+                size_t first=selected_row>=visible && visible ? selected_row-visible+1u : 0u;
+                for (size_t row=0;row<visible && first+row<count;++row) {
+                    size_t ordinal=first+row;
+                    size_t index=files_disk_partition_at(installer_disk_selected,ordinal);
+                    int row_y=y+136+(int)row*27;
+                    if ((int)ordinal==installer_selected)
+                        rect(p,pitch,w,h,x+16,row_y-3,ww-32,24,pale);
+                    char number[21],size_mb[21];
+                    format_u64_decimal((uint64_t)ordinal+1u,number);
+                    format_u64_decimal(storage_partitions[index].sector_count/2048u,size_mb);
+                    draw_text(fb,x+28,row_y,"PARTITION",muted,1);
+                    draw_text(fb,x+112,row_y,number,white,1);
+                    draw_text(fb,x+170,row_y,storage_partition_fs_name(index),muted,1);
+                    draw_text(fb,x+(int)ww-112,row_y,size_mb,white,1);
+                    draw_text(fb,x+(int)ww-48,row_y,"MB",muted,1);
+                }
+                if (!count)
+                    draw_text(fb,x+28,y+142,"UNALLOCATED SPACE - NEW PARTITION SUPPORT PENDING",muted,1);
+                if (installer_selected>=0 && (size_t)installer_selected<count) {
+                    size_t index=files_disk_partition_at(installer_disk_selected,
+                                                         (size_t)installer_selected);
+                    draw_partition_details(fb,x+20,y+330,index);
+                }
+                draw_text(fb,x+20,y+(int)wh-48,
+                    "UP/DOWN SELECT PARTITION  ENTER REVIEW INSTALL",muted,1);
+                draw_text(fb,x+20,y+(int)wh-30,
+                    "NEW / DELETE / FORMAT OPERATIONS ARE NOT YET AVAILABLE",muted,1);
+            }
+        } else if (installer_disk_stage == 2) {
+            draw_text(fb,x+20,y+82,"STEP 3 - REVIEW EMPTY-DISK INSTALL PLAN",white,1);
+            if (installer_disk_selected<storage_count) {
+                char capacity[24];
+                format_u64_decimal(storage_devices[installer_disk_selected].sector_count/2048u,capacity);
+                draw_text(fb,x+20,y+116,"TARGET DISK",muted,1);
+                draw_text(fb,x+112,y+116,storage_devices[installer_disk_selected].name
+                    ? storage_devices[installer_disk_selected].name : "UNKNOWN",white,1);
+                draw_text(fb,x+20,y+140,"CAPACITY MB",muted,1);
+                draw_text(fb,x+112,y+140,capacity,white,1);
+            }
+            draw_text(fb,x+20,y+176,"PARTITION 1: 512 MB EFI SYSTEM (FAT32)",muted,1);
+            draw_text(fb,x+20,y+198,"PARTITION 2: EDITEK SYSTEM (EDITEKFS)",muted,1);
+            draw_text(fb,x+20,y+220,"WARNING: CURRENT INSTALL STILL REPARTITIONS THE ENTIRE DISK",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,"ENTER REVIEW FINAL WARNING  BACKSPACE GO BACK",white,1);
         } else if (installer_confirm) {
             draw_text(fb,x+20,y+82,"FINAL CONFIRMATION - ERASE ENTIRE DISK",white,1);
             draw_text(fb,x+20,y+108,"ALL EXISTING PARTITIONS AND FILES WILL BE DESTROYED",muted,1);
@@ -4934,13 +4990,26 @@ static void desktop_task(void *argument) {
                 if (key==0x48 && installer_disk_selected>0u) --installer_disk_selected;
                 if (key==0x50 && installer_disk_selected+1u<storage_count) ++installer_disk_selected;
                 if (key==0x1C) {
+                    installer_selected=0;
                     installer_disk_stage=1;
-                    installer_status="REVIEW GPT LAYOUT - EXISTING DISK CONTENTS WILL BE ERASED";
+                    installer_status="SELECT AN EXISTING PARTITION TO REVIEW";
                 }
             } else if (!installer_confirm && installer_disk_stage==1) {
+                size_t partition_count=files_disk_partition_count(installer_disk_selected);
+                if (key==0x48 && installer_selected>0) --installer_selected;
+                if (key==0x50 && installer_selected>=0 &&
+                    (size_t)installer_selected+1u<partition_count) ++installer_selected;
                 if (key==0x0E) {
                     installer_disk_stage=0;
                     installer_status="SELECT THE PHYSICAL DISK FOR EDITEK OS";
+                } else if (key==0x1C) {
+                    installer_disk_stage=2;
+                    installer_status="REVIEW WHOLE-DISK INSTALL PLAN";
+                }
+            } else if (!installer_confirm && installer_disk_stage==2) {
+                if (key==0x0E) {
+                    installer_disk_stage=1;
+                    installer_status="SELECT AN EXISTING PARTITION TO REVIEW";
                 } else if (key==0x1C) {
                     editek_install_layout_t preview;
                     if (installer_disk_selected>=storage_count ||
