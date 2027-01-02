@@ -90,6 +90,12 @@ static void test_first_fit_partition_planning(void) {
     assert(!editek_partition_find_free_extent(34u, 32734u, occupied, 3u,
                                               10000u, 2048u, &result));
     assert(result.start_lba == 77u && result.sector_count == 88u);
+
+    const editek_partition_extent_t corrupt[] = {
+        {4096u, 4096u}, {6144u, 4096u}
+    };
+    assert(!editek_partition_find_free_extent(34u, 32734u, corrupt, 2u,
+                                              2048u, 2048u, &result));
 }
 
 int main(void) {
