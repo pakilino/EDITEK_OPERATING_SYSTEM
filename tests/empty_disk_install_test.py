@@ -70,6 +70,12 @@ require(all(position >= 0 for position in positions),
         "install routine is missing a required stage of the full system install")
 require(positions == sorted(positions),
         "disk install stages must run in order: GPT, filesystems, root mount, apps, boot files, flush, verification")
+
+remount = install.find("vfs_init();", install.find("blockdev_flush(&system_view.device)"))
+verify = install.find("editek_package_get_manifest(hello_view.manifest->app_id")
+require(remount >= 0 and verify > remount and
+        "vfs_attach_storage(&system_view.device)" in install[remount:verify],
+        "installed app manifests must be checked after flushing and remounting the target system partition")
 require("gpt_result != 1" in install and "GPT ROLLBACK COULD NOT BE VERIFIED" in install,
         "unverified GPT rollback must stop installation before formatting")
 
