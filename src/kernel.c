@@ -4805,6 +4805,13 @@ static void desktop_task(void *argument) {
                 if (routed || released || extended || modifier_key ||
                     (!extended && base_code == 0x3Au))
                     key = -1;
+                /* The installer consumes the conventional navigation
+                   scan codes, while real arrow keys arrive with an E0 prefix.
+                   Preserve those key-down events for installer disk/partition
+                   selection instead of dropping them as generic extended keys. */
+                if (active_app == 5 && extended && !released &&
+                    (base_code == 0x48u || base_code == 0x50u))
+                    key = (int)base_code;
             }
         }
         if (task_manager_shortcut) {

@@ -261,6 +261,17 @@ partition_test = (ROOT / "tests" / "partition_test.c").read_text(encoding="utf-8
 if "test_editek_system_volume_identification" not in partition_test:
     fail("partition tests must cover EDITEK system-volume GUID recognition")
 
+# Real arrow keys are E0-prefixed; installer selection must receive the
+# normalized Up/Down scan codes even though generic extended-key routing drops
+# those events from the legacy single-byte key path.
+for token in (
+    "if (active_app == 5 && extended && !released",
+    "(base_code == 0x48u || base_code == 0x50u)",
+    "key = (int)base_code;",
+):
+    if token not in source:
+        fail(f"installer does not preserve extended arrow navigation: {token}")
+
 print("PASS: Limine exposes explicit live and storage setup startup choices")
 print("PASS: kernel requests and parses the selected boot mode")
 print("PASS: critical GDT/IDT, CPU, memory, scheduler, timer, and user-mode boot ordering")
