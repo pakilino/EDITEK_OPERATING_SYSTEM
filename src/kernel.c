@@ -5071,7 +5071,7 @@ void kmain(void) {
                         .relax = storage_ahci_relax
                     };
                     ahci_hba_enabled =
-                        editek_ahci_hba_prepare(&mmio_ops, 100000u) ==
+                        editek_ahci_hba_prepare(&mmio_ops, version, 100000u) ==
                         EDI_AHCI_HBA_PREPARE_OK;
                     if (ahci_hba_enabled) {
                         unsigned sata_count = 0;

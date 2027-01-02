@@ -168,13 +168,20 @@ typedef enum {
    Polling is bounded. This deliberately does not reset the HBA, start ports,
    enable PCI bus mastering, or allocate/start DMA. */
 static inline editek_ahci_hba_prepare_status_t editek_ahci_hba_prepare(
-    const editek_ahci_mmio_ops_t *ops, uint32_t poll_limit) {
+    const editek_ahci_mmio_ops_t *ops, uint32_t hba_version,
+    uint32_t poll_limit) {
     if (!ops || !ops->read32 || !ops->write32 || !poll_limit)
         return EDI_AHCI_HBA_PREPARE_INVALID;
 
-    uint32_t cap2 = ops->read32(ops->context, EDI_AHCI_REG_CAP2);
-    if (cap2 == UINT32_MAX)
-        return EDI_AHCI_HBA_PREPARE_INVALID;
+    /* CAP2/BOHC were introduced after AHCI 1.0/1.1. Some older
+       controllers return all ones for these reserved offsets; do not treat
+       that as a broken BAR when the version says CAP2 is not implemented. */
+    uint32_t cap2 = 0u;
+    if (hba_version >= 0x00010200u) {
+        cap2 = ops->read32(ops->context, EDI_AHCI_REG_CAP2);
+        if (cap2 == UINT32_MAX)
+            return EDI_AHCI_HBA_PREPARE_INVALID;
+    }
 
     if (cap2 & EDI_AHCI_CAP2_BOH) {
         uint32_t bohc = ops->read32(ops->context, EDI_AHCI_REG_BOHC);
