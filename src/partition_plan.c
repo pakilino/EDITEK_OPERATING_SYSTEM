@@ -14,6 +14,32 @@ static int ranges_overlap(uint64_t a_start, uint64_t a_count,
     return a_start < b_start + b_count && b_start < a_start + a_count;
 }
 
+static int validate_existing(uint64_t first_usable_lba,
+                             uint64_t last_usable_lba,
+                             const mbr_partition_t *existing,
+                             size_t existing_count) {
+    if (existing_count > PARTITION_MAX_ENTRIES ||
+        (existing_count && !existing) ||
+        first_usable_lba > last_usable_lba)
+        return 0;
+    for (size_t i = 0; i < existing_count; ++i) {
+        if (!existing[i].sector_count ||
+            existing[i].start_lba < first_usable_lba ||
+            add_overflows_u64(existing[i].start_lba,
+                              existing[i].sector_count) ||
+            existing[i].start_lba + existing[i].sector_count - 1u >
+                last_usable_lba)
+            return 0;
+        for (size_t j = 0; j < i; ++j)
+            if (ranges_overlap(existing[i].start_lba,
+                               existing[i].sector_count,
+                               existing[j].start_lba,
+                               existing[j].sector_count))
+                return 0;
+    }
+    return 1;
+}
+
 static int align_up_u64(uint64_t value, uint64_t alignment,
                         uint64_t *result) {
     uint64_t remainder, add;
@@ -31,8 +57,8 @@ int edi_partition_extent_is_available(uint64_t first_usable_lba,
                                       size_t existing_count,
                                       uint64_t start_lba,
                                       uint64_t sector_count) {
-    if (first_usable_lba > last_usable_lba || !sector_count ||
-        (existing_count && !existing) ||
+    if (!validate_existing(first_usable_lba, last_usable_lba,
+                            existing, existing_count) || !sector_count ||
         start_lba < first_usable_lba ||
         add_overflows_u64(start_lba, sector_count - 1u) ||
         start_lba + sector_count - 1u > last_usable_lba)
@@ -60,8 +86,8 @@ int edi_partition_find_free_extent(uint64_t first_usable_lba,
                                    edi_partition_extent_t *extent) {
     uint64_t candidate;
     if (!extent || !minimum_sectors ||
-        first_usable_lba > last_usable_lba ||
-        (existing_count && !existing) ||
+        !validate_existing(first_usable_lba, last_usable_lba,
+                            existing, existing_count) ||
         !align_up_u64(first_usable_lba, alignment_sectors, &candidate))
         return 0;
 
