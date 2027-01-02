@@ -5534,13 +5534,13 @@ void kmain(void) {
                 continue;
             if (vfs_attach_storage(&storage_partitions[i].device)) {
                 if (!kernel_installed_root_validate()) {
-                    boot_diag("EDITEK ROOT ERROR: INSTALLED SYSTEM CONTENTS INCOMPLETE\\r\\n");
+                    boot_diag("EDITEK ROOT ERROR: INSTALLED SYSTEM CONTENTS INCOMPLETE\r\n");
                     vfs_init();
                     continue;
                 }
                 disk_vfs_ready = 1;
                 disk_vfs_partition_index = i;
-                boot_diag("EDITEK ROOT: EDITEK SYSTEM VOLUME VALIDATED AND MOUNTED\\r\\n");
+                boot_diag("EDITEK ROOT: EDITEK SYSTEM VOLUME VALIDATED AND MOUNTED\r\n");
                 break;
             }
         }
