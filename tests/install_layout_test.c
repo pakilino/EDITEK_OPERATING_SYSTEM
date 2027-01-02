@@ -96,7 +96,9 @@ int main(void) {
     test_layout_boundaries();
     test_alignment_and_bounds();
     test_invalid_arguments();
-    test_type_guids();\n    test_partition_extent_validation();\n    test_first_fit_partition_planning();
+    test_type_guids();
+    test_partition_extent_validation();
+    test_first_fit_partition_planning();
     puts("EDITEK INSTALL LAYOUT PLANNER TEST: PASS");
     return 0;
 }
