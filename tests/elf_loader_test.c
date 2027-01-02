@@ -608,6 +608,12 @@ static void test_native_executable_validation(void) {
     assert(info.segments[0].file_size == 16u);
     assert(info.segments[1].flags == 6u);
 
+    /* A correct header cannot make truncated or altered payload bytes valid. */
+    image[size - 1u] ^= 0x5Au;
+    assert(!editek_executable_validate(image, size, &info));
+    image[size - 1u] ^= 0x5Au;
+    assert(!editek_executable_validate(image, size - 1u, &info));
+
     editek_executable_header_t *header = (editek_executable_header_t *)image;
     editek_executable_segment_t *segment =
         (editek_executable_segment_t *)(image + header->segment_table_offset);
@@ -617,6 +623,11 @@ static void test_native_executable_validation(void) {
     header->architecture = 3u;
     assert(!editek_executable_validate(image, size, &info));
     header->architecture = EDI_EXECUTABLE_ARCH_X86_64;
+    header->segment_count = EDI_EXECUTABLE_MAX_SEGMENTS + 1u;
+    header->checksum = editek_executable_checksum(image, size);
+    assert(!editek_executable_validate(image, size, &info));
+    header->segment_count = 2u;
+    header->checksum = editek_executable_checksum(image, size);
     segment->flags = 7u;
     header->checksum = editek_executable_checksum(image, size);
     assert(!editek_executable_validate(image, size, &info));
