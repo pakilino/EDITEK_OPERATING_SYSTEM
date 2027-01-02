@@ -340,6 +340,25 @@ static int kernel_storage_setup_requested(void) {
             EDITEK_BOOT_MODE_STORAGE_SETUP;
 }
 
+/* Reject a merely mountable but incomplete volume as the installed root. */
+static int kernel_installed_root_validate(void) {
+    static const char *const required_files[] = {
+        "/DOCUMENTS/WELCOME.TXT",
+        "/SYSTEM/README.TXT"
+    };
+    for (size_t i = 0; i < sizeof(required_files) / sizeof(required_files[0]); ++i)
+        if (vfs_find_path(required_files[i]) < 0)
+            return 0;
+    static const char *const required_apps[] = {
+        "hello", "window-demo", "notepad"
+    };
+    editek_package_manifest_t manifest;
+    for (size_t i = 0; i < sizeof(required_apps) / sizeof(required_apps[0]); ++i)
+        if (!editek_package_get_manifest(required_apps[i], &manifest))
+            return 0;
+    return 1;
+}
+
 static int kernel_uefi_firmware_active(void) {
     struct limine_firmware_type_response *response =
         firmware_type_request.response;
@@ -5514,9 +5533,14 @@ void kmain(void) {
             if (storage_partition_fs_types[i] != STORAGE_FS_EDITEKFS_V2)
                 continue;
             if (vfs_attach_storage(&storage_partitions[i].device)) {
+                if (!kernel_installed_root_validate()) {
+                    boot_diag("EDITEK ROOT ERROR: INSTALLED SYSTEM CONTENTS INCOMPLETE\\r\\n");
+                    vfs_init();
+                    continue;
+                }
                 disk_vfs_ready = 1;
                 disk_vfs_partition_index = i;
-                boot_diag("EDITEK ROOT: EDITEK SYSTEM VOLUME MOUNTED\r\n");
+                boot_diag("EDITEK ROOT: EDITEK SYSTEM VOLUME VALIDATED AND MOUNTED\\r\\n");
                 break;
             }
         }
