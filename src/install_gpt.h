@@ -10,6 +10,17 @@
    and unique. On a reported write/flush/readback failure it restores and
    verifies the previous MBR and GPT metadata. Returns -1 if rollback cannot
    be verified; callers must stop before formatting or payload writes. */
+/* Safely edits an existing, validated 128-entry GPT without replacing unrelated
+   entries. slot is a 1-based GPT entry number. Create/delete update both GPT
+   copies transactionally and never format partition contents. Returns 1 on
+   success, 0 when rejected before writes, or -1 if rollback cannot be verified. */
+int editek_gpt_create_partition(block_device_t *disk,
+                                const uint8_t type_guid[16],
+                                const uint8_t unique_guid[16],
+                                uint64_t start_lba, uint64_t sector_count,
+                                const char *name, uint32_t *slot);
+int editek_gpt_delete_partition(block_device_t *disk, uint32_t slot);
+
 int editek_install_gpt_write(block_device_t *disk,
                              const editek_install_layout_t *layout,
                              const uint8_t disk_guid[16],
