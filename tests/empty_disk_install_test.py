@@ -105,7 +105,12 @@ for required in (
     '"/APPLICATIONS/"',
     "manifest.executable_name",
     "vfs_find_path(executable_path)",
-    "executable->type != VFS_FILE || !executable->size",
+    "executable->size < sizeof(editek_executable_header_t)",
+    "vfs_read_file_data(executable_node, 0u, &header",
+    "memcmp(header.magic, EDI_EXECUTABLE_MAGIC",
+    "header.version != EDI_EXECUTABLE_VERSION",
+    "header.architecture != EDI_EXECUTABLE_ARCH_X86_64",
+    "header.image_size != executable->size",
     "EDITEK ROOT ERROR: INSTALLED SYSTEM CONTENTS INCOMPLETE",
 ):
     if required not in kernel:
