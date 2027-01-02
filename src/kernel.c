@@ -51,6 +51,21 @@ static unsigned diagnostics_ahci_sata_port_count;
 static int diagnostics_ahci_dma_ready;
 static int diagnostics_ahci_identify_attempted;
 static int diagnostics_ahci_identify_success;
+static uint32_t diagnostics_ahci_bar5;
+static uint32_t diagnostics_ahci_version;
+static uint32_t diagnostics_ahci_capabilities;
+static uint32_t diagnostics_ahci_ports_implemented;
+static uint32_t diagnostics_ahci_sample_sata_status;
+static uint32_t diagnostics_ahci_sample_signature;
+static unsigned diagnostics_ahci_sample_port;
+static int diagnostics_ahci_sample_port_valid;
+static void storage_diag_hex32(char out[11], uint32_t value) {
+    static const char digits[] = "0123456789ABCDEF";
+    out[0] = '0'; out[1] = 'x';
+    for (unsigned i = 0; i < 8u; ++i)
+        out[2u + i] = digits[(value >> ((7u - i) * 4u)) & 0x0fu];
+    out[10] = 0;
+}
 static editek_cpu_info_t diagnostics_cpu;
 static int diagnostics_mouse_available;
 static block_device_t storage_devices[ATA_PIO_MAX_DEVICES + 32];
@@ -3310,6 +3325,27 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 diagnostics_controllers.nvme_found
                     ? "NVME DETECTED - DRIVER NOT AVAILABLE"
                     : "CHECK VM SATA CONTROLLER AND ATTACHED DISK",muted,1);
+            char diag_hex[11];
+            draw_text(fb,x+20,y+286,"AHCI BAR5:",muted,1);
+            storage_diag_hex32(diag_hex,diagnostics_ahci_bar5);
+            draw_text(fb,x+112,y+286,diag_hex,muted,1);
+            draw_text(fb,x+20,y+310,"AHCI VERSION:",muted,1);
+            storage_diag_hex32(diag_hex,diagnostics_ahci_version);
+            draw_text(fb,x+132,y+310,diag_hex,muted,1);
+            draw_text(fb,x+20,y+334,"CAP / PI:",muted,1);
+            storage_diag_hex32(diag_hex,diagnostics_ahci_capabilities);
+            draw_text(fb,x+102,y+334,diag_hex,muted,1);
+            storage_diag_hex32(diag_hex,diagnostics_ahci_ports_implemented);
+            draw_text(fb,x+202,y+334,diag_hex,muted,1);
+            draw_text(fb,x+20,y+358,"PORT SSTS / SIG:",muted,1);
+            if (diagnostics_ahci_sample_port_valid) {
+                storage_diag_hex32(diag_hex,diagnostics_ahci_sample_sata_status);
+                draw_text(fb,x+160,y+358,diag_hex,muted,1);
+                storage_diag_hex32(diag_hex,diagnostics_ahci_sample_signature);
+                draw_text(fb,x+260,y+358,diag_hex,muted,1);
+            } else {
+                draw_text(fb,x+160,y+358,"NO IMPLEMENTED PORT",muted,1);
+            }
         } else if (installer_migration_mode == 3) {
             draw_text(fb,x+20,y+82,"COPY LEGACY V1 TO NEW V2",white,1);
             draw_text(fb,x+20,y+104,"DESTINATION WILL BE FORMATTED",muted,1);
@@ -5094,6 +5130,7 @@ void kmain(void) {
     if (controller_inventory.ahci_device_valid) {
         uint64_t checked_physical = 0, checked_length = 0;
         uint32_t bar5 = controller_inventory.ahci_device.bars[5];
+        diagnostics_ahci_bar5 = bar5;
         if (editek_ahci_abar_mapping_preflight(
                 bar5, EDI_AHCI_MMIO_VIRTUAL_BASE, EDI_AHCI_MMIO_MIN_SIZE,
                 &checked_physical, &checked_length) &&
@@ -5109,6 +5146,9 @@ void kmain(void) {
                 /* Read identification registers only. No HBA reset, port start,
                    bus mastering, or DMA is enabled in this mapping stage. */
                 volatile uint32_t version = hba->version;
+                diagnostics_ahci_version = version;
+                diagnostics_ahci_capabilities = hba->capabilities;
+                diagnostics_ahci_ports_implemented = hba->ports_implemented;
                 (void)mapped_length;
                 (void)checked_physical;
                 (void)checked_length;
@@ -5134,6 +5174,29 @@ void kmain(void) {
                         if (editek_ahci_scan_sata_ports(
                                 hba, &sata_mask, &sata_count)) {
                             diagnostics_ahci_sata_scan_valid = 1;
+                            /* Preserve raw port registers for the installer
+                               diagnostic screen. Prefer a port reporting DET=3. */
+                            unsigned sample_limit =
+                                editek_ahci_cap_port_count(hba->capabilities);
+                            for (unsigned sample = 0; sample < sample_limit; ++sample) {
+                                if (!editek_ahci_port_implemented(
+                                        hba->ports_implemented, sample))
+                                    continue;
+                                uint32_t sample_status =
+                                    hba->ports[sample].sata_status;
+                                if (!diagnostics_ahci_sample_port_valid ||
+                                    (sample_status & EDI_AHCI_PORT_SSTS_DET_MASK) ==
+                                        EDI_AHCI_PORT_SSTS_DET_PRESENT) {
+                                    diagnostics_ahci_sample_port = sample;
+                                    diagnostics_ahci_sample_sata_status = sample_status;
+                                    diagnostics_ahci_sample_signature =
+                                        hba->ports[sample].signature;
+                                    diagnostics_ahci_sample_port_valid = 1;
+                                }
+                                if ((sample_status & EDI_AHCI_PORT_SSTS_DET_MASK) ==
+                                    EDI_AHCI_PORT_SSTS_DET_PRESENT)
+                                    break;
+                            }
                             diagnostics_ahci_sata_port_count = sata_count;
                             boot_diag(sata_count
                                 ? "EDITEK AHCI: ACTIVE SATA PORTS DISCOVERED\r\n"
