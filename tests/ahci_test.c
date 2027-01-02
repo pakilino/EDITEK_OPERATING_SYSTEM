@@ -55,7 +55,14 @@ static void test_hba_prepare(void) {
     editek_ahci_mmio_ops_t ops={&mock,ahci_mock_read,ahci_mock_write,
                                 ahci_mock_relax};
     mock.registers[EDI_AHCI_REG_GHC/4u]=EDI_AHCI_GHC_IE;
-    assert(editek_ahci_hba_prepare(&ops,8)==EDI_AHCI_HBA_PREPARE_OK);
+    assert(editek_ahci_hba_prepare(&ops,0x00010300u,8)==EDI_AHCI_HBA_PREPARE_OK);
+
+    /* AHCI 1.0/1.1 do not define CAP2/BOHC. A controller returning
+       all ones for the reserved CAP2 offset must still initialize. */
+    mock=(ahci_hba_mock_t){0};
+    ops.context=&mock;
+    mock.registers[EDI_AHCI_REG_CAP2/4u]=UINT32_MAX;
+    assert(editek_ahci_hba_prepare(&ops,0x00010000u,8)==EDI_AHCI_HBA_PREPARE_OK);
     assert((mock.registers[EDI_AHCI_REG_GHC/4u]&EDI_AHCI_GHC_AE)!=0);
     assert((mock.registers[EDI_AHCI_REG_GHC/4u]&EDI_AHCI_GHC_IE)==0);
 
@@ -75,7 +82,7 @@ static void test_hba_prepare(void) {
     ops.context=&mock;
     mock.registers[EDI_AHCI_REG_CAP2/4u]=EDI_AHCI_CAP2_BOH;
     mock.registers[EDI_AHCI_REG_BOHC/4u]=EDI_AHCI_BOHC_BOS;
-    assert(editek_ahci_hba_prepare(&ops,3)==
+    assert(editek_ahci_hba_prepare(&ops,0x00010300u,3)==
            EDI_AHCI_HBA_PREPARE_HANDOFF_TIMEOUT);
     assert(mock.relax_calls==3);
     assert(mock.registers[EDI_AHCI_REG_GHC/4u]==0);
@@ -85,8 +92,8 @@ static void test_hba_prepare(void) {
     mock.fail_write=1;
     assert(editek_ahci_hba_prepare(&ops,3)==
            EDI_AHCI_HBA_PREPARE_ENABLE_FAILED);
-    assert(editek_ahci_hba_prepare(NULL,3)==EDI_AHCI_HBA_PREPARE_INVALID);
-    assert(editek_ahci_hba_prepare(&ops,0)==EDI_AHCI_HBA_PREPARE_INVALID);
+    assert(editek_ahci_hba_prepare(NULL,0x00010300u,3)==EDI_AHCI_HBA_PREPARE_INVALID);
+    assert(editek_ahci_hba_prepare(&ops,0x00010300u,0)==EDI_AHCI_HBA_PREPARE_INVALID);
 }
 
 static void test_sata_port_scan(void) {
