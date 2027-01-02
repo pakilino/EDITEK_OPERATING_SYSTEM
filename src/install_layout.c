@@ -101,6 +101,21 @@ int editek_partition_find_free_extent(uint64_t first_usable_lba,
         first_usable_lba > last_usable_lba ||
         (occupied_count && !occupied))
         return 0;
+    /* Reject malformed or mutually overlapping occupied entries before
+       planning. A corrupt table must never be treated as free space. */
+    for (size_t i = 0; i < occupied_count; ++i) {
+        uint64_t end_i;
+        if (!extent_end(occupied[i].start_lba, occupied[i].sector_count, &end_i) ||
+            occupied[i].start_lba < first_usable_lba || end_i > last_usable_lba)
+            return 0;
+        for (size_t j = i + 1u; j < occupied_count; ++j) {
+            uint64_t end_j;
+            if (!extent_end(occupied[j].start_lba, occupied[j].sector_count, &end_j) ||
+                occupied[j].start_lba < first_usable_lba || end_j > last_usable_lba ||
+                (occupied[i].start_lba <= end_j && occupied[j].start_lba <= end_i))
+                return 0;
+        }
+    }
     cursor = first_usable_lba;
     /* Repeatedly select the next partition by start LBA; this avoids sorting
        caller data or allocating memory in the freestanding kernel. */
