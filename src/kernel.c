@@ -2885,8 +2885,14 @@ static int kernel_install_empty_disk(size_t disk_index) {
         !blockdev_flush(disk) || !blockdev_flush(&system_view.device))
         return 0;
 
-    /* Re-read the installed manifests through the persistent VFS before
-       reporting success. The next boot discovers the typed GPT root volume. */
+    /* Force a fresh mount after flushing so success is based on data
+       re-read from the target system partition, not the pre-flush VFS state. */
+    vfs_init();
+    if (!vfs_attach_storage(&system_view.device))
+        return 0;
+
+    /* Re-read every seeded manifest through the remounted persistent VFS.
+       The next boot discovers this same GPT-typed root volume. */
     editek_package_manifest_t verify_manifest;
     if (!editek_package_get_manifest(hello_view.manifest->app_id,
                                      &verify_manifest) ||
