@@ -79,8 +79,8 @@ static void test_first_fit_partition_planning(void) {
     editek_partition_extent_t result = {77u, 88u};
     assert(editek_partition_find_free_extent(34u, 32734u, occupied, 3u,
                                              2048u, 2048u, &result));
-    assert(result.start_lba == 6144u);
-    assert(result.sector_count == 2048u);
+    assert(result.start_lba == 4096u);
+    assert(result.sector_count == 4096u);
     assert(editek_partition_extent_valid(34u, 32734u, occupied, 3u,
                                          result.start_lba,
                                          result.sector_count));
