@@ -15,7 +15,6 @@ static uint8_t old_ph[512] __attribute__((aligned(2)));
 static uint8_t old_bh[512] __attribute__((aligned(2)));
 static uint8_t ph[512] __attribute__((aligned(2)));
 static uint8_t bh[512] __attribute__((aligned(2)));
-static uint8_t mbr[512] __attribute__((aligned(2)));
 
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 static uint64_t rd64(const uint8_t*p){return rd32(p)|((uint64_t)rd32(p+4)<<32);}
