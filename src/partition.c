@@ -40,6 +40,7 @@ static void clear_partitions(mbr_partition_t *partitions, size_t capacity,
         partitions[i].start_lba = 0;
         partitions[i].sector_count = 0;
         partitions[i].is_gpt = 0;
+        partitions[i].gpt_entry_index = 0u;
         for (size_t j = 0; j < sizeof(partitions[i].gpt_type_guid); ++j)
             partitions[i].gpt_type_guid[j] = 0;
     }
@@ -118,6 +119,7 @@ static size_t scan_gpt(block_device_t *disk, const uint8_t *header_sector,
         discovered[found].start_lba = first;
         discovered[found].sector_count = count;
         discovered[found].is_gpt = 1u;
+        discovered[found].gpt_entry_index = i + 1u;
         for (size_t guid_byte = 0; guid_byte < 16u; ++guid_byte)
             discovered[found].gpt_type_guid[guid_byte] = entry[guid_byte];
         ++found;

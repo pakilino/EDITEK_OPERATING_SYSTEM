@@ -881,6 +881,7 @@ enum {
     STORAGE_FS_EDITEKFS_V2
 };
 static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
+static uint32_t storage_partition_gpt_slots[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_is_esp[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_is_system_volume[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_fs_types[EDITEK_MAX_PARTITIONS];
@@ -912,6 +913,11 @@ static size_t installer_disk_selected;
 static size_t installer_disk_scroll;
 static int installer_disk_stage;
 static int installer_boot_mode;
+/* 1=create partition, 2=delete selected partition; confirmation is mandatory. */
+static int installer_partition_action;
+static uint64_t installer_pending_start_lba;
+static uint64_t installer_pending_sector_count;
+static uint32_t installer_pending_gpt_slot;
 
 static void files_clamp_selection(void);
 static void files_begin_input(int mode, const char *initial) {
@@ -1640,6 +1646,65 @@ static size_t files_disk_partition_at(size_t disk_index, size_t ordinal) {
     }
     return storage_partition_count;
 }
+
+static int installer_refresh_disk_partitions(size_t disk_index) {
+    if (disk_index >= storage_count) return 0;
+    block_device_t *disk = &storage_devices[disk_index];
+    /* Do not invalidate a partition currently backing the mounted system root. */
+    if (disk_vfs_ready && disk_vfs_partition_index < storage_partition_count &&
+        storage_partitions[disk_vfs_partition_index].parent == disk)
+        return 0;
+
+    mbr_partition_t entries[PARTITION_MAX_ENTRIES];
+    size_t entry_count = partition_scan(disk, entries, PARTITION_MAX_ENTRIES);
+    for (size_t i = 0; i < storage_partition_count; ++i) {
+        if (storage_partitions[i].parent != disk) continue;
+        storage_partitions[i].parent = NULL;
+        storage_partitions[i].read_only = 1;
+        storage_partition_types[i] = 0u;
+        storage_partition_gpt_slots[i] = 0u;
+        storage_partition_is_esp[i] = 0u;
+        storage_partition_is_system_volume[i] = 0u;
+        storage_partition_fs_types[i] = STORAGE_FS_UNKNOWN;
+        fat32_volumes[i].mounted = 0;
+        fat32_volumes[i].device = NULL;
+    }
+
+    for (size_t j = 0; j < entry_count; ++j) {
+        size_t index = 0;
+        while (index < storage_partition_count &&
+               storage_partitions[index].parent != NULL)
+            ++index;
+        if (index == storage_partition_count) {
+            if (storage_partition_count >= EDITEK_MAX_PARTITIONS) return 0;
+            ++storage_partition_count;
+        }
+        partition_blockdev_t *view = &storage_partitions[index];
+        if (!partition_view_init(view, disk, entries[j].start_lba,
+                                 entries[j].sector_count) &&
+            !partition_view_init_read_only(view, disk, entries[j].start_lba,
+                                           entries[j].sector_count))
+            continue;
+        storage_partition_types[index] = entries[j].type;
+        storage_partition_gpt_slots[index] = entries[j].gpt_entry_index;
+        storage_partition_is_esp[index] =
+            (uint8_t)partition_is_efi_system_partition(&entries[j]);
+        storage_partition_is_system_volume[index] =
+            (uint8_t)partition_is_editek_system_volume(&entries[j]);
+        storage_partition_fs_types[index] = STORAGE_FS_UNKNOWN;
+        if (fat32_mount(&fat32_volumes[index], &view->device))
+            storage_partition_fs_types[index] = STORAGE_FS_FAT32;
+        else if (editekfs_is_v1(&view->device))
+            storage_partition_fs_types[index] = STORAGE_FS_EDITEKFS_V1;
+        else if (editekfs_is_v2(&view->device))
+            storage_partition_fs_types[index] = STORAGE_FS_EDITEKFS_V2;
+    }
+    fat32_volume_count = 0;
+    for (size_t i = 0; i < storage_partition_count; ++i)
+        if (fat32_volumes[i].mounted) ++fat32_volume_count;
+    return 1;
+}
+
 static void files_disk_size_text(size_t index, char *out, size_t capacity) {
     if (!out || !capacity) return;
     out[0] = 0;
@@ -2688,6 +2753,10 @@ static void reset_app_window_state(int app) {
         installer_disk_stage = 0;
         installer_disk_selected = 0u;
         installer_disk_scroll = 0u;
+        installer_partition_action = 0;
+        installer_pending_start_lba = 0u;
+        installer_pending_sector_count = 0u;
+        installer_pending_gpt_slot = 0u;
         installer_selected = 0;
         edi_installer_flow_reset(&desktop_app_state[5].installer.flow);
         installer_status = storage_count
@@ -2857,6 +2926,89 @@ static void installer_make_guid(uint8_t guid[16], uint64_t *state) {
     }
     guid[7] = (uint8_t)((guid[7] & 0x0Fu) | 0x40u);
     guid[8] = (uint8_t)((guid[8] & 0x3Fu) | 0x80u);
+}
+
+
+static int installer_create_partition(size_t disk_index) {
+    static const uint8_t basic_data_type_guid[16] = {
+        0xA2u,0xA0u,0xD0u,0xEBu,0xE5u,0xB9u,0x33u,0x44u,
+        0x87u,0xC0u,0x68u,0xB6u,0xB7u,0x26u,0x99u,0xC7u
+    };
+    if (disk_index >= storage_count) return 0;
+    block_device_t *disk = &storage_devices[disk_index];
+    if (!disk->write || !disk->flush) return 0;
+    if (disk_vfs_ready && disk_vfs_partition_index < storage_partition_count &&
+        storage_partitions[disk_vfs_partition_index].parent == disk)
+        return 0;
+    if (!installer_pending_sector_count ||
+        !editek_partition_extent_valid(34u, disk->sector_count - 34u,
+                                       NULL, 0u,
+                                       installer_pending_start_lba,
+                                       installer_pending_sector_count))
+        return 0;
+
+    uint32_t tsc_low, tsc_high;
+    __asm__ volatile ("rdtsc" : "=a"(tsc_low), "=d"(tsc_high));
+    uint64_t guid_state = ((uint64_t)tsc_high << 32) | tsc_low;
+    guid_state ^= ((uint64_t)disk_index << 48) ^
+                  installer_pending_start_lba ^
+                  (installer_pending_sector_count << 1);
+    if (!guid_state) guid_state = 0x9E3779B97F4A7C15ULL;
+    uint8_t unique_guid[16];
+    installer_make_guid(unique_guid, &guid_state);
+
+    uint32_t created_slot = 0u;
+    int result = editek_gpt_create_partition(
+        disk, basic_data_type_guid, unique_guid,
+        installer_pending_start_lba, installer_pending_sector_count,
+        "EDITEK DATA", &created_slot);
+    if (result != 1) return result;
+    if (!installer_refresh_disk_partitions(disk_index)) return -1;
+
+    size_t count = files_disk_partition_count(disk_index);
+    for (size_t ordinal = 0; ordinal < count; ++ordinal) {
+        size_t index = files_disk_partition_at(disk_index, ordinal);
+        if (index < storage_partition_count &&
+            storage_partitions[index].start_lba == installer_pending_start_lba &&
+            storage_partition_gpt_slots[index] == created_slot) {
+            installer_selected = (int)ordinal;
+            break;
+        }
+    }
+    return 1;
+}
+
+static int installer_delete_partition(size_t disk_index) {
+    if (disk_index >= storage_count || !installer_pending_gpt_slot)
+        return 0;
+    block_device_t *disk = &storage_devices[disk_index];
+    if (!disk->write || !disk->flush) return 0;
+    if (disk_vfs_ready && disk_vfs_partition_index < storage_partition_count &&
+        storage_partitions[disk_vfs_partition_index].parent == disk)
+        return 0;
+
+    /* Recheck the selected slot and extent immediately before writing. */
+    mbr_partition_t current[PARTITION_MAX_ENTRIES];
+    size_t count = partition_scan(disk, current, PARTITION_MAX_ENTRIES);
+    int matched = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (current[i].gpt_entry_index == installer_pending_gpt_slot &&
+            current[i].start_lba == installer_pending_start_lba &&
+            current[i].sector_count == installer_pending_sector_count) {
+            matched = 1;
+            break;
+        }
+    }
+    if (!matched) return 0;
+    int result = editek_gpt_delete_partition(disk,
+                                              installer_pending_gpt_slot);
+    if (result != 1) return result;
+    if (!installer_refresh_disk_partitions(disk_index)) return -1;
+    size_t remaining = files_disk_partition_count(disk_index);
+    if (!remaining) installer_selected = -1;
+    else if (installer_selected >= (int)remaining)
+        installer_selected = (int)remaining - 1;
+    return 1;
 }
 
 static int kernel_install_empty_disk(size_t disk_index) {
@@ -3492,9 +3644,86 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                 draw_text(fb,x+(int)ww-156,row_y,capacity,muted,1);
                 draw_text(fb,x+(int)ww-92,row_y,"MB",muted,1);
             }
-            draw_text(fb,x+20,y+(int)wh-48,"UP/DOWN SELECT DISK  ENTER CONTINUE",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,"UP/DOWN SELECT DISK  ENTER VIEW PARTITIONS",muted,1);
             draw_text(fb,x+20,y+(int)wh-30,
                 "NO DISK IS ERASED OR FORMATTED BY THIS STEP",muted,1);
+        } else if (installer_disk_stage == 1) {
+            draw_text(fb,x+20,y+82,"STEP 2 - WHERE DO YOU WANT TO INSTALL EDITEK OS?",white,1);
+            if (installer_disk_selected < storage_count) {
+                const char *disk_name=storage_devices[installer_disk_selected].name
+                    ? storage_devices[installer_disk_selected].name : "UNKNOWN DISK";
+                draw_text(fb,x+20,y+106,"DRIVE",muted,1);
+                draw_text(fb,x+76,y+106,disk_name,white,1);
+                size_t count=files_disk_partition_count(installer_disk_selected);
+                size_t visible=count<EDI_INSTALLER_FLOW_VISIBLE_ROWS
+                    ? count : EDI_INSTALLER_FLOW_VISIBLE_ROWS;
+                if (installer_selected<0 || (size_t)installer_selected>=count)
+                    installer_selected=count ? 0 : -1;
+                size_t selected_row=installer_selected<0 ? 0u : (size_t)installer_selected;
+                size_t first=selected_row>=visible && visible ? selected_row-visible+1u : 0u;
+                for (size_t row=0;row<visible && first+row<count;++row) {
+                    size_t ordinal=first+row;
+                    size_t index=files_disk_partition_at(installer_disk_selected,ordinal);
+                    int row_y=y+136+(int)row*27;
+                    if ((int)ordinal==installer_selected)
+                        rect(p,pitch,w,h,x+16,row_y-3,ww-32,24,pale);
+                    char number[21],size_mb[21];
+                    format_u64_decimal((uint64_t)ordinal+1u,number);
+                    format_u64_decimal(storage_partitions[index].sector_count/2048u,size_mb);
+                    draw_text(fb,x+28,row_y,"PARTITION",muted,1);
+                    draw_text(fb,x+112,row_y,number,white,1);
+                    draw_text(fb,x+170,row_y,storage_partition_fs_name(index),muted,1);
+                    draw_text(fb,x+(int)ww-112,row_y,size_mb,white,1);
+                    draw_text(fb,x+(int)ww-48,row_y,"MB",muted,1);
+                }
+                if (!count)
+                    draw_text(fb,x+28,y+142,"UNALLOCATED SPACE - NEW PARTITION SUPPORT PENDING",muted,1);
+                if (installer_selected>=0 && (size_t)installer_selected<count) {
+                    size_t index=files_disk_partition_at(installer_disk_selected,
+                                                         (size_t)installer_selected);
+                    draw_partition_details(fb,x+20,y+330,index);
+                }
+                if (installer_partition_action == 1) {
+                    char new_size[21];
+                    format_u64_decimal(installer_pending_sector_count / 2048u,
+                                       new_size);
+                    draw_text(fb,x+20,y+(int)wh-48,
+                        "CREATE EDITEK DATA PARTITION IN FREE SPACE?",white,1);
+                    draw_text(fb,x+20,y+(int)wh-30,
+                        "ENTER CREATE  BACKSPACE CANCEL",muted,1);
+                    draw_text(fb,x+(int)ww-112,y+(int)wh-48,new_size,white,1);
+                } else if (installer_partition_action == 2) {
+                    char delete_number[21];
+                    format_u64_decimal((uint64_t)installer_selected + 1u,
+                                       delete_number);
+                    draw_text(fb,x+20,y+(int)wh-48,
+                        "DELETE SELECTED PARTITION? ALL DATA WILL BE LOST",white,1);
+                    draw_text(fb,x+20,y+(int)wh-30,
+                        "ENTER DELETE  BACKSPACE CANCEL",muted,1);
+                    draw_text(fb,x+(int)ww-52,y+(int)wh-48,
+                        delete_number,white,1);
+                } else {
+                    draw_text(fb,x+20,y+(int)wh-48,
+                        "UP/DOWN SELECT  N NEW  D DELETE  ENTER REVIEW",muted,1);
+                    draw_text(fb,x+20,y+(int)wh-30,
+                        "F FORMAT NOT AVAILABLE YET  BACKSPACE BACK",muted,1);
+                }
+            }
+        } else if (installer_disk_stage == 2) {
+            draw_text(fb,x+20,y+82,"STEP 3 - REVIEW EMPTY-DISK INSTALL PLAN",white,1);
+            if (installer_disk_selected<storage_count) {
+                char capacity[24];
+                format_u64_decimal(storage_devices[installer_disk_selected].sector_count/2048u,capacity);
+                draw_text(fb,x+20,y+116,"TARGET DISK",muted,1);
+                draw_text(fb,x+112,y+116,storage_devices[installer_disk_selected].name
+                    ? storage_devices[installer_disk_selected].name : "UNKNOWN",white,1);
+                draw_text(fb,x+20,y+140,"CAPACITY MB",muted,1);
+                draw_text(fb,x+112,y+140,capacity,white,1);
+            }
+            draw_text(fb,x+20,y+176,"PARTITION 1: 512 MB EFI SYSTEM (FAT32)",muted,1);
+            draw_text(fb,x+20,y+198,"PARTITION 2: EDITEK SYSTEM (EDITEKFS)",muted,1);
+            draw_text(fb,x+20,y+220,"WARNING: CURRENT INSTALL STILL REPARTITIONS THE ENTIRE DISK",muted,1);
+            draw_text(fb,x+20,y+(int)wh-48,"ENTER REVIEW FINAL WARNING  BACKSPACE GO BACK",white,1);
         } else if (installer_confirm) {
             draw_text(fb,x+20,y+82,"FINAL CONFIRMATION - ERASE ENTIRE DISK",white,1);
             draw_text(fb,x+20,y+108,"ALL EXISTING PARTITIONS AND FILES WILL BE DESTROYED",muted,1);
@@ -4934,13 +5163,93 @@ static void desktop_task(void *argument) {
                 if (key==0x48 && installer_disk_selected>0u) --installer_disk_selected;
                 if (key==0x50 && installer_disk_selected+1u<storage_count) ++installer_disk_selected;
                 if (key==0x1C) {
+                    installer_selected=0;
                     installer_disk_stage=1;
-                    installer_status="REVIEW GPT LAYOUT - EXISTING DISK CONTENTS WILL BE ERASED";
+                    installer_status="SELECT AN EXISTING PARTITION TO REVIEW";
                 }
             } else if (!installer_confirm && installer_disk_stage==1) {
+                size_t partition_count=files_disk_partition_count(installer_disk_selected);
+                if (installer_partition_action) {
+                    if (key==0x0E) {
+                        installer_partition_action=0;
+                        installer_pending_gpt_slot=0u;
+                        installer_pending_start_lba=0u;
+                        installer_pending_sector_count=0u;
+                        installer_status="PARTITION OPERATION CANCELLED - NO CHANGES";
+                    } else if (key==0x1C) {
+                        int result = installer_partition_action == 1
+                            ? installer_create_partition(installer_disk_selected)
+                            : installer_delete_partition(installer_disk_selected);
+                        installer_partition_action=0;
+                        installer_pending_gpt_slot=0u;
+                        installer_pending_start_lba=0u;
+                        installer_pending_sector_count=0u;
+                        if (result == 1)
+                            installer_status="PARTITION TABLE UPDATED SUCCESSFULLY";
+                        else if (result < 0)
+                            installer_status="GPT ROLLBACK/RESCAN ERROR - STOP USING DISK";
+                        else
+                            installer_status="GPT OPERATION REJECTED - NO CHANGE CONFIRMED";
+                    }
+                } else {
+                    if (key==0x48 && installer_selected>0) --installer_selected;
+                    if (key==0x50 && installer_selected>=0 &&
+                        (size_t)installer_selected+1u<partition_count) ++installer_selected;
+                    if (key==0x0E) {
+                        installer_disk_stage=0;
+                        installer_status="SELECT THE PHYSICAL DISK FOR EDITEK OS";
+                    } else if (key==0x31) {
+                        editek_partition_extent_t free_extent;
+                        if (installer_disk_selected>=storage_count ||
+                            !storage_devices[installer_disk_selected].write ||
+                            !storage_devices[installer_disk_selected].flush) {
+                            installer_status="SELECTED DISK IS NOT SAFELY WRITABLE";
+                        } else if (disk_vfs_ready &&
+                            disk_vfs_partition_index<storage_partition_count &&
+                            storage_partitions[disk_vfs_partition_index].parent==
+                                &storage_devices[installer_disk_selected]) {
+                            installer_status="CANNOT EDIT THE CURRENT SYSTEM DISK";
+                        } else if (!editek_gpt_find_free_extent(
+                                &storage_devices[installer_disk_selected],
+                                2048u, 2048u, &free_extent)) {
+                            installer_status="NO ALIGNED GPT FREE SPACE AVAILABLE";
+                        } else {
+                            installer_pending_start_lba=free_extent.start_lba;
+                            installer_pending_sector_count=free_extent.sector_count;
+                            installer_partition_action=1;
+                            installer_status="CONFIRM NEW DATA PARTITION";
+                        }
+                    } else if (key==0x20) {
+                        size_t index = installer_selected>=0
+                            ? files_disk_partition_at(installer_disk_selected,
+                                                      (size_t)installer_selected)
+                            : storage_partition_count;
+                        if (index>=storage_partition_count ||
+                            !storage_partition_gpt_slots[index]) {
+                            installer_status="SELECT A GPT PARTITION TO DELETE";
+                        } else if (disk_vfs_ready &&
+                            disk_vfs_partition_index<storage_partition_count &&
+                            storage_partitions[disk_vfs_partition_index].parent==
+                                &storage_devices[installer_disk_selected]) {
+                            installer_status="CANNOT EDIT THE CURRENT SYSTEM DISK";
+                        } else {
+                            installer_pending_gpt_slot=storage_partition_gpt_slots[index];
+                            installer_pending_start_lba=storage_partitions[index].start_lba;
+                            installer_pending_sector_count=storage_partitions[index].sector_count;
+                            installer_partition_action=2;
+                            installer_status="CONFIRM DELETE - ALL PARTITION DATA LOST";
+                        }
+                    } else if (key==0x21) {
+                        installer_status="FORMAT NOT AVAILABLE YET - NO DISK CHANGES";
+                    } else if (key==0x1C) {
+                        installer_disk_stage=2;
+                        installer_status="REVIEW WHOLE-DISK INSTALL PLAN";
+                    }
+                }
+            } else if (!installer_confirm && installer_disk_stage==2) {
                 if (key==0x0E) {
-                    installer_disk_stage=0;
-                    installer_status="SELECT THE PHYSICAL DISK FOR EDITEK OS";
+                    installer_disk_stage=1;
+                    installer_status="SELECT AN EXISTING PARTITION TO REVIEW";
                 } else if (key==0x1C) {
                     editek_install_layout_t preview;
                     if (installer_disk_selected>=storage_count ||
@@ -5570,6 +5879,8 @@ void kmain(void) {
                                                entries[j].sector_count))
                 continue;
             storage_partition_types[partition_index] = entries[j].type;
+            storage_partition_gpt_slots[partition_index] =
+                entries[j].gpt_entry_index;
             storage_partition_is_esp[partition_index] =
                 (uint8_t)partition_is_efi_system_partition(&entries[j]);
             storage_partition_is_system_volume[partition_index] =
