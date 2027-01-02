@@ -95,6 +95,18 @@ require("EFI/BOOT/BOOTX64.EFI" in uefi or
 require("limine.conf" in uefi and "EDITEK-K.ELF" in uefi,
         "UEFI installer must install the boot configuration and kernel")
 
+if "kernel_installed_root_validate()" not in kernel:
+    fail("installed root must pass content validation before becoming the active VFS")
+for required in (
+    '"/DOCUMENTS/WELCOME.TXT"',
+    '"/SYSTEM/README.TXT"',
+    '"hello", "window-demo", "notepad"',
+    "editek_package_get_manifest(required_apps[i], &manifest)",
+    "EDITEK ROOT ERROR: INSTALLED SYSTEM CONTENTS INCOMPLETE",
+):
+    if required not in kernel:
+        fail(f"installed-root validation is missing required content check: {required}")
+
 root_mount = kernel.find("if (editek_root_partition_present)")
 require(root_mount >= 0 and
         "partition_is_editek_system_volume" in kernel and
