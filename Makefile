@@ -372,3 +372,9 @@ test-partition-plan:
 	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/partition_plan.c tests/partition_plan_test.c -o /tmp/editek-partition-plan-test
 	/tmp/editek-partition-plan-test
 	rm -f /tmp/editek-partition-plan-test
+
+.PHONY: test-gpt-edit
+test-gpt-edit:
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/gpt_edit.c src/blockdev.c tests/gpt_edit_test.c -o /tmp/editek-gpt-edit-test
+	/tmp/editek-gpt-edit-test
+	rm -f /tmp/editek-gpt-edit-test
