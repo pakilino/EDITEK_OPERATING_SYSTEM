@@ -64,6 +64,30 @@ static int extent_end(uint64_t start, uint64_t count, uint64_t *end) {
     return 1;
 }
 
+static int occupied_extents_valid(uint64_t first_usable_lba,
+                                   uint64_t last_usable_lba,
+                                   const editek_partition_extent_t *occupied,
+                                   size_t occupied_count) {
+    if (first_usable_lba > last_usable_lba ||
+        (occupied_count && !occupied))
+        return 0;
+    for (size_t i = 0; i < occupied_count; ++i) {
+        uint64_t end_i;
+        if (!extent_end(occupied[i].start_lba, occupied[i].sector_count, &end_i) ||
+            occupied[i].start_lba < first_usable_lba || end_i > last_usable_lba)
+            return 0;
+        for (size_t j = i + 1u; j < occupied_count; ++j) {
+            uint64_t end_j;
+            if (!extent_end(occupied[j].start_lba, occupied[j].sector_count, &end_j) ||
+                occupied[j].start_lba < first_usable_lba || end_j > last_usable_lba)
+                return 0;
+            if (occupied[i].start_lba <= end_j && occupied[j].start_lba <= end_i)
+                return 0;
+        }
+    }
+    return 1;
+}
+
 int editek_partition_extent_valid(uint64_t first_usable_lba,
                                   uint64_t last_usable_lba,
                                   const editek_partition_extent_t *occupied,
@@ -71,8 +95,8 @@ int editek_partition_extent_valid(uint64_t first_usable_lba,
                                   uint64_t start_lba,
                                   uint64_t sector_count) {
     uint64_t end;
-    if (first_usable_lba > last_usable_lba ||
-        (occupied_count && !occupied) ||
+    if (!occupied_extents_valid(first_usable_lba, last_usable_lba,
+                                occupied, occupied_count) ||
         !extent_end(start_lba, sector_count, &end) ||
         start_lba < first_usable_lba || end > last_usable_lba)
         return 0;
@@ -98,8 +122,8 @@ int editek_partition_find_free_extent(uint64_t first_usable_lba,
                                       editek_partition_extent_t *result) {
     uint64_t cursor;
     if (!result || !minimum_sectors || !alignment_sectors ||
-        first_usable_lba > last_usable_lba ||
-        (occupied_count && !occupied))
+        !occupied_extents_valid(first_usable_lba, last_usable_lba,
+                                 occupied, occupied_count))
         return 0;
     /* Reject malformed or mutually overlapping occupied entries before
        planning. A corrupt table must never be treated as free space. */
