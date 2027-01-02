@@ -386,14 +386,36 @@ static int kernel_installed_root_validate(void) {
         if (!vfs_read_file_data(executable_node, 0u, &header,
                                 sizeof(header), &header_bytes) ||
             header_bytes != sizeof(header) ||
-            memcmp(header.magic, EDI_EXECUTABLE_MAGIC,
-                   sizeof(header.magic)) != 0 ||
+            header.magic[0] != 'E' || header.magic[1] != 'D' ||
+            header.magic[2] != 'I' || header.magic[3] != 'T' ||
+            header.magic[4] != 'E' || header.magic[5] != 'K' ||
+            header.magic[6] != 'X' || header.magic[7] != '1' ||
             header.version != EDI_EXECUTABLE_VERSION ||
             header.architecture != EDI_EXECUTABLE_ARCH_X86_64 ||
             header.header_size != sizeof(header) ||
             !header.segment_count ||
             header.segment_count > EDI_EXECUTABLE_MAX_SEGMENTS ||
             header.image_size != executable->size)
+            return 0;
+
+        /* Validate checksum, segment table bounds, load addresses, overlap,
+           permissions, and executable entry point using the same validator
+           used by the application loader. Cap early-boot allocation at 16 MiB. */
+        const size_t max_boot_app_size = 16u * 1024u * 1024u;
+        if (executable->size > max_boot_app_size)
+            return 0;
+        size_t image_size = (size_t)executable->size;
+        uint8_t *image = kmalloc(image_size);
+        if (!image)
+            return 0;
+        size_t image_bytes = 0u;
+        editek_elf_image_info_t image_info;
+        int image_read = vfs_read_file_data(executable_node, 0u, image,
+                                            image_size, &image_bytes);
+        int image_valid = image_read && image_bytes == image_size &&
+            editek_executable_validate(image, image_size, &image_info);
+        kfree(image);
+        if (!image_valid)
             return 0;
     }
     return 1;
