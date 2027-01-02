@@ -42,6 +42,30 @@ typedef struct {
 } storage_controller_inventory_t;
 static storage_controller_inventory_t diagnostics_controllers;
 static size_t diagnostics_storage_device_count;
+static int diagnostics_ahci_prepare_attempted;
+static int diagnostics_ahci_hba_ready;
+static editek_ahci_hba_prepare_status_t diagnostics_ahci_prepare_status =
+    EDI_AHCI_HBA_PREPARE_INVALID;
+static int diagnostics_ahci_sata_scan_valid;
+static unsigned diagnostics_ahci_sata_port_count;
+static int diagnostics_ahci_dma_ready;
+static int diagnostics_ahci_identify_attempted;
+static int diagnostics_ahci_identify_success;
+static uint32_t diagnostics_ahci_bar5;
+static uint32_t diagnostics_ahci_version;
+static uint32_t diagnostics_ahci_capabilities;
+static uint32_t diagnostics_ahci_ports_implemented;
+static uint32_t diagnostics_ahci_sample_sata_status;
+static uint32_t diagnostics_ahci_sample_signature;
+static unsigned diagnostics_ahci_sample_port;
+static int diagnostics_ahci_sample_port_valid;
+static void storage_diag_hex32(char out[11], uint32_t value) {
+    static const char digits[] = "0123456789ABCDEF";
+    out[0] = '0'; out[1] = 'x';
+    for (unsigned i = 0; i < 8u; ++i)
+        out[2u + i] = digits[(value >> ((7u - i) * 4u)) & 0x0fu];
+    out[10] = 0;
+}
 static editek_cpu_info_t diagnostics_cpu;
 static int diagnostics_mouse_available;
 static block_device_t storage_devices[ATA_PIO_MAX_DEVICES + 32];
@@ -314,6 +338,87 @@ static int kernel_storage_setup_requested(void) {
     return response &&
         editek_boot_mode_parse(response->cmdline) ==
             EDITEK_BOOT_MODE_STORAGE_SETUP;
+}
+
+/* Reject a merely mountable but incomplete volume as the installed root. */
+static int kernel_installed_root_validate(void) {
+    static const char *const required_files[] = {
+        "/DOCUMENTS/WELCOME.TXT",
+        "/SYSTEM/README.TXT"
+    };
+    for (size_t i = 0; i < sizeof(required_files) / sizeof(required_files[0]); ++i)
+        if (vfs_find_path(required_files[i]) < 0)
+            return 0;
+    static const char *const required_apps[] = {
+        "hello", "window-demo", "notepad"
+    };
+    editek_package_manifest_t manifest;
+    char executable_path[128];
+    static const char prefix[] = "/APPLICATIONS/";
+    for (size_t i = 0; i < sizeof(required_apps) / sizeof(required_apps[0]); ++i) {
+        if (!editek_package_get_manifest(required_apps[i], &manifest))
+            return 0;
+        size_t position = 0;
+        for (size_t j = 0; j < sizeof(prefix) - 1u; ++j)
+            executable_path[position++] = prefix[j];
+        for (size_t j = 0; required_apps[i][j]; ++j) {
+            if (position + 1u >= sizeof(executable_path)) return 0;
+            executable_path[position++] = required_apps[i][j];
+        }
+        if (position + 1u >= sizeof(executable_path)) return 0;
+        executable_path[position++] = '/';
+        for (size_t j = 0; manifest.executable_name[j]; ++j) {
+            if (position + 1u >= sizeof(executable_path)) return 0;
+            executable_path[position++] = manifest.executable_name[j];
+        }
+        executable_path[position] = 0;
+        int executable_node = vfs_find_path(executable_path);
+        const vfs_node_t *executable = vfs_get(executable_node);
+        if (!executable || executable->type != VFS_FILE ||
+            executable->size < sizeof(editek_executable_header_t))
+            return 0;
+
+        /* Read the on-disk header: a filename/manifest alone is not a
+           launchable application. Keep boot validation bounded and avoid
+           allocating the full executable during early startup. */
+        editek_executable_header_t header;
+        size_t header_bytes = 0u;
+        if (!vfs_read_file_data(executable_node, 0u, &header,
+                                sizeof(header), &header_bytes) ||
+            header_bytes != sizeof(header) ||
+            header.magic[0] != 'E' || header.magic[1] != 'D' ||
+            header.magic[2] != 'I' || header.magic[3] != 'T' ||
+            header.magic[4] != 'E' || header.magic[5] != 'K' ||
+            header.magic[6] != 'X' || header.magic[7] != '1' ||
+            header.version != EDI_EXECUTABLE_VERSION ||
+            header.architecture != EDI_EXECUTABLE_ARCH_X86_64 ||
+            header.header_size != sizeof(header) ||
+            !header.segment_count ||
+            header.segment_count > EDI_EXECUTABLE_MAX_SEGMENTS ||
+            header.image_size != executable->size)
+            return 0;
+
+        /* Validate checksum, segment table bounds, load addresses, overlap,
+           permissions, and executable entry point using the same validator
+           used by the application loader. Cap early-boot allocation at 16 MiB. */
+        const size_t max_boot_app_size = 16u * 1024u * 1024u;
+        if (executable->size > max_boot_app_size)
+            return 0;
+        size_t image_size = (size_t)executable->size;
+        uint8_t *image = kmalloc(image_size);
+        if (!image)
+            return 0;
+        size_t image_bytes = 0u;
+        editek_elf_image_info_t image_info;
+        int image_read = vfs_read_file_data(executable_node, 0u, image,
+                                            image_size, &image_bytes);
+        int image_valid = image_read && image_bytes == image_size &&
+            editek_executable_validate(image, image_size, &image_info);
+        kfree(image);
+        if (!image_valid)
+            return 0;
+    }
+    return 1;
 }
 
 static int kernel_uefi_firmware_active(void) {
@@ -2861,8 +2966,14 @@ static int kernel_install_empty_disk(size_t disk_index) {
         !blockdev_flush(disk) || !blockdev_flush(&system_view.device))
         return 0;
 
-    /* Re-read the installed manifests through the persistent VFS before
-       reporting success. The next boot discovers the typed GPT root volume. */
+    /* Force a fresh mount after flushing so success is based on data
+       re-read from the target system partition, not the pre-flush VFS state. */
+    vfs_init();
+    if (!vfs_attach_storage(&system_view.device))
+        return 0;
+
+    /* Re-read every seeded manifest through the remounted persistent VFS.
+       The next boot discovers this same GPT-typed root volume. */
     editek_package_manifest_t verify_manifest;
     if (!editek_package_get_manifest(hello_view.manifest->app_id,
                                      &verify_manifest) ||
@@ -3258,8 +3369,70 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
         draw_text(fb,x+20,y+52,"EDITEK OS INSTALLER",white,1);
         draw_text(fb,x+(int)ww-224,y+52,"SECURE BOOT STATUS: CHECK UEFI",muted,1);
         if (!storage_count) {
-            draw_text(fb,x+20,y+92,"NO SUPPORTED PHYSICAL DISKS FOUND",muted,1);
-            draw_text(fb,x+20,y+126,"CHECK SATA/AHCI CONNECTIONS AND DRIVERS",muted,1);
+            draw_text(fb,x+20,y+82,"NO SUPPORTED PHYSICAL DISKS FOUND",muted,1);
+            draw_text(fb,x+20,y+108,
+                diagnostics_controllers.ahci_found
+                    ? "PCI AHCI CONTROLLER: FOUND"
+                    : "PCI AHCI CONTROLLER: NOT FOUND",muted,1);
+            draw_text(fb,x+20,y+132,
+                !diagnostics_controllers.ahci_device_valid
+                    ? "AHCI MODE: NOT AVAILABLE"
+                    : (diagnostics_ahci_hba_ready
+                        ? "AHCI HBA: INITIALIZED"
+                        : "AHCI HBA: INITIALIZATION FAILED"),muted,1);
+            const char *prepare_detail =
+                !diagnostics_ahci_prepare_attempted ? "AHCI DETAIL: NOT REACHED" :
+                (diagnostics_ahci_prepare_status == EDI_AHCI_HBA_PREPARE_INVALID
+                    ? "AHCI DETAIL: INVALID MMIO REGISTER READ" :
+                (diagnostics_ahci_prepare_status == EDI_AHCI_HBA_PREPARE_HANDOFF_WRITE_FAILED
+                    ? "AHCI DETAIL: BIOS HANDOFF WRITE FAILED" :
+                (diagnostics_ahci_prepare_status == EDI_AHCI_HBA_PREPARE_HANDOFF_TIMEOUT
+                    ? "AHCI DETAIL: BIOS HANDOFF TIMEOUT" :
+                (diagnostics_ahci_prepare_status == EDI_AHCI_HBA_PREPARE_ENABLE_FAILED
+                    ? "AHCI DETAIL: GHC ENABLE/READBACK FAILED"
+                    : "AHCI DETAIL: NONE"))));
+            draw_text(fb,x+20,y+156,prepare_detail,muted,1);
+            draw_text(fb,x+20,y+180,
+                !diagnostics_ahci_hba_ready ? "SATA PORT SCAN: NOT REACHED" :
+                (!diagnostics_ahci_sata_scan_valid ? "SATA PORT SCAN: FAILED" :
+                 (diagnostics_ahci_sata_port_count
+                    ? "SATA DEVICE LINK: DETECTED"
+                    : "SATA DEVICE LINK: NOT DETECTED")),muted,1);
+            draw_text(fb,x+20,y+204,
+                diagnostics_ahci_dma_ready
+                    ? "AHCI DMA: READY"
+                    : "AHCI DMA: NOT READY",muted,1);
+            draw_text(fb,x+20,y+228,
+                !diagnostics_ahci_identify_attempted
+                    ? "DISK IDENTIFY: NOT REACHED"
+                    : (diagnostics_ahci_identify_success
+                        ? "DISK IDENTIFY: PASSED"
+                        : "DISK IDENTIFY: FAILED"),muted,1);
+            draw_text(fb,x+20,y+258,
+                diagnostics_controllers.nvme_found
+                    ? "NVME DETECTED - DRIVER NOT AVAILABLE"
+                    : "CHECK VM SATA CONTROLLER AND ATTACHED DISK",muted,1);
+            char diag_hex[11];
+            draw_text(fb,x+20,y+286,"AHCI BAR5:",muted,1);
+            storage_diag_hex32(diag_hex,diagnostics_ahci_bar5);
+            draw_text(fb,x+112,y+286,diag_hex,muted,1);
+            draw_text(fb,x+20,y+310,"AHCI VERSION:",muted,1);
+            storage_diag_hex32(diag_hex,diagnostics_ahci_version);
+            draw_text(fb,x+132,y+310,diag_hex,muted,1);
+            draw_text(fb,x+20,y+334,"CAP / PI:",muted,1);
+            storage_diag_hex32(diag_hex,diagnostics_ahci_capabilities);
+            draw_text(fb,x+102,y+334,diag_hex,muted,1);
+            storage_diag_hex32(diag_hex,diagnostics_ahci_ports_implemented);
+            draw_text(fb,x+202,y+334,diag_hex,muted,1);
+            draw_text(fb,x+20,y+358,"PORT SSTS / SIG:",muted,1);
+            if (diagnostics_ahci_sample_port_valid) {
+                storage_diag_hex32(diag_hex,diagnostics_ahci_sample_sata_status);
+                draw_text(fb,x+160,y+358,diag_hex,muted,1);
+                storage_diag_hex32(diag_hex,diagnostics_ahci_sample_signature);
+                draw_text(fb,x+260,y+358,diag_hex,muted,1);
+            } else {
+                draw_text(fb,x+160,y+358,"NO IMPLEMENTED PORT",muted,1);
+            }
         } else if (installer_migration_mode == 3) {
             draw_text(fb,x+20,y+82,"COPY LEGACY V1 TO NEW V2",white,1);
             draw_text(fb,x+20,y+104,"DESTINATION WILL BE FORMATTED",muted,1);
@@ -5044,6 +5217,7 @@ void kmain(void) {
     if (controller_inventory.ahci_device_valid) {
         uint64_t checked_physical = 0, checked_length = 0;
         uint32_t bar5 = controller_inventory.ahci_device.bars[5];
+        diagnostics_ahci_bar5 = bar5;
         if (editek_ahci_abar_mapping_preflight(
                 bar5, EDI_AHCI_MMIO_VIRTUAL_BASE, EDI_AHCI_MMIO_MIN_SIZE,
                 &checked_physical, &checked_length) &&
@@ -5059,6 +5233,9 @@ void kmain(void) {
                 /* Read identification registers only. No HBA reset, port start,
                    bus mastering, or DMA is enabled in this mapping stage. */
                 volatile uint32_t version = hba->version;
+                diagnostics_ahci_version = version;
+                diagnostics_ahci_capabilities = hba->capabilities;
+                diagnostics_ahci_ports_implemented = hba->ports_implemented;
                 (void)mapped_length;
                 (void)checked_physical;
                 (void)checked_length;
@@ -5070,14 +5247,44 @@ void kmain(void) {
                         .write32 = storage_ahci_mmio_write32,
                         .relax = storage_ahci_relax
                     };
+                    diagnostics_ahci_prepare_attempted = 1;
+                    /* Virtual firmware may need a much longer bounded
+                       ownership handoff than a short CPU-loop budget. */
+                    diagnostics_ahci_prepare_status =
+                        editek_ahci_hba_prepare(&mmio_ops, version, 1000000000u);
                     ahci_hba_enabled =
-                        editek_ahci_hba_prepare(&mmio_ops, version, 100000u) ==
-                        EDI_AHCI_HBA_PREPARE_OK;
+                        diagnostics_ahci_prepare_status == EDI_AHCI_HBA_PREPARE_OK;
+                    diagnostics_ahci_hba_ready = ahci_hba_enabled;
                     if (ahci_hba_enabled) {
                         unsigned sata_count = 0;
                         uint32_t sata_mask = 0;
                         if (editek_ahci_scan_sata_ports(
                                 hba, &sata_mask, &sata_count)) {
+                            diagnostics_ahci_sata_scan_valid = 1;
+                            /* Preserve raw port registers for the installer
+                               diagnostic screen. Prefer a port reporting DET=3. */
+                            unsigned sample_limit =
+                                editek_ahci_cap_port_count(hba->capabilities);
+                            for (unsigned sample = 0; sample < sample_limit; ++sample) {
+                                if (!editek_ahci_port_implemented(
+                                        hba->ports_implemented, sample))
+                                    continue;
+                                uint32_t sample_status =
+                                    hba->ports[sample].sata_status;
+                                if (!diagnostics_ahci_sample_port_valid ||
+                                    (sample_status & EDI_AHCI_PORT_SSTS_DET_MASK) ==
+                                        EDI_AHCI_PORT_SSTS_DET_PRESENT) {
+                                    diagnostics_ahci_sample_port = sample;
+                                    diagnostics_ahci_sample_sata_status = sample_status;
+                                    diagnostics_ahci_sample_signature =
+                                        hba->ports[sample].signature;
+                                    diagnostics_ahci_sample_port_valid = 1;
+                                }
+                                if ((sample_status & EDI_AHCI_PORT_SSTS_DET_MASK) ==
+                                    EDI_AHCI_PORT_SSTS_DET_PRESENT)
+                                    break;
+                            }
+                            diagnostics_ahci_sata_port_count = sata_count;
                             boot_diag(sata_count
                                 ? "EDITEK AHCI: ACTIVE SATA PORTS DISCOVERED\r\n"
                                 : "EDITEK AHCI: NO ACTIVE SATA PORTS\r\n");
@@ -5221,9 +5428,11 @@ void kmain(void) {
                                 } else {
                                     boot_diag("EDITEK AHCI: DMA/FIS START FAILED - ATA FALLBACK\r\n");
                                 }
+                                diagnostics_ahci_dma_ready = fis_dma_active;
                                 if (fis_dma_active) {
                                     for (unsigned port = 0; port < 32u; ++port) {
                                         if (!(sata_mask & (1u << port))) continue;
+                                        diagnostics_ahci_identify_attempted = 1;
                                         editek_ahci_identify_status_t identify_status =
                                             editek_ahci_identify_device(
                                                 &port_ops, port,
@@ -5265,6 +5474,7 @@ void kmain(void) {
                                                         (uint8_t)(flush_command != 0 ||
                                                                   !cache_may_be_enabled);
                                                     ahci_port_identified[port] = 1u;
+                                                    diagnostics_ahci_identify_success = 1;
                                                     boot_diag("EDITEK AHCI: IDENTIFY PASSED - LBA48 BLOCK DEVICE READY\r\n");
                                                 } else {
                                                     boot_diag("EDITEK AHCI: UNSUPPORTED SECTOR SIZE OR LBA MODE\r\n");
@@ -5385,9 +5595,14 @@ void kmain(void) {
             if (storage_partition_fs_types[i] != STORAGE_FS_EDITEKFS_V2)
                 continue;
             if (vfs_attach_storage(&storage_partitions[i].device)) {
+                if (!kernel_installed_root_validate()) {
+                    boot_diag("EDITEK ROOT ERROR: INSTALLED SYSTEM CONTENTS INCOMPLETE\r\n");
+                    vfs_init();
+                    continue;
+                }
                 disk_vfs_ready = 1;
                 disk_vfs_partition_index = i;
-                boot_diag("EDITEK ROOT: EDITEK SYSTEM VOLUME MOUNTED\r\n");
+                boot_diag("EDITEK ROOT: EDITEK SYSTEM VOLUME VALIDATED AND MOUNTED\r\n");
                 break;
             }
         }

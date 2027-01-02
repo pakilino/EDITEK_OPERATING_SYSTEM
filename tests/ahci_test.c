@@ -131,6 +131,16 @@ int main(void) {
     assert(vmm_space_init(&space,memory.physical[0],&memory,
                           ahci_test_alloc,ahci_test_free,
                           ahci_test_phys_to_virt,ahci_test_invalidate));
+    /* Reproduce boot order: the kernel heap occupies its first page before
+       storage discovery. AHCI must use a separate virtual range. */
+    const uint64_t kernel_heap_first_page = 0xffffc00000000000ull;
+    assert(vmm_map_page(&space, kernel_heap_first_page, 0x600000u,
+                        VMM_PAGE_WRITABLE));
+    assert(EDI_AHCI_MMIO_VIRTUAL_BASE != kernel_heap_first_page);
+    uint64_t heap_translation = 0;
+    assert(vmm_translate(&space, kernel_heap_first_page, &heap_translation, 0));
+    assert(heap_translation == 0x600000u);
+
     editek_ahci_hba_regs_t *hba = 0;
     uint64_t actual_mapping_length = 0;
     assert(editek_ahci_map_abar(&space,0xFEBF0000u,

@@ -70,6 +70,12 @@ require(all(position >= 0 for position in positions),
         "install routine is missing a required stage of the full system install")
 require(positions == sorted(positions),
         "disk install stages must run in order: GPT, filesystems, root mount, apps, boot files, flush, verification")
+
+remount = install.find("vfs_init();", install.find("blockdev_flush(&system_view.device)"))
+verify = install.find("editek_package_get_manifest(hello_view.manifest->app_id")
+require(remount >= 0 and verify > remount and
+        "vfs_attach_storage(&system_view.device)" in install[remount:verify],
+        "installed app manifests must be checked after flushing and remounting the target system partition")
 require("gpt_result != 1" in install and "GPT ROLLBACK COULD NOT BE VERIFIED" in install,
         "unverified GPT rollback must stop installation before formatting")
 
@@ -88,6 +94,28 @@ require("EFI/BOOT/BOOTX64.EFI" in uefi or
         "UEFI installer must write the fallback bootloader")
 require("limine.conf" in uefi and "EDITEK-K.ELF" in uefi,
         "UEFI installer must install the boot configuration and kernel")
+
+if "kernel_installed_root_validate()" not in kernel:
+    fail("installed root must pass content validation before becoming the active VFS")
+for required in (
+    '"/DOCUMENTS/WELCOME.TXT"',
+    '"/SYSTEM/README.TXT"',
+    '"hello", "window-demo", "notepad"',
+    "editek_package_get_manifest(required_apps[i], &manifest)",
+    '"/APPLICATIONS/"',
+    "manifest.executable_name",
+    "vfs_find_path(executable_path)",
+    "executable->size < sizeof(editek_executable_header_t)",
+    "vfs_read_file_data(executable_node, 0u, &header",
+    "header.magic[0] != 'E'",
+    "editek_executable_validate(image, image_size, &image_info)",
+    "header.version != EDI_EXECUTABLE_VERSION",
+    "header.architecture != EDI_EXECUTABLE_ARCH_X86_64",
+    "header.image_size != executable->size",
+    "EDITEK ROOT ERROR: INSTALLED SYSTEM CONTENTS INCOMPLETE",
+):
+    if required not in kernel:
+        fail(f"installed-root validation is missing required content check: {required}")
 
 root_mount = kernel.find("if (editek_root_partition_present)")
 require(root_mount >= 0 and
