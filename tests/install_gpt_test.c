@@ -210,6 +210,32 @@ static void test_existing_gpt_edit_rolls_back_write_failure(void) {
     }
 }
 
+
+static void test_existing_gpt_edit_rolls_back_flush_failure(void) {
+    for (int fail = 1; fail <= 2; ++fail) {
+        mock_t m = {0};
+        block_device_t d = {"mock-existing-gpt", TEST_SECTORS,
+                            mock_read, mock_write, mock_flush, &m};
+        editek_install_layout_t layout;
+        uint8_t disk_guid[16], esp_guid[16], system_guid[16], type[16], unique[16];
+        uint32_t slot = 0u;
+        mbr_partition_t parts[4];
+        make_guids(disk_guid, esp_guid, system_guid);
+        memset(type, 0xD3, sizeof(type));
+        memset(unique, 0xE4, sizeof(unique));
+        assert(editek_install_layout_plan(TEST_SECTORS, &layout));
+        assert(editek_install_gpt_write(&d, &layout, disk_guid, esp_guid,
+                                        system_guid) == 1);
+        m.fail_flush_at = m.flushes + fail;
+        assert(editek_gpt_create_partition(&d, type, unique, 64u, 64u,
+                                           "FLUSH FAIL", &slot) == 0);
+        m.fail_flush_at = 0;
+        assert(partition_scan(&d, parts, 4u) == 2u);
+        assert(parts[0].start_lba == layout.esp_start_lba);
+        assert(parts[1].start_lba == layout.system_start_lba);
+    }
+}
+
 int main(void) {
     test_gpt_write_and_scan();
     test_rejects_bad_inputs_without_writes();
@@ -217,6 +243,7 @@ int main(void) {
     test_existing_gpt_create_delete_preserves_other_partitions();
     test_existing_gpt_edit_rejects_overlap_and_bad_slot();
     test_existing_gpt_edit_rolls_back_write_failure();
+    test_existing_gpt_edit_rolls_back_flush_failure();
     puts("EDITEK INSTALL GPT WRITER TEST: PASS");
     return 0;
 }
