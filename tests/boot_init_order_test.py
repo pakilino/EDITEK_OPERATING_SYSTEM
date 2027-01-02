@@ -272,21 +272,29 @@ for token in (
     if token not in source:
         fail(f"installer does not preserve extended arrow navigation: {token}")
 
-# Installer partition-review navigation must expose the detected partitions
-# before the legacy whole-disk layout review. This does not claim that New,
-# Delete, or Format are implemented; the UI must disclose that limitation.
+# Installer partition review must expose real GPT New/Delete operations,
+# require confirmation, and keep Format visibly unavailable until implemented.
 for token in (
     'STEP 2 - WHERE DO YOU WANT TO INSTALL EDITEK OS?',
     'files_disk_partition_count(installer_disk_selected)',
     'files_disk_partition_at(installer_disk_selected,ordinal)',
     'if (key==0x48 && installer_selected>0)',
     'if (key==0x50 && installer_selected>=0',
+    'editek_gpt_find_free_extent(',
+    'editek_gpt_create_partition(',
+    'editek_gpt_delete_partition(',
+    'installer_partition_action == 1',
+    'installer_partition_action == 2',
+    'ENTER CREATE  BACKSPACE CANCEL',
+    'ENTER DELETE  BACKSPACE CANCEL',
+    'F FORMAT NOT AVAILABLE YET',
+    'installer_refresh_disk_partitions(',
+    'CANNOT EDIT THE CURRENT SYSTEM DISK',
     'installer_disk_stage=2;',
     'WARNING: CURRENT INSTALL STILL REPARTITIONS THE ENTIRE DISK',
-    'NEW / DELETE / FORMAT OPERATIONS ARE NOT YET AVAILABLE',
 ):
     if token not in source:
-        fail(f"installer partition review is missing required behavior/disclosure: {token}")
+        fail(f"installer partition editor is missing required behavior/disclosure: {token}")
 
 print("PASS: Limine exposes explicit live and storage setup startup choices")
 print("PASS: kernel requests and parses the selected boot mode")
