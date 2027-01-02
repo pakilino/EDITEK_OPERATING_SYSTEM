@@ -158,6 +158,23 @@ static void test_existing_gpt_create_delete_preserves_other_partitions(void) {
     assert(partition_scan(&d, parts, 8u) == 2u);
     assert(parts[0].start_lba == layout.esp_start_lba);
     assert(parts[1].start_lba == layout.system_start_lba);
+
+    /* Removing the system entry exposes an aligned free extent. The query
+       must read and validate both GPT copies and must not modify the disk. */
+    assert(editek_gpt_delete_partition(&d, 2u) == 1);
+    editek_partition_extent_t free_extent = {77u, 88u};
+    int writes_before_query = m.writes;
+    assert(editek_gpt_find_free_extent(&d, 2048u, 2048u,
+                                       &free_extent) == 1);
+    assert(free_extent.start_lba == layout.system_start_lba);
+    assert(free_extent.sector_count >= 2048u);
+    assert(m.writes == writes_before_query);
+    assert(editek_gpt_create_partition(&d, data_type, second_guid,
+                                       free_extent.start_lba,
+                                       free_extent.sector_count,
+                                       "NEW DATA", &second_slot) == 1);
+    assert(partition_scan(&d, parts, 8u) == 2u);
+    assert(parts[1].start_lba == free_extent.start_lba);
 }
 
 static void test_existing_gpt_edit_rejects_overlap_and_bad_slot(void) {
