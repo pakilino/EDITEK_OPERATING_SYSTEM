@@ -72,7 +72,7 @@ static void test_hba_prepare(void) {
     mock.registers[EDI_AHCI_REG_BOHC/4u]=
         EDI_AHCI_BOHC_BOS|EDI_AHCI_BOHC_BB;
     mock.release_bios=1;
-    assert(editek_ahci_hba_prepare(&ops,8)==EDI_AHCI_HBA_PREPARE_OK);
+    assert(editek_ahci_hba_prepare(&ops,0x00010300u,8)==EDI_AHCI_HBA_PREPARE_OK);
     assert((mock.registers[EDI_AHCI_REG_BOHC/4u]&EDI_AHCI_BOHC_OOS)!=0);
     assert((mock.registers[EDI_AHCI_REG_BOHC/4u]&
            (EDI_AHCI_BOHC_BOS|EDI_AHCI_BOHC_BB))==0);
@@ -90,7 +90,7 @@ static void test_hba_prepare(void) {
     mock=(ahci_hba_mock_t){0};
     ops.context=&mock;
     mock.fail_write=1;
-    assert(editek_ahci_hba_prepare(&ops,3)==
+    assert(editek_ahci_hba_prepare(&ops,0x00010300u,3)==
            EDI_AHCI_HBA_PREPARE_ENABLE_FAILED);
     assert(editek_ahci_hba_prepare(NULL,0x00010300u,3)==EDI_AHCI_HBA_PREPARE_INVALID);
     assert(editek_ahci_hba_prepare(&ops,0x00010300u,0)==EDI_AHCI_HBA_PREPARE_INVALID);
