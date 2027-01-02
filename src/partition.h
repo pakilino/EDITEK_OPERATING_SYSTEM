@@ -14,6 +14,7 @@ typedef struct {
     uint64_t sector_count;
     uint8_t gpt_type_guid[16];
     uint8_t is_gpt;
+    uint32_t gpt_entry_index; /* 1-based GPT slot; zero for MBR/EBR. */
 } mbr_partition_t;
 
 typedef struct {
