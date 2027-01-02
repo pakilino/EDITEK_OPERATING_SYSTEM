@@ -881,6 +881,7 @@ enum {
     STORAGE_FS_EDITEKFS_V2
 };
 static uint8_t storage_partition_types[EDITEK_MAX_PARTITIONS];
+static uint32_t storage_partition_gpt_slots[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_is_esp[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_is_system_volume[EDITEK_MAX_PARTITIONS];
 static uint8_t storage_partition_fs_types[EDITEK_MAX_PARTITIONS];
@@ -912,6 +913,11 @@ static size_t installer_disk_selected;
 static size_t installer_disk_scroll;
 static int installer_disk_stage;
 static int installer_boot_mode;
+/* 1=create partition, 2=delete selected partition; confirmation is mandatory. */
+static int installer_partition_action;
+static uint64_t installer_pending_start_lba;
+static uint64_t installer_pending_sector_count;
+static uint32_t installer_pending_gpt_slot;
 
 static void files_clamp_selection(void);
 static void files_begin_input(int mode, const char *initial) {
@@ -2688,6 +2694,10 @@ static void reset_app_window_state(int app) {
         installer_disk_stage = 0;
         installer_disk_selected = 0u;
         installer_disk_scroll = 0u;
+        installer_partition_action = 0;
+        installer_pending_start_lba = 0u;
+        installer_pending_sector_count = 0u;
+        installer_pending_gpt_slot = 0u;
         installer_selected = 0;
         edi_installer_flow_reset(&desktop_app_state[5].installer.flow);
         installer_status = storage_count
@@ -5639,6 +5649,8 @@ void kmain(void) {
                                                entries[j].sector_count))
                 continue;
             storage_partition_types[partition_index] = entries[j].type;
+            storage_partition_gpt_slots[partition_index] =
+                entries[j].gpt_entry_index;
             storage_partition_is_esp[partition_index] =
                 (uint8_t)partition_is_efi_system_partition(&entries[j]);
             storage_partition_is_system_volume[partition_index] =
