@@ -57,11 +57,46 @@ static void test_type_guids(void) {
                   editek_install_system_type_guid, 16u) != 0);
 }
 
+
+static void test_partition_extent_validation(void) {
+    const editek_partition_extent_t occupied[] = {
+        {2048u, 4096u}, {16384u, 8192u}
+    };
+    assert(editek_partition_extent_valid(34u, 32734u, occupied, 2u,
+                                         8192u, 4096u));
+    assert(!editek_partition_extent_valid(34u, 32734u, occupied, 2u,
+                                          4096u, 4096u));
+    assert(!editek_partition_extent_valid(34u, 32734u, occupied, 2u,
+                                          32730u, 16u));
+    assert(!editek_partition_extent_valid(34u, 32734u, occupied, 2u,
+                                          UINT64_MAX - 2u, 8u));
+}
+
+static void test_first_fit_partition_planning(void) {
+    const editek_partition_extent_t occupied[] = {
+        {8192u, 4096u}, {2048u, 2048u}, {24576u, 1024u}
+    };
+    editek_partition_extent_t result = {77u, 88u};
+    assert(editek_partition_find_free_extent(34u, 32734u, occupied, 3u,
+                                             2048u, 2048u, &result));
+    assert(result.start_lba == 6144u);
+    assert(result.sector_count == 2048u);
+    assert(editek_partition_extent_valid(34u, 32734u, occupied, 3u,
+                                         result.start_lba,
+                                         result.sector_count));
+
+    result.start_lba = 77u;
+    result.sector_count = 88u;
+    assert(!editek_partition_find_free_extent(34u, 32734u, occupied, 3u,
+                                              10000u, 2048u, &result));
+    assert(result.start_lba == 77u && result.sector_count == 88u);
+}
+
 int main(void) {
     test_layout_boundaries();
     test_alignment_and_bounds();
     test_invalid_arguments();
-    test_type_guids();
+    test_type_guids();\n    test_partition_extent_validation();\n    test_first_fit_partition_planning();
     puts("EDITEK INSTALL LAYOUT PLANNER TEST: PASS");
     return 0;
 }
