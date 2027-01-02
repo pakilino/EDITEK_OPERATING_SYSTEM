@@ -353,9 +353,30 @@ static int kernel_installed_root_validate(void) {
         "hello", "window-demo", "notepad"
     };
     editek_package_manifest_t manifest;
-    for (size_t i = 0; i < sizeof(required_apps) / sizeof(required_apps[0]); ++i)
+    char executable_path[128];
+    static const char prefix[] = "/APPLICATIONS/";
+    for (size_t i = 0; i < sizeof(required_apps) / sizeof(required_apps[0]); ++i) {
         if (!editek_package_get_manifest(required_apps[i], &manifest))
             return 0;
+        size_t position = 0;
+        for (size_t j = 0; j < sizeof(prefix) - 1u; ++j)
+            executable_path[position++] = prefix[j];
+        for (size_t j = 0; required_apps[i][j]; ++j) {
+            if (position + 1u >= sizeof(executable_path)) return 0;
+            executable_path[position++] = required_apps[i][j];
+        }
+        if (position + 1u >= sizeof(executable_path)) return 0;
+        executable_path[position++] = '/';
+        for (size_t j = 0; manifest.executable_name[j]; ++j) {
+            if (position + 1u >= sizeof(executable_path)) return 0;
+            executable_path[position++] = manifest.executable_name[j];
+        }
+        executable_path[position] = 0;
+        int executable_node = vfs_find_path(executable_path);
+        const vfs_node_t *executable = vfs_get(executable_node);
+        if (!executable || executable->type != VFS_FILE || !executable->size)
+            return 0;
+    }
     return 1;
 }
 
