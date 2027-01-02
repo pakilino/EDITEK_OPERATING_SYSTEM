@@ -5169,15 +5169,82 @@ static void desktop_task(void *argument) {
                 }
             } else if (!installer_confirm && installer_disk_stage==1) {
                 size_t partition_count=files_disk_partition_count(installer_disk_selected);
-                if (key==0x48 && installer_selected>0) --installer_selected;
-                if (key==0x50 && installer_selected>=0 &&
-                    (size_t)installer_selected+1u<partition_count) ++installer_selected;
-                if (key==0x0E) {
-                    installer_disk_stage=0;
-                    installer_status="SELECT THE PHYSICAL DISK FOR EDITEK OS";
-                } else if (key==0x1C) {
-                    installer_disk_stage=2;
-                    installer_status="REVIEW WHOLE-DISK INSTALL PLAN";
+                if (installer_partition_action) {
+                    if (key==0x0E) {
+                        installer_partition_action=0;
+                        installer_pending_gpt_slot=0u;
+                        installer_pending_start_lba=0u;
+                        installer_pending_sector_count=0u;
+                        installer_status="PARTITION OPERATION CANCELLED - NO CHANGES";
+                    } else if (key==0x1C) {
+                        int result = installer_partition_action == 1
+                            ? installer_create_partition(installer_disk_selected)
+                            : installer_delete_partition(installer_disk_selected);
+                        installer_partition_action=0;
+                        installer_pending_gpt_slot=0u;
+                        installer_pending_start_lba=0u;
+                        installer_pending_sector_count=0u;
+                        if (result == 1)
+                            installer_status="PARTITION TABLE UPDATED SUCCESSFULLY";
+                        else if (result < 0)
+                            installer_status="GPT ROLLBACK/RESCAN ERROR - STOP USING DISK";
+                        else
+                            installer_status="GPT OPERATION REJECTED - NO CHANGE CONFIRMED";
+                    }
+                } else {
+                    if (key==0x48 && installer_selected>0) --installer_selected;
+                    if (key==0x50 && installer_selected>=0 &&
+                        (size_t)installer_selected+1u<partition_count) ++installer_selected;
+                    if (key==0x0E) {
+                        installer_disk_stage=0;
+                        installer_status="SELECT THE PHYSICAL DISK FOR EDITEK OS";
+                    } else if (key==0x31) {
+                        editek_partition_extent_t free_extent;
+                        if (installer_disk_selected>=storage_count ||
+                            !storage_devices[installer_disk_selected].write ||
+                            !storage_devices[installer_disk_selected].flush) {
+                            installer_status="SELECTED DISK IS NOT SAFELY WRITABLE";
+                        } else if (disk_vfs_ready &&
+                            disk_vfs_partition_index<storage_partition_count &&
+                            storage_partitions[disk_vfs_partition_index].parent==
+                                &storage_devices[installer_disk_selected]) {
+                            installer_status="CANNOT EDIT THE CURRENT SYSTEM DISK";
+                        } else if (!editek_gpt_find_free_extent(
+                                &storage_devices[installer_disk_selected],
+                                2048u, 2048u, &free_extent)) {
+                            installer_status="NO ALIGNED GPT FREE SPACE AVAILABLE";
+                        } else {
+                            installer_pending_start_lba=free_extent.start_lba;
+                            installer_pending_sector_count=free_extent.sector_count;
+                            installer_partition_action=1;
+                            installer_status="CONFIRM NEW DATA PARTITION";
+                        }
+                    } else if (key==0x20) {
+                        size_t index = installer_selected>=0
+                            ? files_disk_partition_at(installer_disk_selected,
+                                                      (size_t)installer_selected)
+                            : storage_partition_count;
+                        if (index>=storage_partition_count ||
+                            !storage_partition_gpt_slots[index]) {
+                            installer_status="SELECT A GPT PARTITION TO DELETE";
+                        } else if (disk_vfs_ready &&
+                            disk_vfs_partition_index<storage_partition_count &&
+                            storage_partitions[disk_vfs_partition_index].parent==
+                                &storage_devices[installer_disk_selected]) {
+                            installer_status="CANNOT EDIT THE CURRENT SYSTEM DISK";
+                        } else {
+                            installer_pending_gpt_slot=storage_partition_gpt_slots[index];
+                            installer_pending_start_lba=storage_partitions[index].start_lba;
+                            installer_pending_sector_count=storage_partitions[index].sector_count;
+                            installer_partition_action=2;
+                            installer_status="CONFIRM DELETE - ALL PARTITION DATA LOST";
+                        }
+                    } else if (key==0x21) {
+                        installer_status="FORMAT NOT AVAILABLE YET - NO DISK CHANGES";
+                    } else if (key==0x1C) {
+                        installer_disk_stage=2;
+                        installer_status="REVIEW WHOLE-DISK INSTALL PLAN";
+                    }
                 }
             } else if (!installer_confirm && installer_disk_stage==2) {
                 if (key==0x0E) {
