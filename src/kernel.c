@@ -2928,6 +2928,89 @@ static void installer_make_guid(uint8_t guid[16], uint64_t *state) {
     guid[8] = (uint8_t)((guid[8] & 0x3Fu) | 0x80u);
 }
 
+
+static int installer_create_partition(size_t disk_index) {
+    static const uint8_t basic_data_type_guid[16] = {
+        0xA2u,0xA0u,0xD0u,0xEBu,0xE5u,0xB9u,0x33u,0x44u,
+        0x87u,0xC0u,0x68u,0xB6u,0xB7u,0x26u,0x99u,0xC7u
+    };
+    if (disk_index >= storage_count) return 0;
+    block_device_t *disk = &storage_devices[disk_index];
+    if (!disk->write || !disk->flush) return 0;
+    if (disk_vfs_ready && disk_vfs_partition_index < storage_partition_count &&
+        storage_partitions[disk_vfs_partition_index].parent == disk)
+        return 0;
+    if (!installer_pending_sector_count ||
+        !editek_partition_extent_valid(34u, disk->sector_count - 34u,
+                                       NULL, 0u,
+                                       installer_pending_start_lba,
+                                       installer_pending_sector_count))
+        return 0;
+
+    uint32_t tsc_low, tsc_high;
+    __asm__ volatile ("rdtsc" : "=a"(tsc_low), "=d"(tsc_high));
+    uint64_t guid_state = ((uint64_t)tsc_high << 32) | tsc_low;
+    guid_state ^= ((uint64_t)disk_index << 48) ^
+                  installer_pending_start_lba ^
+                  (installer_pending_sector_count << 1);
+    if (!guid_state) guid_state = 0x9E3779B97F4A7C15ULL;
+    uint8_t unique_guid[16];
+    installer_make_guid(unique_guid, &guid_state);
+
+    uint32_t created_slot = 0u;
+    int result = editek_gpt_create_partition(
+        disk, basic_data_type_guid, unique_guid,
+        installer_pending_start_lba, installer_pending_sector_count,
+        "EDITEK DATA", &created_slot);
+    if (result != 1) return result;
+    if (!installer_refresh_disk_partitions(disk_index)) return -1;
+
+    size_t count = files_disk_partition_count(disk_index);
+    for (size_t ordinal = 0; ordinal < count; ++ordinal) {
+        size_t index = files_disk_partition_at(disk_index, ordinal);
+        if (index < storage_partition_count &&
+            storage_partitions[index].start_lba == installer_pending_start_lba &&
+            storage_partition_gpt_slots[index] == created_slot) {
+            installer_selected = (int)ordinal;
+            break;
+        }
+    }
+    return 1;
+}
+
+static int installer_delete_partition(size_t disk_index) {
+    if (disk_index >= storage_count || !installer_pending_gpt_slot)
+        return 0;
+    block_device_t *disk = &storage_devices[disk_index];
+    if (!disk->write || !disk->flush) return 0;
+    if (disk_vfs_ready && disk_vfs_partition_index < storage_partition_count &&
+        storage_partitions[disk_vfs_partition_index].parent == disk)
+        return 0;
+
+    /* Recheck the selected slot and extent immediately before writing. */
+    mbr_partition_t current[PARTITION_MAX_ENTRIES];
+    size_t count = partition_scan(disk, current, PARTITION_MAX_ENTRIES);
+    int matched = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (current[i].gpt_entry_index == installer_pending_gpt_slot &&
+            current[i].start_lba == installer_pending_start_lba &&
+            current[i].sector_count == installer_pending_sector_count) {
+            matched = 1;
+            break;
+        }
+    }
+    if (!matched) return 0;
+    int result = editek_gpt_delete_partition(disk,
+                                              installer_pending_gpt_slot);
+    if (result != 1) return result;
+    if (!installer_refresh_disk_partitions(disk_index)) return -1;
+    size_t remaining = files_disk_partition_count(disk_index);
+    if (!remaining) installer_selected = -1;
+    else if (installer_selected >= (int)remaining)
+        installer_selected = (int)remaining - 1;
+    return 1;
+}
+
 static int kernel_install_empty_disk(size_t disk_index) {
     if (disk_index >= storage_count || !kernel_uefi_firmware_active() ||
         !kernel_installer_modules_ready())
