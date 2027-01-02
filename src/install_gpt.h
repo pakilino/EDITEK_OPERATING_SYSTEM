@@ -14,6 +14,13 @@
    entries. slot is a 1-based GPT entry number. Create/delete update both GPT
    copies transactionally and never format partition contents. Returns 1 on
    success, 0 when rejected before writes, or -1 if rollback cannot be verified. */
+/* Finds a free, aligned GPT extent using both CRC-validated GPT copies.
+   This is read-only and rejects malformed/overlapping existing entries. */
+int editek_gpt_find_free_extent(block_device_t *disk,
+                                uint64_t minimum_sectors,
+                                uint64_t alignment_sectors,
+                                editek_partition_extent_t *result);
+
 int editek_gpt_create_partition(block_device_t *disk,
                                 const uint8_t type_guid[16],
                                 const uint8_t unique_guid[16],
