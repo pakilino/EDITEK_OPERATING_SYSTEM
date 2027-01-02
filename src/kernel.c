@@ -374,7 +374,26 @@ static int kernel_installed_root_validate(void) {
         executable_path[position] = 0;
         int executable_node = vfs_find_path(executable_path);
         const vfs_node_t *executable = vfs_get(executable_node);
-        if (!executable || executable->type != VFS_FILE || !executable->size)
+        if (!executable || executable->type != VFS_FILE ||
+            executable->size < sizeof(editek_executable_header_t))
+            return 0;
+
+        /* Read the on-disk header: a filename/manifest alone is not a
+           launchable application. Keep boot validation bounded and avoid
+           allocating the full executable during early startup. */
+        editek_executable_header_t header;
+        size_t header_bytes = 0u;
+        if (!vfs_read_file_data(executable_node, 0u, &header,
+                                sizeof(header), &header_bytes) ||
+            header_bytes != sizeof(header) ||
+            memcmp(header.magic, EDI_EXECUTABLE_MAGIC,
+                   sizeof(header.magic)) != 0 ||
+            header.version != EDI_EXECUTABLE_VERSION ||
+            header.architecture != EDI_EXECUTABLE_ARCH_X86_64 ||
+            header.header_size != sizeof(header) ||
+            !header.segment_count ||
+            header.segment_count > EDI_EXECUTABLE_MAX_SEGMENTS ||
+            header.image_size != executable->size)
             return 0;
     }
     return 1;
