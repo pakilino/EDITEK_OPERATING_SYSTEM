@@ -56,3 +56,103 @@ int editek_install_layout_plan(uint64_t disk_sector_count,
     *layout = plan;
     return 1;
 }
+
+
+static int extent_end(uint64_t start, uint64_t count, uint64_t *end) {
+    if (!count || !end || start > UINT64_MAX - (count - 1u)) return 0;
+    *end = start + count - 1u;
+    return 1;
+}
+
+int editek_partition_extent_valid(uint64_t first_usable_lba,
+                                  uint64_t last_usable_lba,
+                                  const editek_partition_extent_t *occupied,
+                                  size_t occupied_count,
+                                  uint64_t start_lba,
+                                  uint64_t sector_count) {
+    uint64_t end;
+    if (first_usable_lba > last_usable_lba ||
+        (occupied_count && !occupied) ||
+        !extent_end(start_lba, sector_count, &end) ||
+        start_lba < first_usable_lba || end > last_usable_lba)
+        return 0;
+    for (size_t i = 0; i < occupied_count; ++i) {
+        uint64_t other_end;
+        if (!extent_end(occupied[i].start_lba,
+                        occupied[i].sector_count, &other_end) ||
+            occupied[i].start_lba < first_usable_lba ||
+            other_end > last_usable_lba)
+            return 0;
+        if (start_lba <= other_end && occupied[i].start_lba <= end)
+            return 0;
+    }
+    return 1;
+}
+
+int editek_partition_find_free_extent(uint64_t first_usable_lba,
+                                      uint64_t last_usable_lba,
+                                      const editek_partition_extent_t *occupied,
+                                      size_t occupied_count,
+                                      uint64_t minimum_sectors,
+                                      uint64_t alignment_sectors,
+                                      editek_partition_extent_t *result) {
+    uint64_t cursor;
+    if (!result || !minimum_sectors || !alignment_sectors ||
+        first_usable_lba > last_usable_lba ||
+        (occupied_count && !occupied))
+        return 0;
+    cursor = first_usable_lba;
+    /* Repeatedly select the next partition by start LBA; this avoids sorting
+       caller data or allocating memory in the freestanding kernel. */
+    for (size_t pass = 0; pass <= occupied_count; ++pass) {
+        uint64_t next_start = UINT64_MAX, next_end = 0;
+        int found = 0;
+        for (size_t i = 0; i < occupied_count; ++i) {
+            uint64_t end;
+            if (!extent_end(occupied[i].start_lba,
+                            occupied[i].sector_count, &end) ||
+                occupied[i].start_lba < first_usable_lba ||
+                end > last_usable_lba)
+                return 0;
+            if (occupied[i].start_lba >= cursor &&
+                (!found || occupied[i].start_lba < next_start)) {
+                next_start = occupied[i].start_lba;
+                next_end = end;
+                found = 1;
+            }
+        }
+        uint64_t remainder = cursor % alignment_sectors;
+        uint64_t aligned = cursor;
+        if (remainder) {
+            uint64_t add = alignment_sectors - remainder;
+            if (cursor > UINT64_MAX - add) return 0;
+            aligned += add;
+        }
+        if (found && next_start > aligned &&
+            next_start - aligned >= minimum_sectors) {
+            uint64_t count = next_start - aligned;
+            count -= count % alignment_sectors;
+            if (count >= minimum_sectors) {
+                editek_partition_extent_t candidate = {aligned, count};
+                *result = candidate;
+                return 1;
+            }
+        }
+        if (!found) {
+            if (aligned <= last_usable_lba &&
+                last_usable_lba - aligned + 1u >= minimum_sectors) {
+                uint64_t count = last_usable_lba - aligned + 1u;
+                count -= count % alignment_sectors;
+                if (count >= minimum_sectors) {
+                    editek_partition_extent_t candidate = {aligned, count};
+                    *result = candidate;
+                    return 1;
+                }
+            }
+            return 0;
+        }
+        if (next_end == UINT64_MAX) return 0;
+        cursor = next_end + 1u;
+    }
+    return 0;
+}
