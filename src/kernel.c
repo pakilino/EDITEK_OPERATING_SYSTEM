@@ -3683,10 +3683,31 @@ static void draw_app_window(struct limine_framebuffer *fb,int app) {
                                                          (size_t)installer_selected);
                     draw_partition_details(fb,x+20,y+330,index);
                 }
-                draw_text(fb,x+20,y+(int)wh-48,
-                    "UP/DOWN SELECT PARTITION  ENTER REVIEW INSTALL",muted,1);
-                draw_text(fb,x+20,y+(int)wh-30,
-                    "NEW / DELETE / FORMAT OPERATIONS ARE NOT YET AVAILABLE",muted,1);
+                if (installer_partition_action == 1) {
+                    char new_size[21];
+                    format_u64_decimal(installer_pending_sector_count / 2048u,
+                                       new_size);
+                    draw_text(fb,x+20,y+(int)wh-48,
+                        "CREATE EDITEK DATA PARTITION IN FREE SPACE?",white,1);
+                    draw_text(fb,x+20,y+(int)wh-30,
+                        "ENTER CREATE  BACKSPACE CANCEL",muted,1);
+                    draw_text(fb,x+(int)ww-112,y+(int)wh-48,new_size,white,1);
+                } else if (installer_partition_action == 2) {
+                    char delete_number[21];
+                    format_u64_decimal((uint64_t)installer_selected + 1u,
+                                       delete_number);
+                    draw_text(fb,x+20,y+(int)wh-48,
+                        "DELETE SELECTED PARTITION? ALL DATA WILL BE LOST",white,1);
+                    draw_text(fb,x+20,y+(int)wh-30,
+                        "ENTER DELETE  BACKSPACE CANCEL",muted,1);
+                    draw_text(fb,x+(int)ww-52,y+(int)wh-48,
+                        delete_number,white,1);
+                } else {
+                    draw_text(fb,x+20,y+(int)wh-48,
+                        "UP/DOWN SELECT  N NEW  D DELETE  ENTER REVIEW",muted,1);
+                    draw_text(fb,x+20,y+(int)wh-30,
+                        "F FORMAT NOT AVAILABLE YET  BACKSPACE BACK",muted,1);
+                }
             }
         } else if (installer_disk_stage == 2) {
             draw_text(fb,x+20,y+82,"STEP 3 - REVIEW EMPTY-DISK INSTALL PLAN",white,1);
