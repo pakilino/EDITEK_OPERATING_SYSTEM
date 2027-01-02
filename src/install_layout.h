@@ -1,6 +1,7 @@
 #ifndef EDITEK_INSTALL_LAYOUT_H
 #define EDITEK_INSTALL_LAYOUT_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* Phase 2 layout planner. This module is deliberately read-only: it computes
