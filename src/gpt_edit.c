@@ -65,7 +65,8 @@ static int load_gpt(block_device_t*d,uint64_t*first,uint64_t*last){
     !blockdev_read(d,1,1,old_ph)||!eq(old_ph,sig,8)||rd32(old_ph+12)<92||
     rd32(old_ph+12)>512)return 0;
  uint32_t hsz=rd32(old_ph+12),hcrc=rd32(old_ph+16);wr32(old_ph+16,0);
- if(crc32(old_ph,hsz)!=hcrc)return 0;wr32(old_ph+16,hcrc);
+ if (crc32(old_ph, hsz) != hcrc) return 0;
+ wr32(old_ph + 16, hcrc);
  uint64_t disk_last=d->sector_count-1u;
  if(rd64(old_ph+24)!=1||rd64(old_ph+32)!=disk_last||
     rd64(old_ph+72)!=2||rd32(old_ph+80)!=GPT_ENTRIES||
@@ -77,7 +78,12 @@ static int load_gpt(block_device_t*d,uint64_t*first,uint64_t*last){
     !blockdev_read(d,disk_last,1,old_bh)||!eq(old_bh,sig,8)||
     rd64(old_bh+24)!=disk_last||rd64(old_bh+32)!=1||
     rd64(old_bh+72)!=disk_last-GPT_ARRAY_SECTORS||
-    !blockdev_read(d,disk_last-GPT_ARRAY_SECTORS,GPT_ARRAY_SECTORS,verify_entries)||
+    rd32(old_bh+12)<92||rd32(old_bh+12)>512)return 0;
+ uint32_t backup_hsz=rd32(old_bh+12), backup_crc=rd32(old_bh+16);
+ wr32(old_bh+16,0);
+ if(crc32(old_bh,backup_hsz)!=backup_crc)return 0;
+ wr32(old_bh+16,backup_crc);
+ if(!blockdev_read(d,disk_last-GPT_ARRAY_SECTORS,GPT_ARRAY_SECTORS,verify_entries)||
     !eq(verify_entries,old_entries,sizeof(old_entries)))return 0;
  copy(entries,old_entries,sizeof(entries));
  return 1;
@@ -94,6 +100,7 @@ int editek_gpt_create_partition(block_device_t*d,const uint8_t type[16],const ui
  for(size_t i=0;i<36&&name[i];i++){e[56+i*2]=(uint8_t)name[i];e[57+i*2]=0;}
  return transact(d);
 }
+/* index is the raw zero-based GPT entry slot, not the compacted UI row. */
 int editek_gpt_delete_partition(block_device_t*d,size_t index){
  uint64_t first,last;if(index>=GPT_ENTRIES||!load_gpt(d,&first,&last))return 0;
  uint8_t*e=entries+index*GPT_ENTRY_SIZE;if(!nonzero(e))return 0;
