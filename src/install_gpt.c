@@ -255,13 +255,14 @@ static int gpt_header_valid(uint8_t *header, uint64_t current_lba,
     return crc32_bytes(copy, size) == expected;
 }
 static int gpt_entries_valid(const uint8_t *entries,
-                             uint64_t first_usable, uint64_t last_usable) {
+                             uint64_t first_usable, uint64_t last_usable,
+                             const uint8_t disk_guid[16]) {
     for (uint32_t i = 0; i < GPT_ENTRY_COUNT; ++i) {
         const uint8_t *a = entries + (size_t)i * GPT_ENTRY_SIZE;
         if (guid_is_zero(a)) continue;
         uint64_t first = get_le64(a + 32u);
         uint64_t last = get_le64(a + 40u);
-        if (guid_is_zero(a + 16u) || first < first_usable ||
+        if (guid_is_zero(a + 16u) || guid_equal(a + 16u, disk_guid) || first < first_usable ||
             last > last_usable || first > last)
             return 0;
         for (uint32_t j = i + 1u; j < GPT_ENTRY_COUNT; ++j) {
@@ -305,6 +306,7 @@ static int gpt_edit_load(block_device_t *disk,
         get_le64(primary_header + 48u) !=
             get_le64(backup_header + 48u) ||
         !gpt_equal(primary_header + 56u, backup_header + 56u, 16u) ||
+        guid_is_zero(primary_header + 56u) ||
         get_le64(primary_header + 72u) != 2u ||
         get_le64(backup_header + 72u) != backup_entries_lba ||
         get_le32(primary_header + 80u) != GPT_ENTRY_COUNT ||
@@ -324,7 +326,8 @@ static int gpt_edit_load(block_device_t *disk,
             get_le32(primary_header + 88u) ||
         crc32_bytes(old_backup_entries, GPT_ENTRY_BYTES) !=
             get_le32(backup_header + 88u) ||
-        !gpt_entries_valid(old_primary_entries, first, last))
+        !gpt_entries_valid(old_primary_entries, first, last,
+                           primary_header + 56u))
         return 0;
     gpt_copy(gpt_entries_work, old_primary_entries, GPT_ENTRY_BYTES);
     gpt_copy(old_primary_header, primary_header, BLOCKDEV_SECTOR_SIZE);
@@ -404,6 +407,7 @@ int editek_gpt_create_partition(block_device_t *disk,
     if (!gpt_edit_load(disk, primary_header, backup_header)) return 0;
     first = get_le64(primary_header + 40u);
     last = get_le64(primary_header + 48u);
+    if (guid_equal(unique_guid, primary_header + 56u)) return 0;
     if (!sector_count || start_lba > UINT64_MAX - (sector_count - 1u))
         return 0;
     end = start_lba + sector_count - 1u;
@@ -430,7 +434,8 @@ int editek_gpt_create_partition(block_device_t *disk,
         entry[56u + i * 2u] = (uint8_t)name[i];
         entry[57u + i * 2u] = 0u;
     }
-    if (!gpt_entries_valid(gpt_entries_work, first, last)) return 0;
+    if (!gpt_entries_valid(gpt_entries_work, first, last,
+                           primary_header + 56u)) return 0;
     int result = gpt_edit_commit(disk, primary_header, backup_header);
     if (result > 0) *slot = free_slot + 1u;
     return result;
