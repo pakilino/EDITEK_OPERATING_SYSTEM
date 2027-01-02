@@ -4,7 +4,7 @@ LD := ld.lld
 
 BUILD := build
 KERNEL := $(BUILD)/editek-kernel.elf
-C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/thread.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/ahci_dma.c src/ahci_blockdev.c src/editekfs.c src/partition.c src/sync.c src/pci.c src/syscall.c src/elf_loader.c src/acpi.c src/apic.c src/window_manager.c src/app_window_manager.c src/taskbar.c src/installer_flow.c src/app_package.c src/app_data.c src/fat32.c src/fat32_format.c src/install_layout.c src/install_gpt.c src/install_filesystems.c src/uefi_installer.c src/power.c
+C_SOURCES := src/kernel.c src/gdt.c src/address_space.c src/process.c src/thread.c src/heap.c src/kernel_heap.c src/paging.c src/cpu.c src/vfs.c src/memory.c src/interrupts.c src/scheduler.c src/blockdev.c src/ata_pio.c src/ahci_dma.c src/ahci_blockdev.c src/editekfs.c src/partition.c src/partition_plan.c src/gpt_edit.c src/sync.c src/pci.c src/syscall.c src/elf_loader.c src/acpi.c src/apic.c src/window_manager.c src/app_window_manager.c src/taskbar.c src/installer_flow.c src/app_package.c src/app_data.c src/fat32.c src/fat32_format.c src/install_layout.c src/install_gpt.c src/install_filesystems.c src/uefi_installer.c src/power.c
 ASM_SOURCES := src/interrupt_stubs.S src/context_switch.S src/gdt_load.S src/syscall_entry.S src/user_test.S
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(C_SOURCES)) \
            $(patsubst src/%.S,$(BUILD)/%.o,$(ASM_SOURCES))
@@ -22,7 +22,7 @@ ASFLAGS := --target=x86_64-unknown-none-elf -ffreestanding -fno-pic -mno-red-zon
 LDFLAGS := -nostdlib -static -z max-page-size=0x1000 \
            -T linker.ld
 
-.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo sdk-notepad test-installer-flow test-empty-disk-install test-taskbar test-boot-mode test-p0-static-analysis test-window-manager test-app-window-manager test-sdk-keyboard test-sdk-heap test-sdk-string test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-ata test-ahci test-ahci-dma test-ahci-blockdev test-power qemu-storage-test
+.PHONY: all clean edxpack test-edxpack edipack test-edipack test-app-package test-app-data test-fat32 sdk-hello sdk-window-demo sdk-notepad test-installer-flow test-empty-disk-install test-taskbar test-boot-mode test-partition-plan test-gpt-edit test-p0-static-analysis test-window-manager test-app-window-manager test-sdk-keyboard test-sdk-heap test-sdk-string test-syscall test-syscall-frame test-acpi test-elf-loader check-tools test-thread test-process test-gdt test-interrupt-frame test-memory test-paging test-address-space test-heap test-cpu test-vfs test-blockdev test-editekfs test-partition test-ata test-ahci test-ahci-dma test-ahci-blockdev test-power qemu-storage-test
 
 all: check-tools $(KERNEL)
 
@@ -366,3 +366,16 @@ test-installer-filesystems:
 .PHONY: test-system-seed
 test-system-seed:
 	python3 tests/system_seed_test.py
+
+.PHONY: test-partition-plan
+test-partition-plan:
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/partition_plan.c tests/partition_plan_test.c -o /tmp/editek-partition-plan-test
+	/tmp/editek-partition-plan-test
+	rm -f /tmp/editek-partition-plan-test
+
+.PHONY: test-gpt-edit
+# Exercises GPT primary/backup metadata edits against a disposable memory disk.
+test-gpt-edit:
+	$(HOSTCC) -std=c11 -O2 -Wall -Wextra -Werror -I src src/gpt_edit.c src/blockdev.c tests/gpt_edit_test.c -o /tmp/editek-gpt-edit-test
+	/tmp/editek-gpt-edit-test
+	rm -f /tmp/editek-gpt-edit-test

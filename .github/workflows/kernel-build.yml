@@ -106,6 +106,12 @@ jobs:
       - name: Run partition table and bounds tests
         run: make test-partition
 
+      - name: Run GPT free-space planning tests
+        run: make test-partition-plan
+
+      - name: Run transactional GPT partition editor tests
+        run: make test-gpt-edit
+
       - name: Run read-only FAT32 geometry and file-chain tests
         run: make test-fat32
 
