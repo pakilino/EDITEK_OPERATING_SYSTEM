@@ -88,7 +88,9 @@ typedef struct {
 } editek_ahci_port_regs_t;
 
 /* One dedicated kernel MMIO slot. Mapping fails safely if any page is occupied. */
-#define EDI_AHCI_MMIO_VIRTUAL_BASE 0xffffc00000000000ull
+/* Keep AHCI registers outside kernel_heap.c's 0xffffc00000000000
+   256 MiB arena. That heap is initialized before PCI storage discovery. */
+#define EDI_AHCI_MMIO_VIRTUAL_BASE 0xffffc10000000000ull
 
 typedef struct {
     volatile uint32_t capabilities;
