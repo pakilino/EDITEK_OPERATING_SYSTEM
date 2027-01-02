@@ -1646,6 +1646,65 @@ static size_t files_disk_partition_at(size_t disk_index, size_t ordinal) {
     }
     return storage_partition_count;
 }
+
+static int installer_refresh_disk_partitions(size_t disk_index) {
+    if (disk_index >= storage_count) return 0;
+    block_device_t *disk = &storage_devices[disk_index];
+    /* Do not invalidate a partition currently backing the mounted system root. */
+    if (disk_vfs_ready && disk_vfs_partition_index < storage_partition_count &&
+        storage_partitions[disk_vfs_partition_index].parent == disk)
+        return 0;
+
+    mbr_partition_t entries[PARTITION_MAX_ENTRIES];
+    size_t entry_count = partition_scan(disk, entries, PARTITION_MAX_ENTRIES);
+    for (size_t i = 0; i < storage_partition_count; ++i) {
+        if (storage_partitions[i].parent != disk) continue;
+        storage_partitions[i].parent = NULL;
+        storage_partitions[i].read_only = 1;
+        storage_partition_types[i] = 0u;
+        storage_partition_gpt_slots[i] = 0u;
+        storage_partition_is_esp[i] = 0u;
+        storage_partition_is_system_volume[i] = 0u;
+        storage_partition_fs_types[i] = STORAGE_FS_UNKNOWN;
+        fat32_volumes[i].mounted = 0;
+        fat32_volumes[i].device = NULL;
+    }
+
+    for (size_t j = 0; j < entry_count; ++j) {
+        size_t index = 0;
+        while (index < storage_partition_count &&
+               storage_partitions[index].parent != NULL)
+            ++index;
+        if (index == storage_partition_count) {
+            if (storage_partition_count >= EDITEK_MAX_PARTITIONS) return 0;
+            ++storage_partition_count;
+        }
+        partition_blockdev_t *view = &storage_partitions[index];
+        if (!partition_view_init(view, disk, entries[j].start_lba,
+                                 entries[j].sector_count) &&
+            !partition_view_init_read_only(view, disk, entries[j].start_lba,
+                                           entries[j].sector_count))
+            continue;
+        storage_partition_types[index] = entries[j].type;
+        storage_partition_gpt_slots[index] = entries[j].gpt_entry_index;
+        storage_partition_is_esp[index] =
+            (uint8_t)partition_is_efi_system_partition(&entries[j]);
+        storage_partition_is_system_volume[index] =
+            (uint8_t)partition_is_editek_system_volume(&entries[j]);
+        storage_partition_fs_types[index] = STORAGE_FS_UNKNOWN;
+        if (fat32_mount(&fat32_volumes[index], &view->device))
+            storage_partition_fs_types[index] = STORAGE_FS_FAT32;
+        else if (editekfs_is_v1(&view->device))
+            storage_partition_fs_types[index] = STORAGE_FS_EDITEKFS_V1;
+        else if (editekfs_is_v2(&view->device))
+            storage_partition_fs_types[index] = STORAGE_FS_EDITEKFS_V2;
+    }
+    fat32_volume_count = 0;
+    for (size_t i = 0; i < storage_partition_count; ++i)
+        if (fat32_volumes[i].mounted) ++fat32_volume_count;
+    return 1;
+}
+
 static void files_disk_size_text(size_t index, char *out, size_t capacity) {
     if (!out || !capacity) return;
     out[0] = 0;
