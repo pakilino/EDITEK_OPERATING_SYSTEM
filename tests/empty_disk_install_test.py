@@ -102,6 +102,10 @@ for required in (
     '"/SYSTEM/README.TXT"',
     '"hello", "window-demo", "notepad"',
     "editek_package_get_manifest(required_apps[i], &manifest)",
+    '"/APPLICATIONS/"',
+    "manifest.executable_name",
+    "vfs_find_path(executable_path)",
+    "executable->type != VFS_FILE || !executable->size",
     "EDITEK ROOT ERROR: INSTALLED SYSTEM CONTENTS INCOMPLETE",
 ):
     if required not in kernel:
